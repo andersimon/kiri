@@ -12,8 +12,13 @@
 - **Dice cuánto lleva lleno cada chat** y cuándo conviene empezar de nuevo.
 - **Sigue en el móvil:** un chat de Claude se puede leer, contestar y darle permiso desde la app de Claude.
 - **Te avisa** cuando una termina o necesita tu permiso, aunque estés en otro programa.
-- **Archivos, terminal y cambios de git,** en la misma ventana.
+- **Editor de código:** varios archivos en pestañas, con los atajos de VS Code. Al margen se ve lo que ha cambiado desde la última vez que lo guardaste en git.
+- **Busca y cambia en todos los archivos,** y si te arrepientes, lo deshaces de una vez.
+- **Pregunta por un trozo:** lo marcas, y la IA sabe de qué líneas hablas. Si ella nombra una, al pulsarla se abre ahí.
+- **Terminal y cambios de git,** en la misma ventana.
 - **Es rápido:** está hecho en Rust y no lleva un navegador dentro.
+
+![El editor, con lo encontrado en los archivos a un lado y una pregunta sobre unas líneas](llop-editor.png)
 
 ![Lo que ha cambiado cada IA en su copia, una al lado de otra](llop-comparar.png)
 
