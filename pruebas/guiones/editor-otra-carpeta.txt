@@ -1,0 +1,25 @@
+# Se cambia en una carpeta, se mira un hilo de otra y al volver se puede deshacer.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/editor-otra-carpeta.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1],[2]],"en_otra":[2]}
+pausa 1200
+click 500 880
+pausa 300
+key ctrl-shift-f
+pausa 300
+type bandejas
+pausa 1000
+click label:"Cambiar lo encontrado"
+type latas
+pausa 400
+click label:"Cambiar 2 en 1 archivo"
+pausa 1500
+screenshot 01-cambiado.png
+click 1100 880
+pausa 1500
+screenshot 02-en-la-otra.png
+click 500 880
+pausa 1500
+screenshot 03-de-vuelta.png
+click label:"Deshacer"
+pausa 1500
+screenshot 04-deshecho.png

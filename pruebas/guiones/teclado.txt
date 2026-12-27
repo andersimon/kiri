@@ -1,0 +1,24 @@
+# El teclado nunca se queda sin dueño: tras pulsar donde no hay nada, en la cabecera, en la lista de hilos o en
+# una respuesta, lo que se escribe cae en el cuadro, y Esc para a la IA. Tiene que quedar escrito «abcde».
+memoria {"mesa":[[1]]}
+pausa 1500
+type a
+click 1440 300
+type b
+click 900 62
+type c
+click 140 860
+type d
+click 700 200
+type e
+pausa 300
+screenshot 01-abcde.png
+key secondary-a backspace
+type trabaja 20
+key enter
+pausa 1800
+click 1440 300
+key escape
+pausa 2000
+screenshot 02-parada.png
+cierra

@@ -1,0 +1,80 @@
+# Cuánta mano se le da, «Pregunta antes»: al empezar sale por debajo y en un chat por encima.
+# No manda ningún mensaje: lo que se escribe para ver que el teclado vuelve al cuadro va al final, sin ningún Intro.
+pausa 9000
+click label:"Pregunta antes"
+pausa 700
+screenshot 01-al-empezar.png
+key down
+key down
+pausa 300
+screenshot 02-con-las-flechas.png
+key enter
+pausa 500
+screenshot 03-solo-planea.png
+# El espacio también elige. Esc, el mismo botón y pulsar fuera la cierran sin cambiar nada.
+click label:"Solo planea"
+pausa 500
+key up
+key space
+pausa 500
+click label:"Edita sin preguntar"
+pausa 500
+key down
+key escape
+pausa 300
+click label:"Edita sin preguntar"
+pausa 500
+click label:"Edita sin preguntar" nth=0
+pausa 300
+click label:"Edita sin preguntar"
+pausa 500
+click 1300 700
+pausa 300
+screenshot 04-cerrada-sin-cambiar.png
+# Si se quita la única IA que se deja llevar así, la lista se va con su botón.
+click label:"Edita sin preguntar"
+pausa 500
+key alt-1
+pausa 500
+screenshot 05-sin-boton.png
+key alt-1
+pausa 500
+key enter
+pausa 1500
+click label:"Edita sin preguntar"
+pausa 700
+screenshot 06-en-un-chat.png
+click 590 850
+pausa 500
+screenshot 07-elegido-con-el-raton.png
+# De una lista a la otra, y de vuelta.
+click label:"No pregunta nada"
+pausa 500
+click label:"Claude, Opus 5.6"
+pausa 700
+screenshot 08-la-de-los-modelos.png
+click label:"No pregunta nada"
+pausa 700
+screenshot 09-otra-vez-la-mano.png
+key escape
+key secondary-k
+pausa 500
+type tema blanco
+pausa 300
+key enter
+pausa 800
+click label:"No pregunta nada"
+pausa 700
+screenshot 10-blanco-en-un-chat.png
+key escape
+key alt-home
+pausa 2500
+click label:"Edita sin preguntar"
+pausa 700
+screenshot 11-blanco-al-empezar.png
+key down
+key escape
+type Al cuadro.
+pausa 300
+screenshot 12-el-teclado-vuelve.png
+cierra

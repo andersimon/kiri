@@ -1,0 +1,79 @@
+# Varios cursores, los pares que se cierran solos, plegar, buscar dentro del archivo y el menú del botón derecho.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/editor-teclas.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]],"lateral":false}
+pausa 1200
+key ctrl-p
+pausa 400
+type horno.rs:50
+pausa 500
+aprieta 13 100 28
+pausa 3200
+key home
+key ctrl-right
+key ctrl-right
+key ctrl-d
+key ctrl-d
+type coste
+pausa 400
+screenshot 01-escrito-en-los-iguales.png
+key escape
+key ctrl-z
+key ctrl-g
+pausa 200
+type 9
+aprieta 13 100 28
+pausa 300
+key ctrl-alt-down
+key ctrl-alt-down
+key ctrl-alt-down
+key end
+type  // aquí
+pausa 300
+screenshot 02-cuatro-cursores.png
+key ctrl-z
+key escape
+key ctrl-g
+pausa 200
+type 36
+aprieta 13 100 28
+pausa 400
+click 788 511
+pausa 400
+screenshot 03-plegado.png
+click 788 511
+pausa 300
+key ctrl-g
+pausa 200
+type 35
+aprieta 13 100 28
+key enter
+type fn prueba(
+pausa 200
+type x) {
+key enter
+type let a = "hola
+pausa 300
+screenshot 04-pares.png
+key ctrl-z
+key ctrl-z
+key ctrl-z
+key ctrl-z
+key ctrl-z
+key ctrl-z
+pausa 200
+key ctrl-f
+pausa 300
+type tanda
+pausa 500
+screenshot 05-buscar-en-el.png
+key escape
+key ctrl-h
+pausa 400
+screenshot 06-cambiar-en-el.png
+key escape
+key escape
+pausa 300
+click 760 500 right
+pausa 400
+screenshot 07-menu.png
+key escape

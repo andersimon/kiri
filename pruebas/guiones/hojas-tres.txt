@@ -1,0 +1,25 @@
+# Con tres y con uno: en medio, como lo hablado. Al pedir otra cosa se sigue en el esquema, con los de antes hasta que haya otros.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type agentes 3
+key enter
+hasta label:"Ver el chat"
+pausa 1500
+click label:"Ver el esquema de sus agentes (Ctrl Mayús E)"
+pausa 900
+screenshot 01-tres.png
+pausa 16000
+type hola
+key enter
+pausa 1800
+screenshot 02-se-pide-otra-cosa.png
+type agentes 1
+key enter
+pausa 2500
+screenshot 03-uno.png
+key escape
+pausa 600
+screenshot 04-esc-al-chat.png
+cierra

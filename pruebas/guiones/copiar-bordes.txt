@@ -1,0 +1,41 @@
+# Al marcar cerca de un borde la lista se desplaza sola, y lo que ya no se ve también se copia.
+memoria {"mesa":[[1]],"piezas":60}
+pausa 2500
+down 640 700
+move 640 600
+move 640 84
+pausa 900
+screenshot 01-subiendo.png
+pausa 1500
+screenshot 02-mas-arriba.png
+move 640 400
+pausa 300
+up 640 400
+pausa 200
+screenshot 03-suelto.png
+key secondary-c
+copiado
+# Y hacia abajo, hasta el final.
+down 640 400
+move 640 500
+move 640 799
+pausa 4000
+screenshot 04-hasta-el-final.png
+up 640 799
+# De vuelta arriba, con la rueda mientras se marca.
+down 640 600
+move 640 570
+scroll 640 570 0 900
+pausa 300
+screenshot 05-con-la-rueda.png
+up 640 570
+key secondary-c
+copiado
+# Y desde donde se está hasta otro sitio, con Mayús.
+click 640 200
+pausa 600
+scroll 640 400 0 -600
+pausa 300
+click 700 500 mods=shift
+pausa 200
+screenshot 06-con-mayus.png

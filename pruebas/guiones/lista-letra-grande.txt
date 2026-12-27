@@ -1,0 +1,18 @@
+# La lista de «/» y «@» con la letra más grande que se puede poner.
+pausa 3500
+key secondary-= secondary-= secondary-= secondary-= secondary-=
+pausa 600
+type /com
+pausa 900
+screenshot 01-barra-com.png
+key secondary-a backspace
+click label:"Empezar"
+pausa 2500
+type /
+pausa 3000
+screenshot 02-chat-barra.png
+key secondary-a backspace
+type @
+pausa 900
+screenshot 03-chat-arroba.png
+cierra

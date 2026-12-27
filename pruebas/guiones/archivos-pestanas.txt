@@ -1,0 +1,63 @@
+# Las pestañas: de paso, sin guardar, y lo que queda al volver a abrir. Las de la lista y las pestañas se pulsan por su
+# sitio: el primer renglón está a 94 y van de 28 en 28.
+memoria {"mesa":[[1]]}
+click label:"Archivos"
+pausa 900
+# «LEEME.md»
+click 80 318
+pausa 900
+screenshot 01-uno-de-paso.png
+# «app», «src» y, con dos clics, «horas.js»
+click 60 94
+pausa 400
+click 70 122
+pausa 400
+click 90 150 count=2
+pausa 900
+screenshot 02-se-queda.png
+type // 
+pausa 400
+# «datos» y «precios.csv»
+click 60 234
+pausa 400
+click 80 262
+pausa 900
+screenshot 03-dos-pestanas.png
+# «web», «estilos» y, con dos clics, «base.css»; y «LEEME.md» otra vez, de paso.
+click 60 374
+pausa 400
+click 70 402
+pausa 400
+click 90 430 count=2
+pausa 900
+click 80 570
+pausa 900
+screenshot 04-tres-pestanas.png
+key ctrl-pagedown
+pausa 700
+screenshot 05-la-siguiente.png
+key ctrl-pageup
+key ctrl-pageup
+pausa 700
+screenshot 06-dos-antes.png
+move 960 60
+pausa 900
+screenshot 07-la-cruz.png
+key ctrl-pagedown
+pausa 300
+key ctrl-w
+pausa 800
+screenshot 08-tras-ctrl-w.png
+# Ctrl y clic en «carta.css»: en otro panel, al lado.
+click 90 458 mods=ctrl
+pausa 1000
+screenshot 09-al-lado.png
+key ctrl-w
+pausa 500
+reabre
+pausa 800
+screenshot 10-al-cerrar.png
+click label:"Cerrar de todas formas"
+reabre
+pausa 1500
+screenshot 11-al-volver.png

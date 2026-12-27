@@ -1,0 +1,30 @@
+# En una ventana estrecha se compara de una en una, con pestañas. Y si alguien borra una copia a mano, se dice.
+# TAM=1000x760
+memoria {"mesa":[[1]],"nuevos":[1]}
+key alt-home
+pausa 3000
+type cambia la carta y la web para el otoño
+click label:"Copilot"
+click label:"Gemini"
+pausa 700
+screenshot 1-con-tres.png
+click label:"Empezar con 3"
+pausa 17000
+screenshot 2-los-chats.png
+click label:"Comparar" nth=0
+pausa 2500
+screenshot 3-la-primera.png
+key ctrl-2
+pausa 700
+screenshot 4-la-segunda.png
+click label:"La copia de Gemini"
+pausa 700
+screenshot 5-la-tercera.png
+click label:"Ver el chat"
+pausa 1200
+click label:"Más cosas de este hilo" nth=2
+pausa 600
+screenshot 6-el-menu.png
+click label:"Quitar de la lista"
+pausa 900
+screenshot 7-quitar-el-chat.png

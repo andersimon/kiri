@@ -1,0 +1,20 @@
+# La hebra en el tema Blanco: en calma, trabajando, esperándote y con un fallo.
+memoria {"mesa":[[1],[2],[4]],"tema":"Blanco","lateral":false}
+pausa 1500
+screenshot 01-calma.png
+type trabaja 3
+key enter
+pausa 1500
+screenshot 02-trabaja.png
+pausa 3500
+type permiso
+key enter
+pausa 3000
+screenshot 03-espera.png
+key secondary-enter
+pausa 2500
+type falla
+key enter
+pausa 2800
+screenshot 04-falla.png
+cierra

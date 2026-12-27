@@ -1,0 +1,29 @@
+# Preparar solo un trozo de un archivo y guardarlo. Los comentarios siguen al cerrar Lup y volver a abrirlo.
+repositorio {"rama":"carta-de-otono","cambiado":true}
+memoria {"mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-g
+hasta id:"la-rama"
+pausa 1500
+click id:"todos"
+pausa 300
+click 1100 238
+pausa 1800
+click label:"Preparar este trozo" nth=1
+pausa 2500
+screenshot 01-a-medias.png
+click label:"Qué has cambiado, en una frase"
+type Los precios, con coma
+pausa 300
+screenshot 02-listo-para-guardar.png
+key ctrl-enter
+pausa 4000
+screenshot 03-guardado.png
+click 1200 340
+pausa 400
+type ¿Y el de molde?
+pausa 1200
+reabre
+hasta id:"la-rama"
+pausa 1500
+screenshot 04-al-volver.png

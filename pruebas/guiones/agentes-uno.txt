@@ -1,0 +1,12 @@
+# Con uno solo no hace falta cabecera: su fila lo dice todo.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type agentes 1
+key enter
+pausa 3600
+screenshot 01-uno.png
+pausa 5500
+screenshot 02-ha-acabado.png
+cierra

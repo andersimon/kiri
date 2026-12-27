@@ -1,0 +1,32 @@
+# En una red que Windows da por pública no se enciende sin decirlo. Se pasa con LUP_RED=publica, y sin red con LUP_RED=ninguna.
+memoria {"mesa":[[1]],"piezas":9,"guardados":2,"tema":"Blanco"}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Ajustes"
+click label:"Ajustes"
+pausa 400
+screenshot 01-ajustes.png
+key escape
+key secondary-k
+pausa 400
+type lup en el móvil
+pausa 500
+key enter
+hasta label:"Encender"
+screenshot 02-apagado.png
+key tab
+key tab
+key enter
+pausa 1200
+screenshot 03-red-publica.png
+click label:"Encenderlo de todas formas"
+hasta label:"Apagar"
+screenshot 04-encendido.png
+key escape
+pausa 400
+screenshot 05-en-la-barra.png
+# Si Esc no lo hubiera cerrado, taparía el botón y seguiría encendido.
+click label:"Apagar Lup en el móvil"
+pausa 400
+screenshot 06-apagado.png
+find label:"Apagar Lup en el móvil"

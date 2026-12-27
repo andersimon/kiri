@@ -1,0 +1,10 @@
+/target/
+/pruebas/fotos/
+/pruebas/*.exe
+/Lup.exe
+/Lup-anterior.exe
+/Lup-abierto.exe
+/Llop*.exe
+/.env
+/.env.*
+/repartir/salida/

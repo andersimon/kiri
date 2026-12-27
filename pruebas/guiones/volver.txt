@@ -1,0 +1,54 @@
+# Volver a un mensaje de antes: se enseña lo que va a pasar, se elige, se deshace y se sigue en otro hilo. Lo que ha cambiado
+# la persona no se pisa.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+quita horario.md
+escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
+escribe notas.md # Notas\n\n- Llamar al molino\n- Pedir sal
+type Mira la carta y dime qué falta para el otoño
+key enter
+hasta label:"Copiar la respuesta"
+pausa 500
+type cambia el helado por el pan de calabaza y pon el horario aparte
+key enter
+pausa 2500
+type arregla los precios de la carta y publícala
+key enter
+pausa 3000
+escribe notas.md # Notas\n\n- Llamar al molino (hecho)\n- Pedir sal\n- Comprar nueces
+scroll 900 400 0 400
+pausa 400
+move label:"Volver aquí: «cambia el helado por el pan de calabaza y…»"
+pausa 500
+screenshot 01-al-pasar.png
+click label:"Volver aquí: «cambia el helado por el pan de calabaza y…»"
+hasta label:"Conversación y archivos"
+move 900 700
+pausa 400
+screenshot 02-lo-que-va-a-pasar.png
+click 600 673
+pausa 400
+screenshot 03-linea-a-linea.png
+click label:"Conversación y archivos"
+hasta label:"Deshacer"
+pausa 500
+screenshot 04-ha-vuelto.png
+enseña carta.md
+enseña horario.md
+enseña notas.md
+reabre
+hasta label:"Deshacer"
+click label:"Deshacer"
+pausa 1500
+screenshot 05-deshecho.png
+enseña carta.md
+enseña horario.md
+click label:"Seguir en otro hilo: «arregla los precios de la carta y publícala»"
+pausa 2000
+screenshot 06-en-otro-hilo.png
+key enter
+pausa 3000
+screenshot 07-cada-uno-por-su-lado.png
+ha oído
+cierra

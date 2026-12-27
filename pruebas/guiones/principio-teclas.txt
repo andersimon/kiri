@@ -1,0 +1,63 @@
+# Las teclas, con el principio delante: unas llevan a otro sitio, y las de la mesa no tocan lo que no se ve.
+# DATOS=pruebas/memorias/panaderia TAM=1500x950 …/maneja.mjs pruebas/guiones/principio-teclas.txt <carpeta>
+pausa 800
+screenshot 01-la-mesa.png
+key alt-home
+pausa 1800
+# Un Esc largo quita lo que haya delante del principio (la lista de «@», un menú, el buscador), y nada más.
+type @
+pausa 700
+screenshot 02-la-lista.png
+aprieta 27 1400 1 33
+pausa 400
+screenshot 03-sin-la-lista.png
+click label:"Pregunta antes"
+pausa 500
+screenshot 04-un-menu.png
+aprieta 27 1400 1 33
+pausa 400
+screenshot 05-sin-el-menu.png
+key ctrl-k
+pausa 500
+screenshot 06-el-buscador.png
+aprieta 27 1400 1 33
+pausa 400
+screenshot 07-sin-el-buscador.png
+# Mover una columna, ir a quien espera (no hay nadie) o pedir un hilo nuevo no hacen nada a escondidas.
+key ctrl-alt-right
+key ctrl-j
+key ctrl-n
+pausa 300
+find label:"Volver a lo que tenías"
+# Quitar un hueco: el que se ve es el principio. Y dos seguidos son uno.
+key ctrl-w
+key ctrl-w
+pausa 1500
+screenshot 08-de-vuelta.png
+key alt-home
+pausa 1700
+# El siguiente: primero se vuelve a donde se estaba.
+key ctrl-tab
+pausa 1500
+screenshot 09-con-ctrl-tab.png
+key alt-home
+pausa 1700
+key ctrl-2
+pausa 500
+screenshot 10-con-ctrl-2.png
+key alt-home
+pausa 1700
+key ctrl-b
+pausa 500
+screenshot 11-sin-la-lista-de-hilos.png
+key ctrl-b
+pausa 300
+key ctrl-shift-g
+pausa 1500
+screenshot 12-los-cambios.png
+key alt-home
+pausa 1700
+screenshot 13-el-principio.png
+key ctrl-shift-t
+pausa 3500
+screenshot 14-un-terminal.png

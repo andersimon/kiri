@@ -1,0 +1,26 @@
+# La tarjeta de un permiso recién salida, con su luz aún corriendo: botón derecho sobre ella y doble clic en su texto.
+claude de mentira
+conversaciones {}
+pausa 1500
+click 100 186
+pausa 2500
+click 700 876
+type permiso
+key enter
+pausa 700
+click 560 737 right
+pausa 500
+screenshot 01-menu.png
+key escape
+pausa 300
+click label:"No"
+pausa 1500
+click 700 876
+type permiso
+key enter
+pausa 700
+click 560 737 count=2
+pausa 400
+screenshot 02-doble-clic.png
+key secondary-c
+copiado

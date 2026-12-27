@@ -1,0 +1,14 @@
+# Un chat con cientos de pasos: cuánto tarda en moverse. Sirve para comparar antes y después de tocar cómo se ven.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type largo 600
+key enter
+pausa 9000
+screenshot 01-al-final.png
+mide 60 800 400 600
+screenshot 02-a-mitad.png
+mide 60 800 400 -600
+screenshot 03-al-final.png
+cierra

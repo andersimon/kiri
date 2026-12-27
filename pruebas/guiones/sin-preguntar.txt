@@ -1,0 +1,26 @@
+# Con Claude de verdad (que el de siempre sea otro: ANTHROPIC_MODEL=opus). A mitad de un chat se le dice que no pregunte nada, con un permiso ya pedido, y no vuelve a preguntar.
+# Manda dos mensajes. En una carpeta de usar y tirar, que escribe en ella: node pruebas/maneja.mjs … <carpeta>
+pausa 9000
+click label:"Opus 5.6"
+pausa 500
+type haiku
+key enter
+pausa 400
+key escape
+type Con Bash, ejecuta exactamente: echo uno > uno.txt && date. Después di «hecho» y nada más.
+key enter
+pausa 12000
+screenshot 01-pide-permiso.png
+click label:"Pregunta antes"
+pausa 500
+key down
+key down
+key down
+key enter
+pausa 9000
+screenshot 02-se-contesta-solo.png
+type Ahora ejecuta exactamente: echo dos > dos.txt && date. Después di «hecho» y nada más.
+key enter
+pausa 14000
+screenshot 03-no-pregunta.png
+cierra

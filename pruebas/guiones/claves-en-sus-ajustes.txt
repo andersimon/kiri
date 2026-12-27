@@ -1,0 +1,12 @@
+# Claude lleva una clave en sus propios ajustes, que Lup no puede quitar: se ve que se paga por uso, y se dice en el chat.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+entorno {"CLAUDE_CON_AJUSTES":"1"}
+hasta label:"Opus 5.6"
+pausa 1200
+screenshot 01-al-empezar.png
+type hola
+key enter
+pausa 3000
+screenshot 02-en-el-hilo.png
+cierra

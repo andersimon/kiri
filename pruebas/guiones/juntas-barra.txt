@@ -1,0 +1,22 @@
+# La barra de la izquierda con sus tres pestañas y los botones de cada una. Va también con TAM=1000x760.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-barra.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]],"tema":"Blanco"}
+pausa 1200
+screenshot 01-hilos.png
+click label:"Archivos"
+pausa 1200
+screenshot 02-archivos.png
+click label:"Carpeta nueva"
+pausa 300
+type src
+pausa 300
+screenshot 03-un-nombre-que-ya-esta.png
+# Al irse a buscar, un nombre que no vale se quita.
+click label:"Buscar"
+pausa 400
+type tanda
+pausa 1000
+screenshot 04-buscar.png
+click label:"Archivos"
+pausa 500
+screenshot 05-de-vuelta.png

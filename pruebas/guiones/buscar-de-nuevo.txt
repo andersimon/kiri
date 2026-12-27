@@ -1,0 +1,29 @@
+# Ir a un mensaje en un chat que ha empezado de nuevo: encima está la conversación de antes, que es otro archivo.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/buscar-de-nuevo.txt <carpeta>
+conversaciones {"deNuevo":true}
+pausa 800
+# Lo último que se dijo, que ya está en la pantalla.
+key ctrl-k
+pausa 400
+type medidas hoja
+pausa 900
+aprieta 13 100 28
+pausa 1200
+screenshot 01-abajo.png
+pausa 2600
+# Lo primero, que no se había traído: lo de otra conversación no se queda en medio.
+key ctrl-k
+pausa 300
+type visita permiso ALBAÑIL
+pausa 900
+aprieta 13 100 28
+pausa 1200
+screenshot 02-muy-arriba.png
+pausa 2600
+key ctrl-k
+pausa 300
+type medidas hoja
+pausa 900
+aprieta 13 100 28
+pausa 1200
+screenshot 03-otra-vez-abajo.png

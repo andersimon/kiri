@@ -1,0 +1,25 @@
+# Los agentes que lanza: su barra, lo que hace cada uno por dentro, parar uno solo y cómo queda al acabar.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type agentes 3
+key enter
+pausa 2600
+screenshot 01-la-barra.png
+pausa 1200
+click 700 767
+pausa 700
+screenshot 02-uno-por-dentro.png
+click 700 831
+pausa 1600
+screenshot 03-una-orden.png
+key escape
+pausa 400
+click label:"Parar solo esto: Arranca la web de pruebas"
+pausa 1200
+screenshot 04-una-parada.png
+pausa 7000
+screenshot 05-han-acabado.png
+ha oído
+cierra

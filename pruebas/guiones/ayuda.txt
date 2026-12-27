@@ -1,0 +1,26 @@
+# Lo que hace el lobo: se ofrece una vez, viene apagado, y los títulos de los chats que ya hay se ponen solo si se pide.
+memoria {"mesa":[[1]],"piezas":4,"guardados":9}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Ver cómo"
+pausa 600
+screenshot 01-se-ofrece.png
+click label:"Ver cómo"
+pausa 900
+screenshot 02-apagado.png
+click 1041 260
+pausa 500
+screenshot 03-en-todos.png
+click label:"Ponérselo a los 9 que ya hay"
+pausa 5000
+screenshot 04-van-saliendo.png
+pausa 9000
+screenshot 05-ya-estan.png
+click 550 387
+pausa 600
+screenshot 06-lo-que-se-le-dice.png
+key escape
+pausa 500
+screenshot 07-la-lista.png
+ha oído
+cierra

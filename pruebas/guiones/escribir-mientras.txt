@@ -1,0 +1,58 @@
+# Lo que se escribe mientras trabaja: lo lee sin parar, se puede quitar y, con Ctrl Intro, lo deja todo y contesta ya.
+cuentas {"puestas":["claude","agy"],"dentro":["claude","agy"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type trabaja 5
+key enter
+pausa 1600
+type y no te olvides del horno
+key enter
+pausa 250
+screenshot 01-recien-escrito.png
+pausa 2200
+screenshot 02-ya-lo-ha-leido.png
+type y mira también la masa
+key enter
+pausa 200
+type esto no iba aquí
+key enter
+pausa 100
+click label:"Quitarlo, si aún no lo ha leído" nth=1
+pausa 200
+screenshot 03-uno-quitado.png
+pausa 6500
+screenshot 04-ha-acabado.png
+type trabaja 9
+key enter
+pausa 2200
+type mejor para esto, dime la hora
+key ctrl-enter
+pausa 200
+screenshot 05-ya.png
+pausa 1500
+screenshot 06-contesta-ya.png
+type trabaja 9
+key enter
+pausa 1800
+type primero sin prisa
+key enter
+pausa 200
+key ctrl-enter
+pausa 1800
+screenshot 07-con-prisa-despues.png
+# Con un permiso delante, Ctrl Intro es para permitir, y lo escrito espera a que se le conteste.
+pausa 1500
+type permiso
+key enter
+hasta label:"No"
+pausa 600
+type y dime cuándo acabas
+key enter
+pausa 300
+screenshot 08-con-un-permiso.png
+key ctrl-enter
+pausa 1500
+screenshot 09-permitido.png
+ha oído
+cierra

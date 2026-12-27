@@ -1,0 +1,52 @@
+# Con «/» se elige una IA, un modelo o un modo escribiendo su nombre. Mejor en una carpeta con muchas habilidades.
+# Le pregunta a Claude lo que sabe hacer, pero no le manda nada.
+pausa 5000
+type /
+pausa 900
+screenshot 01-al-empezar.png
+type plan
+pausa 500
+screenshot 02-plan.png
+key secondary-a backspace
+type /sonnet
+pausa 500
+screenshot 03-sonnet.png
+key enter
+pausa 600
+screenshot 04-sonnet-puesto.png
+type /ia
+pausa 400
+screenshot 05-ia.png
+key enter
+pausa 700
+screenshot 06-su-lista.png
+key escape
+pausa 300
+click label:"Empezar"
+pausa 3000
+type /
+pausa 900
+screenshot 07-en-un-chat.png
+type cod
+pausa 500
+screenshot 08-otra-ia.png
+key secondary-a backspace
+type /ia
+key enter
+pausa 700
+screenshot 09-ia-en-un-chat.png
+key escape
+pausa 300
+type @
+pausa 900
+screenshot 10-arroba.png
+key secondary-a backspace
+type /dise
+pausa 500
+screenshot 11-por-lo-que-explican.png
+key secondary-a backspace
+type /planea
+key enter
+pausa 500
+screenshot 12-modo-puesto.png
+cierra

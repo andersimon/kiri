@@ -1,0 +1,9 @@
+# Dos chats, uno encima de otro: con tan poco alto la hebra va más fina y sin lobo.
+memoria {"mesa":[[1,2],[3]]}
+pausa 1500
+screenshot 01-calma.png
+type permiso
+key enter
+pausa 3000
+screenshot 02-espera.png
+cierra

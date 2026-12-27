@@ -1,0 +1,31 @@
+# Lo que sale al abrir cada cosa: los sitios de una búsqueda, los archivos en los que ha salido algo, el código entero y una tanda.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type de todo 40
+key enter
+hasta label:"Copiar la respuesta"
+pausa 4000
+scroll 800 400 0 9000
+pausa 500
+click 800 261
+pausa 400
+click 800 177
+pausa 500
+screenshot 01-internet-y-archivos.png
+click 800 177
+pausa 300
+click 800 261
+pausa 400
+click 580 479
+pausa 500
+screenshot 02-codigo-entero.png
+click 580 652
+pausa 500
+click 800 843
+pausa 600
+scroll 800 400 0 -500
+pausa 500
+screenshot 03-una-tanda.png
+cierra

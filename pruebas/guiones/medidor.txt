@@ -1,0 +1,70 @@
+# Cuánto lleva lleno el chat: gris mientras va bien y, al pasar del 40 %, azul y con palabras una sola vez.
+memoria {"mesa":[[1]],"lleno":{"1":31}}
+pausa 3000
+screenshot 01-tranquilo.png
+type llena 38
+key enter
+pausa 2500
+screenshot 02-ha-subido.png
+type llena 42
+key enter
+pausa 700
+tira 6 90 sube
+pausa 1500
+screenshot 03-conviene.png
+type llena 45
+key enter
+pausa 2500
+screenshot 04-ya-dicho.png
+move label:"Este chat va al 45 %. Conviene empezar de nuevo. Lleva 90.000 de 200.000 fichas"
+pausa 1200
+screenshot 05-lo-que-explica.png
+click label:"Este chat va al 45 %. Conviene empezar de nuevo. Lleva 90.000 de 200.000 fichas"
+pausa 800
+screenshot 06-globo.png
+key right
+pausa 900
+screenshot 07-avisa-al-50.png
+key right
+pausa 600
+screenshot 08-no-avisa.png
+key left left
+key down
+pausa 900
+screenshot 09-resumir.png
+key enter
+pausa 900
+screenshot 10-resumiendo.png
+pausa 2500
+screenshot 11-resumido.png
+type llena 86
+key enter
+pausa 2500
+screenshot 12-casi.png
+click label:"Este chat va al 86 %. Se está quedando sin sitio. Lleva 172.000 de 200.000 fichas"
+pausa 800
+screenshot 13-globo-casi.png
+key enter
+pausa 1800
+screenshot 14-de-nuevo.png
+click label:"Este chat va al 0 %. Lleva 0 de 200.000 fichas"
+pausa 800
+screenshot 15-vacio.png
+key escape
+type trabaja 3
+key enter
+pausa 1500
+click label:"Este chat va al 0 %. Lleva 0 de 200.000 fichas"
+pausa 500
+screenshot 16-a-medias.png
+key escape
+pausa 3000
+# Ha hablado sin decir cuánto lleva: ya no se sabe, y no se enseña.
+screenshot 17-no-lo-ha-dicho.png
+type llena 47
+key enter
+pausa 2500
+screenshot 18-vuelve-a-subir.png
+reabre
+pausa 1500
+screenshot 19-reabierto.png

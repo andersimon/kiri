@@ -1,0 +1,47 @@
+# Pagar un hilo con una clave: al empezar, dentro de él y de vuelta a la cuenta. Con «ha pedido» se ve qué clave recibe cada
+# programa: con la cuenta, ninguna.
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+proveedores {"puestos":["openrouter","ollama"]}
+hasta label:"Opus 5.6"
+pausa 900
+click label:"Opus 5.6"
+pausa 700
+screenshot 01-con-que-se-paga.png
+key up
+key up
+key up
+key enter
+pausa 600
+screenshot 02-elegida-la-clave.png
+key escape
+pausa 400
+screenshot 03-por-uso.png
+type hola
+key enter
+pausa 3500
+move 800 958
+pausa 1200
+screenshot 04-en-el-hilo.png
+ha pedido
+click 800 958
+pausa 700
+screenshot 05-la-lista-en-el-hilo.png
+key up
+key up
+key up
+key up
+key enter
+pausa 500
+key escape
+pausa 500
+screenshot 06-de-vuelta-a-la-cuenta.png
+type y ahora
+key enter
+pausa 3500
+screenshot 07-ya-sin-clave.png
+ha pedido
+key secondary-n
+pausa 900
+screenshot 08-el-siguiente-con-la-cuenta.png
+cierra

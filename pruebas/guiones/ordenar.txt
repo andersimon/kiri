@@ -1,0 +1,43 @@
+# Ordenar lo que se pide: con lo del lobo apagado no hay botón. Encendido, propone, se usa y se puede volver a lo de antes.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+pausa 600
+hasta label:"Opus 5.6"
+pausa 900
+type a ver la carta de la web hay que ponerla igual que la de la tienda o sea quita el helado que ya no se vende y el pan de calabaza arriba en carta.md
+pausa 500
+find label:"Ordenar lo escrito con el lobo. No se manda nada"
+screenshot 01-apagado.png
+key secondary-k
+pausa 400
+type El lobo te ayuda
+pausa 300
+key enter
+pausa 900
+click id:"con-peticion"
+pausa 500
+screenshot 02-se-enciende.png
+key escape
+pausa 500
+click label:"Ordenar lo escrito con el lobo. No se manda nada"
+pausa 500
+screenshot 03-en-ello.png
+pausa 2200
+screenshot 04-propone.png
+click id:"usa-la-del-lobo"
+pausa 700
+screenshot 05-puesta.png
+click id:"vuelve-a-lo-mio"
+pausa 700
+screenshot 06-lo-mio.png
+click label:"Ordenar lo escrito con el lobo. No se manda nada"
+pausa 2700
+click id:"usa-la-del-lobo"
+pausa 500
+key enter
+pausa 2500
+key secondary-n
+pausa 1500
+screenshot 07-el-siguiente-con-el-de-siempre.png
+ha oído
+cierra

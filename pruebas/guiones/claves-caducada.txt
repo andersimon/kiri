@@ -1,0 +1,10 @@
+# Una clave que ya no vale: el chat dice qué pasa y dónde se arregla.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+proveedores {"puestos":["openrouter"],"clave":"sk-caducada-de-mentira-0000","gustos":[{"ia":"Claude","clave_de":"openrouter"}],"preferidas":["Claude"]}
+pausa 1500
+type hola
+key enter
+pausa 3000
+screenshot 01-no-vale.png
+cierra

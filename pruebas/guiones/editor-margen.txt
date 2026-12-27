@@ -1,0 +1,41 @@
+# Las marcas del margen y las teclas de las líneas.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/editor-margen.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]],"lateral":false}
+pausa 1200
+key ctrl-p
+pausa 400
+type horno.rs
+pausa 500
+aprieta 13 100 28
+pausa 1200
+screenshot 01-abierto.png
+key ctrl-g
+pausa 300
+screenshot 02-ir-a.png
+type 26
+aprieta 13 100 28
+pausa 600
+screenshot 03-en-la-26.png
+key ctrl-ç
+pausa 500
+screenshot 04-comentada.png
+key ctrl-shift-k
+key ctrl-shift-k
+pausa 500
+key ctrl-g
+pausa 200
+type 5
+aprieta 13 100 28
+pausa 300
+key shift-alt-down
+key shift-alt-down
+pausa 500
+screenshot 05-marcas.png
+key ctrl-z
+key ctrl-z
+key ctrl-z
+key ctrl-z
+key ctrl-z
+pausa 500
+screenshot 06-deshecho.png
+cierra

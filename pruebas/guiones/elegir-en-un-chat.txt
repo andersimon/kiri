@@ -1,0 +1,36 @@
+# El botón de un chat, «Claude, Opus 5.6», y lo que se hace desde él. Claude arranca, pero no se le manda nada.
+pausa 9000
+key enter
+pausa 1500
+screenshot 01-en-un-chat.png
+click label:"Claude, Opus 5.6"
+pausa 700
+screenshot 02-abierta.png
+key up
+pausa 300
+screenshot 03-seguir-con-otra.png
+key escape
+type Mira qué pan toca hoy
+pausa 4000
+click label:"Claude, Opus 5.6"
+pausa 500
+key left
+key left
+pausa 1200
+screenshot 04-piensa-menos.png
+type haiku
+key enter
+pausa 2000
+screenshot 05-cambiado-a-mitad.png
+move label:"Claude, Haiku 5.5"
+pausa 1200
+screenshot 06-lo-que-explica.png
+click label:"Claude, Haiku 5.5"
+pausa 500
+type copilot
+pausa 400
+screenshot 07-buscando-otra.png
+key enter
+pausa 3000
+screenshot 08-sigue-con-copilot.png
+cierra

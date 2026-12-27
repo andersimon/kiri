@@ -1,0 +1,17 @@
+# Con una clave puesta en las variables de Windows y sin haber entrado: no se usa sola. Se ofrece, y se dice que cobra.
+cuentas {"puestas":["claude"]}
+claude de mentira
+entorno {"ANTHROPIC_API_KEY":"sk-buena-de-mentira-WIND"}
+hasta label:"Usar mi clave, por uso"
+pausa 600
+screenshot 01-se-ofrece.png
+type hola
+key enter
+pausa 3000
+screenshot 02-en-el-hilo.png
+ha pedido
+click label:"Usar esa clave"
+pausa 3500
+screenshot 03-con-ella.png
+ha pedido
+cierra

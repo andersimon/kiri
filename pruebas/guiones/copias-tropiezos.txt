@@ -1,0 +1,35 @@
+# Lo que se tuerce. Las IA dejan un archivo «nul», que Windows no deja leer: se dice cuál es, y lo demás se compara, se
+# lleva y se quita. Y al deshacer se dice lo que se queda, que es lo que se hizo en la carpeta después.
+memoria {"mesa":[[1]],"tema":"Blanco"}
+key alt-home
+pausa 3000
+type cambia la carta y la web, y deja un nul
+click label:"Copilot"
+pausa 700
+screenshot 1-con-dos.png
+click label:"Empezar con 2"
+pausa 26000
+click label:"Comparar" nth=0
+pausa 6000
+screenshot 2-comparar.png
+click label:"Quedarme con esta" nth=0
+pausa 9000
+screenshot 3-me-quedo.png
+escribe web/segunda.html <p>Lo que ha hecho después el mismo hilo, ya en la carpeta</p>
+pausa 1500
+click label:"Deshacerlo"
+pausa 8000
+screenshot 4-deshecho.png
+click label:"Ver el chat" nth=0
+pausa 1500
+screenshot 5-lo-que-dice-el-chat.png
+key ctrl-shift-g
+pausa 3000
+click label:"Quitar las copias"
+pausa 10000
+screenshot 6-pregunta.png
+click label:"Quitarlas"
+pausa 300
+screenshot 7-quitando.png
+pausa 12000
+screenshot 8-quitadas.png

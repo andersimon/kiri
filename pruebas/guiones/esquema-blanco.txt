@@ -1,0 +1,24 @@
+# Lo mismo en el tema Blanco (y con TAM=880x760, en estrecho).
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+key secondary-k
+pausa 400
+type Tema Blanco
+pausa 300
+key enter
+pausa 600
+type agentes 9 permiso
+key enter
+hasta label:"Esquema"
+pausa 1500
+key secondary-shift-e
+pausa 2400
+screenshot 01-abierto.png
+key down
+pausa 700
+screenshot 02-uno-elegido.png
+pausa 9000
+screenshot 03-al-rato.png
+cierra

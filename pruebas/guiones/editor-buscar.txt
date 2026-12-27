@@ -1,0 +1,40 @@
+# Buscar en todos los archivos, cambiar lo encontrado y volver atrás. Deja la carpeta como estaba.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/editor-buscar.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]]}
+pausa 1200
+key ctrl-shift-f
+pausa 500
+screenshot 01-sin-escribir.png
+type precio
+pausa 1000
+screenshot 02-precio.png
+key down
+key down
+aprieta 13 100 28
+pausa 900
+screenshot 03-en-su-linea.png
+# Uno abierto y a medias: ese no se cambia.
+click 118 436
+pausa 900
+key end
+type  Siempre.
+key ctrl-shift-f
+pausa 200
+click label:"Distinguir mayúsculas"
+click label:"Solo palabras enteras"
+pausa 700
+screenshot 04-entera-y-con-mayusculas.png
+click label:"Cambiar lo encontrado"
+pausa 300
+type importe
+pausa 600
+screenshot 05-antes-de-cambiar.png
+click 247 336
+pausa 300
+screenshot 06-una-menos.png
+click label:"Cambiar 13 en 7 archivos"
+pausa 1200
+screenshot 07-cambiado.png
+click label:"Deshacer"
+pausa 1200
+screenshot 08-deshecho.png

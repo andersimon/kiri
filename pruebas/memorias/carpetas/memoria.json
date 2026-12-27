@@ -1,0 +1,12 @@
+{
+  "tema": "Negro",
+  "letra": 15.0,
+  "proyectos": ["CARPETA", "CARPETA\\.claude", "CARPETA\\.claude\\agents"],
+  "proyecto": "CARPETA",
+  "hilos": [],
+  "mesa": [],
+  "preferidas": ["Claude"],
+  "modo": "default",
+  "lateral": true,
+  "ventana": null
+}

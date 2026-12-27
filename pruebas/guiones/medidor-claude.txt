@@ -1,0 +1,18 @@
+# El medidor con Claude de verdad, sin mandarle nada: con la primera letra ya dice lo que ocupan sus instrucciones.
+# Al globo se llega con el tabulador.
+pausa 9000
+key enter
+pausa 1500
+screenshot 01-aun-no-lo-sabe.png
+type Ho
+pausa 5000
+screenshot 02-despierta.png
+key tab tab tab
+pausa 400
+screenshot 03-con-el-teclado.png
+key enter
+pausa 900
+screenshot 04-globo.png
+key escape
+pausa 500
+screenshot 05-cerrado.png

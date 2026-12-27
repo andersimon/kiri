@@ -1,0 +1,33 @@
+# La lista de «/» y «@» en el tema Blanco, al empezar y en una conversación.
+pausa 3500
+key secondary-k
+pausa 500
+type Tema Blanco
+pausa 400
+key enter
+pausa 600
+type /
+pausa 900
+screenshot 01-barra.png
+type rev
+pausa 500
+screenshot 02-barra-rev.png
+key secondary-a backspace
+type @
+pausa 1200
+screenshot 03-arroba.png
+key secondary-a backspace
+click label:"Empezar"
+pausa 2500
+type /modo
+key space
+pausa 1500
+screenshot 04-modo.png
+key secondary-a backspace
+type @
+pausa 1200
+screenshot 05-chat-arroba.png
+type pan
+pausa 500
+screenshot 06-chat-pan.png
+cierra

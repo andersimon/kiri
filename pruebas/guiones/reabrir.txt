@@ -1,0 +1,23 @@
+# Lo escrito y sin mandar sigue ahí al volver a abrir Lup: lo del cuadro, lo que esperaba turno y lo del principio.
+memoria {"mesa":[[1]]}
+pausa 1200
+type trabaja 20
+key enter
+pausa 1500
+type Esto esperaba turno
+key enter
+type Y esto estaba a medias
+key alt-home
+pausa 1200
+type Un encargo que no he mandado
+pausa 300
+screenshot 1-antes.png
+cierra
+click label:"Cerrar de todas formas"
+pausa 1500
+reabre
+screenshot 2-el-chat.png
+key alt-home
+pausa 1200
+screenshot 3-el-principio.png
+cierra

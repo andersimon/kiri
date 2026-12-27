@@ -1,0 +1,42 @@
+# «Cambiar en todos» con archivos abiertos en pestañas que no se ven: uno guardado, que cambia, y otro a medias, que no.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-cambiar.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]]}
+pausa 1200
+click label:"Archivos"
+pausa 1000
+click 60 206
+pausa 1100
+# «horno.rs», a medias; «precios.ts», guardado; y delante, «LEEME.md».
+click 90 234 count=2
+pausa 900
+key end
+type  Con precio.
+pausa 300
+click 90 318 count=2
+pausa 900
+click 90 458
+pausa 900
+screenshot 01-tres-abiertos.png
+key ctrl-shift-f
+pausa 300
+type precio
+pausa 1200
+click label:"Cambiar lo encontrado"
+pausa 300
+type importe
+pausa 600
+screenshot 02-antes-de-cambiar.png
+click label:"Cambiar 26 en 8 archivos"
+pausa 1800
+screenshot 03-cambiado.png
+click 1000 60
+pausa 900
+screenshot 04-el-guardado.png
+click 910 60
+pausa 900
+screenshot 05-el-de-a-medias.png
+click label:"Deshacer"
+pausa 1500
+click 1000 60
+pausa 900
+screenshot 06-deshecho.png

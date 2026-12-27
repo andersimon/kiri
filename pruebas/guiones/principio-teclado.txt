@@ -1,0 +1,58 @@
+# Ir y volver solo con el teclado: al lobo y a «Volver a lo que tenías» se llega con el tabulador, y se nota.
+# DATOS=pruebas/memorias/panaderia TAM=1500x950 …/maneja.mjs pruebas/guiones/principio-teclado.txt <carpeta>
+pausa 800
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+pausa 900
+find label:"Volver al principio (Alt+Inicio)"
+screenshot 01-en-el-lobo.png
+aprieta 13 100 28
+pausa 1800
+# Se escribe en el principio sin tocar nada más.
+type hola
+pausa 300
+screenshot 02-con-intro.png
+key tab
+key tab
+key tab
+key tab
+key tab
+pausa 400
+find label:"Volver a lo que tenías"
+screenshot 03-en-el-boton-de-volver.png
+aprieta 32 100 57
+pausa 600
+type hola
+pausa 200
+screenshot 04-con-el-espacio.png
+# Y en Blanco. Aquí hay una parada más: con «hola» escrito, el botón de mandar también cuenta.
+key ctrl-k
+pausa 400
+type blanco
+pausa 400
+aprieta 13 100 28
+pausa 600
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+pausa 900
+find label:"Volver al principio (Alt+Inicio)"
+screenshot 05-en-el-lobo-en-blanco.png

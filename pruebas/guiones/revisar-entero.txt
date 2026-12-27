@@ -1,0 +1,38 @@
+# Un archivo entero: se pregunta antes, el nuevo va a la papelera, y si cambia mientras se mira no se toca.
+repositorio {"rama":"carta-de-otono","cambiado":true}
+memoria {"mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-g
+hasta id:"la-rama"
+pausa 1500
+move 1200 306
+pausa 300
+screenshot 01-los-botones.png
+click id:"mas-src/ofertas.js"
+pausa 400
+screenshot 02-el-menu.png
+click 1411 395
+pausa 500
+screenshot 03-a-la-papelera.png
+key escape
+pausa 300
+move 1200 170
+pausa 300
+click id:"mas-menú del día.md"
+pausa 400
+click 1411 259
+pausa 500
+screenshot 04-como-estaba.png
+click id:"quita-el-archivo"
+pausa 2500
+screenshot 05-quitado.png
+key ctrl-z
+pausa 2500
+screenshot 06-ha-vuelto.png
+click 1100 238
+pausa 1500
+screenshot 07-abierto.png
+escribe src/precios.js // La IA lo ha vuelto a escribir mientras se miraba
+click label:"Quitar este trozo" nth=0
+pausa 2500
+screenshot 08-ha-cambiado.png

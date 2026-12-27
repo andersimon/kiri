@@ -1,0 +1,18 @@
+# Los botones de la ventana y la barra tienen que responder siempre, también con algo moviéndose debajo.
+# En calma
+toca 51 20 9
+toca 85 20 8
+toca 17 20 20
+toca 700 20 2
+# Con las hebras en marcha: el ratón viene de encima de ellas
+move 600 870
+toca 51 20 9
+move 600 870
+toca 700 20 2
+# Con el buscador abierto encima, y al cerrarlo
+key secondary-k
+pausa 400
+key escape
+pausa 300
+toca 51 20 9
+screenshot al-acabar.png

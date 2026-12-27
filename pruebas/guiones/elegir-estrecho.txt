@@ -1,0 +1,37 @@
+# El botón y la lista en columnas estrechas, en los dos temas. Con TAM=880x760. No manda ningún mensaje.
+pausa 9000
+key enter
+pausa 1500
+click label:"Claude, Opus 5.6"
+pausa 500
+key up
+key enter
+pausa 1500
+screenshot 01-dos-columnas.png
+click id:"con-quien" nth=1
+pausa 6000
+screenshot 02-copilot.png
+key escape
+pausa 300
+click label:"Claude, Opus 5.6"
+pausa 700
+screenshot 03-claude.png
+type hai
+pausa 500
+screenshot 04-no-encoge.png
+key left
+key left
+type X
+pausa 300
+screenshot 05-las-flechas-son-del-texto.png
+key escape
+key secondary-k
+pausa 500
+type tema blanco
+pausa 300
+key enter
+pausa 800
+click label:"Claude, Opus 5.6"
+pausa 700
+screenshot 06-blanco.png
+cierra

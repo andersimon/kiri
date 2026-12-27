@@ -1,0 +1,45 @@
+# El esquema en el sitio del chat, con diez a la vez: se cambia de hoja, se entra en uno, se vuelve a los dos sitios y se pone al lado.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type agentes 10 permiso
+key enter
+hasta label:"Ver el chat"
+pausa 1800
+screenshot 01-el-chat.png
+click label:"Ver el esquema de sus agentes (Ctrl Mayús E)"
+tira 3 60 pasa
+pausa 900
+screenshot 02-el-esquema.png
+key down
+pausa 200
+key down
+pausa 200
+key enter
+pausa 700
+screenshot 03-dentro-de-uno.png
+find label:"Volver al esquema"
+key alt-down
+pausa 500
+click label:"Volver al esquema"
+pausa 700
+screenshot 04-vuelve-al-esquema.png
+type hola
+pausa 400
+screenshot 05-se-escribe-sin-salir.png
+click label:"Ver el chat"
+pausa 700
+screenshot 06-vuelve-al-chat.png
+key secondary-shift-e
+pausa 600
+click label:"Ver el esquema al lado del chat"
+pausa 900
+screenshot 07-al-lado.png
+click label:"Ver el esquema de sus agentes (Ctrl Mayús E)"
+pausa 900
+screenshot 08-otra-vez-en-su-sitio.png
+key secondary-shift-e
+pausa 600
+screenshot 09-con-las-mismas-teclas.png
+cierra

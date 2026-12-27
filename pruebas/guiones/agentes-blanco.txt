@@ -1,0 +1,21 @@
+# Lo mismo en el tema Blanco y en una ventana estrecha (TAM=880x760): la barra, uno por dentro y todos acabados.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+key secondary-k
+pausa 400
+type Tema Blanco
+pausa 300
+key enter
+pausa 600
+type agentes 3
+key enter
+pausa 3000
+screenshot 01-la-barra.png
+click 500 520
+pausa 700
+screenshot 02-uno-por-dentro.png
+pausa 9000
+screenshot 03-han-acabado.png
+cierra

@@ -1,0 +1,15 @@
+# La tarjeta de un permiso también se marca, y de lo hablado se llega hasta ella.
+memoria {"mesa":[[1]],"piezas":8}
+pausa 1500
+type permiso
+key enter
+pausa 2500
+screenshot 01-pide.png
+drag 600 480 to 620 740 duration=300
+pausa 200
+screenshot 02-hasta-la-tarjeta.png
+key secondary-c
+copiado
+click 600 715 right
+pausa 400
+screenshot 03-menu.png

@@ -1,0 +1,46 @@
+# Seguir el chat en el móvil: se enciende, sale el código, llega lo que se escribe allí y se apaga.
+# Los renglones del globo no los encuentra «find»: se eligen con el teclado, y cómo va lo dice el nombre del botón.
+claude de mentira
+conversaciones {}
+pausa 1500
+click 100 186
+hasta label:"Seguir en el móvil"
+screenshot 01-apagado.png
+click label:"Seguir en el móvil"
+pausa 400
+screenshot 02-que-es.png
+key enter
+hasta label:"Conectando con el móvil"
+screenshot 03-conectando.png
+hasta label:"Se sigue en el móvil"
+screenshot 04-codigo.png
+key enter
+pausa 300
+copiado
+pausa 4000
+screenshot 05-desde-el-movil.png
+# Con el globo abierto, Esc lo cierra y no para lo que esté haciendo. El teclado vuelve al cuadro.
+type piensa 3
+key enter
+pausa 500
+click label:"Se sigue en el móvil"
+pausa 400
+key escape
+pausa 300
+type y yo desde aquí
+pausa 200
+screenshot 06-esc-no-lo-para.png
+pausa 3500
+key enter
+pausa 1500
+screenshot 07-los-dos.png
+click label:"Se sigue en el móvil"
+pausa 400
+key down
+key down
+screenshot 08-dejarlo.png
+key enter
+hasta label:"Seguir en el móvil"
+pausa 500
+screenshot 09-apagado.png
+ha oído

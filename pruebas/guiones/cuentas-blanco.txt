@@ -1,0 +1,34 @@
+# Lo mismo en el tema Blanco y en una ventana estrecha (TAM=880x760): la regla, «Tus IA», la tarjeta y lo gastado.
+cuentas {"puestas":["claude","copilot"],"dentro":["claude"]}
+hasta label:"Opus 5.6"
+pausa 800
+key secondary-k
+pausa 400
+type Tema Blanco
+pausa 300
+key enter
+pausa 600
+click label:"Opus 5.6"
+pausa 700
+key right
+key right
+pausa 900
+screenshot 01-la-regla.png
+key escape
+key secondary-k
+pausa 400
+type Tus IA
+pausa 300
+key enter
+pausa 700
+screenshot 02-tus-ia.png
+key escape
+pausa 300
+type piensa 1
+key enter
+pausa 6000
+screenshot 03-en-un-chat.png
+click label:"Claude, Opus 5.6"
+pausa 800
+screenshot 04-la-lista-del-chat.png
+cierra

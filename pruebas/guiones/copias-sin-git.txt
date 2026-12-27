@@ -1,0 +1,8 @@
+# En una carpeta sin git no se ofrecen copias y se dice por qué: con una IA y con dos.
+memoria {"mesa":[[1]]}
+key alt-home
+pausa 3000
+screenshot 1-con-una.png
+click label:"Copilot"
+pausa 700
+screenshot 2-con-dos.png

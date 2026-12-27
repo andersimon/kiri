@@ -1,0 +1,14 @@
+# Lo primero que se ve, la lista de archivos con @, el buscador y los cambios.
+screenshot 01-estreno.png
+type Mira @leeme
+pausa 1200
+screenshot 02-arroba.png
+key escape
+key secondary-k
+pausa 700
+screenshot 03-buscador.png
+key escape
+key secondary-shift-g
+pausa 2500
+screenshot 04-cambios.png
+cierra

@@ -1,0 +1,12 @@
+# El globo del móvil en blanco y en una ventana pequeña (TAM=620x700). Con CLAUDE_SIN_MOVIL=1, lo que dice si no se puede.
+claude de mentira
+conversaciones {"tema":"Blanco"}
+pausa 1500
+click 100 186
+hasta label:"Seguir en el móvil"
+click label:"Seguir en el móvil"
+pausa 400
+screenshot 01-que-es.png
+key enter
+pausa 2500
+screenshot 02-encendido.png

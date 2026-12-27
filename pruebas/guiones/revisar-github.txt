@@ -1,0 +1,12 @@
+# Con el repositorio como si estuviera en GitHub: pedir que lo junten abre su página, y aquí la dirección va a un archivo.
+repositorio {"rama":"carta-de-otono","github":true}
+memoria {"mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-g
+hasta id:"la-rama"
+pausa 500
+click id:"la-rama"
+pausa 2500
+screenshot 01-la-hoja.png
+click id:"pide-que-lo-junten"
+pausa 500

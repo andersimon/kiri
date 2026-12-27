@@ -1,0 +1,13 @@
+# Con el Claude de verdad (gasta un poco, con Haiku): dos agentes suyos, uno que pide permiso y cómo queda al volver.
+pausa 2500
+type Lanza a la vez dos agentes Explore con la herramienta Agent: uno que cuente los archivos de esta carpeta con PowerShell y otro que lea dos.rs y diga qué hace. No hagas nada tú: espera a que vuelvan y dime en una línea qué ha dicho cada uno.
+key enter
+pausa 14000
+screenshot 01-uno-pide-permiso.png
+key ctrl-enter
+pausa 16000
+screenshot 02-al-final.png
+click 700 831
+pausa 700
+screenshot 03-desplegada.png
+cierra

@@ -1,0 +1,23 @@
+# La IA se cierra a mitad sin decir nada, con un mensaje esperando. Y un hilo cuya carpeta ya no existe.
+memoria {"mesa":[[1],[2]],"sin_carpeta":[2]}
+pausa 1200
+key ctrl-1
+type vete
+key enter
+pausa 300
+type Esto esperaba turno
+key enter
+pausa 2500
+screenshot 1-se-ha-ido.png
+type Y esto va detrás
+key enter
+pausa 2500
+screenshot 2-en-orden.png
+key ctrl-2
+type hola, que tal
+pausa 700
+screenshot 3-sin-carpeta.png
+key enter
+pausa 900
+screenshot 4-mandado.png
+cierra

@@ -1,0 +1,45 @@
+[package]
+name = "lup"
+version = "0.1.0"
+edition = "2024"
+description = "Lup: un sitio para trabajar con muchas IA a la vez"
+publish = false
+license = "Apache-2.0"
+
+[features]
+# Solo para las pruebas: deja manejar la ventana desde un programa y sacarle fotos.
+manejo = ["gpui-kit/driver"]
+
+[dependencies]
+gpui-kit = { version = "=1.1.0", features = ["syntect"] }
+alacritty_terminal = "=0.26.0"
+qrcodegen = "=1.8.0"
+# Las dos ya vienen con gpui-kit, que no deja usarlas desde fuera: los colores del código en las diferencias.
+syntect = { version = "5.3", default-features = false, features = ["parsing"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+anyhow = "1"
+smol = "2"
+base64 = "0.22"
+raw-window-handle = "0.6"
+image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinHttp", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+# Para que en el programa no vayan las rutas de este ordenador, que llevan el nombre de usuario.
+trim-paths = "all"

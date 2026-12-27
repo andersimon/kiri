@@ -1,0 +1,8 @@
+[
+  { "Persona": { "texto": "Repasa la receta del pan de centeno: me sale muy húmedo por dentro.", "imagenes": 0 } },
+  { "Paso": { "id": "a", "nombre": "Read", "entrada": { "file_path": "datos/centeno.md" }, "resultado": { "texto": "Centeno 600 g, agua 540 g, masa madre 200 g, sal 12 g. Horno: 40 min a 230 °C.", "error": false }, "ayudante": [] } },
+  { "Respuesta": { "texto": "Lleva un 90 % de agua, que para centeno no es raro. Lo que falla es el final:\n\n1. Baja a **200 °C** después de los primeros 15 minutos y alarga hasta los 55.\n2. Sácalo del molde para los últimos 10.\n3. Espera al menos **12 horas** antes de cortarlo: el centeno sigue cuajando en frío.\n\nCon un termómetro es más fácil: por dentro, 98 °C.", "acabada": true } },
+  { "Persona": { "texto": "Vale, apúntalo en la receta.", "imagenes": 0 } },
+  { "Paso": { "id": "b", "nombre": "Edit", "entrada": { "file_path": "datos/centeno.md", "old_string": "Horno: 40 min a 230 °C.", "new_string": "Horno: 15 min a 230 °C y 40 min a 200 °C, los 10 últimos fuera del molde.\nCortar al día siguiente." }, "resultado": { "texto": "Hecho", "error": false }, "ayudante": [] } },
+  { "Respuesta": { "texto": "Apuntado, con los dos tiempos de horno y lo de no cortarlo hasta el día siguiente.", "acabada": true } }
+]

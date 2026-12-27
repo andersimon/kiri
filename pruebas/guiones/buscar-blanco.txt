@@ -1,0 +1,45 @@
+# Lo mismo en el tema Blanco, y con una conversación tan larga que se ve cómo sigue mirando.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/buscar-blanco.txt <carpeta>
+conversaciones {"tema": "Blanco", "larga": 400}
+pausa 800
+key ctrl-k
+pausa 300
+type zzz
+tira 2 120 sin-nada
+key secondary-a
+type centeno
+tira 3 120 mirando
+pausa 4000
+screenshot 05-ya-esta-todo.png
+key down
+aprieta 13 100 28
+pausa 900
+screenshot 06-en-el-mensaje.png
+pausa 2600
+screenshot 07-ya-sin-luz.png
+key ctrl-k
+pausa 300
+type amasadora
+pausa 900
+screenshot 08-del-que-pesa.png
+key down
+aprieta 13 100 28
+pausa 1500
+screenshot 09-muy-arriba.png
+key ctrl-k
+pausa 300
+type apaga a las tres
+pausa 900
+aprieta 13 100 28
+pausa 900
+screenshot 10-desplegado.png
+# Lo de siempre va arriba, y lo que se dijo, debajo.
+key ctrl-k
+pausa 300
+type carta
+pausa 900
+screenshot 11-un-hilo-y-lo-dicho.png
+key secondary-a
+type zzz
+pausa 900
+screenshot 12-nada.png

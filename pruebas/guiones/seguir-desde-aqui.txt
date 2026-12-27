@@ -1,0 +1,20 @@
+# Sacar otro hilo desde un mensaje con una IA que no sabe seguir una conversación a medias: se le cuenta lo hablado por
+# escrito, y se dice. Volver no se ofrece. Lo que le llega queda en datos/oido.txt.
+memoria {"mesa":[[1]],"piezas":10}
+pausa 1500
+move 700 415
+pausa 500
+screenshot 01-al-pasar.png
+find label:"Volver aquí"
+click label:"Seguir en otro hilo: «Vale. Escríbelo con las mismas palabras…»"
+pausa 1500
+screenshot 02-al-lado.png
+key secondary-a
+type ¿Y si lo dejamos solo los sábados?
+key enter
+pausa 4000
+screenshot 03-contesta.png
+reabre
+pausa 2000
+screenshot 04-al-reabrir.png
+cierra

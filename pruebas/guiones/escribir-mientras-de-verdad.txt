@@ -1,0 +1,27 @@
+# Escribir mientras trabaja, con el Claude de verdad y con Haiku: gasta muy poco. Al reabrir, lo escrito a mitad sigue ahí.
+pausa 5000
+click label:"Pregunta antes"
+pausa 500
+key up
+key enter
+pausa 500
+type Con Bash, en primer plano, ejecuta «sleep 6» y, cuando acabe, «sleep 5». Después di «hecho» y nada más.
+key enter
+pausa 7000
+type Y acaba tu respuesta con la palabra PANADERO.
+key enter
+pausa 400
+screenshot 01-recien-escrito.png
+pausa 15000
+screenshot 02-lo-ha-tenido-en-cuenta.png
+type Escribe un cuento de 400 palabras sobre un horno.
+key enter
+pausa 4500
+type Déjalo. Di solo «parado».
+key ctrl-enter
+pausa 6000
+screenshot 03-lo-deja.png
+reabre
+pausa 5000
+screenshot 04-al-reabrir.png
+cierra

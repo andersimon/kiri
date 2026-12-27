@@ -1,0 +1,59 @@
+# Lo que hace una persona la primera vez: pone su clave, elige un modelo de ese proveedor, habla con él, quita la clave y
+# escribe otra vez. Sin la clave no se sigue: se dice qué falta.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+proveedores {}
+hasta label:"Opus 5.6"
+pausa 600
+key secondary-k
+pausa 400
+type claves y prov
+pausa 400
+key enter
+pausa 700
+key enter
+pausa 500
+type sk-buena-de-mentira-PUNT
+key enter
+pausa 2200
+screenshot 01-puesta.png
+key escape
+pausa 700
+click label:"Opus 5.6"
+pausa 700
+key up
+key up
+key enter
+pausa 700
+screenshot 02-sus-modelos.png
+type opus
+pausa 400
+key enter
+pausa 600
+screenshot 03-elegido.png
+type hola
+key enter
+pausa 3500
+screenshot 04-hablando.png
+ha pedido
+key secondary-k
+pausa 400
+type claves y prov
+pausa 400
+key enter
+pausa 700
+key enter
+pausa 500
+click label:"Quitar"
+pausa 500
+click label:"Quitarla de aquí"
+pausa 900
+screenshot 05-quitada.png
+key escape
+pausa 700
+type y ahora
+key enter
+pausa 3000
+screenshot 06-falta-la-clave.png
+ha pedido
+cierra

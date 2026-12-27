@@ -1,0 +1,17 @@
+# Con la lista de «/» abierta, clic en la conversación: deja de verse, y el Intro ya no elige nada de ella.
+claude de mentira
+conversaciones {}
+pausa 1500
+click 100 186
+pausa 2500
+click 700 876
+type /
+pausa 800
+screenshot 01-lista.png
+click 950 300
+pausa 400
+screenshot 02-escondida.png
+aprieta 13 100 28
+pausa 1500
+screenshot 03-tras-intro.png
+ha oído

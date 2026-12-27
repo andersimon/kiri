@@ -1,0 +1,5 @@
+[
+  { "Persona": { "texto": "¿Cuántas barras se venden los lunes?", "imagenes": 0 } },
+  { "Paso": { "id": "a", "nombre": "Bash", "entrada": { "command": "grep lunes datos/ventas.csv | awk -F, '{s+=$3} END {print s/NR}'", "description": "Media de los lunes" }, "resultado": { "texto": "cat: datos/ventas.csv: No existe", "error": true }, "ayudante": [] } },
+  { "Respuesta": { "texto": "No lo puedo saber: no está `datos/ventas.csv`. ¿Dónde apuntáis lo que se vende?", "acabada": true } }
+]

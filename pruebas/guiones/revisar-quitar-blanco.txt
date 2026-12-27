@@ -1,0 +1,29 @@
+# Quitar y preparar trozos de lo que hay sin guardar, deshacerlo, un archivo entero, y lo que pasa si cambia mientras.
+# En el tema Blanco.
+repositorio {"rama":"carta-de-otono","cambiado":true}
+memoria {"tema":"Blanco","mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-g
+hasta id:"la-rama"
+pausa 2000
+screenshot 01-todo.png
+key f7
+pausa 1500
+screenshot 02-se-abre-el-primero.png
+key f7
+pausa 1200
+key f7
+pausa 1200
+screenshot 03-el-siguiente.png
+key p
+pausa 2500
+screenshot 04-preparado.png
+key delete
+pausa 2500
+screenshot 05-quitado.png
+key ctrl-z
+pausa 2500
+screenshot 06-deshecho.png
+key v
+pausa 1500
+screenshot 07-visto.png

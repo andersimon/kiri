@@ -1,0 +1,32 @@
+# Lo mismo en el tema Blanco (y con TAM=880x760, en estrecho): diez, uno por dentro, y Esc tres veces: que no, al esquema y
+# al chat. Entre una y otra se espera: quien maneja no avisa de que suelta la tecla, y Lup la daría por apretada.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+key secondary-k
+pausa 400
+type Tema Blanco
+pausa 300
+key enter
+pausa 600
+type agentes 10 permiso
+key enter
+hasta label:"Ver el chat"
+pausa 1500
+key secondary-shift-e
+pausa 1500
+screenshot 01-diez.png
+key down
+key enter
+pausa 1400
+screenshot 02-dentro-de-uno.png
+key escape
+pausa 1400
+key escape
+pausa 1400
+screenshot 03-esc-al-esquema.png
+key escape
+pausa 900
+screenshot 04-esc-al-chat.png
+cierra

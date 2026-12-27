@@ -1,0 +1,40 @@
+# La fila de arriba al empezar: con quién. Una, varias y ninguna; con el ratón, con Alt y con el tabulador.
+pausa 4000
+screenshot 01-una.png
+key alt-2
+pausa 500
+screenshot 02-varias.png
+key alt-1
+key alt-2
+pausa 500
+screenshot 03-ninguna.png
+key alt-1
+move label:"Claude"
+pausa 300
+screenshot 04-raton-en-el-nombre.png
+move label:"Copilot"
+pausa 1200
+screenshot 05-raton-en-la-otra.png
+move 5 5
+key shift-tab
+pausa 300
+screenshot 06-teclado-uno.png
+key shift-tab
+pausa 300
+screenshot 07-teclado-dos.png
+key shift-tab
+pausa 300
+screenshot 08-teclado-tres.png
+key shift-tab
+pausa 300
+screenshot 09-teclado-cuatro.png
+key secondary-k
+pausa 500
+type tema blanco
+pausa 300
+key enter
+pausa 800
+key alt-2
+pausa 500
+screenshot 10-blanco.png
+cierra

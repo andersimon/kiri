@@ -1,0 +1,51 @@
+# Marcar y copiar en un chat con todas las formas de texto. «copiado» escribe lo que habría ido al portapapeles.
+memoria {"mesa":[[1]],"piezas":{"1":"de todo"}}
+pausa 1500
+# De una respuesta a un paso, con código, una lista y un mensaje de la persona en medio.
+drag 520 137 to 570 636 duration=400
+pausa 300
+screenshot 01-de-uno-a-otro.png
+key secondary-c
+pausa 300
+screenshot 02-copiado.png
+copiado
+# Hacia arriba, y desde la derecha de un texto.
+drag 900 755 to 640 424 duration=300
+pausa 200
+screenshot 03-hacia-arriba.png
+key secondary-c
+copiado
+# Doble clic, una palabra; triple, la línea.
+click 640 755 count=2
+pausa 200
+screenshot 04-palabra.png
+key secondary-c
+copiado
+click 640 755 count=3
+pausa 200
+screenshot 05-linea.png
+key secondary-c
+copiado
+click 660 203 count=3
+key secondary-c
+copiado
+# En lo que se pliega, arrastrar no lo abre y un clic sí.
+drag 500 502 to 590 502 duration=200
+pausa 200
+screenshot 06-paso.png
+key secondary-c
+copiado
+drag 560 560 to 1290 560 duration=200
+key secondary-c
+copiado
+click 700 502
+pausa 400
+screenshot 07-abierto.png
+key secondary-a
+pausa 300
+screenshot 08-todo.png
+key secondary-c
+copiado
+key escape
+pausa 300
+screenshot 09-escape.png

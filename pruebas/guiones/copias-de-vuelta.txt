@@ -1,0 +1,19 @@
+# Se pulsa «Quedarme con esta» y se vuelve a los chats sin esperar. Choca, y hay que enterarse también ahí.
+memoria {"mesa":[[1]],"tema":"Blanco"}
+key alt-home
+pausa 3000
+type cambia la carta y la web para el otoño
+click label:"Copilot"
+pausa 700
+click label:"Empezar con 2"
+pausa 24000
+escribe carta.md # Carta de invierno\n\n- Caldo, 3,00 €
+click label:"Comparar" nth=0
+pausa 5000
+click label:"Quedarme con esta" nth=0
+key escape
+pausa 9000
+screenshot 1-en-los-chats.png
+click label:"Comparar" nth=0
+pausa 5000
+screenshot 2-al-volver-a-comparar.png

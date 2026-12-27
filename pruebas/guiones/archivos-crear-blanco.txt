@@ -1,0 +1,67 @@
+# Lo mismo que archivos-crear, en Blanco.
+memoria {"tema":"Blanco","mesa":[[1]]}
+click label:"Archivos"
+pausa 900
+screenshot 01-la-lista.png
+click label:"Archivo nuevo"
+pausa 500
+screenshot 02-sin-nombre.png
+type LEEME.md
+pausa 300
+screenshot 03-ya-existe.png
+key ctrl-a
+type web/estilos/pan?.css
+pausa 300
+screenshot 04-no-vale.png
+key enter
+pausa 300
+key ctrl-a
+type web/fuentes/letra/pan.css
+key enter
+pausa 1500
+screenshot 05-creado.png
+type body { color: black; }
+pausa 400
+# «estilos», «carta.css» y el menú de «pan.css».
+click 80 234
+pausa 500
+click 100 290
+pausa 700
+screenshot 06-dos-pestanas.png
+click 100 374 right
+pausa 600
+screenshot 07-el-menu.png
+click label:"Cambiar el nombre"
+pausa 500
+screenshot 08-el-nombre-de-ahora.png
+type hogaza
+key enter
+pausa 1500
+screenshot 09-con-otro-nombre.png
+# «web», con todo lo que lleva dentro.
+click 60 206 right
+pausa 500
+click label:"Cambiar el nombre"
+pausa 400
+type tienda
+key enter
+pausa 1500
+screenshot 10-la-carpeta-con-otro-nombre.png
+click 60 178 right
+pausa 500
+click label:"Copiar la ruta"
+copiado
+click 60 178 right
+pausa 500
+click label:"Borrar"
+pausa 900
+screenshot 11-antes-de-borrar.png
+click label:"Seguir como estaba"
+pausa 600
+click 60 178 right
+pausa 500
+click label:"Borrar"
+pausa 900
+click label:"Mover a la papelera"
+pausa 1800
+screenshot 12-borrada.png

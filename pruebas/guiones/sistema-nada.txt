@@ -1,0 +1,51 @@
+# «Tu sistema» en una casa y un proyecto vacíos, con una sola IA, y solo con el teclado.
+sistema {"nada":true}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+pausa 1500
+key secondary-k
+pausa 400
+type tu sistema
+pausa 400
+key enter
+pausa 1000
+screenshot 01-instrucciones.png
+key down
+pausa 900
+screenshot 02-variables.png
+click label:"Crear .env"
+pausa 1500
+click label:"Añadir una"
+pausa 300
+type mi clave
+key tab
+type valor-de-mentira
+key enter
+pausa 700
+screenshot 03-un-nombre-que-no-vale.png
+key shift-tab
+key secondary-a
+type MI_CLAVE
+key enter
+pausa 1200
+screenshot 04-la-primera.png
+key escape
+pausa 300
+key secondary-k
+pausa 400
+type tu sistema
+pausa 300
+key enter
+pausa 900
+key down
+pausa 700
+screenshot 05-permisos.png
+key down
+pausa 700
+screenshot 06-conexiones.png
+key down
+pausa 700
+screenshot 07-habilidades.png
+key tab tab tab tab
+pausa 300
+screenshot 08-con-el-tabulador.png
+cierra

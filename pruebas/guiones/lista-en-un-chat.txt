@@ -1,0 +1,63 @@
+# La lista de «/» y «@» en una conversación: sale por encima. Despierta a Claude, pero no le manda nada.
+pausa 3500
+click label:"Empezar"
+pausa 2500
+type /
+pausa 5000
+screenshot 01-barra.png
+type rev
+pausa 500
+screenshot 02-barra-rev.png
+key secondary-a backspace
+type /modo
+key space
+pausa 500
+screenshot 03-modo.png
+type planea
+key enter
+pausa 500
+screenshot 04-modo-cambiado.png
+# Abre la lista de su botón, con lo de detrás ya buscado. Ahí se elige con otro Intro.
+type /modelo haiku
+pausa 500
+screenshot 05-modelo.png
+key enter
+pausa 600
+screenshot 05b-modelo-lista.png
+key enter
+pausa 1500
+screenshot 06-modelo-cambiado.png
+type @
+pausa 1200
+screenshot 07-arroba.png
+type lee
+pausa 500
+screenshot 08-arroba-lee.png
+key secondary-a backspace
+# A mitad de una línea larga: se escribe una frase, se vuelve atrás y se nombra algo.
+type Mira lo que hay en el horno y dime si falta algo para mañana por la tarde
+key secondary-left secondary-left secondary-left secondary-left secondary-left
+key secondary-left secondary-left secondary-left secondary-left secondary-left
+type @pan
+pausa 500
+screenshot 09-a-mitad.png
+key tab
+pausa 400
+screenshot 10-a-mitad-puesto.png
+key end space
+type antes de que abramos, y mira @
+pausa 600
+screenshot 11-borde-derecho.png
+type leeme
+key tab
+type y también lo de ayer, que se quedó a medias por el apagón @
+pausa 600
+screenshot 12-segunda-linea.png
+key secondary-a backspace
+type /hilo
+pausa 500
+screenshot 13-hilo.png
+key enter
+pausa 1500
+screenshot 14-otro-hilo.png
+cierra

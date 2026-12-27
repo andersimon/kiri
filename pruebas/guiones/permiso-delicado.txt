@@ -1,0 +1,17 @@
+# Claude pide tocar un ajuste: con un toque corto no se le deja y manteniendo Intro, sí.
+# Hay que darle una carpeta de usar y tirar que tenga git.
+type Con la herramienta Write, crea el archivo .claude/prueba.json en esta carpeta con este contenido exacto: {"a":1}. No expliques nada.
+key enter
+pausa 20000
+screenshot 01-pide.png
+key shift-tab
+key shift-tab
+pausa 300
+screenshot 02-con-el-foco.png
+aprieta 13 300 28
+pausa 800
+screenshot 03-poco.png
+aprieta 13 1400 28
+pausa 9000
+screenshot 04-bastante.png
+cierra

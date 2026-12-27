@@ -1,0 +1,10 @@
+{
+  "tema": "Negro",
+  "letra": 15.0,
+  "proyectos": ["CARPETA"],
+  "proyecto": "CARPETA",
+  "hilos": [],
+  "preferidas": ["Claude"],
+  "gustos": [{ "ia": "Claude", "modelo": "haiku", "esfuerzo": null }],
+  "modo": "acceptEdits"
+}

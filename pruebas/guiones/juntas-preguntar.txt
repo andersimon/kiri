@@ -1,0 +1,44 @@
+# «Preguntar por esto» desde una pestaña con el archivo a medias, y las teclas de borrar y cerrar en cada sitio.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-preguntar.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]],"tema":"Blanco"}
+pausa 1200
+click label:"Archivos"
+pausa 1000
+click 60 206
+pausa 1100
+click 90 234 count=2
+pausa 900
+click 90 318 count=2
+pausa 900
+key ctrl-g
+pausa 200
+type 8
+aprieta 13 100 28
+pausa 400
+key end
+type  // sin guardar
+key home
+key shift-down
+key shift-down
+pausa 300
+screenshot 01-marcado-y-a-medias.png
+key ctrl-shift-l
+pausa 1500
+screenshot 02-en-el-chat.png
+# Supr, F2 e Intro en el texto son del texto; en la lista, de la lista.
+click 1100 400
+pausa 300
+key delete
+key f2
+key enter
+pausa 400
+screenshot 03-en-el-texto.png
+key ctrl-pageup
+pausa 700
+screenshot 04-la-otra-pestana.png
+key ctrl-w
+pausa 700
+screenshot 05-queda-una.png
+key ctrl-w
+pausa 700
+screenshot 06-pregunta-antes.png

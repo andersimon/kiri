@@ -1,0 +1,35 @@
+# Lo que pasa por delante de la hebra y del lobo: el buscador, un menú, una ayuda y la tarjeta de un permiso.
+memoria {"mesa":[[1],[2]]}
+pausa 1200
+key secondary-k
+pausa 700
+screenshot 01-buscador.png
+key escape
+pausa 300
+click id:"con-quien" nth=0
+pausa 700
+screenshot 02-menu.png
+key escape
+pausa 300
+move label:"Adjuntar archivos o imágenes" nth=0
+pausa 1200
+screenshot 03-ayuda.png
+type /
+pausa 900
+screenshot 04-barra.png
+key escape
+key backspace
+type trabaja 20
+key enter
+pausa 1200
+type Y luego mira los precios
+key enter
+pausa 900
+screenshot 05-en-cola.png
+scroll 700 300 0 12 line
+pausa 500
+screenshot 06-subida.png
+drag 270 400 to 420 400
+pausa 700
+screenshot 07-mas-lateral.png
+cierra

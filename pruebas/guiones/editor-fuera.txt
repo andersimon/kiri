@@ -1,0 +1,24 @@
+# La IA cambia el archivo que está abierto: el cursor sigue en su línea, el margen dice qué ha cambiado y Ctrl Z
+# lo devuelve. Deja cambiado herramientas/cuentas.py: luego, git checkout en esa copia.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/editor-fuera.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]],"lateral":false,"tema":"Blanco"}
+pausa 1200
+key ctrl-p
+pausa 400
+type cuentas.py:12
+pausa 1500
+aprieta 13 100 28
+pausa 3200
+key end
+escribe herramientas/cuentas.py """Las cuentas del día."""\n# Nueva\n# y otra\n\n\ndef resumen(ventas):\n    for venta in ventas:\n        # El precio va sin impuestos.\n        print(venta["pan"])\n
+click 300 876
+pausa 200
+type di hecho
+aprieta 13 100 28
+pausa 4000
+screenshot 01-cambiado-por-fuera.png
+click 1100 880
+pausa 300
+key ctrl-z
+pausa 300
+screenshot 02-deshecho.png

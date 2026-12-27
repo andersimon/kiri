@@ -1,0 +1,52 @@
+# El camino entero de las copias: tres IA de mentira empiezan a la vez, cada una en la suya, se comparan, la persona
+# se queda con una, la cambia por otra, lo deshace y las quita. La carpeta tiene que ser un repositorio con la carta
+# (`carta.md`), la web (`web/`) y el horario (`horario.txt`), porque la IA de mentira cambia esos archivos.
+memoria {"mesa":[[1]]}
+key alt-home
+pausa 700
+screenshot 00-nada-mas-llegar.png
+pausa 3000
+screenshot 01-con-una.png
+type cambia la carta y la web para el otoño
+click label:"En una copia del proyecto"
+pausa 400
+screenshot 02-con-una-en-copia.png
+click label:"Copilot"
+click label:"Gemini"
+pausa 900
+screenshot 03-con-tres.png
+click label:"Empezar con 3"
+tira 6 250 04-haciendo
+pausa 4000
+screenshot 05-trabajando.png
+pausa 9000
+screenshot 06-han-terminado.png
+click label:"Comparar" nth=0
+pausa 6000
+screenshot 07-comparar.png
+click label:"Quedarme con esta" nth=1
+pausa 300
+screenshot 08-llevando.png
+pausa 15000
+screenshot 09-me-quedo.png
+click label:"Cambiarla por esta" nth=0
+pausa 16000
+screenshot 10-cambiada.png
+key escape
+pausa 1200
+screenshot 11-los-chats.png
+key ctrl-k
+type comparar
+pausa 700
+screenshot 12-la-paleta.png
+key enter
+pausa 2000
+click label:"Deshacerlo"
+pausa 15000
+screenshot 13-deshecho.png
+click label:"Quitar las copias"
+pausa 10000
+screenshot 14-pregunta.png
+click label:"Quitarlas"
+pausa 15000
+screenshot 15-quitadas.png

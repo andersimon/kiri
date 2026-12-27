@@ -1,0 +1,50 @@
+# Se le cambia el nombre a un archivo abierto y sin guardar: siguen el margen, los colores y los cursores.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-nombre.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]]}
+pausa 1200
+click label:"Archivos"
+pausa 1000
+click 60 206
+pausa 1100
+click 90 234 count=2
+pausa 900
+key ctrl-g
+pausa 200
+type 8
+aprieta 13 100 28
+pausa 300
+type // Una línea nueva.
+key enter
+key down
+key ctrl-alt-down
+key ctrl-alt-down
+pausa 3000
+screenshot 01-tres-cursores.png
+click 90 234 right
+pausa 400
+click label:"Cambiar el nombre"
+pausa 300
+key ctrl-a
+type HORNO.rs
+key enter
+pausa 1500
+key ctrl-tab
+pausa 300
+key ctrl-tab
+pausa 500
+screenshot 02-solo-las-mayusculas.png
+type x
+pausa 500
+screenshot 03-se-escribe-en-los-tres.png
+key ctrl-z
+click 90 234 right
+pausa 400
+click label:"Cambiar el nombre"
+pausa 300
+key ctrl-a
+type horno.py
+key enter
+pausa 1500
+screenshot 04-con-otros-colores.png
+key ctrl-s
+pausa 600

@@ -1,0 +1,38 @@
+# El menú del botón derecho en un mensaje, en un paso plegado y con algo marcado. Y los botones de copiar.
+memoria {"mesa":[[1]],"piezas":{"1":"de todo"}}
+pausa 2500
+click 640 424 right
+pausa 400
+screenshot 01-mensaje.png
+click 700 440
+pausa 200
+screenshot 02-copiado.png
+copiado
+click 580 502 right
+pausa 400
+screenshot 03-paso.png
+click 640 518
+pausa 200
+copiado
+drag 500 275 to 600 338 duration=200
+click 900 640 right
+pausa 400
+screenshot 04-con-algo-marcado.png
+click 960 656
+pausa 200
+copiado
+click 900 640 right
+pausa 400
+click 960 708
+pausa 200
+copiado
+click 1257 130
+pausa 200
+screenshot 05-boton-del-codigo.png
+copiado
+click 480 363
+pausa 200
+screenshot 06-boton-de-la-respuesta.png
+copiado
+pausa 1700
+screenshot 07-vuelve.png

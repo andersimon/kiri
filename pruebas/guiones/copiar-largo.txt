@@ -1,0 +1,10 @@
+# Una conversación larga entera, y una sola palabra de otro panel: no se tarda ni se mezcla.
+memoria {"mesa":[[1]],"piezas":600}
+pausa 4000
+click 640 640 count=2
+pausa 200
+screenshot 01-palabra.png
+key secondary-a
+pausa 200
+key secondary-c
+screenshot 02-todo.png

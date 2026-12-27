@@ -1,0 +1,12 @@
+# Con Claude de verdad: se nombra un agente desde la lista y contesta él. Gasta un mensaje corto.
+pausa 3500
+type @pan
+pausa 700
+key tab
+type ¿qué pan hay hoy? Contesta en una frase.
+pausa 400
+screenshot 01-escrito.png
+key enter
+pausa 45000
+screenshot 02-contesta.png
+cierra

@@ -1,0 +1,54 @@
+# La lista de la izquierda, con el principio delante: cambiar un nombre y quitar hilos sin salir de él, hasta que
+# debajo no queda nada. Los renglones y su menú se pulsan por su sitio: no llevan etiqueta.
+# DATOS=pruebas/memorias/panaderia TAM=1500x950 …/maneja.mjs pruebas/guiones/principio-lista.txt <carpeta>
+pausa 800
+key alt-home
+pausa 1800
+# Con un borrador, para ver que ningún Intro lo manda.
+type un borrador
+# «La carta», que no está en la mesa: cambiarle el nombre y arrepentirse.
+click 120 245 right
+pausa 300
+click 197 287
+pausa 500
+type Otro nombre
+pausa 200
+screenshot 01-cambiando-el-nombre.png
+aprieta 27 1400 1 33
+pausa 400
+screenshot 02-esc-lo-deja-como-estaba.png
+click 120 245 right
+pausa 300
+click 197 287
+pausa 500
+type Otro nombre
+pausa 200
+aprieta 13 1400 28 33
+pausa 400
+screenshot 03-intro-lo-cambia.png
+type , y sigue
+pausa 300
+screenshot 04-se-sigue-escribiendo-en-el-principio.png
+# Se quitan los dos de la mesa, el primero dos veces: al irse uno, sube el otro.
+click 120 143 right
+pausa 300
+click 197 245
+pausa 600
+screenshot 05-uno-menos.png
+click 120 143 right
+pausa 300
+click 197 245
+pausa 600
+screenshot 06-debajo-no-queda-nada.png
+# Ya solo está el lanzador: ni el lobo ni Esc tienen nada que hacer.
+key escape
+pausa 1400
+click label:"Volver al principio (Alt+Inicio)"
+pausa 600
+move 760 700
+pausa 600
+screenshot 07-solo-el-lanzador.png
+find label:"Volver a lo que tenías"
+click 120 143
+pausa 700
+screenshot 08-un-hilo-en-su-sitio.png

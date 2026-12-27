@@ -1,0 +1,29 @@
+# El esquema en vivo con nueve agentes, uno que pide permiso: se abre con el teclado, se pasa de uno a otro y se contesta.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type agentes 9 permiso
+key enter
+hasta label:"Esquema"
+pausa 1500
+screenshot 01-la-barra.png
+key secondary-shift-e
+pausa 900
+screenshot 02-abierto.png
+pausa 1500
+screenshot 03-pide-permiso.png
+key down
+pausa 700
+screenshot 04-uno-elegido.png
+key right
+pausa 300
+key down
+pausa 700
+screenshot 05-otro-elegido.png
+click label:"Contestar"
+pausa 900
+screenshot 06-a-contestar.png
+pausa 7000
+screenshot 07-al-rato.png
+cierra

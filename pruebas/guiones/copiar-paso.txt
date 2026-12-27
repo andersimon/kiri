@@ -1,0 +1,10 @@
+# Lo que ha cambiado un paso se copia con sus tabuladores y sin los signos de más y menos.
+memoria {"mesa":[[1]],"piezas":{"1":"de todo"}}
+pausa 2500
+click 540 531
+pausa 600
+drag 530 415 to 700 515 duration=300
+pausa 200
+screenshot 01-marcado.png
+key secondary-c
+copiado

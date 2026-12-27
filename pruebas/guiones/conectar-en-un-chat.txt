@@ -1,0 +1,17 @@
+# En un chat sin haber entrado: se entra desde su tarjeta, y lo que se había escrito sale solo.
+cuentas {"puestas":["copilot"]}
+memoria {"mesa":[[1]],"nuevos":[1],"ias":{"1":"Copilot"}}
+pausa 1500
+type di ¡Ya estoy dentro!
+key enter
+hasta label:"Entrar con mi cuenta"
+screenshot 01-falta-entrar.png
+click label:"Entrar con mi cuenta"
+hasta label:"No se abre"
+screenshot 02-entrando.png
+click label:"No se abre"
+hasta label:"Copiar el código"
+screenshot 03-con-codigo.png
+pausa 5000
+screenshot 04-ha-salido-solo.png
+cierra

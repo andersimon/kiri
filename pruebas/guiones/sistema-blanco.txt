@@ -1,0 +1,64 @@
+# «Tu sistema» en el tema Blanco, sin ningún chat abierto (también con TAM=880x760): para todo, y lo que hay que abrir a mano.
+sistema {}
+memoria {"mesa":[[]],"tema":"Blanco"}
+cuentas {"puestas":["claude","codex","opencode","gemini"],"dentro":["claude"]}
+pausa 1500
+click label:"Ajustes"
+pausa 500
+screenshot 01-en-ajustes.png
+key escape
+key secondary-k
+pausa 400
+type claude.md
+pausa 400
+key enter
+pausa 1200
+click label:"Claude: CLAUDE.md · 6 líneas · «La panadería»"
+pausa 400
+screenshot 02-una-abierta.png
+click label:"Para todo"
+pausa 1000
+screenshot 03-para-todo.png
+click label:"Usar las mismas"
+pausa 400
+screenshot 04-las-mismas-para-todo.png
+click label:"Variables"
+pausa 700
+screenshot 05-variables-para-todo.png
+click label:"Ver las de este proyecto"
+pausa 1000
+screenshot 06-variables.png
+click label:"Permisos"
+pausa 700
+click label:"Quitar: Lo que empiece por «npx serve»"
+pausa 400
+screenshot 07-quitar-un-permiso.png
+click label:"Conexiones"
+pausa 900
+screenshot 08-conexiones.png
+click label:"Para todo"
+pausa 900
+screenshot 09-conexiones-para-todo.png
+click label:"Lo que saben hacer"
+pausa 900
+click label:"Ganchos"
+pausa 400
+click label:"Empezar yo"
+pausa 300
+type Avisar al acabar
+pausa 300
+screenshot 10-un-gancho.png
+key enter
+pausa 1800
+screenshot 11-abierto-en-lup.png
+key secondary-k
+pausa 400
+type tu sistema
+pausa 300
+key enter
+pausa 1000
+screenshot 12-donde-iba.png
+key escape
+pausa 500
+screenshot 13-cerrada.png
+cierra

@@ -1,0 +1,58 @@
+# Lo hablado antes de un resumen y de empezar de nuevo se sigue viendo, también al volver a abrir Lup, y se nota lo que ya no
+# recuerda. Y desde ahí también se puede volver, solo en lo hablado.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+quita horario.md
+escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
+type cambia el helado por el pan de calabaza y pon el horario aparte
+key enter
+hasta label:"Copiar la respuesta"
+pausa 600
+type /compact
+pausa 300
+key enter
+hasta label:"Ver el resumen"
+type ¿Y qué queda por hacer?
+key enter
+pausa 2000
+click label:"Ver el resumen"
+pausa 500
+screenshot 01-ha-resumido.png
+click label:"Este chat va al 15 %. Lleva 30.000 de 200.000 fichas"
+pausa 500
+key enter
+pausa 1500
+type Ahora vamos con las nueces
+key enter
+pausa 2500
+screenshot 02-de-nuevo.png
+reabre
+hasta label:"Ver el resumen"
+pausa 500
+screenshot 03-al-volver-a-abrir.png
+click label:"Volver aquí: «¿Y qué queda por hacer?»"
+hasta label:"Volver"
+pausa 500
+screenshot 04-de-antes-solo-lo-hablado.png
+click label:"Volver"
+hasta label:"Deshacer"
+pausa 500
+screenshot 05-ha-vuelto.png
+click label:"Deshacer"
+pausa 1500
+screenshot 06-deshecho.png
+click label:"Volver aquí: «¿Y qué queda por hacer?»"
+hasta label:"Volver"
+pausa 500
+click label:"Volver"
+hasta label:"Deshacer"
+pausa 500
+key enter
+pausa 2500
+reabre
+hasta label:"Ver el resumen"
+pausa 500
+screenshot 07-sigue-entero.png
+ha oído
+cierra

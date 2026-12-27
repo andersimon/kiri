@@ -1,0 +1,18 @@
+# El botón central cierra la pestaña que se pulsa, sin pasar a ella.
+memoria {"mesa":[[1]]}
+click label:"Archivos"
+pausa 900
+click 60 94
+pausa 1100
+click 70 122
+pausa 1100
+click 90 150 count=2
+pausa 700
+click 90 178 count=2
+pausa 700
+click 80 430
+pausa 900
+screenshot 01-tres.png
+click 925 60 middle
+pausa 700
+screenshot 02-sin-la-primera.png

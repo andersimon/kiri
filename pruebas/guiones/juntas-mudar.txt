@@ -1,0 +1,55 @@
+# Lo encontrado, cuando a un archivo se le cambia el nombre y otro se borra: se abre, se cambia y se deshace igual.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-mudar.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]]}
+pausa 1200
+key ctrl-shift-f
+pausa 300
+type precio
+pausa 1200
+screenshot 01-lo-encontrado.png
+click label:"Archivos"
+pausa 1000
+click 60 206
+pausa 1100
+click 90 318
+pausa 700
+key f2
+pausa 300
+key ctrl-a
+type tarifas.ts
+key enter
+pausa 1500
+# «pedidos.ts»
+click 90 290
+pausa 700
+key delete
+pausa 900
+key tab
+key enter
+pausa 1500
+screenshot 02-uno-con-otro-nombre-y-otro-borrado.png
+click label:"Buscar"
+pausa 800
+screenshot 03-lo-encontrado-los-sigue.png
+click label:"Cambiar lo encontrado"
+pausa 300
+type importe
+pausa 600
+click label:"Cambiar 20 en 7 archivos"
+pausa 1800
+screenshot 04-cambiado.png
+click label:"Archivos"
+pausa 600
+click 90 290
+pausa 900
+key f2
+pausa 300
+key ctrl-a
+type precios.ts
+key enter
+pausa 1500
+click label:"Buscar"
+pausa 500
+click label:"Deshacer"
+pausa 1800
+screenshot 05-deshecho-con-otro-nombre.png

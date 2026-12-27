@@ -1,0 +1,28 @@
+# Con TAM=880x760: la lista, un comentario, la hoja de mandar y la de la rama caben en un panel estrecho.
+repositorio {"rama":"carta-de-otono","cambiado":true,"por_subir":3}
+memoria {"mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-g
+hasta id:"subir"
+pausa 1500
+screenshot 01-todo.png
+key f7
+pausa 1500
+key c
+pausa 500
+type Más oscuro no, que en el móvil no se lee.
+pausa 1200
+screenshot 02-comentando.png
+click id:"manda-los-comentarios"
+pausa 800
+screenshot 03-mandar.png
+key escape
+pausa 300
+click id:"subir"
+pausa 2500
+screenshot 04-la-rama.png
+key escape
+pausa 300
+click label:"Quitar este trozo" nth=0
+pausa 2500
+screenshot 05-quitado.png

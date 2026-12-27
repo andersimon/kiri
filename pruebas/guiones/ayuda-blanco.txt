@@ -1,0 +1,13 @@
+# El panel del lobo en el tema Blanco y en una ventana estrecha (TAM=880x760), con todo desplegado.
+memoria {"mesa":[[1]],"piezas":4,"guardados":9,"tema":"Blanco"}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Ver cómo"
+pausa 600
+screenshot 01-se-ofrece.png
+click label:"Ver cómo"
+pausa 900
+click 681 260
+pausa 500
+screenshot 02-en-todos.png
+cierra

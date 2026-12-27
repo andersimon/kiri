@@ -38,3 +38,16 @@ Hace falta Windows 11.
 
 ## Qué guarda
 Tus hilos y tus gustos, en tu ordenador. Si pones una clave, la guarda Windows, cifrada, y no Lup. Si tienes Discord abierto, en tu perfil sale que estás con Lup, con qué IA y cuántos hilos; nunca en qué carpeta ni de qué va. Se quita en Ajustes.
+
+## El código y cómo colaborar
+Lup está hecho en Rust. Hace falta Windows 11, [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
+
+```sh
+./compilar.sh run     # abrirlo
+./compilar.sh test    # las pruebas
+```
+
+Cómo está hecho, en [LEEME.md](LEEME.md). Para aportar, haz una copia del repositorio (*fork*), cambia lo que quieras y abre un *pull request*. Lo que aportes va bajo la misma licencia.
+
+## Licencia
+[Apache-2.0](LICENSE). Quedan fuera los [efectos adaptados de React Bits](src/efectos/LICENCIA-REACT-BITS.md), el nombre y el lobo: ver [NOTICE](NOTICE).

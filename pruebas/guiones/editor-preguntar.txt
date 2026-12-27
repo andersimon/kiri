@@ -1,0 +1,24 @@
+# «Preguntar por esto», con el chat al lado, y una respuesta que nombra una línea.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/editor-preguntar.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]],"lateral":false,"piezas":4}
+pausa 1200
+type di El tope está en `src/horno.rs:27`, y lo usa src/horno.rs:26-29. El precio, en src/precios.ts:9.
+key enter
+pausa 1500
+screenshot 01-respuesta-con-lineas.png
+type Explícame esto:
+key ctrl-p
+pausa 300
+type horno.rs:26
+pausa 500
+screenshot 02-ctrl-p-con-linea.png
+aprieta 13 100 28
+pausa 1200
+key shift-down
+key shift-down
+key shift-down
+pausa 200
+screenshot 03-marcado.png
+key ctrl-shift-l
+pausa 500
+screenshot 04-en-el-chat.png

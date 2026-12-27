@@ -1,0 +1,35 @@
+# Un permiso delicado se concede manteniendo el ratón. En uno normal, con el teclado en «No», el Intro y el espacio
+# dicen que no, y lo que hubiera escrito va con el no. Después se puede seguir escribiendo sin tocar el ratón.
+claude de mentira
+conversaciones {}
+pausa 1500
+click 100 186
+pausa 2500
+click 700 876
+type delicado
+key enter
+hasta label:"No"
+screenshot 01-delicado.png
+drag 560 824 to 640 824 duration=2500
+pausa 700
+screenshot 02-tras-mantener.png
+type permiso
+key enter
+hasta label:"No"
+type mejor en otro archivo
+key shift-tab
+pausa 300
+screenshot 03-en-no.png
+aprieta 13 100 28
+pausa 1200
+screenshot 04-tras-intro.png
+type permiso
+key enter
+hasta label:"No"
+key shift-tab
+pausa 300
+aprieta 32 100 57
+pausa 1200
+type y sigo escribiendo
+screenshot 05-tras-espacio.png
+ha oído

@@ -1,0 +1,54 @@
+# La lista de «/» y «@» en el cuadro de empezar. Con una carpeta que tenga un agente en .claude/agents.
+pausa 3500
+type /
+pausa 900
+screenshot 01-barra.png
+# Arriba da la vuelta: al final están las de Lup.
+key up
+pausa 400
+screenshot 02-las-de-lup.png
+type com
+pausa 500
+screenshot 03-barra-com.png
+key tab
+pausa 500
+screenshot 04-compact-puesta.png
+key secondary-a backspace
+type @
+pausa 1200
+screenshot 05-arroba.png
+# Las que no se ven se piden, y la lista sigue por donde iba.
+key down down down down down
+pausa 300
+key enter
+pausa 500
+screenshot 06-todos-los-agentes.png
+key escape
+key secondary-a backspace
+type @pan
+pausa 500
+screenshot 07-arroba-pan.png
+key enter
+pausa 400
+screenshot 08-panadero-puesto.png
+key secondary-a backspace
+# Con el ratón: por encima se elige y al pulsar se pone.
+type @
+pausa 900
+move 800 428
+move 800 436
+pausa 300
+screenshot 09-raton.png
+click 800 374
+pausa 600
+screenshot 10-otra-ia.png
+type /mod
+pausa 400
+key tab
+pausa 400
+screenshot 11-modo.png
+# Pulsando fuera se quita.
+click 700 700
+pausa 400
+screenshot 12-fuera.png
+cierra

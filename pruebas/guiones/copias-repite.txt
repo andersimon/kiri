@@ -1,0 +1,24 @@
+# Lo que Lup le cuenta a la IA sin que lo escriba la persona: al empezar en su copia y al pasar a la carpeta de verdad.
+# Y si su programa se cierra antes de leerlo, al repetir el mensaje tiene que volver a ir. En datos/oido.txt queda lo que
+# le llega, tal cual.
+memoria {"mesa":[[1]],"tema":"Blanco"}
+key alt-home
+pausa 3000
+type cambia la carta y la web para el otoño
+click label:"En una copia del proyecto"
+pausa 500
+click label:"Empezar"
+pausa 14000
+key ctrl-shift-g
+pausa 3000
+click label:"Quedarme con sus cambios"
+pausa 8000
+click label:"Ver el chat"
+pausa 1500
+type vete sin leerlo
+key enter
+pausa 5000
+screenshot 1-se-ha-cerrado.png
+click label:"Volver a mandarlo"
+pausa 5000
+screenshot 2-otra-vez.png

@@ -1,0 +1,65 @@
+# Todo con el teclado: pasearse, abrir, cambiar el nombre, crear una carpeta y borrar.
+memoria {"mesa":[[1]]}
+click label:"Archivos"
+pausa 900
+# Un clic donde no hay nada: la primera flecha va al primer renglón.
+click 120 700
+key down
+pausa 300
+screenshot 01-la-primera-flecha.png
+key right
+pausa 500
+key right
+key right
+pausa 500
+key down
+key enter
+pausa 900
+screenshot 02-abierto-con-intro.png
+# «horas.js», desde la lista.
+click 90 150
+pausa 500
+key left
+key left
+key down
+pausa 400
+screenshot 03-con-las-flechas.png
+key f2
+pausa 400
+screenshot 04-f2.png
+key escape
+pausa 300
+key delete
+pausa 900
+screenshot 05-supr.png
+key escape
+pausa 600
+click 120 700
+click label:"Carpeta nueva"
+pausa 400
+type Año nuevo
+key enter
+pausa 1200
+screenshot 06-una-carpeta-vacia.png
+key f2
+pausa 300
+type año nuevo
+key enter
+pausa 1200
+screenshot 07-solo-las-mayusculas.png
+key delete
+pausa 900
+screenshot 08-una-vacia.png
+# Al preguntar, Intro es «Seguir como estaba»: hay que pasar al otro botón.
+key tab
+key enter
+pausa 1500
+screenshot 09-borrada-con-el-teclado.png
+click 60 318
+pausa 900
+screenshot 10-lo-que-git-no-sigue.png
+key ctrl-p
+pausa 500
+type rea
+pausa 500
+screenshot 11-no-sale-al-buscar.png

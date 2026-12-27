@@ -1,0 +1,16 @@
+# Con una clave en Windows y con la cuenta: va con la cuenta y Claude no ve la clave.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+entorno {"ANTHROPIC_API_KEY":"sk-buena-de-mentira-WIND"}
+hasta label:"Opus 5.6"
+pausa 900
+click label:"Opus 5.6"
+pausa 600
+screenshot 01-se-puede-elegir.png
+key escape
+type hola
+key enter
+pausa 3000
+screenshot 02-con-la-cuenta.png
+ha pedido
+cierra

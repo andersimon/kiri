@@ -1,0 +1,40 @@
+# Lo mismo en una ventana estrecha.
+# TAM=760x700 …/maneja.mjs pruebas/guiones/buscar-estrecho.txt <carpeta>
+conversaciones {"larga": 12}
+pausa 800
+key ctrl-k
+pausa 300
+type centeno
+pausa 800
+screenshot 01-ya-esta-todo.png
+key down
+aprieta 13 100 28
+pausa 900
+screenshot 02-en-el-mensaje.png
+pausa 2600
+screenshot 03-ya-sin-luz.png
+key ctrl-k
+pausa 300
+type amasadora
+pausa 900
+screenshot 04-del-que-pesa.png
+key down
+aprieta 13 100 28
+pausa 1500
+screenshot 05-muy-arriba.png
+key ctrl-k
+pausa 300
+type apaga a las tres
+pausa 900
+aprieta 13 100 28
+pausa 900
+screenshot 06-desplegado.png
+key ctrl-k
+pausa 300
+type carta
+pausa 900
+screenshot 07-un-hilo-y-lo-dicho.png
+key secondary-a
+type pedido
+pausa 900
+screenshot 08-no-caben-todos.png

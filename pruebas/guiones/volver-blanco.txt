@@ -1,0 +1,63 @@
+# Lo mismo en el tema Blanco y en una ventana estrecha (TAM=880x760): al pasar, la tarjeta con sus líneas, solo los archivos,
+# solo la conversación y el menú del botón derecho.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+quita horario.md
+escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
+escribe notas.md # Notas\n\n- Llamar al molino\n- Pedir sal
+key secondary-k
+pausa 400
+type Tema Blanco
+pausa 300
+key enter
+pausa 600
+type cambia el helado por el pan de calabaza y pon el horario aparte
+key enter
+hasta label:"Copiar la respuesta"
+type arregla los precios de la carta y publícala
+key enter
+pausa 3000
+escribe notas.md # Notas\n\n- Llamar al molino (hecho)\n- Pedir sal\n- Comprar nueces
+move 600 330
+pausa 500
+screenshot 01-al-pasar.png
+click label:"Volver aquí: «arregla los precios de la carta y publícala»"
+hasta label:"Conversación y archivos"
+pausa 400
+screenshot 02-la-tarjeta.png
+click label:"Que vuelva también"
+pausa 300
+screenshot 03-que-vuelva-tambien.png
+click label:"Solo los archivos"
+hasta label:"Deshacer"
+pausa 500
+screenshot 04-solo-los-archivos.png
+enseña carta.md
+enseña notas.md
+click label:"Deshacer"
+pausa 1500
+enseña carta.md
+enseña notas.md
+click label:"Volver aquí: «arregla los precios de la carta y publícala»"
+hasta label:"Solo la conversación"
+pausa 500
+click label:"Solo la conversación"
+hasta label:"Deshacer"
+pausa 500
+screenshot 05-solo-la-conversacion.png
+enseña carta.md
+click 600 330 right
+pausa 500
+screenshot 06-el-menu.png
+key escape
+pausa 300
+click 560 686
+pausa 200
+key secondary-a
+type sigue por otro lado
+key enter
+pausa 2500
+screenshot 07-ha-seguido.png
+ha oído
+cierra

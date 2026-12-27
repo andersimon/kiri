@@ -1,0 +1,33 @@
+{
+  "tema": "Negro",
+  "letra": 15.0,
+  "proyectos": ["CARPETA"],
+  "proyecto": "CARPETA",
+  "hilos": [
+    {
+      "id": 1, "ia": "Codex", "proyecto": "CARPETA", "sesion": "de-mentira-1",
+      "titulo": "El horario, que quepa en el móvil", "titulo_a_mano": false,
+      "modelo": null, "modo": "default", "cuando": 1798300000
+    },
+    {
+      "id": 2, "ia": "Copilot", "proyecto": "CARPETA", "sesion": "de-mentira-2",
+      "titulo": "Repasar la receta del pan de centeno", "titulo_a_mano": false,
+      "modelo": null, "modo": "default", "cuando": 1798290000
+    },
+    {
+      "id": 3, "ia": "Gemini", "proyecto": "CARPETA", "sesion": "de-mentira-3",
+      "titulo": "La carta, también en inglés", "titulo_a_mano": false,
+      "modelo": null, "modo": "default", "cuando": 1798200000
+    },
+    {
+      "id": 4, "ia": "OpenCode", "proyecto": "CARPETA", "sesion": "de-mentira-4",
+      "titulo": "Cuántas barras se venden los lunes", "titulo_a_mano": false,
+      "modelo": null, "modo": "default", "cuando": 1798100000
+    }
+  ],
+  "mesa": [[{ "Hilo": 1 }], [{ "Hilo": 2 }]],
+  "preferidas": ["Claude"],
+  "modo": "default",
+  "lateral": true,
+  "ventana": null
+}

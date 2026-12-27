@@ -1,0 +1,31 @@
+# En una columna estrecha, con los cambios al lado. Mejor con TAM=1000x800.
+pausa 3500
+click label:"Empezar"
+pausa 2500
+type /camb
+pausa 1500
+screenshot 01-cambios.png
+key enter
+pausa 2500
+click 400 727
+pausa 300
+type /
+pausa 900
+screenshot 02-barra.png
+type rev
+pausa 500
+screenshot 03-barra-rev.png
+key secondary-a backspace
+type Pregunta si queda masa para la hornada de la tarde a @
+pausa 1200
+screenshot 04-arroba.png
+key secondary-a backspace
+type @pan
+pausa 600
+screenshot 05-arroba-pan.png
+key secondary-a backspace
+type /compact
+key space
+pausa 500
+screenshot 06-lo-que-pide.png
+cierra

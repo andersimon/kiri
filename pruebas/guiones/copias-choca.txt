@@ -1,0 +1,26 @@
+# La persona cambia lo mismo mientras las IA trabajan: no se toca nada y se dice qué archivos chocan. Y al reabrir
+# Lup, los hilos siguen en su copia.
+memoria {"mesa":[[1]],"tema":"Blanco"}
+key alt-home
+pausa 3000
+type cambia la carta y la web para el otoño
+click label:"Copilot"
+pausa 700
+screenshot 1-con-dos.png
+click label:"Empezar con 2"
+pausa 16000
+screenshot 2-han-terminado.png
+escribe carta.md # Carta de invierno\n\n- Caldo, 3,00 €
+click label:"Comparar" nth=0
+pausa 2500
+click label:"Quedarme con esta" nth=0
+pausa 7000
+screenshot 3-choca.png
+click label:"Ver el chat" nth=0
+pausa 1200
+reabre
+pausa 1500
+screenshot 4-reabierto.png
+click label:"Comparar" nth=0
+pausa 2500
+screenshot 5-comparar-otra-vez.png

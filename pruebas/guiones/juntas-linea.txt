@@ -1,0 +1,61 @@
+# Ir a una línea desde el buscador, desde un chat y desde lo encontrado: de paso, y también si el archivo ya está
+# abierto en una pestaña que no se ve.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-linea.txt <copia de una carpeta con git y código>
+memoria {"mesa":[[1]],"piezas":4}
+pausa 1200
+type di El tope está en `src/horno.rs:7`, y el agua en src/pasos.rs:700. El precio, en src/precios.ts:9.
+key enter
+pausa 1500
+key ctrl-p
+pausa 400
+type horno.rs:26
+pausa 500
+aprieta 13 100 28
+pausa 1500
+screenshot 01-de-paso-en-la-26.png
+# Se escribe en él, y se queda.
+key end
+type  // aquí
+pausa 400
+key ctrl-p
+pausa 400
+type precios.ts:9
+pausa 500
+aprieta 13 100 28
+pausa 1500
+screenshot 02-otra-de-paso.png
+key ctrl-p
+pausa 400
+type horno.rs:50
+pausa 500
+aprieta 13 100 28
+pausa 1000
+screenshot 03-la-que-no-se-veia.png
+key ctrl-shift-f
+pausa 400
+type harina * 5
+pausa 1200
+screenshot 04-lo-encontrado.png
+key down
+key down
+key down
+aprieta 13 100 28
+pausa 1500
+screenshot 05-desde-lo-encontrado.png
+key ctrl-shift-f
+pausa 300
+key ctrl-a
+type bandejas
+pausa 1000
+key down
+key down
+aprieta 13 100 28
+pausa 1000
+screenshot 06-encontrado-en-la-que-no-se-veia.png
+# Los enlaces de la respuesta: «src/pasos.rs:700» y «src/horno.rs:7».
+click 650 488
+pausa 1500
+screenshot 07-desde-el-chat.png
+click 425 488
+pausa 1000
+screenshot 08-desde-el-chat-en-la-que-no-se-ve.png

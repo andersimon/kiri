@@ -1,0 +1,22 @@
+# Con el Claude de verdad (gasta un poco, con Haiku): el título que pone el lobo y la lista de pasos encima del cuadro.
+pausa 2500
+key secondary-k
+pausa 400
+type El lobo te ayuda
+pausa 300
+key enter
+pausa 900
+click 944 260
+pausa 400
+click 1066 418
+pausa 500
+screenshot 01-encendido.png
+key escape
+pausa 400
+type apunta tres pasos en tu lista de tareas y hazlos uno a uno: leer uno.txt, leer dos.rs y leer tres.md. luego dime en una linea que hay en cada uno, que no me acuerdo de para que eran
+key enter
+pausa 9000
+screenshot 02-los-pasos.png
+pausa 14000
+screenshot 03-con-su-titulo.png
+cierra

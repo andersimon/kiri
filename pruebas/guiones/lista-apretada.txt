@@ -1,0 +1,32 @@
+# La lista donde casi no cabe: una ventana baja y un texto de muchas líneas. Mejor con TAM=900x480.
+pausa 3500
+type /
+pausa 900
+screenshot 01-al-empezar.png
+key down down down down down down down down down
+pausa 400
+screenshot 02-corrida.png
+key secondary-a backspace
+click label:"Empezar"
+pausa 2500
+type @
+pausa 1200
+screenshot 03-en-un-chat.png
+key secondary-a backspace
+type uno
+key shift-enter
+type dos
+key shift-enter
+type tres
+key shift-enter
+type cuatro
+key shift-enter
+type cinco
+key shift-enter
+type seis
+key shift-enter
+type siete @pan
+pausa 600
+screenshot 04-muchas-lineas.png
+key secondary-a backspace
+cierra

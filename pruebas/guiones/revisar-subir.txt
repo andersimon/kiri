@@ -1,0 +1,30 @@
+# La rama: adónde va antes de subirla, subirla de verdad a otra carpeta de este ordenador, y crear otra rama.
+repositorio {"rama":"carta-de-otono","por_subir":2}
+memoria {"mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-g
+hasta id:"subir"
+pausa 500
+click id:"subir"
+pausa 2500
+screenshot 01-adonde-va.png
+click id:"sube"
+pausa 100
+screenshot 02-subiendo.png
+hasta label:"Rama carta-de-otono, al día"
+screenshot 03-subido.png
+click id:"cierra-la-hoja"
+pausa 300
+screenshot 04-al-dia.png
+click id:"la-rama"
+pausa 1500
+click label:"Nombre de la rama nueva"
+type Precios de invierno
+pausa 300
+screenshot 05-otra-rama.png
+key enter
+pausa 4000
+screenshot 06-creada.png
+key escape
+pausa 300
+screenshot 07-sin-hoja.png

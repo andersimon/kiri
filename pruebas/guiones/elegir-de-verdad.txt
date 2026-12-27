@@ -1,0 +1,51 @@
+# Con Claude de verdad: Haiku al empezar, otro modelo a mitad y la lista abierta mientras contesta. Manda dos mensajes.
+# Para que se note el cambio, que el de siempre sea otro: ANTHROPIC_MODEL=opus
+pausa 9000
+click label:"Opus 5.6"
+pausa 500
+type haiku
+key enter
+pausa 500
+click label:"Haiku 5.5"
+pausa 500
+key left
+key left
+key left
+pausa 500
+screenshot 01-haiku-y-poco.png
+key escape
+type Ejecuta echo $CLAUDE_EFFORT y di en una sola línea qué ha salido y qué modelo eres.
+key enter
+pausa 12000
+screenshot 02-pide-o-contesta.png
+key secondary-enter
+pausa 7000
+screenshot 03-contesta-haiku.png
+click label:"Claude, Haiku 5.5"
+pausa 500
+type sonnet
+key enter
+pausa 300
+click label:"Claude, Sonnet 5.6"
+pausa 300
+key right
+key right
+key escape
+type Ejecútalo otra vez y di lo mismo. Después escribe un cuento de 150 palabras sobre un horno.
+key enter
+pausa 1500
+screenshot 04-trabajando.png
+click label:"Claude, Sonnet 5.6"
+pausa 400
+screenshot 05-lista-abierta.png
+pausa 4000
+screenshot 06-sigue-trabajando.png
+key escape
+pausa 6000
+key secondary-enter
+pausa 14000
+screenshot 07-contesta-sonnet.png
+key secondary-n
+pausa 2000
+screenshot 08-la-proxima-vez.png
+cierra

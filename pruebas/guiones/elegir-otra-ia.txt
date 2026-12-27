@@ -1,0 +1,48 @@
+# La lista de todas las IA y la de una que aún no ha dicho sus modelos. No manda ningún mensaje.
+pausa 9000
+click label:"Otra IA"
+pausa 700
+screenshot 01-todas.png
+key down
+key space
+pausa 400
+screenshot 02-marcada-con-espacio.png
+type chat
+pausa 400
+screenshot 03-por-su-explicacion.png
+key escape
+pausa 400
+click label:"El de siempre"
+pausa 700
+screenshot 04-no-dice-cuales.png
+# Al quitar una IA, la lista de sus modelos se va con ella.
+key alt-2
+pausa 400
+screenshot 05-quitada.png
+# El mismo botón la cierra, y el de otra IA cambia de lista.
+click label:"Otra IA"
+pausa 400
+click label:"Otra IA"
+pausa 400
+screenshot 06-cerrada-con-su-boton.png
+click label:"Otra IA"
+pausa 400
+click label:"Opus 5.6"
+pausa 700
+screenshot 07-de-una-a-otra.png
+click 900 800
+pausa 400
+screenshot 08-fuera.png
+key secondary-k
+pausa 500
+type tema blanco
+pausa 300
+key enter
+pausa 800
+click label:"Opus 5.6"
+pausa 700
+screenshot 09-blanco-modelos.png
+click label:"Otra IA"
+pausa 700
+screenshot 10-blanco-todas.png
+cierra

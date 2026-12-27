@@ -1,0 +1,92 @@
+# Buscar con Ctrl K dentro de lo que se dijo, en conversaciones inventadas, e ir hasta cada mensaje.
+# TAM=1500x950 …/maneja.mjs pruebas/guiones/buscar.txt <carpeta>
+conversaciones {}
+pausa 800
+key ctrl-k
+pausa 400
+screenshot 01-sin-escribir.png
+type centeno
+pausa 900
+screenshot 02-centeno.png
+# Con el teclado: el primero es lo de siempre, y lo que se dijo va detrás.
+key down
+pausa 200
+screenshot 03-el-segundo.png
+aprieta 13 100 28
+pausa 700
+screenshot 04-en-el-mensaje.png
+pausa 2600
+screenshot 05-ya-sin-luz.png
+# De una respuesta larga, muy arriba en una conversación que no se trae entera. Sin tildes y con las palabras del revés.
+key ctrl-k
+pausa 300
+type visita permiso ALBAÑIL
+pausa 900
+screenshot 06-varias-palabras.png
+aprieta 13 100 28
+pausa 900
+screenshot 07-muy-arriba.png
+pausa 2600
+# Otro de esa misma parte: lo que se mandó con la IA trabajando.
+key ctrl-k
+pausa 300
+type amasadora puerta estrecha
+pausa 900
+screenshot 08-mandado-a-medias.png
+aprieta 13 100 28
+pausa 900
+screenshot 09-en-el.png
+# Una conversación de Claude que no era un hilo, y de otra carpeta.
+key ctrl-k
+pausa 300
+type casero 900
+pausa 900
+screenshot 10-suelta.png
+aprieta 13 100 28
+pausa 900
+screenshot 11-abierta.png
+# Lo que dijo una persona al final de un mensaje largo, que sale plegado.
+key ctrl-k
+pausa 300
+type apaga a las tres
+pausa 900
+screenshot 12-en-un-mensaje-largo.png
+aprieta 13 100 28
+pausa 900
+screenshot 13-desplegado.png
+pausa 2600
+# De los que dicen lo mismo, el segundo.
+key ctrl-k
+pausa 300
+type vale
+pausa 900
+key down
+pausa 200
+screenshot 14-dos-iguales.png
+aprieta 13 100 28
+pausa 900
+screenshot 15-el-de-antes.png
+pausa 2600
+key ctrl-k
+pausa 300
+type pedido
+pausa 900
+screenshot 16-no-caben-todos.png
+key secondary-a
+type bombillas quirofano
+pausa 900
+screenshot 17-solo-lo-dicho.png
+key secondary-a
+type zzz
+pausa 900
+screenshot 18-nada.png
+key secondary-a
+type tema
+pausa 900
+screenshot 19-en-lo-dicho-no-sale.png
+key escape
+pausa 300
+screenshot 20-escape-lo-vacia.png
+key escape
+pausa 300
+screenshot 21-y-otro-lo-cierra.png

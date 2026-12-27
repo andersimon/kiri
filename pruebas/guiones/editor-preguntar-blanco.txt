@@ -1,0 +1,27 @@
+# «Preguntar por esto» sin ningún chat de esa carpeta: va al principio. Y antes guarda, si hay algo sin guardar.
+# TAM=1000x760 …/maneja.mjs pruebas/guiones/editor-preguntar-blanco.txt <copia de una carpeta con git y código>
+memoria {"mesa":[],"tema":"Blanco","lateral":false}
+pausa 1500
+type ¿Y si el horno va más fuerte?
+key ctrl-p
+pausa 400
+type horno.rs:26
+pausa 500
+aprieta 13 100 28
+pausa 1000
+screenshot 01-abierto.png
+key end
+type  Siempre.
+key home
+key shift-down
+key shift-down
+key shift-down
+click 520 420 right
+pausa 400
+screenshot 02-menu.png
+click label:"Preguntar por esto"
+pausa 1000
+screenshot 03-en-el-principio.png
+key escape
+pausa 500
+screenshot 04-de-vuelta.png

@@ -1,0 +1,18 @@
+# En columnas estrechas las palabras no caben y se queda en lo que quepa, como mucho el arco. El globo cabe igual.
+memoria {"mesa":[[1],[2],[3],[4]],"lleno":{"1":31,"2":62,"3":12,"4":84},"lateral":false}
+pausa 3000
+screenshot 01-cuatro-columnas.png
+click label:"Este chat va al 62 %. Conviene empezar de nuevo. Lleva 124.000 de 200.000 fichas"
+pausa 800
+screenshot 02-globo.png
+key escape
+pausa 400
+click label:"Este chat va al 84 %. Pronto resumirá sola lo anterior. Lleva 168.000 de 200.000 fichas"
+pausa 800
+screenshot 03-globo-del-borde.png
+key escape
+click 185 875
+type llena 46
+key enter
+pausa 2500
+screenshot 04-sin-sitio-para-las-palabras.png

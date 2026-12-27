@@ -1,0 +1,27 @@
+# Un archivo de ajustes mal escrito: se dice, no se toca y se puede abrir. Y el buscador, por delante de la ventana.
+sistema {"roto":true}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+pausa 1500
+key secondary-k
+pausa 400
+type permisos
+pausa 400
+key enter
+pausa 1000
+click label:"Permisos"
+pausa 800
+screenshot 01-roto.png
+key secondary-k
+pausa 500
+screenshot 02-el-buscador-delante.png
+key escape
+pausa 400
+key down
+pausa 700
+screenshot 03-el-teclado-vuelve.png
+key up
+pausa 700
+click label:"Abrir settings.local.json"
+pausa 1500
+screenshot 04-abierto.png
+cierra

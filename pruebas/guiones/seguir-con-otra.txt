@@ -1,0 +1,16 @@
+# En un chat, «/ia» enseña solo las demás. Y el botón del modelo, si no se sabe cuál es, dice la IA a secas.
+memoria {"mesa":[[1]]}
+pausa 1200
+type /ia
+pausa 500
+screenshot 1-la-orden.png
+key enter
+pausa 600
+screenshot 2-las-demas.png
+click id:"con-quien"
+pausa 600
+screenshot 3-sus-modelos.png
+click id:"con-quien"
+pausa 400
+screenshot 4-cerrada.png
+cierra

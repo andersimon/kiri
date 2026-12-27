@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Lup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="/lobo-dia.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/lup.css">
+<script type="module" src="/lup.js"></script>
+</head>
+<body>
+<div id="todo">
+  <p id="corte" role="status" hidden></p>
+
+  <section id="entrada" class="sala">
+    <div class="centro">
+      <picture><source srcset="/lobo-noche.svg" media="(prefers-color-scheme: dark)"><img src="/lobo-dia.svg" alt="" width="72" height="72"></picture>
+      <h1 id="entrada-titulo">Entrando</h1>
+      <p id="entrada-dicho"></p>
+      <button id="entrada-otra" class="lleno" hidden>Probar otra vez</button>
+      <form id="entrada-pega" hidden>
+        <label for="entrada-enlace">Si lo abres desde la pantalla de inicio, pega aquí el enlace del código</label>
+        <input id="entrada-enlace" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200">
+        <button class="hueco">Entrar</button>
+      </form>
+      <noscript>Hace falta JavaScript para seguir los chats.</noscript>
+    </div>
+  </section>
+
+  <main id="lista" class="sala" hidden>
+    <header class="arriba">
+      <picture><source srcset="/lobo-noche.svg" media="(prefers-color-scheme: dark)"><img src="/lobo-dia.svg" alt="" width="32" height="32"></picture>
+      <h1>Lup <small id="ordenador"></small></h1>
+      <button id="nuevo" class="solo" aria-label="Hilo nuevo"></button>
+    </header>
+    <div id="hilos" class="corre"></div>
+  </main>
+
+  <main id="chat" class="sala" hidden>
+    <header class="arriba">
+      <button id="atras" class="solo" aria-label="Volver a la lista"></button>
+      <div class="cual"><h1 id="chat-titulo"></h1><p id="chat-dicho"></p></div>
+    </header>
+    <div id="hablado" class="corre" tabindex="-1">
+      <button id="mas" class="hueco" hidden>Ver lo de antes</button>
+      <div id="piezas" role="log" aria-label="Lo hablado"></div>
+    </div>
+    <div class="abajo">
+      <button id="al-final" hidden>Ir al final</button>
+      <div id="tarjeta" role="region" aria-label="Te espera" hidden></div>
+      <div id="cola"></div>
+      <p id="no-pregunta" hidden>Está en «No pregunta nada»: lo que le pidas, lo hace sin consultarte.</p>
+      <p id="no-se-puede" hidden></p>
+      <form id="escribe">
+        <textarea id="texto" rows="1" maxlength="20000" enterkeyhint="enter" aria-label="Mensaje"></textarea>
+        <button type="button" id="para" class="solo" aria-label="Parar" hidden></button>
+        <button id="manda" class="solo" aria-label="Mandar" disabled></button>
+      </form>
+      <button type="button" id="ya" hidden>Ahora mismo: que deje lo que hace</button>
+    </div>
+  </main>
+
+  <main id="empieza" class="sala" hidden>
+    <header class="arriba">
+      <button id="empieza-atras" class="solo" aria-label="Volver a la lista"></button>
+      <div class="cual"><h1>Hilo nuevo</h1></div>
+    </header>
+    <form id="empieza-con" class="corre">
+      <fieldset id="carpetas"><legend>Dónde</legend></fieldset>
+      <fieldset id="ias"><legend>Con quién</legend></fieldset>
+      <label for="empieza-texto">Qué quieres que haga</label>
+      <textarea id="empieza-texto" rows="4" maxlength="20000"></textarea>
+      <p class="pista">Las carpetas nuevas y las cuentas se añaden en el ordenador.</p>
+      <button id="empieza-ya" class="lleno" disabled>Empezar</button>
+    </form>
+  </main>
+
+  <div id="dice" role="status" hidden></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Lo que hay fuera y aquí no: se dice, y se trae sin pisar nada. Si cambia lo mismo que la persona, no se toca (choca).
+repositorio {"rama":"carta-de-otono","por_bajar":2,"choca":true}
+memoria {"tema":"Blanco","mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-g
+hasta id:"la-rama"
+pausa 500
+screenshot 01-sin-bajar.png
+click id:"la-rama"
+pausa 2500
+screenshot 02-la-hoja.png
+click id:"baja"
+pausa 5000
+screenshot 03-traido.png

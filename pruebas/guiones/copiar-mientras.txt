@@ -1,0 +1,25 @@
+# Lo marcado aguanta mientras la IA sigue escribiendo, y al escribir una letra se va y la letra cae en el cuadro.
+memoria {"mesa":[[1]],"piezas":4}
+pausa 1500
+type trabaja 9
+key enter
+pausa 6000
+screenshot 01-escribe.png
+drag 520 420 to 760 640 duration=300
+pausa 200
+screenshot 02-marcado.png
+pausa 1500
+screenshot 03-sigue.png
+key secondary-c
+copiado
+pausa 3500
+screenshot 04-acabado.png
+key secondary-c
+copiado
+type hola
+pausa 300
+screenshot 05-escribe-la-persona.png
+drag 520 300 to 760 420 duration=200
+key enter
+pausa 1500
+screenshot 06-intro-lo-manda.png

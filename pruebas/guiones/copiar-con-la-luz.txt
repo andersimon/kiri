@@ -1,0 +1,30 @@
+# Marcar y copiar un mensaje recién encontrado, con la luz aún dándole la vuelta: con doble clic y todo entero.
+conversaciones {}
+pausa 800
+key ctrl-k
+pausa 400
+type centeno
+pausa 900
+key down
+pausa 200
+aprieta 13 100 28
+pausa 500
+click 950 212 count=2
+pausa 300
+screenshot 01-una-palabra.png
+key secondary-c
+copiado
+key ctrl-k
+pausa 400
+type centeno
+pausa 900
+key down
+pausa 200
+aprieta 13 100 28
+pausa 500
+click 950 212
+key secondary-a
+key secondary-c
+pausa 300
+screenshot 02-todo.png
+copiado

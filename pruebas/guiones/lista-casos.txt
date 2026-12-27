@@ -1,0 +1,26 @@
+# Casos raros de la lista: lo que llega con ella ya abierta, un grupo que se pide entero con la lista corrida y un
+# tabulador que se queda apretado. Con ESPERA=700, para adelantarse a Claude, y TAM=900x480.
+type /
+key down
+screenshot 01-antes-de-que-llegue.png
+pausa 4500
+screenshot 02-sigue-la-misma.png
+key secondary-a backspace
+type /
+pausa 500
+key down down down down down down down down down
+pausa 300
+screenshot 03-hasta-ver-mas.png
+key enter
+pausa 500
+screenshot 04-el-grupo-entero.png
+key secondary-a backspace
+# Pone al panadero y no se va del cuadro: lo siguiente se escribe detrás.
+type @pan
+pausa 400
+aprieta 9 1400 15 33
+type hola
+pausa 400
+screenshot 05-tabulador-apretado.png
+key secondary-a backspace
+cierra

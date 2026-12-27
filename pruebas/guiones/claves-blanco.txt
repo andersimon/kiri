@@ -1,0 +1,41 @@
+# Las dos ventanas en el tema Blanco y, con TAM=880x760, en una ventana estrecha.
+memoria {"mesa":[[1]],"piezas":4,"tema":"Blanco"}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+proveedores {"puestos":["openrouter","nearai","ollama"],"ayuda":{"con":{"proveedor":{"id":"nearai","nombre":"NEAR AI"},"modelo":{"id":"z-ai/glm-5.3-flash","nombre":"GLM 5.3 Flash","precio":[0.08,0.45],"no_guarda":true}}}}
+pausa 900
+key secondary-k
+pausa 400
+type claves y prov
+pausa 400
+key enter
+pausa 700
+screenshot 01-los-que-tienes.png
+key down
+key enter
+pausa 500
+screenshot 02-uno-abierto.png
+click label:"Quitar"
+pausa 500
+screenshot 03-quitar.png
+key escape
+key escape
+pausa 400
+key secondary-k
+pausa 400
+type El lobo te ayuda
+pausa 400
+key enter
+pausa 900
+screenshot 04-el-lobo.png
+click id:"modelo-del-lobo"
+pausa 600
+screenshot 05-elegir.png
+key escape
+pausa 600
+key escape
+pausa 600
+key secondary-n
+pausa 1200
+screenshot 06-al-empezar.png
+cierra

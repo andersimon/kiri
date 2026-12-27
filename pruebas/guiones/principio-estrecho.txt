@@ -1,0 +1,39 @@
+# El principio en una ventana estrecha, en Blanco, y cambiando de tamaño la ventana mientras se está en él.
+# DATOS=pruebas/memorias/panaderia TAM=900x950 …/maneja.mjs pruebas/guiones/principio-estrecho.txt <carpeta>
+pausa 800
+screenshot 01-la-mesa.png
+click label:"Volver al principio (Alt+Inicio)"
+pausa 1800
+screenshot 02-el-principio.png
+key escape
+pausa 1500
+screenshot 03-de-vuelta.png
+key ctrl-k
+pausa 400
+type blanco
+pausa 400
+aprieta 13 100 28
+pausa 600
+screenshot 04-en-blanco.png
+move label:"Volver al principio (Alt+Inicio)"
+pausa 900
+screenshot 05-el-ojo-en-blanco.png
+click label:"Volver al principio (Alt+Inicio)"
+pausa 500
+screenshot 06-entrando-en-blanco.png
+move 600 800
+pausa 1500
+screenshot 07-el-principio-en-blanco.png
+resize 1500 950
+pausa 800
+screenshot 08-ventana-ancha.png
+key escape
+pausa 1500
+screenshot 09-la-mesa-se-ajusta.png
+key alt-home
+pausa 1500
+resize 900 700
+pausa 600
+key escape
+pausa 1500
+screenshot 10-y-al-estrecharla.png

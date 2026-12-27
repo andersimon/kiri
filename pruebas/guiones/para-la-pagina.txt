@@ -1,0 +1,13 @@
+# La foto de la página de descarga: tres hilos a la vez, cada uno con una IA. Todo lo que se lee es inventado. Cambia
+# archivos de la carpeta: que sea una de usar y tirar, como la de «copias».
+memoria {"mesa":[[1],[2,3],[4]],"piezas":{"1":5,"2":5,"3":5,"4":5},"ias":{"2":"Copilot","4":"Gemini"},"lleno":{"1":22,"2":46,"3":31,"4":9}}
+pausa 1200
+key ctrl-1
+type Cambia la carta y la web para el otoño
+key enter
+pausa 300
+key ctrl-3
+type Cambia el horario de la puerta por el de la web
+key enter
+pausa 1800
+screenshot lup-hilos.png

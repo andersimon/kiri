@@ -1,0 +1,26 @@
+# Con todo apagado, el lobo se ofrece una sola vez: al volver a un chat que ha seguido solo y con algo muy largo escrito.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+delante
+hasta label:"Opus 5.6"
+pausa 800
+type trabaja 9
+key enter
+pausa 1200
+key secondary-n
+pausa 600
+type vale mira a ver lo de la lista de la izquierda que cuando tengo muchos chats tarda un monton en salir y tambien pasa que si borro uno se queda el hueco, vale mira a ver lo de la lista de la izquierda que cuando tengo muchos chats tarda un monton en salir y tambien pasa que si borro uno se queda el hueco, vale mira a ver lo de la lista de la izquierda que cuando tengo muchos chats tarda un monton en salir y tambien pasa que si borro uno se queda el hueco, vale mira a ver lo de la lista de la izquierda que cuando tengo muchos chats tarda un monton en salir y tambien pasa que si borro uno se queda el hueco, vale mira a ver lo de la lista de la izquierda que cuando tengo muchos chats tarda un monton en salir y tambien pasa que si borro uno se queda el hueco, 
+pausa 700
+screenshot 01-algo-muy-largo.png
+click label:"No, gracias"
+pausa 500
+screenshot 02-no-gracias.png
+pausa 13000
+key secondary-1
+pausa 900
+screenshot 03-al-volver.png
+click label:"Ponme al día"
+pausa 2600
+screenshot 04-contado.png
+ha oído
+cierra

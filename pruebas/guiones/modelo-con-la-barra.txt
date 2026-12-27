@@ -1,0 +1,39 @@
+# «/modelo» abre la misma lista que el botón del modelo, al empezar y en una conversación. No le manda nada a Claude.
+pausa 3500
+type /mod
+pausa 500
+screenshot 01-al-empezar.png
+key down enter
+pausa 700
+screenshot 02-su-lista.png
+key right
+pausa 500
+screenshot 03-piensa-mas.png
+key escape
+pausa 400
+screenshot 04-de-vuelta.png
+type /esf
+pausa 500
+screenshot 05-esfuerzo.png
+key secondary-a backspace
+type /modelo nada-que-exista
+pausa 500
+screenshot 06-sin-ninguno.png
+key enter
+pausa 600
+screenshot 07-sin-ninguno-lista.png
+key escape
+pausa 400
+click label:"Empezar"
+pausa 2500
+type /modelo
+pausa 400
+key enter
+pausa 700
+screenshot 08-en-el-chat.png
+key escape
+pausa 400
+type hola
+pausa 300
+screenshot 09-sigue-escribiendo.png
+cierra

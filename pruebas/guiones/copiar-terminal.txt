@@ -1,0 +1,17 @@
+# Un programa a pantalla completa se queda con el ratón: con Mayús pulsada se marca igual.
+# (Windows solo se lo cuenta a la ventana si el programa lee las teclas como en Linux: de ahí el SetConsoleMode.)
+memoria {"mesa":[[1]],"piezas":4}
+pausa 2500
+key ctrl-shift-t
+pausa 4000
+type $k=Add-Type -PassThru -Name K -Namespace N -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, int m);'; $null=$k::SetConsoleMode($k::GetStdHandle(-10), 0x200); $e=[char]27; "${e}[?1049h${e}[?1000h${e}[?1006h${e}[HUn programa que se queda con el raton"; sleep 60
+key enter
+pausa 5000
+drag 300 696 to 500 696 duration=200
+pausa 200
+screenshot 01-sin-mayus.png
+drag 300 696 to 500 696 duration=200 mods=shift
+pausa 200
+screenshot 02-con-mayus.png
+key secondary-c
+copiado

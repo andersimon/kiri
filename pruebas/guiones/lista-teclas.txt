@@ -1,0 +1,36 @@
+# Las teclas de la lista: qué la quita, qué la vuelve a sacar y cuándo un Intro manda. Gasta un mensaje corto.
+pausa 3500
+type /co
+pausa 500
+key escape
+pausa 400
+screenshot 01-quitada.png
+key left right
+pausa 400
+screenshot 02-sigue-quitada.png
+type n
+pausa 500
+screenshot 03-vuelve.png
+key secondary-a backspace
+# Pasar por encima de algo ya escrito no la saca.
+type mira @leeme y dime
+key left left left left left left left
+pausa 400
+screenshot 04-por-encima.png
+key secondary-a backspace
+type @pan
+pausa 400
+key tab
+pausa 300
+key secondary-z
+pausa 500
+screenshot 05-deshecho.png
+key secondary-a backspace
+# Escrita entera ya no hay nada que poner: el Intro manda.
+type /context
+pausa 500
+screenshot 06-entera.png
+key enter
+pausa 9000
+screenshot 07-mandada.png
+cierra

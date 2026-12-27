@@ -1,0 +1,14 @@
+# Una versión de antes, que no sabe hablar con Lup: se pone al día desde el chat y se sigue.
+cuentas {"puestas":["agy"],"dentro":["agy"],"viejas":["agy"],"nuevas":["Google.AntigravityCLI"]}
+memoria {"mesa":[[1]],"nuevos":[1],"ias":{"1":"Antigravity"}}
+pausa 1500
+type di Ya soy la nueva
+key enter
+hasta label:"Ponerla al día"
+screenshot 01-es-vieja.png
+click label:"Ponerla al día"
+pausa 900
+screenshot 02-al-dia.png
+pausa 7000
+screenshot 03-sigue.png
+cierra

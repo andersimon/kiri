@@ -1,0 +1,17 @@
+# Lo mismo, en blanco y en una ventana estrecha (TAM=880x760).
+memoria {"mesa":[[1]],"piezas":40,"tema":"Blanco","hace_horas":50,"ayuda":{"al_dia":true}}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Ponme al día"
+pausa 800
+screenshot 01-se-ofrece.png
+click label:"Ponme al día"
+pausa 500
+screenshot 02-leyendo.png
+pausa 2200
+screenshot 03-contado.png
+key escape
+pausa 500
+screenshot 04-cerrado.png
+ha oído
+cierra

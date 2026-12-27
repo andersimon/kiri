@@ -1,0 +1,48 @@
+# Todo con el teclado: se llega a las dos cosas con el tabulador, la tarjeta coge el foco, Intro ahí no hace nada por
+# sorpresa, y Esc la cierra y vuelve al cuadro.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+quita horario.md
+escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
+type cambia el helado por el pan de calabaza y pon el horario aparte
+key enter
+hasta label:"Copiar la respuesta"
+pausa 1000
+key shift-tab
+key shift-tab
+key shift-tab
+pausa 300
+screenshot 01-volver-aqui.png
+key enter
+hasta label:"Conversación y archivos"
+pausa 500
+key enter
+pausa 700
+screenshot 02-la-tarjeta.png
+key tab
+pausa 300
+screenshot 03-tabulador.png
+key escape
+pausa 400
+type sigo escribiendo
+pausa 300
+screenshot 04-cerrada-y-en-el-cuadro.png
+key secondary-a
+key backspace
+click label:"Volver aquí: «cambia el helado por el pan de calabaza y…»"
+hasta label:"Solo los archivos"
+pausa 500
+click label:"Solo los archivos"
+hasta label:"Deshacer"
+pausa 500
+type y sigo
+pausa 300
+screenshot 05-solo-los-archivos-y-se-escribe.png
+click label:"Deshacer"
+pausa 1200
+type igual
+pausa 300
+screenshot 06-deshecho-y-se-escribe.png
+enseña carta.md
+cierra

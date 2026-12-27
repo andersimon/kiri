@@ -1,0 +1,29 @@
+# Ir entrando en carpetas con «@», y lo que lleva espacios. Con la carpeta de la panadería.
+pausa 3500
+type @
+pausa 1200
+screenshot 01-arroba.png
+type app
+key tab
+pausa 500
+screenshot 02-dentro-de-app.png
+key down tab
+pausa 500
+screenshot 03-dentro-de-src.png
+type hor
+pausa 500
+screenshot 04-buscando-dentro.png
+key tab
+type y @rece
+pausa 500
+screenshot 05-con-espacios.png
+key tab
+type y @otro
+pausa 400
+key tab
+pausa 500
+screenshot 06-carpeta-con-espacios.png
+key enter
+pausa 400
+screenshot 07-todo-puesto.png
+cierra

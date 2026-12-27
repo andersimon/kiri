@@ -1,0 +1,20 @@
+# Con algo marcado, ir a un mensaje de muy arriba, que trae lo de antes: lo marcado sigue siendo lo mismo.
+conversaciones {}
+pausa 1500
+click 100 236
+pausa 2500
+drag 480 181 to 700 182 duration=300
+pausa 200
+screenshot 01-marcado.png
+key secondary-c
+copiado
+key ctrl-k
+pausa 300
+type visita permiso ALBAÑIL
+pausa 900
+aprieta 13 100 28
+pausa 4000
+screenshot 02-tras-ir.png
+key secondary-c
+pausa 300
+copiado

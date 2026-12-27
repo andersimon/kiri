@@ -1,0 +1,41 @@
+# En los cambios de git se marcan los nombres, las líneas y lo de arriba, y arrastrar no abre ni cierra nada, ni comenta.
+# En el tema Blanco, y con un chat al lado: cada panel marca lo suyo.
+repositorio {"rama":"carta-de-otono","cambiado":true}
+memoria {"tema":"Blanco","mesa":[[1]],"piezas":{"1":"de todo"}}
+pausa 2500
+key ctrl-shift-g
+hasta id:"la-rama"
+pausa 1500
+click 1200 136
+pausa 1200
+screenshot 01-abierto.png
+drag 968 136 to 1060 250 duration=300
+pausa 200
+screenshot 02-marcado.png
+key secondary-c
+pausa 200
+screenshot 03-copiado.png
+copiado
+key secondary-a
+pausa 200
+key secondary-c
+copiado
+drag 320 275 to 420 640 duration=300
+pausa 200
+screenshot 04-el-chat.png
+key secondary-c
+copiado
+click 700 380
+pausa 200
+screenshot 05-quitado.png
+drag 968 136 to 1060 250 duration=300
+click 1100 200 right
+pausa 400
+screenshot 06-menu.png
+key escape
+pausa 200
+click 1070 212 count=2
+pausa 400
+screenshot 07-una-palabra.png
+key secondary-c
+copiado

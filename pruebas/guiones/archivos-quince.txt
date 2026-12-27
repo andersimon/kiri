@@ -1,0 +1,123 @@
+# Quince archivos en un panel estrecho: la fila corre, y el que se ve no se queda fuera.
+# TAM=1000x760
+memoria {"tema":"Blanco","mesa":[[1]]}
+click label:"Archivos"
+pausa 900
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type harina.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type levadura.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type sal.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type agua.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type centeno.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type espelta.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type masa-madre.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type hogaza.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type barra.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type molde.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type calabaza.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type nueces.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type pasas.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type horno.md
+key enter
+pausa 700
+click label:"Archivo nuevo"
+pausa 250
+key ctrl-a
+type reparto.md
+key enter
+pausa 700
+pausa 600
+screenshot 01-quince.png
+key ctrl-pagedown
+pausa 700
+screenshot 02-la-primera.png
+key ctrl-pagedown ctrl-pagedown ctrl-pagedown ctrl-pagedown ctrl-pagedown
+pausa 700
+screenshot 03-una-de-en-medio.png
+scroll 800 60 0 -300
+pausa 500
+screenshot 04-con-la-rueda.png
+key ctrl-w
+key ctrl-w
+pausa 700
+screenshot 05-dos-menos.png
+click label:"Archivo nuevo"
+pausa 300
+type con.txt
+pausa 300
+screenshot 06-un-nombre-de-windows.png
+key escape
+pausa 300
+click 80 402 right
+pausa 500
+screenshot 07-el-menu.png
+click label:"Borrar"
+pausa 900
+screenshot 08-borrar.png
