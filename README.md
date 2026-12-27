@@ -1,0 +1,28 @@
+<p align="center"><img src="llop.png" width="96" alt=""></p>
+<h1 align="center">Llop</h1>
+<p align="center">Un sitio para trabajar con muchas IA a la vez.</p>
+<p align="center"><a href="https://github.com/imdaricky/llop/raw/main/Llop.zip"><b>Descargar para Windows</b></a></p>
+
+![Llop con varios hilos abiertos, uno al lado del otro](llop-hilos.png)
+
+- **Cada conversación es un hilo.** Abre varios, uno al lado del otro, y manda lo mismo a varias IA para comparar.
+- **Claude, Codex, Copilot, Gemini, OpenCode, Grok y Antigravity,** con tu propia cuenta en cada una.
+- **Cada IA en su copia del proyecto.** Trabajan a la vez, cada una en sus archivos; comparas lo que han hecho y te quedas con la que más te guste.
+- **Encuentra lo que se dijo** en cualquier conversación, y te lleva a ese mensaje.
+- **Dice cuánto lleva lleno cada chat** y cuándo conviene empezar de nuevo.
+- **Sigue en el móvil:** un chat de Claude se puede leer, contestar y darle permiso desde la app de Claude.
+- **Te avisa** cuando una termina o necesita tu permiso, aunque estés en otro programa.
+- **Archivos, terminal y cambios de git,** en la misma ventana.
+- **Es rápido:** está hecho en Rust y no lleva un navegador dentro.
+
+![Lo que ha cambiado cada IA en su copia, una al lado de otra](llop-comparar.png)
+
+## Cómo se abre
+1. Descarga el zip y saca la carpeta donde quieras. No hay que instalar nada.
+2. Abre `Llop.exe`. La primera vez, Windows puede decir que no conoce el programa, porque no lleva una firma de pago: «Más información» y «Ejecutar de todas formas».
+3. Elige una carpeta y una IA. Las que no tengas se instalan desde el propio Llop.
+
+Hace falta Windows 11.
+
+## Qué guarda
+Tus hilos y tus gustos, en tu ordenador. No guarda contraseñas ni claves. Si tienes Discord abierto, en tu perfil sale que estás con Llop, con qué IA y cuántos hilos; nunca en qué carpeta ni de qué va. Se quita en Ajustes.
