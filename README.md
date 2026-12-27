@@ -1,16 +1,21 @@
-<p align="center"><img src="llop.png" width="96" alt=""></p>
-<h1 align="center">Llop</h1>
+<p align="center"><img src="lup.png" width="96" alt=""></p>
+<h1 align="center">Lup</h1>
 <p align="center">Un sitio para trabajar con muchas IA a la vez.</p>
-<p align="center"><a href="https://github.com/imdaricky/llop/raw/main/Llop.zip"><b>Descargar para Windows</b></a></p>
+<p align="center"><a href="https://github.com/imdaricky/lup/raw/main/Lup.zip"><b>Descargar para Windows</b></a></p>
 
-![Llop con varios hilos abiertos, uno al lado del otro](llop-hilos.png)
+![Lup con varios hilos abiertos, uno al lado del otro](lup-hilos.png)
 
 - **Cada conversación es un hilo.** Abre varios, uno al lado del otro, y manda lo mismo a varias IA para comparar.
-- **Claude, Codex, Copilot, Gemini, OpenCode, Grok y Antigravity,** con tu propia cuenta en cada una.
+- **Claude, Codex, Copilot, Gemini, OpenCode, Grok y Antigravity,** con tu propia cuenta en cada una, o con tu clave de OpenRouter, Anthropic, OpenAI y muchos más.
 - **Cada IA en su copia del proyecto.** Trabajan a la vez, cada una en sus archivos; comparas lo que han hecho y te quedas con la que más te guste.
 - **Encuentra lo que se dijo** en cualquier conversación, y te lleva a ese mensaje.
 - **Dice cuánto lleva lleno cada chat** y cuándo conviene empezar de nuevo.
-- **Sigue en el móvil:** un chat de Claude se puede leer, contestar y darle permiso desde la app de Claude.
+- **Sigue en el móvil,** con cualquier IA y sin cuentas: enfocas un código y lees, contestas y das permiso desde el sofá, en la red de tu casa.
+- **Un esquema en vivo de tus agentes,** en el mismo chat: quién ha mandado a quién, con qué modelo, qué hace cada uno ahora mismo y cuál te necesita.
+- **Revisa lo que ha cambiado una IA:** comentas las líneas, se las mandas juntas, quitas lo que no quieras y lo subes.
+- **Vuelve atrás** a cualquier mensaje tuyo, con sus archivos, o sigue desde ahí en otro hilo.
+- **Dice si te llega lo que queda de tu plan** al ritmo que llevas, y cuándo se reinicia.
+- **Tu sistema en un sitio:** las instrucciones de cada IA, el `.env`, los permisos, las conexiones MCP y las habilidades, para todo o por proyecto.
 - **Te avisa** cuando una termina o necesita tu permiso, aunque estés en otro programa.
 - **Editor de código:** varios archivos en pestañas, con los atajos de VS Code. Al margen se ve lo que ha cambiado desde la última vez que lo guardaste en git.
 - **Busca y cambia en todos los archivos,** y si te arrepientes, lo deshaces de una vez.
@@ -18,16 +23,18 @@
 - **Terminal y cambios de git,** en la misma ventana.
 - **Es rápido:** está hecho en Rust y no lleva un navegador dentro.
 
-![El editor, con lo encontrado en los archivos a un lado y una pregunta sobre unas líneas](llop-editor.png)
+![El editor, con lo encontrado en los archivos a un lado y una pregunta sobre unas líneas](lup-editor.png)
 
-![Lo que ha cambiado cada IA en su copia, una al lado de otra](llop-comparar.png)
+![Lo que ha cambiado cada IA en su copia, una al lado de otra](lup-comparar.png)
 
 ## Cómo se abre
 1. Descarga el zip y saca la carpeta donde quieras. No hay que instalar nada.
-2. Abre `Llop.exe`. La primera vez, Windows puede decir que no conoce el programa, porque no lleva una firma de pago: «Más información» y «Ejecutar de todas formas».
-3. Elige una carpeta y una IA. Las que no tengas se instalan desde el propio Llop.
+2. Abre `Lup.exe`. La primera vez, Windows puede decir que no conoce el programa, porque no lleva una firma de pago: «Más información» y «Ejecutar de todas formas».
+3. Elige una carpeta y una IA. Las que no tengas se instalan desde el propio Lup.
+
+¿Lo usabas cuando se llamaba Llop? Ciérralo y abre este: tus hilos y tus gustos pasan solos.
 
 Hace falta Windows 11.
 
 ## Qué guarda
-Tus hilos y tus gustos, en tu ordenador. No guarda contraseñas ni claves. Si tienes Discord abierto, en tu perfil sale que estás con Llop, con qué IA y cuántos hilos; nunca en qué carpeta ni de qué va. Se quita en Ajustes.
+Tus hilos y tus gustos, en tu ordenador. Si pones una clave, la guarda Windows, cifrada, y no Lup. Si tienes Discord abierto, en tu perfil sale que estás con Lup, con qué IA y cuántos hilos; nunca en qué carpeta ni de qué va. Se quita en Ajustes.
