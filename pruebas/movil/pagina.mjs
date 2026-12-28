@@ -236,7 +236,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await foto(hoja, 'm15-cortado')
   await hoja.fill('#texto', 'escrito sin wifi')
   await hoja.click('#manda')
-  await hoja.locator('#cola p', { hasText: "Goes out when you're back" }).first().waitFor()
+  await hoja.locator('#cola p', { hasText: "Sends when you're connected again" }).first().waitFor()
   await foto(hoja, 'm16-sale-al-volver')
   corta.sordo = corta.sin_red = false
   await hoja.locator('#corte').waitFor({ state: 'hidden', timeout: 20_000 })

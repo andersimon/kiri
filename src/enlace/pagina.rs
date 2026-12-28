@@ -324,7 +324,7 @@ mod pruebas {
         assert!(html.contains("<html lang=\"en\">") && html.contains("<noscript>You need JavaScript") && !html.contains("%{"), "{html}");
         assert!(filled(source("/"), i18n::SPANISH).contains("<noscript>Hace falta JavaScript"));
         let code = script(source("/texts.js"), i18n::DEFAULT);
-        assert!(!code.contains(NO_TEXTS) && code.contains("\"phone_page.entering\":\"Getting in\""), "{code}");
+        assert!(!code.contains(NO_TEXTS) && code.contains("\"phone_page.entering\":\"Connecting\""), "{code}");
         // Straight quotes inside a text stay inside it.
         assert!(code.contains("It's on \\\"Never ask\\\""), "{code}");
     }
