@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use rust_i18n::t;
 use crate::copias::Indice;
 use crate::repo::{self, Elegido, Tocado, bien, lanza, literal};
 
@@ -19,7 +20,7 @@ pub fn guarda(raiz: &Path, elegidos: &[Tocado], a_trozos: &[String], mensaje: &s
     let es_a_trozos = |ruta: &str| a_trozos.iter().any(|otra| otra == ruta);
     anyhow::ensure!(
         a_trozos.iter().all(|ruta| mios.iter().any(|r| r.ruta == ruta && !r.marca.starts_with([' ', '?']))),
-        "Lo preparado ha cambiado mientras tanto. Repásalo y vuelve a guardar."
+        t!("stage.changed").into_owned()
     );
 
     let aparte = Indice::del_repositorio(raiz)?;
@@ -56,7 +57,7 @@ pub fn guarda(raiz: &Path, elegidos: &[Tocado], a_trozos: &[String], mensaje: &s
     let mut orden = repo::orden(raiz, &["commit", "--quiet", "-m", mensaje]);
     bien(lanza(orden.env("GIT_INDEX_FILE", aparte.ruta()), b"")?)?;
     // Ya está guardado: el índice de verdad se pone al día con lo mismo. Lo que iba a trozos ya lo tenía.
-    pon(None).map_err(|error| anyhow::anyhow!("Se ha guardado, pero git no ha podido poner al día su lista: {error}"))
+    pon(None).map_err(|error| anyhow::anyhow!(t!("stage.list_behind", error = error).into_owned()))
 }
 
 #[cfg(test)]
@@ -151,6 +152,6 @@ mod pruebas {
         // O ya no hay nada preparado.
         std::fs::remove_file(base.join(".git/hooks/pre-commit")).unwrap();
         en_bruto(&base, &["reset", "--quiet"], b"").unwrap();
-        assert!(guarda(&base, &dos, &["a.txt".into()], "No").unwrap_err().to_string().contains("ha cambiado"));
+        assert!(guarda(&base, &dos, &["a.txt".into()], "No").unwrap_err().to_string().contains("has changed"));
     }
 }

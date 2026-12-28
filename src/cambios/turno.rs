@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, BorrowAppContext as _, Global};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -81,9 +82,10 @@ impl Cuenta {
         let lineas = self.lineas.filter(|lineas| *lineas != (0, 0));
         let lineas = lineas.map_or(String::new(), |(pone, quita)| format!(", +{pone} −{quita}"));
         match (self.archivos, self.otros) {
-            (0, otros) => format!("Mientras tanto {}{lineas}", if otros == 1 { "ha cambiado 1 archivo".into() } else { format!("han cambiado {otros} archivos") }),
+            (0, 1) => t!("changes.meanwhile_one", lines = lineas).into_owned(),
+            (0, otros) => t!("changes.meanwhile", count = otros, lines = lineas).into_owned(),
             (suyos, 0) => format!("{}{lineas}", super::archivos(suyos)),
-            (suyos, otros) => format!("{}{lineas}, y {otros} más sin que conste quién", super::archivos(suyos)),
+            (suyos, otros) => t!("changes.and_others", files = super::archivos(suyos), lines = lineas, count = otros).into_owned(),
         }
     }
 }
@@ -315,11 +317,11 @@ mod pruebas {
         let vistos: Vec<(&str, bool)> = tocados.iter().map(|uno| (uno.ruta.as_str(), turno.es_suyo(uno))).collect();
         assert_eq!(vistos, [("a.txt", true), ("con una orden.txt", false)]);
         // Sin órdenes, lo otro no ha podido ser ella.
-        assert_eq!(turno.cuenta().unwrap().en_corto(), "1 archivo, +1 −1");
+        assert_eq!(turno.cuenta().unwrap().en_corto(), "1 file, +1 −1");
         turno.apunta("Bash", &json!({"command": "echo x > 'con una orden.txt'"}));
-        assert_eq!(turno.cuenta().unwrap().en_corto(), "1 archivo, +1 −1, y 1 más sin que conste quién");
+        assert_eq!(turno.cuenta().unwrap().en_corto(), "1 file, +1 −1, and 1 more with no record of who did it");
         turno.tocados.clear();
-        assert_eq!(turno.cuenta().unwrap().en_corto(), "Mientras tanto han cambiado 2 archivos, +2 −1");
+        assert_eq!(turno.cuenta().unwrap().en_corto(), "2 files changed in the meantime, +2 −1");
         turno.foto = None;
         assert_eq!(turno.cuenta(), None, "sin retrato no se le echa la culpa de lo que ya estaba");
     }

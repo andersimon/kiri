@@ -3,10 +3,12 @@
 //! La lista solo dibuja lo que se ve, así que un cambio enorme no cuesta más que uno pequeño. Al volver a mirar lo que
 //! hay, se cambian solo las filas que son otras: lo que se está leyendo no se mueve de su sitio.
 
+use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
+use rust_i18n::t;
 use super::comentarios::Comentario;
 use super::leer::Parche;
 use crate::repo::Tocado;
@@ -14,7 +16,7 @@ use crate::repo::Tocado;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fila {
     /// Un letrero encima de varios archivos.
-    Grupo(&'static str),
+    Grupo(Cow<'static, str>),
     Archivo(usize),
     /// Lo que se dice de un archivo cuando no hay líneas que enseñar.
     Dicho(usize, String),
@@ -31,13 +33,16 @@ pub enum Fila {
 pub struct Uno<'a> {
     pub tocado: &'a Tocado,
     /// El letrero que lleva encima, si empieza un grupo.
-    pub grupo: Option<&'static str>,
+    pub grupo: Option<Cow<'static, str>>,
     pub abierto: bool,
     /// `None`: aún se está leyendo.
     pub parche: Option<&'a Rc<Parche>>,
 }
 
-pub const SIN_ARCHIVO: &str = "Comentarios de archivos que no salen aquí";
+/// The heading over the comments of files that aren't listed.
+pub fn sin_archivo() -> Cow<'static, str> {
+    t!("comments.no_file")
+}
 
 /// `escribe` es el que se está escribiendo: si ya estaba, va en su lugar. De los archivos que no salen, solo se enseñan
 /// los que están sin mandar: los demás ya han servido.
@@ -51,7 +56,7 @@ pub fn arma(archivos: &[Uno], comentarios: &[Comentario], escribe: Option<&Comen
     let nuevo = escribe.filter(|escribe| !comentarios.iter().any(|uno| uno.numero == escribe.numero));
     let todos: Vec<&Comentario> = comentarios.iter().chain(nuevo).collect();
     for (ix, uno) in archivos.iter().enumerate() {
-        filas.extend(uno.grupo.map(Fila::Grupo));
+        filas.extend(uno.grupo.clone().map(Fila::Grupo));
         filas.push(Fila::Archivo(ix));
         if !uno.abierto {
             continue;
@@ -79,7 +84,7 @@ pub fn arma(archivos: &[Uno], comentarios: &[Comentario], escribe: Option<&Comen
     let sueltos = todos.iter().filter(falta);
     let sueltos: Vec<Fila> = sueltos.map(|uno| fila_de(uno)).collect();
     if !sueltos.is_empty() {
-        filas.push(Fila::Grupo(SIN_ARCHIVO));
+        filas.push(Fila::Grupo(sin_archivo()));
         filas.extend(sueltos);
     }
     filas
@@ -171,7 +176,7 @@ mod pruebas {
     use std::path::Path;
     use std::rc::Rc;
 
-    use super::{Fila, SIN_ARCHIVO, Uno, arma, cambian, llaves, siguiente, sigue, su_archivo};
+    use super::{Fila, Uno, arma, cambian, llaves, siguiente, sin_archivo, sigue, su_archivo};
     use crate::cambios::comentarios::Comentario;
     use crate::cambios::leer::Parche;
     use crate::cambios::parche::{Trozo, lee};
@@ -219,7 +224,7 @@ mod pruebas {
             Fila::Escribe,
             Fila::Fin(0),
             Fila::Archivo(1),
-            Fila::Grupo(SIN_ARCHIVO),
+            Fila::Grupo(sin_archivo()),
             Fila::Comentario(3),
         ]);
         // Al cambiar uno que ya estaba, el cuadro va en su lugar.

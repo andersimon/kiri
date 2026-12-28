@@ -781,9 +781,9 @@ mod pruebas {
         ];
         assert_eq!(
             lo_que_se_pierde(&vistas),
-            "Claude: se pierde lo que ha cambiado en 3 archivos.\n\
+            "Claude: se pierde lo que ha cambiado en 3 files.\n\
              Codex: sus cambios ya están en «pan».\n\
-             Pi: se pierde lo que ha cambiado en 1 archivo.\n\
+             Pi: se pierde lo que ha cambiado en 1 file.\n\
              Grok: no ha cambiado nada.\n\
              Copilot: su copia ya no está en el disco, o git no la reconoce.\n\
              También se va lo que hay en ellas y git no sigue: «node_modules» y «.env».\n\
@@ -809,7 +809,7 @@ mod pruebas {
         assert_eq!(
             lo_que_se_pierde(&vistas),
             "Claude: se pierde lo que guardó en git en su copia y ya no se ve en ella.\n\
-             Codex: se pierde lo que ha cambiado en 2 archivos.\n\
+             Codex: se pierde lo que ha cambiado en 2 files.\n\
              Codex: se pierde lo que guardó en git 3 veces en su copia y ya no se ve en ella.\n\
              Pi: quedan restos de su copia, que no se pudo quitar entera.\n\
              También se va lo que no se deja leer: «nul».\n\

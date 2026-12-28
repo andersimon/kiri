@@ -3,11 +3,13 @@
 //! Aquí no se descarta nada: quitar un trozo, que sí se puede deshacer, está en `cambios/quitar.rs`. Guardar («commit»)
 //! solo pasa cuando la persona lo pide.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use rust_i18n::t;
 use crate::motor::orden_sin_ventana;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,13 +22,13 @@ pub enum Estado {
 }
 
 impl Estado {
-    pub fn nombre(self) -> &'static str {
+    pub fn nombre(self) -> Cow<'static, str> {
         match self {
-            Estado::Nuevo => "Nuevo",
-            Estado::Cambiado => "Cambiado",
-            Estado::Borrado => "Borrado",
-            Estado::Movido => "Movido",
-            Estado::Choca => "Choca",
+            Estado::Nuevo => t!("repo.new"),
+            Estado::Cambiado => t!("repo.changed"),
+            Estado::Borrado => t!("repo.deleted"),
+            Estado::Movido => t!("repo.moved"),
+            Estado::Choca => t!("repo.conflict"),
         }
     }
 }
@@ -42,12 +44,12 @@ pub struct Tocado {
 
 impl Tocado {
     /// Por qué no se puede guardar desde aquí, si es que no se puede.
-    pub fn pega(&self) -> Option<&'static str> {
+    pub fn pega(&self) -> Option<Cow<'static, str>> {
         if self.estado == Estado::Choca {
-            Some("Aquí chocan dos cambios: hay que arreglarlo antes de guardar.")
+            Some(t!("repo.conflict_first"))
         } else if self.ruta.ends_with('/') {
             // Git no entra en ella: la da entera, acabada en «/».
-            Some(OTRO_GIT)
+            Some(otro_git())
         } else {
             None
         }
@@ -70,7 +72,9 @@ pub enum Preparado {
     Todo,
 }
 
-const OTRO_GIT: &str = "Es una carpeta con su propio git: lo de dentro se guarda allí.";
+fn otro_git() -> Cow<'static, str> {
+    t!("repo.own_git")
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Foto {
@@ -204,7 +208,7 @@ fn raiz_de(proyecto: &Path, arriba: &str, prefijo: &str) -> PathBuf {
 }
 
 /// Lo que git ha empezado y no ha terminado: qué estaba haciendo y con qué orden se sigue.
-fn a_medias(raiz: &Path, carpeta_git: &Path) -> Option<(&'static str, &'static str)> {
+fn a_medias(raiz: &Path, carpeta_git: &Path) -> Option<(Cow<'static, str>, &'static str)> {
     let hay = |nombre: &str| carpeta_git.join(nombre).exists();
     // Estas dos, según el repositorio, no son un archivo y hay que preguntárselas a git. Siempre van con un mensaje
     // preparado: si no lo hay, se ahorra la pregunta.
@@ -212,15 +216,15 @@ fn a_medias(raiz: &Path, carpeta_git: &Path) -> Option<(&'static str, &'static s
     // De varios seguidos, los que faltan: quedan aunque el de ahora se haya guardado a mano.
     let faltan = std::fs::read_to_string(carpeta_git.join("sequencer/todo")).unwrap_or_default();
     if hay("rebase-apply/applying") {
-        Some(("aplicar unos parches", "am"))
+        Some((t!("repo.doing_patches"), "am"))
     } else if hay("rebase-merge") || hay("rebase-apply") {
-        Some(("recolocar los cambios de la rama", "rebase"))
+        Some((t!("repo.doing_rebase"), "rebase"))
     } else if hay("MERGE_HEAD") {
-        Some(("juntar dos ramas", "merge"))
+        Some((t!("repo.doing_merge"), "merge"))
     } else if apunta("CHERRY_PICK_HEAD") || faltan.starts_with("pick") {
-        Some(("traer un cambio de otra rama", "cherry-pick"))
+        Some((t!("repo.doing_pick"), "cherry-pick"))
     } else if apunta("REVERT_HEAD") || faltan.starts_with("revert") {
-        Some(("deshacer un cambio", "revert"))
+        Some((t!("repo.doing_revert"), "revert"))
     } else {
         None
     }
@@ -228,21 +232,13 @@ fn a_medias(raiz: &Path, carpeta_git: &Path) -> Option<(&'static str, &'static s
 
 /// Con algo a medias, guardar unos pocos archivos falla o, peor, da por terminado lo que no lo estaba.
 fn traba(raiz: &Path, carpeta_git: &Path, chocan: bool) -> Option<String> {
-    let y_luego = "en un terminal, o pídeselo a una IA. Luego podrás guardar aquí.";
     match a_medias(raiz, carpeta_git) {
-        Some((que, orden)) if chocan => Some(format!(
-            "Git se ha quedado a medias de {que}, porque hay archivos que chocan. Arréglalos, dilo con «git add» y \
-             sigue con «git {orden} --continue» {y_luego}"
-        )),
-        Some((que, orden)) => {
-            Some(format!("Git se ha quedado a medias de {que}. Termínalo con «git {orden} --continue» {y_luego}"))
-        }
-        None if chocan => Some(format!(
-            "Hay archivos que chocan: dos cambios distintos en el mismo sitio. Arréglalos y dilo con «git add» \
-             {y_luego}"
-        )),
+        Some((que, orden)) if chocan => Some(t!("repo.halfway_conflicts", doing = que, command = orden)),
+        Some((que, orden)) => Some(t!("repo.halfway", doing = que, command = orden)),
+        None if chocan => Some(t!("repo.conflicts")),
         None => None,
     }
+    .map(Cow::into_owned)
 }
 
 /// Un renglón de «git status»: dos letras (lo preparado para guardar, y lo que además ha cambiado en el disco), la
@@ -303,7 +299,9 @@ fn lee_estado(texto: &str) -> Foto {
 }
 
 const DEMASIADO: u64 = 2 * 1024 * 1024;
-const NO_ES_TEXTO: &str = "No es un archivo de texto.";
+fn no_es_texto() -> Cow<'static, str> {
+    t!("repo.not_text")
+}
 
 /// El parche de un archivo contra lo último guardado, desde su primer trozo. Tal cual, porque con él se quitan y se
 /// preparan trozos.
@@ -324,11 +322,11 @@ pub fn parche_con(
     if tocado.estado == Estado::Nuevo {
         let ruta = raiz.join(&tocado.ruta);
         let datos = std::fs::metadata(&ruta)?;
-        anyhow::ensure!(!datos.is_dir(), OTRO_GIT);
-        anyhow::ensure!(datos.len() <= DEMASIADO, "Es demasiado grande para enseñarlo aquí.");
+        anyhow::ensure!(!datos.is_dir(), otro_git());
+        anyhow::ensure!(datos.len() <= DEMASIADO, t!("repo.too_big"));
         let bruto = std::fs::read(ruta)?;
-        anyhow::ensure!(std::str::from_utf8(&bruto).is_ok() && !bruto.contains(&0), NO_ES_TEXTO);
-        anyhow::ensure!(!bruto.is_empty(), "Está vacío.");
+        anyhow::ensure!(std::str::from_utf8(&bruto).is_ok() && !bruto.contains(&0), no_es_texto());
+        anyhow::ensure!(!bruto.is_empty(), t!("repo.empty"));
         let lineas: Vec<&[u8]> = bruto.split_inclusive(|letra| *letra == b'\n').collect();
         let mut parche = format!("@@ -0,0 +1,{} @@\n", lineas.len()).into_bytes();
         for linea in lineas {
@@ -349,12 +347,12 @@ pub fn parche_con(
     // Las cabeceras («index 0ff3bbb», «rename from…») no le dicen nada a nadie.
     match hay(b"\n@@ ") {
         Some(ix) => Ok(texto.split_off(ix + 1)),
-        None if hay(b"\nBinary files ").is_some() => anyhow::bail!(NO_ES_TEXTO),
+        None if hay(b"\nBinary files ").is_some() => anyhow::bail!(no_es_texto()),
         None => anyhow::bail!(match tocado.estado {
-            Estado::Movido => "Solo cambia de nombre o de carpeta: por dentro es igual.",
-            Estado::Borrado => "Estaba vacío.",
-            Estado::Choca => "En una parte se ha borrado o movido, y en la otra ha cambiado: hay que elegir.",
-            _ => "Solo cambian los finales de línea o los permisos.",
+            Estado::Movido => t!("repo.only_moved"),
+            Estado::Borrado => t!("repo.was_empty"),
+            Estado::Choca => t!("repo.gone_and_changed"),
+            _ => t!("repo.only_endings"),
         }),
     }
 }
@@ -374,8 +372,8 @@ pub fn separa<'a>(
     mensaje: &str,
     texto: &'a str,
 ) -> anyhow::Result<Elegido<'a>> {
-    anyhow::ensure!(!mensaje.trim().is_empty(), "Falta decir qué has cambiado.");
-    anyhow::ensure!(!elegidos.is_empty(), "No hay ningún archivo elegido.");
+    anyhow::ensure!(!mensaje.trim().is_empty(), t!("repo.no_message"));
+    anyhow::ensure!(!elegidos.is_empty(), t!("repo.none_chosen"));
     if let Some(traba) = mira(raiz)?.traba {
         anyhow::bail!(traba);
     }
@@ -396,13 +394,12 @@ pub fn separa<'a>(
     });
     anyhow::ensure!(
         mios.len() == llegan.len() + se_van.len(),
-        "La lista ha cambiado mientras tanto: puede que una IA haya guardado o borrado algo. Repásala y vuelve a \
-         guardar."
+        t!("repo.list_changed")
     );
     // «AD» es lo que se preparó y se borró después.
     anyhow::ensure!(
         mios.iter().any(|r| r.marca != "AD"),
-        "No hay nada que guardar: se borró sin haberlo guardado nunca."
+        t!("repo.never_committed")
     );
     Ok(Elegido { mios, ajenos, llegan })
 }
@@ -425,9 +422,7 @@ pub fn guarda(raiz: &Path, elegidos: &[Tocado], mensaje: &str) -> anyhow::Result
     // preparado que no se haya elegido.
     anyhow::ensure!(
         ajenos.iter().all(|r| r.marca.starts_with([' ', '?'])),
-        "«{}» sale de git pero sigue en la carpeta. Eso solo se puede guardar junto con todo lo que ya esté preparado \
-         con «git add»: elígelo también, o deja ese sin elegir.",
-        primero.ruta
+        t!("repo.leaves_git", path = primero.ruta)
     );
     let en_git = siguen.iter().filter(|r| !r.marca.starts_with('D'));
     git_sobre(raiz, &["rm", "--cached", "--force", "--quiet"], en_git.map(|r| r.ruta))?;
@@ -781,14 +776,14 @@ pub mod pruebas {
                 assert_eq!(foto.tocados, [tocado("a.txt", Estado::Choca), b[0].clone()]);
                 assert!(foto.tocados[0].pega().is_some() && foto.tocados[1].pega().is_none());
                 let traba = foto.traba.unwrap();
-                assert!(traba.contains("chocan") && traba.contains(&format!("git {que} --continue")), "{traba}");
+                assert!(traba.contains("conflicts") && traba.contains(&format!("git {que} --continue")), "{traba}");
                 assert_eq!(guarda(&base, &b, "b").unwrap_err().to_string(), traba);
 
                 // Arreglado el choque, sigue a medias hasta que se termine.
                 pon(&base, "a.txt", "arreglado\n");
                 git(&base, &["add", "a.txt"]).unwrap();
                 let traba = mira(&base).unwrap().traba.unwrap();
-                assert!(!traba.contains("chocan") && traba.contains(&format!("git {que} --continue")), "{traba}");
+                assert!(!traba.contains("conflicts") && traba.contains(&format!("git {que} --continue")), "{traba}");
                 assert_eq!(guarda(&base, &b, "b").unwrap_err().to_string(), traba);
 
                 assert_eq!(ultimo(), antes);
@@ -819,7 +814,7 @@ pub mod pruebas {
         pon(&base, "b.txt", "b\n");
         let b = [tocado("b.txt", Estado::Nuevo)];
         let error = guarda(&base, &b, "b").unwrap_err().to_string();
-        assert!(error.contains("chocan") && !error.contains("--continue"), "{error}");
+        assert!(error.contains("conflicts") && !error.contains("--continue"), "{error}");
         git(&base, &["add", "a.txt"]).unwrap();
         guarda(&base, &b, "b").unwrap();
         assert_eq!(guardado(&base), ["a.txt", "b.txt"]);
@@ -850,7 +845,7 @@ pub mod pruebas {
         let igual = mira(&base).unwrap().tocados.remove(1);
         assert_eq!(igual, movido("src/nuevo.rs", "raiz.rs"));
         let dicho = parche(&base, &igual).unwrap_err().to_string();
-        assert!(dicho.contains("nombre"), "{dicho}");
+        assert!(dicho.contains("name or folder"), "{dicho}");
         pon(&base, "raiz.rs", "línea 1\notra cosa\n");
         let p = parche(&base, &igual).unwrap();
         assert!(p.contains("\n-línea 20") && p.contains("\n+otra cosa") && !p.contains("rename"), "{p}");
@@ -984,9 +979,9 @@ pub mod pruebas {
         assert_eq!(foto.tocados, [tocado("otro proyecto/", Estado::Nuevo)]);
         assert_eq!(archivos(&base), ["otro proyecto/"]);
         assert_eq!(foto.marca("otro proyecto", true), Some(Estado::Nuevo));
-        assert!(foto.tocados[0].pega().unwrap().contains("su propio git"));
-        assert!(guarda(&base, &foto.tocados, "Otro").unwrap_err().to_string().contains("su propio git"));
-        assert!(parche(&base, &foto.tocados[0]).unwrap_err().to_string().contains("su propio git"));
+        assert!(foto.tocados[0].pega().unwrap().contains("its own git"));
+        assert!(guarda(&base, &foto.tocados, "Otro").unwrap_err().to_string().contains("its own git"));
+        assert!(parche(&base, &foto.tocados[0]).unwrap_err().to_string().contains("its own git"));
     }
 
     #[test]
@@ -1006,12 +1001,12 @@ pub mod pruebas {
         let antes = pendiente(&base);
         for elegidos in [&elegidos[..1], &elegidos[1..2], &elegidos] {
             let error = guarda(&base, elegidos, "Yo").unwrap_err().to_string();
-            assert!(error.contains("La lista ha cambiado"), "{error}");
+            assert!(error.contains("The list has changed"), "{error}");
         }
         assert_eq!(pendiente(&base), antes);
         // O ya lo ha guardado ella.
         guarda_todo(&base, "La IA");
-        assert!(guarda(&base, &elegidos[2..], "Yo").unwrap_err().to_string().contains("La lista ha cambiado"));
+        assert!(guarda(&base, &elegidos[2..], "Yo").unwrap_err().to_string().contains("The list has changed"));
     }
 
     #[test]
@@ -1023,7 +1018,7 @@ pub mod pruebas {
         std::fs::remove_file(base.join("fugaz.txt")).unwrap();
         let elegidos = mira(&base).unwrap().tocados;
         assert_eq!(elegidos, [tocado("fugaz.txt", Estado::Borrado), tocado("uno.txt", Estado::Nuevo)]);
-        assert!(guarda(&base, &elegidos[..1], "Nada").unwrap_err().to_string().contains("No hay nada que guardar"));
+        assert!(guarda(&base, &elegidos[..1], "Nada").unwrap_err().to_string().contains("There's nothing to commit"));
         guarda(&base, &elegidos, "Uno").unwrap();
         assert_eq!((guardado(&base), pendiente(&base)), (vec!["uno.txt".into()], vec![]));
     }

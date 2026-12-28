@@ -11,9 +11,10 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use rust_i18n::t;
 use crate::repo::{en_bruto, orden};
 use crate::sistema::{self, Atadura, abre_solo};
-use crate::taller::enumera;
+use crate::taller::enumera_en;
 
 /// Dónde se sube: un repositorio de fuera y el nombre de la rama allí.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,16 +222,26 @@ fn sale(raiz: &Path, argumentos: &[&str], en_curso: &EnCurso) -> anyhow::Result<
     let (dice, se_queja) = (lee_aparte(hijo.stdout.take()), lee_aparte(hijo.stderr.take()));
     let status = hijo.wait();
     let cortada = en_curso.0.lock().unwrap().take().is_none();
-    anyhow::ensure!(!cortada, CORTADO);
+    anyhow::ensure!(!cortada, Cortado);
     Ok(Output { status: status?, stdout: lo_dicho(&dice), stderr: lo_dicho(&se_queja) })
 }
 
-pub const CORTADO: &str = "Lo has parado.";
+/// The person pressed "Stop". It's told apart by its type, not by what it says.
+#[derive(Debug)]
+pub struct Cortado;
+
+impl std::fmt::Display for Cortado {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&t!("push.stopped"))
+    }
+}
+
+impl std::error::Error for Cortado {}
 
 /// Sube la rama hasta ese guardado, que es el que se ha enseñado.
 pub fn sube(raiz: &Path, rama: &Rama, en_curso: &EnCurso) -> anyhow::Result<()> {
     let (Some(nombre), Some(ultimo), Some(destino)) = (&rama.nombre, &rama.ultimo, &rama.destino) else {
-        anyhow::bail!("No hay ninguna rama que subir.");
+        anyhow::bail!(t!("push.no_branch").into_owned());
     };
     let que = format!("{ultimo}:refs/heads/{}", destino.rama);
     let salida = sale(raiz, &["push", "--porcelain", &destino.remoto, &que], en_curso)?;
@@ -261,11 +272,9 @@ pub fn baja(raiz: &Path, destino: &Destino) -> anyhow::Result<()> {
         dicho if dicho.contains("would be overwritten") => {
             // Git los pone uno por línea, con un tabulador delante.
             let cuales: Vec<String> = dicho.lines().filter_map(|linea| linea.strip_prefix('\t')).map(String::from).collect();
-            anyhow::anyhow!("Lo que hay allí cambia algo que tienes sin guardar: {}. Guárdalo antes, y no se pierde nada.", enumera(&cuales))
+            anyhow::anyhow!(t!("push.would_overwrite", files = enumera_en(&cuales, &crate::i18n::current())).into_owned())
         }
-        dicho if dicho.contains("fast-forward") => anyhow::anyhow!(
-            "Aquí y allí hay guardados distintos, y hay que mezclarlos. Pídeselo a una IA o hazlo en un terminal."
-        ),
+        dicho if dicho.contains("fast-forward") => anyhow::anyhow!(t!("push.diverged").into_owned()),
         dicho => anyhow::anyhow!(dicho),
     })
 }
@@ -274,22 +283,22 @@ pub fn baja(raiz: &Path, destino: &Destino) -> anyhow::Result<()> {
 fn porque(dicho: &str, destino: &Destino) -> String {
     let (casa, hay) = (destino.casa().unwrap_or_else(|| destino.en_corto()), |que: &str| dicho.contains(que));
     if hay("fetch first") || hay("non-fast-forward") || hay("stale info") {
-        return format!("En «{}» hay guardados que aquí no tienes, y no se han pisado. Tráelos primero y vuelve a subir.", destino.rama);
+        return t!("push.behind", branch = destino.rama).into_owned();
     }
     if hay("protected branch") || hay("GH006") || hay("GH013") {
-        return format!("{casa} no deja subir directamente a «{}». Crea una rama y sube esa.", destino.rama);
+        return t!("push.protected", site = casa, branch = destino.rama).into_owned();
     }
     if ["terminal prompts disabled", "Authentication failed", "could not read Username", "could not read Password", "Permission denied"].into_iter().any(hay) {
-        return format!("Git no ha podido entrar en {casa} con tu cuenta. Entra una vez desde un terminal, con «git push», y vuelve a probar.");
+        return t!("push.sign_in", site = casa).into_owned();
     }
     if hay("Host key verification failed") {
-        return format!("Tu ordenador aún no conoce a {casa}. Entra una vez desde un terminal, con «git push», y vuelve a probar.");
+        return t!("push.unknown_host", site = casa).into_owned();
     }
     if hay("Could not resolve host") || hay("Could not connect") || hay("Connection timed out") {
-        return format!("No se llega a {casa}. Mira si tienes conexión.");
+        return t!("push.unreachable", site = casa).into_owned();
     }
     if hay("Repository not found") || hay("does not appear to be a git repository") {
-        return format!("No se encuentra {}, o tu cuenta no puede entrar.", destino.en_corto());
+        return t!("push.not_found", site = destino.en_corto()).into_owned();
     }
     // Lo que diga un gancho del proyecto o el sitio, tal cual, sin lo que es solo para programas.
     let lineas = dicho.lines().filter(|linea| !linea.trim().is_empty() && !linea.starts_with("To ") && *linea != "Done");
@@ -315,11 +324,11 @@ pub fn nombre_de_rama(escrito: &str) -> String {
 /// Crea una rama desde donde se está y se pasa a ella. Lo que haya sin guardar se viene detrás, sin tocarse.
 pub fn crea(raiz: &Path, escrito: &str) -> anyhow::Result<String> {
     let nombre = nombre_de_rama(escrito);
-    anyhow::ensure!(!nombre.is_empty(), "Falta ponerle un nombre.");
+    anyhow::ensure!(!nombre.is_empty(), t!("push.no_name").into_owned());
     let vale = en_bruto(raiz, &["check-ref-format", &format!("refs/heads/{nombre}")], b"").is_ok();
-    anyhow::ensure!(vale, "Git no admite «{nombre}» como nombre de rama.");
+    anyhow::ensure!(vale, t!("push.bad_name", name = nombre).into_owned());
     let esta = dice(raiz, &["rev-parse", "--quiet", "--verify", &format!("refs/heads/{nombre}")]).is_some();
-    anyhow::ensure!(!esta, "Ya hay una rama que se llama «{nombre}».");
+    anyhow::ensure!(!esta, t!("push.name_taken", name = nombre).into_owned());
     en_bruto(raiz, &["switch", "--quiet", "--no-track", "--create", &nombre], b"")?;
     Ok(nombre)
 }
@@ -417,19 +426,19 @@ mod pruebas {
         assert_eq!(mira(&base).sin_bajar, 0);
         guarda(&base, "Lo mío");
         let error = sube(&base, &mira(&base), &EnCurso::default()).unwrap_err().to_string();
-        assert!(error.contains("no se han pisado"), "{error}");
+        assert!(error.contains("haven't been overwritten"), "{error}");
         assert_eq!(alli(&fuera, "main").as_deref(), Some("Lo de otro"));
 
         let destino = mira(&base).destino.unwrap();
         pregunta(&base, &destino, &EnCurso::default()).unwrap();
         let rama = mira(&base);
         assert_eq!((rama.sin_subir, rama.sin_bajar, rama.mirado.is_some()), (1, 1, true));
-        assert!(baja(&base, &destino).unwrap_err().to_string().contains("hay que mezclarlos"));
+        assert!(baja(&base, &destino).unwrap_err().to_string().contains("have to be merged"));
 
         // Sin nada mío por medio, se trae sin más; y si pisara algo sin guardar, no.
         en_bruto(&base, &["reset", "--quiet", "--hard", "HEAD~1"], b"").unwrap();
         pon(&base, "b.txt", "mío, sin guardar\n");
-        assert!(baja(&base, &destino).unwrap_err().to_string().contains("sin guardar"));
+        assert!(baja(&base, &destino).unwrap_err().to_string().contains("haven't committed"));
         assert_eq!(pendiente(&base), ["?? b.txt"]);
         std::fs::remove_file(base.join("b.txt")).unwrap();
         baja(&base, &destino).unwrap();
@@ -459,7 +468,7 @@ mod pruebas {
             en_curso.corta();
             sube.join().unwrap().unwrap_err().to_string()
         });
-        assert_eq!(error, super::CORTADO);
+        assert_eq!(error, super::Cortado.to_string());
         assert!(desde.elapsed().as_secs() < 18);
     }
 
@@ -482,8 +491,8 @@ mod pruebas {
         pon(&base, "a.txt", "a medias\n");
         assert_eq!(crea(&base, "  Arreglo de la cuenta ").unwrap(), "Arreglo-de-la-cuenta");
         assert_eq!((mira(&base).nombre.as_deref(), pendiente(&base)), (Some("Arreglo-de-la-cuenta"), vec![" M a.txt".into()]));
-        assert!(crea(&base, "Arreglo de la cuenta").unwrap_err().to_string().contains("Ya hay una rama"));
-        assert!(crea(&base, " ").unwrap_err().to_string().contains("Falta"));
+        assert!(crea(&base, "Arreglo de la cuenta").unwrap_err().to_string().contains("already a branch"));
+        assert!(crea(&base, " ").unwrap_err().to_string().contains("needs a name"));
         assert_eq!(nombre_de_rama("ana/ñandú: ¿va?"), "ana/ñandú-¿va");
         assert_eq!(nombre_de_rama("..//a..b.lock"), "a.b");
     }
@@ -532,10 +541,10 @@ mod pruebas {
             es_nueva: false,
         };
         let casos = [
-            ("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "no ha podido entrar en github.com"),
-            ("remote: error: GH006: Protected branch update failed", "Crea una rama"),
-            ("fatal: unable to access '…': Could not resolve host: github.com", "Mira si tienes conexión"),
-            ("!\trefs/heads/main:refs/heads/main\t[rejected] (non-fast-forward)", "no se han pisado"),
+            ("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "couldn't sign in to github.com"),
+            ("remote: error: GH006: Protected branch update failed", "Create a branch"),
+            ("fatal: unable to access '…': Could not resolve host: github.com", "Check your connection"),
+            ("!\trefs/heads/main:refs/heads/main\t[rejected] (non-fast-forward)", "haven't been overwritten"),
             ("To https://github.com/ana/pan\nerror: algo raro\nDone\n", "error: algo raro"),
         ];
         for (dicho, quiere) in casos {

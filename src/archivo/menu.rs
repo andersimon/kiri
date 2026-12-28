@@ -1,10 +1,13 @@
 //! El menú del botón derecho del editor. El de la librería es el de Windows, en inglés y sin lo de aquí.
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Copy, Cut, Editor, EditorState, InputHitArea, Paste, Search};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::comentario::de_archivo;
 use super::teclado::{Comentar, IrALinea, Preguntar};
@@ -44,31 +47,32 @@ fn senala(editor: &mut EditorState, donde: Point<Pixels>, window: &mut Window, c
 fn opciones(menu: PopupMenu, editor: &Entity<EditorState>, se_comenta: bool, cx: &App) -> PopupMenu {
     let foco = editor.focus_handle(cx);
     let hay_marcado = editor.read(cx).selections().iter().any(|(marca, _)| !marca.is_empty());
-    let pregunta = if hay_marcado { "Preguntar por esto" } else { "Preguntar por este archivo" };
+    let pregunta = if hay_marcado { t!("editor.ask_this") } else { t!("editor.ask_file") };
     let opcion = |nombre, tecla, icono, accion| opcion(nombre, tecla, icono, accion, &foco);
     menu.min_w(px(280.))
-        .item(opcion(pregunta, "Ctrl Mayús L", IconName::MessageCircle, Box::new(Preguntar)))
+        .item(opcion(pregunta, t!("editor.ask_key"), IconName::MessageCircle, Box::new(Preguntar)))
         .separator()
-        .item(opcion("Cortar", "Ctrl X", IconName::Scissors, Box::new(Cut)))
-        .item(opcion("Copiar", "Ctrl C", IconName::Copy, Box::new(Copy)))
-        .item(opcion("Pegar", "Ctrl V", IconName::Clipboard, Box::new(Paste)))
+        .item(opcion(t!("editor.cut"), "Ctrl X".into(), IconName::Scissors, Box::new(Cut)))
+        .item(opcion(t!("editor.copy"), "Ctrl C".into(), IconName::Copy, Box::new(Copy)))
+        .item(opcion(t!("editor.paste"), "Ctrl V".into(), IconName::Clipboard, Box::new(Paste)))
         .separator()
-        .item(opcion("Ir a una línea", "Ctrl G", IconName::Hash, Box::new(IrALinea)))
-        .item(opcion("Comentar", "Ctrl Ç", IconName::MessageSquareCode, Box::new(Comentar)).disabled(!se_comenta))
-        .item(opcion("Buscar en este archivo", "Ctrl F", IconName::Search, Box::new(Search)))
+        .item(opcion(t!("editor.go_to_line"), "Ctrl G".into(), IconName::Hash, Box::new(IrALinea)))
+        .item(opcion(t!("editor.comment"), t!("editor.comment_key"), IconName::MessageSquareCode, Box::new(Comentar)).disabled(!se_comenta))
+        .item(opcion(t!("editor.find"), "Ctrl F".into(), IconName::Search, Box::new(Search)))
 }
 
 fn opcion(
-    nombre: &'static str,
-    tecla: &'static str,
+    nombre: Cow<'static, str>,
+    tecla: Cow<'static, str>,
     icono: IconName,
     accion: Box<dyn Action>,
     foco: &FocusHandle,
 ) -> PopupMenuItem {
     let foco = foco.clone();
+    let etiqueta = nombre.clone();
     PopupMenuItem::element(move |_, cx| {
-        let tecla = div().text_sm().text_color(cx.t().lana_tenue()).child(tecla);
-        div().h_flex().flex_1().justify_between().gap_6().child(nombre).child(tecla)
+        let tecla = div().text_sm().text_color(cx.t().lana_tenue()).child(tecla.to_string());
+        div().h_flex().flex_1().justify_between().gap_6().child(etiqueta.to_string()).child(tecla)
     })
     .icon(Icon::new(icono))
     .accessibility_label(nombre)

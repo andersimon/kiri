@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, BorrowAppContext as _, Global};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use super::parche::{Linea, Trozo};
@@ -119,16 +120,16 @@ impl Comentario {
         }
     }
 
-    /// «línea 12», «líneas 12 a 15», y si ya no están.
+    /// "line 12", "lines 12 to 15", and whether they're gone. In English in every language: it goes in the message to
+    /// the AI as well as on screen.
     pub fn donde(&self) -> String {
         let cuales = match self.desde == self.hasta {
-            true => format!("línea {}", self.desde),
-            false => format!("líneas {} a {}", self.desde, self.hasta),
+            true => format!("line {}", self.desde),
+            false => format!("lines {} to {}", self.desde, self.hasta),
         };
-        match (self.quitadas, self.desde == self.hasta) {
-            (false, _) => cuales,
-            (true, true) => format!("{cuales} de antes, ya quitada"),
-            (true, false) => format!("{cuales} de antes, ya quitadas"),
+        match self.quitadas {
+            false => cuales,
+            true => format!("{cuales} from before, since removed"),
         }
     }
 }
@@ -140,15 +141,15 @@ const TOPE_DEL_TROZO: usize = 30;
 /// entender cualquiera. `cambiadas` son los números de los que ya no están sobre lo mismo.
 pub fn para_la_ia(comentarios: &[Comentario], carpeta: &Path, cambiadas: &[u64]) -> String {
     let principio = match comentarios.len() {
-        1 => "He repasado los cambios y tengo un comentario.",
-        _ => "He repasado los cambios y tengo unos comentarios. Atiéndelos todos.",
+        1 => "I've gone over the changes and have a comment.",
+        _ => "I've gone over the changes and have a few comments. Address all of them.",
     };
-    let mut dicho = format!("{principio} Si pregunto algo, contéstame sin cambiar nada por eso.\n");
+    let mut dicho = format!("{principio} If I ask something, answer without changing anything because of it.\n");
     for (ix, uno) in comentarios.iter().enumerate() {
         let entera = uno.raiz.join(&uno.ruta);
         let ruta = entera.strip_prefix(carpeta).map_or_else(|_| entera.display().to_string(), |corta| corta.display().to_string());
         let ruta = ruta.replace('\\', "/");
-        let cambiada = if cambiadas.contains(&uno.numero) { " (desde que lo escribí, ahí ha cambiado algo)" } else { "" };
+        let cambiada = if cambiadas.contains(&uno.numero) { " (something there has changed since I wrote this)" } else { "" };
         let numero = if comentarios.len() > 1 { format!("{}. ", ix + 1) } else { String::new() };
         dicho.push_str(&format!("\n{numero}{ruta}, {}{cambiada}:\n", uno.donde()));
         // Una valla más larga que cualquiera de las que lleve el trozo.
@@ -156,8 +157,10 @@ pub fn para_la_ia(comentarios: &[Comentario], carpeta: &Path, cambiadas: &[u64])
         let valla = "`".repeat(comillas.max().unwrap_or(0).max(2) + 1);
         let sobran = uno.trozo.len().saturating_sub(TOPE_DEL_TROZO);
         dicho.push_str(&format!("{valla}diff\n{}\n", uno.trozo[..uno.trozo.len() - sobran].join("\n")));
-        if sobran > 0 {
-            dicho.push_str(&format!("(y {sobran} líneas más)\n"));
+        match sobran {
+            0 => {}
+            1 => dicho.push_str("(plus 1 more line)\n"),
+            _ => dicho.push_str(&format!("(plus {sobran} more lines)\n")),
         }
         dicho.push_str(&format!("{valla}\n{}\n", uno.texto.trim()));
     }
@@ -200,11 +203,10 @@ impl Revision {
             Lectura::Bien(dentro) => (dentro, None),
             Lectura::NoHay => (Dentro::default(), None),
             Lectura::Rota(apartada) => {
-                let dicho = "Tus comentarios de los cambios no se han podido leer. Lo que había está en";
-                (Dentro::default(), Some(format!("{dicho} {}", apartada.display())))
+                (Dentro::default(), Some(t!("comments.damaged", file = apartada.display()).into_owned()))
             }
             Lectura::Cogida(error) => {
-                (Dentro::default(), Some(format!("Windows no deja leer tus comentarios de los cambios. El motivo: {error}")))
+                (Dentro::default(), Some(t!("comments.locked", error = error).into_owned()))
             }
         };
         Self { archivo, dentro, aviso }
@@ -303,11 +305,11 @@ mod pruebas {
     fn se_apunta_la_linea_y_lo_que_decia() {
         let nueva = sobre(PARCHE, 2..=3, "¿Por qué dos?");
         assert_eq!((nueva.desde, nueva.hasta, nueva.quitadas), (11, 12, false));
-        assert_eq!((nueva.trozo.join("|").as_str(), nueva.donde().as_str()), ("+let total = 0|+let otra = 0", "líneas 11 a 12"));
+        assert_eq!((nueva.trozo.join("|").as_str(), nueva.donde().as_str()), ("+let total = 0|+let otra = 0", "lines 11 to 12"));
         let quitada = sobre(PARCHE, 1..=1, "Esto hacía falta");
-        assert_eq!((quitada.desde, quitada.donde().as_str()), (11, "línea 11 de antes, ya quitada"));
+        assert_eq!((quitada.desde, quitada.donde().as_str()), (11, "line 11 from before, since removed"));
         // De un trozo con de todo, cuentan las que hay ahora.
-        assert_eq!(sobre(PARCHE, 1..=2, "x").donde(), "línea 11");
+        assert_eq!(sobre(PARCHE, 1..=2, "x").donde(), "line 11");
     }
 
     #[test]
@@ -337,14 +339,14 @@ mod pruebas {
         let mut dos = vec![sobre(PARCHE, 1..=2, "¿Por qué let?\n"), sobre(PARCHE, 1..=1, "Esto hacía falta")];
         (dos[0].numero, dos[1].numero) = (1, 2);
         let dicho = para_la_ia(&dos, Path::new(r"C:\pan"), &[2]);
-        let quiere = "He repasado los cambios y tengo unos comentarios. Atiéndelos todos. Si pregunto algo, contéstame sin \
-                      cambiar nada por eso.\n\n1. src/cuentas.js, línea 11:\n```diff\n-const total = 0\n+let total = \
-                      0\n```\n¿Por qué let?\n\n2. src/cuentas.js, línea 11 de antes, ya quitada (desde que lo escribí, ahí ha \
-                      cambiado algo):\n```diff\n-const total = 0\n```\nEsto hacía falta\n";
+        let quiere = "I've gone over the changes and have a few comments. Address all of them. If I ask something, answer \
+                      without changing anything because of it.\n\n1. src/cuentas.js, line 11:\n```diff\n-const total = 0\n+let total = \
+                      0\n```\n¿Por qué let?\n\n2. src/cuentas.js, line 11 from before, since removed (something there has changed since \
+                      I wrote this):\n```diff\n-const total = 0\n```\nEsto hacía falta\n";
         assert_eq!(dicho, quiere);
         // Desde otra carpeta, la ruta entera; y uno solo, sin número.
         let solo = para_la_ia(&dos[..1], Path::new(r"C:\otra"), &[]);
-        assert!(solo.contains("tengo un comentario.") && solo.contains("\nC:/pan/src/cuentas.js, línea 11:\n"), "{solo}");
+        assert!(solo.contains("have a comment.") && solo.contains("\nC:/pan/src/cuentas.js, line 11:\n"), "{solo}");
     }
 
     #[test]
@@ -353,7 +355,7 @@ mod pruebas {
         assert!(para_la_ia(&[uno], Path::new(r"C:\pan"), &[]).contains("\n`````diff\n+```js\n+````\n`````\nx\n"));
         let largo: String = (0..50).map(|n| format!("+{n}\n")).collect();
         let uno = sobre(format!("@@ -0,0 +1,50 @@\n{largo}").as_bytes(), 0..=49, "x");
-        assert!(para_la_ia(&[uno], Path::new(r"C:\pan"), &[]).contains("+29\n(y 20 líneas más)\n```\n"));
+        assert!(para_la_ia(&[uno], Path::new(r"C:\pan"), &[]).contains("+29\n(plus 20 more lines)\n```\n"));
     }
 
     #[test]
@@ -389,6 +391,6 @@ mod pruebas {
         assert_eq!(Revision::abre(&sitio).dentro, dentro);
         std::fs::write(sitio.join("revision.json"), "{a medias").unwrap();
         let mut rota = Revision::abre(&sitio);
-        assert!(rota.aviso().unwrap().contains("no se han podido leer") && rota.aviso().is_none());
+        assert!(rota.aviso().unwrap().contains("couldn't be read") && rota.aviso().is_none());
     }
 }

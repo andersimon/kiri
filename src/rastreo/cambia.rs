@@ -218,7 +218,7 @@ mod pruebas {
         permisos(true);
         let hecho = por(&carpeta, &hallados, "té");
         permisos(false);
-        assert_eq!(hecho.sin_tocar, [("a.txt".into(), Motivo::NoSeDeja("Windows no da permiso.".into()))]);
+        assert_eq!(hecho.sin_tocar, [("a.txt".into(), Motivo::NoSeDeja("You don't have permission.".into()))]);
         assert_eq!((lee(&carpeta, "a.txt"), lee(&carpeta, "b.txt")), ("pan\n".into(), "té\n".into()));
     }
 

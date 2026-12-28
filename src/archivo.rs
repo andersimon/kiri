@@ -10,6 +10,7 @@ mod punto;
 mod teclado;
 mod traer;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use gpui_kit::component::input::{EditorState, InputEvent, TabSize};
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::marcar::{Marcado, Zona};
 use crate::motor::herramienta::{Signo, compara};
@@ -110,7 +112,7 @@ enum Contenido {
 
 fn lee(ruta: &Path) -> anyhow::Result<Contenido> {
     let datos = std::fs::metadata(ruta)?;
-    anyhow::ensure!(datos.is_file(), "Es una carpeta.");
+    anyhow::ensure!(datos.is_file(), t!("editor.is_folder"));
     let cuando = datos.modified().ok();
     let formato = match ruta.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase().as_str() {
         "png" => Some(ImageFormat::Png),
@@ -122,10 +124,10 @@ fn lee(ruta: &Path) -> anyhow::Result<Contenido> {
         _ => None,
     };
     if let Some(formato) = formato {
-        anyhow::ensure!(datos.len() < 40 * 1024 * 1024, "La imagen es demasiado grande para enseñarla aquí.");
+        anyhow::ensure!(datos.len() < 40 * 1024 * 1024, t!("editor.image_too_big"));
         return Ok(Contenido::Imagen { formato, bruto: std::fs::read(ruta)?, cuando });
     }
-    anyhow::ensure!(datos.len() <= DEMASIADO, "Es demasiado grande para abrirlo aquí.");
+    anyhow::ensure!(datos.len() <= DEMASIADO, t!("editor.too_big"));
     entiende(std::fs::read(ruta)?, cuando).map(Contenido::Texto)
 }
 
@@ -136,9 +138,9 @@ fn relee(ruta: &Path, cuando: Option<SystemTime>) -> Option<anyhow::Result<Conte
 }
 
 pub(crate) fn entiende(bruto: Vec<u8>, cuando: Option<SystemTime>) -> anyhow::Result<Leido> {
-    anyhow::ensure!(!bruto.contains(&0), "No es un archivo de texto.");
+    anyhow::ensure!(!bruto.contains(&0), t!("editor.not_text"));
     let Ok(escrito) = String::from_utf8(bruto) else {
-        anyhow::bail!("Está escrito con letras de otra época (no es UTF-8). Aquí se estropearían al guardar.");
+        anyhow::bail!(t!("editor.not_utf8"));
     };
     Ok(Leido::de(&escrito, cuando))
 }
@@ -217,7 +219,7 @@ fn choca(abierto: &Leido, ahora: anyhow::Result<Contenido>) -> Result<Leido, Otr
     match ahora {
         Ok(Contenido::Texto(disco)) if disco.texto == abierto.texto => Ok(disco.siguiendo_a(abierto)),
         Ok(Contenido::Texto(disco)) => Err(Otro::Texto(disco)),
-        Ok(Contenido::Imagen { .. }) => Err(Otro::NoSeLee("No es un archivo de texto.".into())),
+        Ok(Contenido::Imagen { .. }) => Err(Otro::NoSeLee(t!("editor.not_text").into_owned())),
         Err(error) if que_ha_dicho(&error) == Some(ErrorKind::NotFound) => Err(Otro::NoEsta),
         Err(error) => Err(Otro::NoSeLee(en_llano(&error))),
     }
@@ -259,11 +261,9 @@ pub(crate) fn en_llano(error: &anyhow::Error) -> String {
     let codigo = error.downcast_ref::<std::io::Error>().and_then(std::io::Error::raw_os_error);
     match (que_ha_dicho(error), codigo) {
         // Lo tiene cogido entero, o el trozo que hace falta.
-        (_, Some(32 | 33)) => "Lo está usando otro programa.".into(),
-        (Some(ErrorKind::NotFound), _) => {
-            "No está en su sitio: puede que lo hayan borrado, movido o cambiado de nombre.".into()
-        }
-        (Some(ErrorKind::PermissionDenied), _) => "Windows no da permiso.".into(),
+        (_, Some(32 | 33)) => t!("editor.in_use").into_owned(),
+        (Some(ErrorKind::NotFound), _) => t!("editor.not_there").into_owned(),
+        (Some(ErrorKind::PermissionDenied), _) => t!("editor.no_permission").into_owned(),
         _ => error.to_string(),
     }
 }
@@ -467,7 +467,7 @@ impl Archivo {
                         }
                     }
                     Ok(Err(otro)) => este.otro = Some(otro),
-                    Err(error) => este.fallo = Some(format!("No se ha podido guardar. {}", en_llano(&error))),
+                    Err(error) => este.fallo = Some(t!("editor.not_saved", why = en_llano(&error)).into_owned()),
                 }
                 cx.notify();
             })
@@ -557,7 +557,7 @@ impl Archivo {
 
     /// Qué ha pasado fuera y qué se puede hacer. Es el único sitio desde el que se guarda encima.
     fn aviso(&self, otro: &Otro, cx: &mut Context<Self>) -> Div {
-        let encima = |letrero: &'static str| {
+        let encima = |letrero: Cow<'static, str>| {
             let guarda = cx.listener(|este, _: &ClickEvent, window, cx| este.escribe(true, window, cx));
             Button::new("lo-mio").small().label(letrero).on_click(guarda)
         };
@@ -569,25 +569,25 @@ impl Archivo {
                     }
                 });
                 (
-                    "Alguien ha cambiado este archivo mientras lo tenías a medias.".to_string(),
+                    t!("editor.changed_outside").into_owned(),
                     vec![
-                        encima("Guardar lo mío encima").ghost(),
-                        Button::new("lo-otro").small().primary().label("Traer lo nuevo").on_click(trae),
+                        encima(t!("editor.save_over")).ghost(),
+                        Button::new("lo-otro").small().primary().label(t!("editor.load_new")).on_click(trae),
                     ],
                 )
             }
             Otro::NoEsta => (
-                "Este archivo ya no está: puede que lo hayan borrado, movido o cambiado de nombre.".to_string(),
-                vec![encima("Crearlo otra vez").primary()],
+                t!("editor.gone").into_owned(),
+                vec![encima(t!("editor.create_again")).primary()],
             ),
             Otro::NoSeLee(motivo) => {
                 let mira = cx.listener(|este, _: &ClickEvent, window, cx| este.repasa(window, cx));
                 let mut botones: Vec<Button> = Vec::new();
                 if self.sin_guardar {
-                    botones.push(encima("Guardar lo mío encima").ghost());
+                    botones.push(encima(t!("editor.save_over")).ghost());
                 }
-                botones.push(Button::new("mira").small().primary().label("Volver a mirar").on_click(mira));
-                (format!("Ahora no se puede leer este archivo, y puede que haya cambiado. {motivo}"), botones)
+                botones.push(Button::new("mira").small().primary().label(t!("editor.look_again")).on_click(mira));
+                (t!("editor.unreadable_now", why = motivo).into_owned(), botones)
             }
         };
         let que = self.marcado.llano(que, cx);
@@ -720,9 +720,9 @@ mod pruebas {
         std::fs::write(&ruta, "otra cosa\n").unwrap();
         assert!(matches!(mira(), Err(Otro::Texto(disco)) if disco.texto == "otra cosa\n"));
         std::fs::write(&ruta, [0, 1, 2]).unwrap();
-        assert_eq!(mira(), Err(Otro::NoSeLee("No es un archivo de texto.".into())));
+        assert_eq!(mira(), Err(Otro::NoSeLee("It isn't a text file.".into())));
         let cogido = OpenOptions::new().read(true).share_mode(0).open(&ruta).unwrap();
-        assert_eq!(mira(), Err(Otro::NoSeLee("Lo está usando otro programa.".into())));
+        assert_eq!(mira(), Err(Otro::NoSeLee("It's being used by another program.".into())));
         drop(cogido);
         std::fs::remove_file(&ruta).unwrap();
         assert_eq!(mira(), Err(Otro::NoEsta));
@@ -751,7 +751,7 @@ mod pruebas {
         let cogido = coge();
         let hecho = guarda_en(&ruta, "encima\n", &guardado, false).unwrap();
         drop(cogido);
-        assert_eq!((hecho, disco().as_str()), (Err(Otro::NoSeLee("Lo está usando otro programa.".into())), "mío\r\n"));
+        assert_eq!((hecho, disco().as_str()), (Err(Otro::NoSeLee("It's being used by another program.".into())), "mío\r\n"));
         let cogido = coge();
         let hecho = guarda_en(&ruta, "encima\n", &guardado, true).unwrap();
         drop(cogido);

@@ -41,6 +41,7 @@ use filas::{Fila, Uno};
 use leer::Parche;
 use mandar::Manda;
 use rama::Subida;
+use rust_i18n::t;
 use tocar::Dicho;
 use turno::Turno;
 pub use turno::{Cuenta, Turnos};
@@ -195,7 +196,7 @@ impl Cambios {
 
     fn con(proyecto: PathBuf, copia: Option<Copia>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mensaje = cx.new(|cx| {
-            TextareaState::new(window, cx).auto_grow(1, 5).placeholder("Qué has cambiado, en una frase")
+            TextareaState::new(window, cx).auto_grow(1, 5).placeholder(t!("changes.message"))
         });
         let oye = cx.subscribe_in(&mensaje, window, |este, _, suceso: &InputEvent, window, cx| match suceso {
             InputEvent::PressEnter { secondary: true, .. } => este.guarda(window, cx),
@@ -484,7 +485,7 @@ impl Cambios {
             .enumerate()
             .map(|(ix, tocado)| Uno {
                 tocado,
-                grupo: (ix == self.suyos && ix < self.tocados.len()).then_some(SIN_CONSTAR),
+                grupo: (ix == self.suyos && ix < self.tocados.len()).then(|| t!("changes.no_record")),
                 abierto: self.abiertos.contains(&tocado.ruta),
                 parche: self.parches.get(&tocado.ruta),
             })
@@ -551,7 +552,7 @@ impl Cambios {
                 este.guardando = false;
                 match hecho {
                     Ok(()) => {
-                        este.dicho = Some(Dicho::bien(format!("Guardado: {}.", archivos(cuantos))));
+                        este.dicho = Some(Dicho::bien(t!("changes.committed", files = archivos(cuantos)).into_owned()));
                         este.mensaje.update(cx, |mensaje, cx| mensaje.set_value("", window, cx));
                         este.ya_han_servido(&rutas, cx);
                         cx.emit(AvisoCambios::Guardado);
@@ -567,10 +568,8 @@ impl Cambios {
     }
 }
 
-const SIN_CONSTAR: &str = "También ha cambiado mientras tanto, sin que conste quién";
-
 pub fn archivos(cuantos: usize) -> String {
-    if cuantos == 1 { "1 archivo".into() } else { format!("{cuantos} archivos") }
+    if cuantos == 1 { t!("changes.one_file") } else { t!("changes.files", count = cuantos) }.into_owned()
 }
 
 impl Render for Cambios {

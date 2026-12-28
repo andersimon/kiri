@@ -5,6 +5,7 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::comentarios::{Comentario, Revision, para_la_ia};
 use super::tocar::Dicho;
@@ -103,8 +104,8 @@ impl Cambios {
     pub fn se_han_mandado(&mut self, numeros: &[u64], cx: &mut Context<Self>) {
         self.dicho = Some(match Revision::se_han_mandado(numeros, cx) {
             Ok(()) => Dicho::bien(match numeros.len() {
-                1 => "Comentario mandado.".into(),
-                varios => format!("{varios} comentarios mandados."),
+                1 => t!("comments.sent_one").into_owned(),
+                varios => t!("comments.sent_many", count = varios).into_owned(),
             }),
             Err(error) => Dicho::mal(error),
         });
@@ -136,9 +137,10 @@ impl Cambios {
     ) -> (String, AnyElement, Option<AnyElement>) {
         let t = cx.t();
         let titulo = match manda.numeros.len() {
-            1 => "Mandar tu comentario".to_string(),
-            varios => format!("Mandar tus {varios} comentarios"),
-        };
+            1 => t!("comments.send_one"),
+            varios => t!("comments.send_many", count = varios),
+        }
+        .into_owned();
         let uno = |id: usize, hilo: Option<u64>, nombre: String, detalle: String| {
             let aqui = manda.hilo == hilo;
             Button::new(("a-quien", id))
@@ -146,7 +148,7 @@ impl Cambios {
                 .small()
                 .w_full()
                 .selected(aqui)
-                .accessibility_label(format!("Mandarlos a {nombre}, {detalle}"))
+                .accessibility_label(t!("comments.send_to", name = nombre, detail = detalle))
                 .child(
                     div()
                         .h_flex()
@@ -164,14 +166,17 @@ impl Cambios {
                 }))
         };
         let chats = self.chats.iter().enumerate().map(|(ix, chat)| {
-            let trabaja = if chat.trabaja { ", trabajando: lo leerá en cuanto pueda" } else { "" };
-            uno(ix + 1, Some(chat.hilo), chat.titulo.clone(), format!("{}{trabaja}", chat.ia.nombre()))
+            let detalle = match chat.trabaja {
+                true => t!("comments.working", ai = chat.ia.nombre()).into_owned(),
+                false => chat.ia.nombre().to_string(),
+            };
+            uno(ix + 1, Some(chat.hilo), chat.titulo.clone(), detalle)
         });
         let chats: Vec<_> = chats.collect();
         let cambiados = match manda.cambiados {
             0 => None,
-            1 => Some("En uno de los sitios ha cambiado algo desde que lo comentaste, y así se le dice."),
-            _ => Some("En varios de los sitios ha cambiado algo desde que los comentaste, y así se le dice."),
+            1 => Some(t!("comments.one_moved")),
+            _ => Some(t!("comments.many_moved")),
         };
         let dentro = div()
             .v_flex()
@@ -184,13 +189,13 @@ impl Cambios {
                     .max_h(px(190.))
                     .overflow_y_scroll()
                     .children(chats)
-                    .child(uno(0, None, "Un chat nuevo".into(), self.nuevo_dicho.clone())),
+                    .child(uno(0, None, t!("comments.new_chat").into_owned(), self.nuevo_dicho.clone())),
             )
             .child(
                 div()
                     .v_flex()
                     .gap_1()
-                    .child(nota("Esto es lo que va a leer. Puedes cambiarlo.", cx))
+                    .child(nota(t!("comments.will_read"), cx))
                     .child(
                         div()
                             .rounded(px(9.))
@@ -212,15 +217,15 @@ impl Cambios {
                 Button::new("no-los-mandes")
                     .ghost()
                     .small()
-                    .label("Seguir comentando")
+                    .label(t!("comments.keep_commenting"))
                     .on_click(cx.listener(|este, _, window, cx| este.cierra_la_hoja(window, cx))),
             )
             .child(
                 Button::new("mandalos")
                     .primary()
                     .small()
-                    .label("Mandar")
-                    .tooltip("Ctrl+Intro")
+                    .label(t!("comments.send"))
+                    .tooltip(t!("comments.send_key"))
                     .disabled(vacio || manda.ya)
                     .on_click(cx.listener(|este, _, window, cx| este.manda(window, cx))),
             );

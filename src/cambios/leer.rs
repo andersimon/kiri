@@ -138,8 +138,8 @@ mod pruebas {
         std::fs::write(base.join("foto.png"), b"\x89PNG\0\0dos").unwrap();
         pon(&base, "nuevo.txt", "");
         let foto = lee(&base, &tocado("foto.png", Estado::Cambiado), None, None);
-        assert_eq!((foto.sin_lineas.as_deref(), foto.trozos.len()), (Some("No es un archivo de texto."), 0));
+        assert_eq!((foto.sin_lineas.as_deref(), foto.trozos.len()), (Some("It isn't a text file."), 0));
         assert_eq!(foto.huella, huella_en(&base, "foto.png"), "y aun así se sabe cuál es");
-        assert_eq!(lee(&base, &tocado("nuevo.txt", Estado::Nuevo), None, None).sin_lineas.unwrap(), "Está vacío.");
+        assert_eq!(lee(&base, &tocado("nuevo.txt", Estado::Nuevo), None, None).sin_lineas.unwrap(), "It's empty.");
     }
 }

@@ -38,6 +38,23 @@ fn hace_desde(cuando: u64, ahora: u64, locale: &str) -> String {
     .into_owned()
 }
 
+/// How long ago, for the sentences that say it: the two that are told on their own, and the rest already in words.
+#[derive(Debug, PartialEq)]
+pub enum Rato {
+    Now,
+    Yesterday,
+    Before(String),
+}
+
+pub fn rato(cuando: u64) -> Rato {
+    let ahora = ahora();
+    match ahora.saturating_sub(cuando) {
+        0..=59 => Rato::Now,
+        86_400..=172_799 => Rato::Yesterday,
+        _ => Rato::Before(hace_desde(cuando, ahora, &crate::i18n::current())),
+    }
+}
+
 pub fn duracion(segundos: u64) -> String {
     match segundos {
         0..=59 => format!("{segundos} s"),

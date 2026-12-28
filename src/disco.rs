@@ -364,14 +364,14 @@ mod pruebas {
         assert_eq!(porque(error, Clase::Archivo), "There's already something with that name.");
         let cogido = OpenOptions::new().read(true).share_mode(1).open(base.join("a.md")).unwrap();
         let error = renombra(&base, "a.md", "c.md").unwrap_err();
-        assert_eq!(porque(error, Clase::Archivo), "Lo está usando otro programa.");
+        assert_eq!(porque(error, Clase::Archivo), "It's being used by another program.");
         let de_dentro = OpenOptions::new().read(true).share_mode(1).open(base.join("web/a.css")).unwrap();
         let error = renombra(&base, "web", "sitio").unwrap_err();
         assert!(porque(error, Clase::Carpeta).contains("something inside"));
         drop((cogido, de_dentro));
         assert_eq!(nombres(&base), ["a.md", "b.md", "web"]);
         assert_eq!(fs::read_to_string(base.join("b.md")).unwrap(), "dos");
-        assert!(porque(renombra(&base, "z.md", "y.md").unwrap_err(), Clase::Archivo).contains("No está en su sitio"));
+        assert!(porque(renombra(&base, "z.md", "y.md").unwrap_err(), Clase::Archivo).contains("It isn't where it was"));
     }
 
     #[test]

@@ -328,9 +328,9 @@ mod pruebas {
         let cogidos = ["suelto.txt", "web/a.css"]
             .map(|ruta| OpenOptions::new().read(true).share_mode(1).open(base.join(ruta)).unwrap());
         let dicho = manda(&base.join("suelto.txt"), 3, 0);
-        assert_eq!(dicho, Err("Lo está usando otro programa.".into()));
+        assert_eq!(dicho, Err("It's being used by another program.".into()));
         let dicho = manda(&base.join("web"), 3, 0).unwrap_err();
-        assert!(dicho.contains("otro programa"), "{dicho}");
+        assert!(dicho.contains("another program"), "{dicho}");
         drop(cogidos);
         assert!(base.join("suelto.txt").is_file() && base.join("web/a.css").is_file());
     }
@@ -338,7 +338,7 @@ mod pruebas {
     #[test]
     fn lo_que_ya_no_esta_no_se_puede_borrar_y_lo_que_no_cabe_no_se_intenta() {
         let base = Carpeta::nueva("papelera-no-esta");
-        assert!(manda(&base.join("nada.txt"), 0, 0).unwrap_err().contains("No está en su sitio"));
+        assert!(manda(&base.join("nada.txt"), 0, 0).unwrap_err().contains("It isn't where it was"));
         pon(&base, "enorme.txt", "uno");
         if cabe_en_la_suya(&base).is_some() {
             assert!(manda(&base.join("enorme.txt"), u64::MAX, 0).is_err());

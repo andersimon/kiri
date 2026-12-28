@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Escape;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Cambios, Hoja, Mira};
 use crate::piezas::{boton, nombre_de};
@@ -48,7 +49,7 @@ impl Cambios {
             .pb_2()
             .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(titulo))
             .child(
-                boton("cierra-la-hoja", IconName::X, "Cerrar (Esc)")
+                boton("cierra-la-hoja", IconName::X, t!("changes.close"))
                     .on_click(cx.listener(|este, _, window, cx| este.cierra_la_hoja(window, cx))),
             );
         let hoja = div()
@@ -101,31 +102,34 @@ impl Cambios {
     fn la_hoja_de_quitar(&self, tocado: &Tocado, cx: &mut Context<Self>) -> (String, AnyElement, Option<AnyElement>) {
         let t = cx.t();
         let nombre = nombre_de(std::path::Path::new(&tocado.ruta));
-        let entonces = if self.mira == Mira::Todo { "en lo último guardado" } else { "cuando le escribiste" };
+        let last_commit = self.mira == Mira::Todo;
         let cuenta = self.cuentas.get(&tocado.ruta).copied();
         let cuenta = cuenta.or_else(|| self.parches.get(&tocado.ruta).map(|parche| parche.cuenta())).unwrap_or_default();
         let (titulo, que, boton) = match tocado.estado {
             Estado::Nuevo => (
-                format!("¿Tirar «{nombre}» a la papelera?"),
-                "Es un archivo nuevo: no está en lo de antes.".to_string(),
-                "Tirarlo a la papelera",
+                t!("changes.bin_title", name = nombre),
+                t!("changes.bin_detail"),
+                t!("changes.bin_button"),
             ),
             Estado::Borrado => (
-                format!("¿Recuperar «{nombre}»?"),
-                format!("Vuelve a estar en su sitio, como estaba {entonces}."),
-                "Recuperarlo",
+                t!("changes.back_title", name = nombre),
+                if last_commit { t!("changes.back_detail_commit") } else { t!("changes.back_detail_message") },
+                t!("changes.back_button"),
             ),
             _ => (
-                format!("¿Quitar lo que cambia en «{nombre}»?"),
-                format!("Se queda como estaba {entonces}.{}", lo_que_se_va(cuenta)),
-                "Quitar lo que cambia",
+                t!("changes.remove_title", name = nombre),
+                {
+                    let how = if last_commit { t!("changes.remove_detail_commit") } else { t!("changes.remove_detail_message") };
+                    format!("{how}{}", lo_que_se_va(cuenta)).into()
+                },
+                t!("changes.remove_button"),
             ),
         };
         let dentro = div()
             .v_flex()
             .gap_2()
             .child(que)
-            .child(div().text_color(t.lana_tenue()).child(format!("Se puede deshacer mientras Lup siga abierto. Está en {}.", tocado.ruta)));
+            .child(div().text_color(t.lana_tenue()).child(t!("changes.can_undo", path = tocado.ruta)));
         let botones = div()
             .h_flex()
             .justify_end()
@@ -134,7 +138,7 @@ impl Cambios {
                 Button::new("no-lo-quites")
                     .ghost()
                     .small()
-                    .label("Dejarlo como está")
+                    .label(t!("changes.leave"))
                     .on_click(cx.listener(|este, _, window, cx| este.cierra_la_hoja(window, cx))),
             )
             .child(Button::new("quita-el-archivo").primary().small().label(boton).on_click(cx.listener({
@@ -144,7 +148,7 @@ impl Cambios {
                     este.quita_el_archivo(tocado.clone(), window, cx);
                 }
             })));
-        (titulo, dentro.into_any_element(), Some(botones.into_any_element()))
+        (titulo.into_owned(), dentro.into_any_element(), Some(botones.into_any_element()))
     }
 }
 
@@ -152,15 +156,15 @@ impl Cambios {
 fn lo_que_se_va((pone, quita): (usize, usize)) -> String {
     let van = match pone {
         0 => None,
-        1 => Some("se quita 1 línea nueva".to_string()),
-        varias => Some(format!("se quitan {varias} líneas nuevas")),
+        1 => Some(t!("changes.goes_one").into_owned()),
+        varias => Some(t!("changes.goes", count = varias).into_owned()),
     };
     let vuelven = match quita {
         0 => None,
-        1 => Some("vuelve 1 de antes".to_string()),
-        varias => Some(format!("vuelven {varias} de antes")),
+        1 => Some(t!("changes.returns_one").into_owned()),
+        varias => Some(t!("changes.returns", count = varias).into_owned()),
     };
-    let frase = van.into_iter().chain(vuelven).collect::<Vec<_>>().join(" y ");
+    let frase = crate::i18n::and(&van.into_iter().chain(vuelven).collect::<Vec<_>>(), &crate::i18n::current());
     let mut letras = frase.chars();
     letras.next().map_or(String::new(), |primera| format!(" {}{}.", primera.to_uppercase(), letras.as_str()))
 }
@@ -172,9 +176,9 @@ mod pruebas {
     #[test]
     fn se_dice_cuantas_lineas_se_van_y_cuantas_vuelven() {
         assert_eq!(lo_que_se_va((0, 0)), "");
-        assert_eq!(lo_que_se_va((1, 0)), " Se quita 1 línea nueva.");
-        assert_eq!(lo_que_se_va((0, 3)), " Vuelven 3 de antes.");
-        assert_eq!(lo_que_se_va((1, 1)), " Se quita 1 línea nueva y vuelve 1 de antes.");
-        assert_eq!(lo_que_se_va((4, 6)), " Se quitan 4 líneas nuevas y vuelven 6 de antes.");
+        assert_eq!(lo_que_se_va((1, 0)), " 1 new line is removed.");
+        assert_eq!(lo_que_se_va((0, 3)), " 3 lines from before come back.");
+        assert_eq!(lo_que_se_va((1, 1)), " 1 new line is removed and 1 line from before comes back.");
+        assert_eq!(lo_que_se_va((4, 6)), " 4 new lines are removed and 6 lines from before come back.");
     }
 }

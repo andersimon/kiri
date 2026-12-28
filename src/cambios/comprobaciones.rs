@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+use rust_i18n::t;
 use serde_json::Value;
 
 use super::subir::{Destino, Rama};
@@ -68,7 +69,7 @@ fn lee(dicho: &[u8]) -> Option<Vec<Una>> {
             };
             let nombre = [dice("name"), dice("workflowName")].into_iter().find(|nombre| !nombre.is_empty());
             let pagina = [dice("link"), dice("url")].into_iter().find(|pagina| pagina.starts_with("https://"));
-            Una { nombre: nombre.unwrap_or("Sin nombre").into(), como, pagina: pagina.unwrap_or_default().into() }
+            Una { nombre: nombre.map_or_else(|| t!("checks.unnamed").into_owned(), String::from), como, pagina: pagina.unwrap_or_default().into() }
         })
         .collect();
     todas.sort_by(|una, otra| (una.como, &una.nombre).cmp(&(otra.como, &otra.nombre)));
@@ -76,26 +77,25 @@ fn lee(dicho: &[u8]) -> Option<Vec<Una>> {
     Some(todas)
 }
 
-/// «1 falla, 2 en marcha y 5 bien».
+/// "1 failed, 2 running and 5 passed".
 pub fn en_corto(todas: &[Una]) -> String {
     let cuantas = |como| todas.iter().filter(|una| una.como == como).count();
     let falla = match cuantas(Como::Falla) {
         0 => None,
-        1 => Some("1 falla".to_string()),
-        varias => Some(format!("{varias} fallan")),
+        1 => Some(t!("checks.one_failed").into_owned()),
+        varias => Some(t!("checks.failed", count = varias).into_owned()),
     };
     let partes: Vec<String> = [
         falla,
-        Some(cuantas(Como::EnMarcha)).filter(|cuantas| *cuantas > 0).map(|cuantas| format!("{cuantas} en marcha")),
-        Some(cuantas(Como::Bien)).filter(|cuantas| *cuantas > 0).map(|cuantas| format!("{cuantas} bien")),
+        Some(cuantas(Como::EnMarcha)).filter(|cuantas| *cuantas > 0).map(|cuantas| t!("checks.running", count = cuantas).into_owned()),
+        Some(cuantas(Como::Bien)).filter(|cuantas| *cuantas > 0).map(|cuantas| t!("checks.passed", count = cuantas).into_owned()),
     ]
     .into_iter()
     .flatten()
     .collect();
     match partes.as_slice() {
-        [] => "Se han saltado".into(),
-        [una] => una.clone(),
-        [varias @ .., ultima] => format!("{} y {ultima}", varias.join(", ")),
+        [] => t!("checks.skipped").into_owned(),
+        _ => crate::i18n::and(&partes, &crate::i18n::current()).into_owned(),
     }
 }
 
@@ -119,7 +119,7 @@ mod pruebas {
             una("pruebas", Como::Bien, "https://github.com/a/b/1"),
             una("publica", Como::Nada, ""),
         ]);
-        assert_eq!(en_corto(&todas), "1 falla, 1 en marcha y 1 bien");
+        assert_eq!(en_corto(&todas), "1 failed, 1 running and 1 passed");
     }
 
     #[test]
@@ -136,7 +136,7 @@ mod pruebas {
     #[test]
     fn lo_que_no_se_entiende_no_es_nada() {
         assert_eq!(lee(b"no pull requests found for branch \"a\""), None);
-        assert_eq!(en_corto(&[una("a", Como::Bien, ""), una("b", Como::Bien, "")]), "2 bien");
-        assert_eq!(en_corto(&[una("a", Como::Nada, "")]), "Se han saltado");
+        assert_eq!(en_corto(&[una("a", Como::Bien, ""), una("b", Como::Bien, "")]), "2 passed");
+        assert_eq!(en_corto(&[una("a", Como::Nada, "")]), "Skipped");
     }
 }

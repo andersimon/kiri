@@ -10,12 +10,13 @@ use gpui_kit::component::input::{
     EditorState, Escape, Input, InputEvent, InputState, LineDecoration, LineDecorationProvider, RopeExt as _,
 };
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::comentario::fila;
 use super::punto::{Punto, bytes_de, suelto};
 use super::{Archivo, Dentro};
 use crate::efectos;
-use crate::piezas::con_puntos;
+use crate::piezas::con_miles;
 use crate::tema::ConTintes as _;
 
 /// Los segundos que se nota, como los mensajes que se encuentran buscando.
@@ -101,8 +102,8 @@ impl Archivo {
     /// Abre el cuadro en el que se escribe el número de la línea.
     pub(super) fn pide_linea(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Dentro::Texto { editor, .. } = &self.dentro else { return };
-        let cuantas = con_puntos(editor.read(cx).text().lines_len() as u64);
-        let dice = format!("Ir a la línea, de la 1 a la {cuantas}");
+        let cuantas = con_miles(editor.read(cx).text().lines_len() as u64, &crate::i18n::current());
+        let dice = t!("editor.line_from", count = cuantas);
         let cuadro = cx.new(|cx| InputState::new(window, cx).placeholder(dice));
         cuadro.update(cx, |cuadro, cx| cuadro.focus(window, cx));
         let oye = cx.subscribe_in(&cuadro, window, |este, cuadro, suceso: &InputEvent, window, cx| match suceso {
