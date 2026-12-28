@@ -48,9 +48,9 @@ key enter
 pausa 700
 key enter
 pausa 500
-click label:"Quitar"
+click label:"Remove"
 pausa 500
-click label:"Quitarla de aquí"
+click label:"Remove it from here"
 pausa 900
 screenshot 05-quitada.png
 key escape

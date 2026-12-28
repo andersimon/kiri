@@ -20,6 +20,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AppContext as _, Global, Task};
+use rust_i18n::t;
 
 use crate::claves::Claves;
 use crate::ias::{Entra, Ia, Instaladas, casa};
@@ -251,7 +252,7 @@ impl Cuentas {
                 cx.set_global(hay);
                 let fallo = match como {
                     Err(error) if suya.is_none() || suya == antes => Some(error),
-                    Ok(()) if suya.is_none() => Some("Se ha instalado, pero no aparece. Cierra Lup y ábrelo otra vez.".into()),
+                    Ok(()) if suya.is_none() => Some(t!("accounts.installed_not_found").into_owned()),
                     _ => None,
                 };
                 if fallo.is_some() {
@@ -368,7 +369,7 @@ fn corre(
     avisa: &smol::channel::Sender<Dicho>,
 ) -> Result<(), String> {
     let codigo = ejecuta(encargo, por_libre, tope, |dicho| avisa.send_blocking(dicho).is_ok())?;
-    if ordenes::ha_ido_bien(codigo) { Ok(()) } else { Err("Se ha cerrado sin decir por qué.".into()) }
+    if ordenes::ha_ido_bien(codigo) { Ok(()) } else { Err(t!("accounts.closed_silently").into_owned()) }
 }
 
 /// Lo mismo, y devuelve con qué ha acabado. Si `avisa` dice que no, es que ya no interesa: se cierra.
@@ -379,7 +380,7 @@ fn ejecuta(
     avisa: impl Fn(Dicho) -> bool,
 ) -> Result<Option<i32>, String> {
     let es_winget = encargo.programa.as_os_str() == "winget";
-    let programa = if es_winget { winget().ok_or("Aquí no hay winget.")? } else { encargo.programa.clone() };
+    let programa = if es_winget { winget().ok_or_else(|| t!("accounts.no_winget").into_owned())? } else { encargo.programa.clone() };
     let mut orden = orden_sin_ventana(&programa);
     Claves::solo_con_la_cuenta().viste(&mut orden);
     orden
@@ -389,7 +390,7 @@ fn ejecuta(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let abre = if por_libre { sistema::abre_solo } else { sistema::abre_atado };
-    let (mut hijo, atadura) = abre(&mut orden).map_err(|error| format!("No ha podido abrirse: {error}"))?;
+    let (mut hijo, atadura) = abre(&mut orden).map_err(|error| t!("accounts.not_opened", error = error).into_owned())?;
     let abierto = Abierto { pid: hijo.id(), atadura: Arc::new(atadura) };
     let mut sigue = avisa(Dicho::Abierto(abierto.clone()));
     // Sin soltarla: quedarse sin entrada, para algunas, es que hay que cerrarse.
@@ -431,7 +432,7 @@ fn ejecuta(
     let codigo = hijo.wait().ok().and_then(|estado| estado.code());
     match ha_contestado {
         Some(como) => como.map(|()| Some(0)),
-        None if !sigue => Err("Se ha parado.".into()),
+        None if !sigue => Err(t!("accounts.stopped").into_owned()),
         None => Ok(codigo),
     }
 }
@@ -495,7 +496,7 @@ mod pruebas {
         assert_eq!(como, Ok(()));
         assert!(oye(&cmd("exit 3")).1.is_err());
         let no_hay = Encargo { programa: "no-hay-tal-programa".into(), ..cmd("") };
-        assert!(oye(&no_hay).1.unwrap_err().starts_with("No ha podido abrirse"));
+        assert!(oye(&no_hay).1.unwrap_err().starts_with("It couldn't be opened"));
     }
 
     #[test]

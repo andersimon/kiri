@@ -1,5 +1,6 @@
 //! Los modelos que dice tener un proveedor, con lo que cuestan si lo dice. Cada uno lo cuenta a su manera.
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -28,28 +29,28 @@ impl Suyo {
     }
 }
 
-/// «0,10 $ y 0,50 $ por millón de fichas».
+/// "$0.10 and $0.50 per million tokens".
 pub fn precio_dicho(precio: (f64, f64)) -> String {
     let corto = precio_corto(precio);
-    if precio == (0., 0.) { corto } else { format!("{corto} por millón de fichas") }
+    if precio == (0., 0.) { corto } else { t!("price.per_million", price = corto).into_owned() }
 }
 
-/// «0,10 $ y 0,50 $», donde ya se ha dicho de cuántas es.
+/// "$0.10 and $0.50", where it has already been said per how many.
 pub fn precio_corto((entra, sale): (f64, f64)) -> String {
     if entra == 0. && sale == 0. {
-        return "Gratis".into();
+        return t!("payment.free").into_owned();
     }
-    format!("{} $ y {} $", con_coma(entra), con_coma(sale))
+    t!("price.pair", input = dollars(entra), output = dollars(sale)).into_owned()
 }
 
-/// Con los decimales que hagan falta para que no parezca gratis lo que no lo es.
-pub fn con_coma(dolares: f64) -> String {
+/// Money in dollars, with as many decimals as it takes for what costs something not to look free.
+pub fn dollars(dolares: f64) -> String {
     let con_tres = format!("{dolares:.3}");
     if dolares > 0. && con_tres == "0.000" {
-        return "menos de 0,001".into();
+        return t!("price.under").into_owned();
     }
     let justo = if dolares < 0.1 && !con_tres.ends_with('0') { con_tres } else { format!("{dolares:.2}") };
-    justo.replace('.', ",")
+    t!("price.amount", amount = justo.replace('.', &t!("units.decimal"))).into_owned()
 }
 
 /// Lo que no sirve para hablar: dibujar, oír, buscar parecidos…
@@ -134,7 +135,7 @@ mod pruebas {
         let suyos = entiende(&openrouter).unwrap();
         assert_eq!(suyos.len(), 1);
         assert_eq!((suyos[0].nombre.as_str(), suyos[0].no_guarda), ("Anthropic: Claude Haiku 5.5", false));
-        assert_eq!(suyos[0].precio.map(precio_dicho).as_deref(), Some("0,10 $ y 0,50 $ por millón de fichas"));
+        assert_eq!(suyos[0].precio.map(precio_dicho).as_deref(), Some("$0.10 and $0.50 per million tokens"));
 
         let vercel = json!({"object": "list", "data": [
             {"id": "anthropic/claude-haiku-5.5", "name": "Claude Haiku 5.5", "type": "language", "zdr": "all", "pricing": {"input": "0.0000001", "output": "0.0000005"}},
@@ -149,7 +150,7 @@ mod pruebas {
         ]});
         let suyos = entiende(&near).unwrap();
         assert_eq!(suyos.iter().map(|uno| uno.no_guarda).collect::<Vec<_>>(), [true, false]);
-        assert_eq!(suyos[0].precio.map(precio_dicho).as_deref(), Some("0,08 $ y 0,50 $ por millón de fichas"));
+        assert_eq!(suyos[0].precio.map(precio_dicho).as_deref(), Some("$0.08 and $0.50 per million tokens"));
 
         let google = json!({"models": [
             {"name": "models/gemini-4-neon", "displayName": "Gemini 4 Neon", "supportedGenerationMethods": ["generateContent"]},
@@ -174,9 +175,9 @@ mod pruebas {
 
     #[test]
     fn un_precio_muy_pequeno_no_parece_gratis() {
-        assert_eq!(precio_dicho((0.025, 0.035)), "0,025 $ y 0,035 $ por millón de fichas");
-        assert_eq!(precio_dicho((0.03, 15.)), "0,03 $ y 15,00 $ por millón de fichas");
-        assert_eq!(precio_dicho((0.0001, 0.1)), "menos de 0,001 $ y 0,10 $ por millón de fichas");
-        assert_eq!(precio_dicho((0., 0.)), "Gratis");
+        assert_eq!(precio_dicho((0.025, 0.035)), "$0.025 and $0.035 per million tokens");
+        assert_eq!(precio_dicho((0.03, 15.)), "$0.03 and $15.00 per million tokens");
+        assert_eq!(precio_dicho((0.0001, 0.1)), "less than $0.001 and $0.10 per million tokens");
+        assert_eq!(precio_dicho((0., 0.)), "Free");
     }
 }

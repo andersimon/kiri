@@ -169,7 +169,7 @@ pub fn ruta_corta(ruta: &str, proyecto: &std::path::Path) -> String {
 
 /// Con los puntos de los miles. For the screens that are still in Spanish.
 pub fn con_puntos(numero: u64) -> String {
-    con_miles(numero, crate::i18n::SPANISH)
+    con_miles(numero, &crate::i18n::current())
 }
 
 /// The same, with the thousands mark of that language.

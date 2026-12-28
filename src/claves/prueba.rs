@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use rust_i18n::t;
+
 use super::clave::Clave;
 use super::conocidos::Comprueba;
 use super::direccion::Direccion;
@@ -26,19 +28,19 @@ pub struct Probado {
 /// `Err` es que con esa clave no se puede usar, y por qué.
 pub fn prueba(proveedor: &Proveedor, clave: Option<&Clave>) -> Result<Probado, String> {
     let Some(direccion) = proveedor.direccion() else {
-        let dice = "OpenCode sabe usarlo, pero Lup no sabe probarlo: si la clave vale, se verá al empezar un hilo.";
-        return Ok(Probado { dice: dice.into(), modelos: vec![] });
+        let dice = t!("key_try.cant_try");
+        return Ok(Probado { dice: dice.into_owned(), modelos: vec![] });
     };
     let quien = direccion.servidor.clone();
     let falla = |fallo: Fallo| fallo.dicho(&quien);
     let en_casa = direccion.es_de_casa();
     let trae = pide(&la_lista(proveedor, &direccion, clave)).map_err(|fallo| match fallo {
-        Fallo::NoLlega if en_casa => format!("En {quien}:{} no contesta nadie. ¿Está abierto?", direccion.puerto),
+        Fallo::NoLlega if en_casa => t!("key_try.nobody_there", server = quien, port = direccion.puerto).into_owned(),
         otro => falla(otro),
     })?;
     juzga(trae.estado, &quien)?;
     let Some(mut modelos) = lista::entiende(&trae.json()) else {
-        return Err(format!("{quien} contesta, pero no como se esperaba. Mira si la dirección es la compatible con OpenAI."));
+        return Err(t!("key_try.unexpected", server = quien).into_owned());
     };
     let segura = match proveedor.conocido().map(|uno| uno.comprueba) {
         Some(Comprueba::ConLaLista | Comprueba::NoHaceFalta) => true,
@@ -68,15 +70,16 @@ pub fn prueba(proveedor: &Proveedor, clave: Option<&Clave>) -> Result<Probado, S
 
 fn lo_que_ha_salido(cuantos: usize, segura: bool, con_clave: bool) -> String {
     let hay = match cuantos {
-        0 => "No dice qué modelos tiene.".into(),
-        1 => "Hay un modelo.".to_string(),
-        _ => format!("Hay {} modelos.", crate::piezas::con_puntos(cuantos as u64)),
+        0 => t!("key_try.no_list"),
+        1 => t!("key_try.one_model"),
+        _ => t!("key_try.many_models", count = crate::piezas::con_puntos(cuantos as u64)),
     };
     match (con_clave, segura) {
-        (true, true) => format!("La clave vale. {hay}"),
-        (true, false) => format!("Contesta. {hay} No dice si la clave vale: se verá al usarla."),
-        (false, _) => format!("Contesta. {hay}"),
+        (true, true) => t!("key_try.key_works", there = hay),
+        (true, false) => t!("key_try.answers_unsure", there = hay),
+        (false, _) => t!("key_try.answers", there = hay),
     }
+    .into_owned()
 }
 
 /// Lo que dice ese número, si es que no va.
@@ -84,14 +87,15 @@ fn juzga(estado: u16, quien: &str) -> Result<(), String> {
     Err(match estado {
         200..=299 => return Ok(()),
         // Google contesta 400 a una clave que no conoce.
-        400 | 401 | 403 => format!("{quien} no acepta esa clave. Mira que esté entera y que siga activa en su página."),
-        402 => "La clave vale, pero la cuenta no tiene saldo.".into(),
-        404 | 405 => format!("En esa dirección de {quien} no hay nada. Mira si le falta algo, como «/v1»."),
-        429 => format!("{quien} dice que ya has pedido demasiado por ahora. Prueba en un rato."),
-        300..=399 => format!("{quien} manda a otra dirección, y ahí no se lleva tu clave. Pon la definitiva."),
-        500.. => format!("{quien} está fallando por su lado. Prueba en un rato."),
-        otro => format!("{quien} ha contestado algo que no se entiende ({otro})."),
-    })
+        400 | 401 | 403 => t!("key_try.rejected", server = quien),
+        402 => t!("key_try.no_credit"),
+        404 | 405 => t!("key_try.nothing_there", server = quien),
+        429 => t!("key_try.too_many", server = quien),
+        300..=399 => t!("key_try.elsewhere", server = quien),
+        500.. => t!("key_try.failing", server = quien),
+        otro => t!("key_try.unclear", server = quien, code = otro),
+    }
+    .into_owned())
 }
 
 /// Una petición sin nada dentro no llega a ningún modelo ni gasta. Si la rechaza por la clave, no vale; si la rechaza por
@@ -155,7 +159,7 @@ mod pruebas {
         let (direccion, pedido) = servidor(vec![(200, DOS), (401, "")]);
         let clave = Clave::nueva("inventada").unwrap();
         let probado = prueba(&el_mio(&direccion), Some(&clave)).unwrap();
-        assert_eq!((probado.dice.as_str(), probado.modelos.len()), ("La clave vale. Hay 2 modelos.", 2));
+        assert_eq!((probado.dice.as_str(), probado.modelos.len()), ("The key works. There are 2 models.", 2));
         assert!(pedido.recv().unwrap().contains("Bearer inventada"));
         assert!(!pedido.recv().unwrap().contains("inventada"), "la segunda va sin ella");
     }
@@ -167,10 +171,10 @@ mod pruebas {
             let (direccion, _pedido) = servidor(vec![(200, DOS), (200, DOS), (vacias[0], ""), (vacias[1], "")]);
             prueba(&el_mio(&direccion), Some(&clave)).map(|probado| probado.dice)
         };
-        assert_eq!(con([401, 400]).unwrap(), "La clave vale. Hay 2 modelos.");
-        assert!(con([401, 401]).unwrap_err().contains("no acepta esa clave"));
+        assert_eq!(con([401, 400]).unwrap(), "The key works. There are 2 models.");
+        assert!(con([401, 401]).unwrap_err().contains("doesn't accept that key"));
         // Si a todas les dice lo mismo, no se sabe, y se cuenta así.
-        assert!(con([400, 400]).unwrap().contains("No dice si la clave vale"));
+        assert!(con([400, 400]).unwrap().contains("doesn't say whether the key works"));
     }
 
     #[test]
@@ -180,25 +184,25 @@ mod pruebas {
             prueba(&el_mio(&direccion), None).unwrap_err()
         };
         for (estado, dice) in [
-            (401, "no acepta esa clave"),
-            (402, "no tiene saldo"),
-            (404, "no hay nada"),
-            (429, "demasiado"),
-            (301, "manda a otra dirección"),
-            (503, "está fallando"),
+            (401, "doesn't accept that key"),
+            (402, "no credit"),
+            (404, "nothing at that"),
+            (429, "too much"),
+            (301, "another address"),
+            (503, "is failing"),
             // Contesta, pero no es una lista de modelos.
-            (200, "compatible con OpenAI"),
+            (200, "OpenAI-compatible"),
         ] {
             assert!(con(estado).contains(dice), "{estado}: {}", con(estado));
         }
         let vacio = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        assert!(prueba(&el_mio(&format!("http://{vacio}")), None).unwrap_err().contains("¿Está abierto?"));
+        assert!(prueba(&el_mio(&format!("http://{vacio}")), None).unwrap_err().contains("Is it open?"));
     }
 
     #[test]
     fn sin_clave_no_se_habla_de_ella() {
         let (direccion, _pedido) = servidor(vec![(200, r#"{"data":[{"id":"pan"}]}"#)]);
-        assert_eq!(prueba(&el_mio(&direccion), None).unwrap().dice, "Contesta. Hay un modelo.");
+        assert_eq!(prueba(&el_mio(&direccion), None).unwrap().dice, "It answers. There is one model.");
     }
 
     #[test]

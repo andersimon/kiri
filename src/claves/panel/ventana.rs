@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::input::Escape;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Contenido;
 use crate::piezas::boton;
@@ -34,7 +35,7 @@ impl VentanaDeClaves {
 impl Render for VentanaDeClaves {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.t();
-        let explica = "Para usar cualquier modelo pagando por uso, a quien tú quieras. Las claves las guarda Windows, no Lup.";
+        let explica = t!("keys.explain");
         let cabecera = div()
             .flex()
             .flex_none()
@@ -55,12 +56,12 @@ impl Render for VentanaDeClaves {
                             .text_size(rems(1.25))
                             .line_height(rems(1.6))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Claves y proveedores"),
+                            .child(t!("keys.title")),
                     )
                     .child(div().text_sm().line_height(rems(1.3)).text_color(t.lana_tenue()).child(explica)),
             )
             .child(
-                boton("cierra-claves", IconName::X, "Cerrar (Esc)")
+                boton("cierra-claves", IconName::X, t!("keys.close"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoClaves::Cierra))),
             );
         div()

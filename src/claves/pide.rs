@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -11,6 +12,7 @@ use super::clave::Clave;
 use super::lista::Suyo;
 use super::proveedor::Proveedor;
 use super::red::{Peticion, pide};
+use super::shown_name;
 use crate::motor::texto;
 
 const PACIENCIA: Duration = Duration::from_secs(60);
@@ -38,25 +40,25 @@ pub struct Contestado {
 pub fn pregunta(a: &Elegido, encargo: &str, dice: &str) -> Result<Contestado, String> {
     let clave = almacen::lee(&a.proveedor.id);
     if clave.is_none() && a.proveedor.necesita_clave() {
-        return Err(format!("Falta la clave de {}. Se pone en «Claves y proveedores».", a.proveedor.nombre));
+        return Err(t!("ask_model.key_missing", name = shown_name(&a.proveedor.nombre)).into_owned());
     }
     con_esa_clave(a, clave.as_ref(), encargo, dice)
 }
 
 fn con_esa_clave(a: &Elegido, clave: Option<&Clave>, encargo: &str, dice: &str) -> Result<Contestado, String> {
-    let nombre = &a.proveedor.nombre;
-    let peticion = peticion(a, clave, encargo, dice).ok_or_else(|| format!("Lup no sabe hablar con {nombre}."))?;
+    let nombre = shown_name(&a.proveedor.nombre);
+    let peticion = peticion(a, clave, encargo, dice).ok_or_else(|| t!("ask_model.cant_talk", name = nombre).into_owned())?;
     let quien = peticion.a.servidor.clone();
     let trae = pide(&peticion).map_err(|fallo| fallo.dicho(&quien))?;
     let dice = trae.json();
     if trae.estado != 200 {
         let porque = que_ha_pasado(trae.estado, &dice, a);
         // Algunos repiten en el error lo que se les ha mandado.
-        return Err(clave.map_or(porque.clone(), |clave| porque.replace(clave.entera(), "[tu clave]")));
+        return Err(clave.map_or(porque.clone(), |clave| porque.replace(clave.entera(), &t!("ask_model.your_key"))));
     }
     entiende(&dice, a.modelo.precio)
         .filter(|contestado| !contestado.dicho.is_empty())
-        .ok_or_else(|| format!("{} no ha contestado nada. Prueba con otro modelo.", a.modelo.nombre))
+        .ok_or_else(|| t!("ask_model.empty", model = a.modelo.nombre).into_owned())
 }
 
 fn peticion(a: &Elegido, clave: Option<&Clave>, encargo: &str, dice: &str) -> Option<Peticion> {
@@ -83,17 +85,18 @@ fn peticion(a: &Elegido, clave: Option<&Clave>, encargo: &str, dice: &str) -> Op
 }
 
 fn que_ha_pasado(estado: u16, dice: &Value, a: &Elegido) -> String {
-    let (quien, modelo) = (&a.proveedor.nombre, &a.modelo.nombre);
+    let (quien, modelo) = (shown_name(&a.proveedor.nombre), &a.modelo.nombre);
     match estado {
-        401 | 403 => format!("{quien} no acepta tu clave. Pruébala en «Claves y proveedores»."),
-        402 => format!("En {quien} no te queda saldo."),
-        404 => format!("{quien} ya no tiene {modelo}, o no con lo que se le pide. Elige otro."),
-        429 => format!("{quien} dice que ya has pedido demasiado por ahora. Prueba en un rato."),
-        500.. => format!("{quien} está fallando por su lado. Prueba en un rato."),
+        401 | 403 => t!("ask_model.rejected", name = quien).into_owned(),
+        402 => t!("ask_model.no_credit", name = quien).into_owned(),
+        404 => t!("ask_model.model_gone", name = quien, model = modelo).into_owned(),
+        429 => t!("ask_model.too_many", name = quien).into_owned(),
+        500.. => t!("ask_model.failing", name = quien).into_owned(),
         _ => {
             let porque = [&dice["error"]["message"], &dice["message"], &dice["error"]].into_iter().find_map(Value::as_str);
-            let porque: String = porque.unwrap_or("no dice por qué").chars().take(200).collect();
-            format!("{quien} no lo ha querido hacer: {porque}")
+            let dunno = t!("ask_model.no_reason");
+            let porque: String = porque.unwrap_or(&dunno).chars().take(200).collect();
+            t!("ask_model.refused", name = quien, why = porque).into_owned()
         }
     }
 }
@@ -179,17 +182,17 @@ mod pruebas {
             let proveedor = Proveedor::a_mano("Mío", &Direccion::de(&direccion).unwrap(), vec![]);
             con_esa_clave(&Elegido { proveedor, modelo: Suyo::llamado("pan") }, Some(&clave), "Pon un título", "hola").unwrap_err()
         };
-        assert!(con(401, r#"{"error":{"message":"Incorrect API key: inventada-0000"}}"#).contains("no acepta tu clave"));
-        assert!(con(402, "{}").contains("saldo") && con(429, "{}").contains("demasiado") && con(503, "").contains("fallando"));
+        assert!(con(401, r#"{"error":{"message":"Incorrect API key: inventada-0000"}}"#).contains("doesn't accept your key"));
+        assert!(con(402, "{}").contains("out of credit") && con(429, "{}").contains("too much") && con(503, "").contains("failing"));
         assert!(con(400, r#"{"error":{"message":"No entiendo eso"}}"#).ends_with("No entiendo eso"));
-        assert!(con(200, "{}").contains("no ha contestado nada"));
+        assert!(con(200, "{}").contains("didn't answer anything"));
         // Aunque la repitan, no sale en la pantalla.
-        assert!(con(400, r#"{"error":{"message":"Clave rara: inventada-0000"}}"#).ends_with("Clave rara: [tu clave]"));
+        assert!(con(400, r#"{"error":{"message":"Clave rara: inventada-0000"}}"#).ends_with("Clave rara: [your key]"));
     }
 
     #[test]
     fn sin_clave_no_se_llama_a_nadie() {
         let porque = pregunta(&de("mistral", Suyo::llamado("pan")), "a", "b").unwrap_err();
-        assert!(porque.contains("Falta la clave de Mistral"), "{porque}");
+        assert!(porque.contains("Your Mistral key is missing"), "{porque}");
     }
 }

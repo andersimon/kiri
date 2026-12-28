@@ -39,6 +39,8 @@ mod de_windows {
         CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
     };
 
+    use rust_i18n::t;
+
     use super::{Clave, Fallo};
 
     fn ancho(texto: &str) -> Vec<u16> {
@@ -85,7 +87,7 @@ mod de_windows {
         if unsafe { CredWriteW(&raw const credencial, 0) } == 0 {
             // SAFETY: solo pregunta por el último fallo de este hilo.
             let porque = std::io::Error::from_raw_os_error(unsafe { GetLastError() } as i32);
-            return Err(format!("Windows no ha querido guardar la clave: {porque}"));
+            return Err(t!("keys.not_saved", why = porque).into_owned());
         }
         Ok(())
     }
@@ -99,7 +101,7 @@ mod de_windows {
         // SAFETY: solo pregunta por el último fallo de este hilo.
         match unsafe { GetLastError() } {
             ERROR_NOT_FOUND => Ok(()),
-            porque => Err(format!("Windows no ha querido quitar la clave: {}", std::io::Error::from_raw_os_error(porque as i32))),
+            porque => Err(t!("keys.not_removed", why = std::io::Error::from_raw_os_error(porque as i32)).into_owned()),
         }
     }
 }

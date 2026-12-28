@@ -1,12 +1,14 @@
 //! Lo que se ve de conectar una IA: su camino, una frase que dice qué toca y sus botones. Es lo mismo en un chat al que
 //! le falta la cuenta que en «Tus IA».
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::camino::Camino;
 use super::{Cuentas, Gestion, Paso, Situacion};
@@ -14,13 +16,13 @@ use crate::ias::{Entra, Ia, Instaladas};
 use crate::tema::{ConTintes as _, FIJA};
 
 /// El botón que hace avanzar: lo que pone y lo que empieza. `None` si no hay nada que hacer, o ya se está en ello.
-pub(super) fn lo_siguiente(ia: Ia, como: Situacion, nueva: bool) -> Option<(&'static str, Paso)> {
+pub(super) fn lo_siguiente(ia: Ia, como: Situacion, nueva: bool) -> Option<(Cow<'static, str>, Paso)> {
     match como {
-        Situacion::NoEsta if ia.ficha().entra == Entra::SinCuenta => Some(("Instalar", Paso::Instala)),
-        Situacion::NoEsta => Some(("Conectar", Paso::Instala)),
-        Situacion::FaltaEntrar | Situacion::NoSeSabe => Some(("Entrar con mi cuenta", Paso::Entra)),
-        Situacion::HaFallado(paso) => Some(("Probar otra vez", paso)),
-        Situacion::Lista if nueva => Some(("Poner al día", Paso::PonAlDia)),
+        Situacion::NoEsta if ia.ficha().entra == Entra::SinCuenta => Some((t!("accounts.install"), Paso::Instala)),
+        Situacion::NoEsta => Some((t!("accounts.connect"), Paso::Instala)),
+        Situacion::FaltaEntrar | Situacion::NoSeSabe => Some((t!("accounts.sign_in"), Paso::Entra)),
+        Situacion::HaFallado(paso) => Some((t!("accounts.try_again"), paso)),
+        Situacion::Lista if nueva => Some((t!("accounts.update"), Paso::PonAlDia)),
         Situacion::Lista | Situacion::EnMarcha(_) => None,
     }
 }
@@ -30,35 +32,30 @@ fn frase(ia: Ia, como: Situacion, nueva: bool, hay_npm: bool, gestion: Option<&G
     let nombre = ia.nombre();
     let sin_cuenta = ia.ficha().entra == Entra::SinCuenta;
     match como {
-        Situacion::NoEsta if ia.pide_node() && !hay_npm => format!(
-            "{nombre} necesita además Node.js, un programa gratis. Se instalan los dos, y Windows te pedirá permiso para el segundo."
-        ),
-        Situacion::NoEsta if sin_cuenta => format!("{nombre} se instala sola y se puede usar sin cuenta: trae modelos gratis."),
-        Situacion::NoEsta => format!("{nombre} se instala sola. Después se abre tu navegador para que entres con tu cuenta."),
-        Situacion::FaltaEntrar => format!("Falta entrar en {nombre}. Se hace en tu navegador, con tu cuenta de siempre."),
-        Situacion::NoSeSabe => {
-            format!("{nombre} está en este ordenador. Si aún no has entrado con tu cuenta, se hace en tu navegador.")
-        }
-        Situacion::Lista if nueva => format!("Hay un {nombre} más nuevo, y puede traer modelos nuevos."),
-        Situacion::Lista => format!("{nombre} está lista. Elígela y empieza."),
-        Situacion::EnMarcha(Paso::Instala) => format!("Instalando {nombre}. Mientras, puedes seguir a lo tuyo."),
-        Situacion::EnMarcha(Paso::PonAlDia) => format!("Poniendo {nombre} al día. Lo que tengas hablado con ella no se pierde."),
+        Situacion::NoEsta if ia.pide_node() && !hay_npm => t!("accounts.needs_node", ai = nombre),
+        Situacion::NoEsta if sin_cuenta => t!("accounts.installs_free", ai = nombre),
+        Situacion::NoEsta => t!("accounts.installs", ai = nombre),
+        Situacion::FaltaEntrar => t!("accounts.sign_in_needed", ai = nombre),
+        Situacion::NoSeSabe => t!("accounts.maybe_signed_in", ai = nombre),
+        Situacion::Lista if nueva => t!("accounts.newer", ai = nombre),
+        Situacion::Lista => t!("accounts.is_ready", ai = nombre),
+        Situacion::EnMarcha(Paso::Instala) => t!("accounts.installing_ai", ai = nombre),
+        Situacion::EnMarcha(Paso::PonAlDia) => t!("accounts.updating_ai", ai = nombre),
         Situacion::EnMarcha(Paso::Entra) if gestion.is_some_and(|gestion| gestion.codigo.is_some()) => {
-            "Escribe este código en la página que se ha abierto, y vuelve. Esto sigue solo.".into()
+            t!("accounts.type_code")
         }
-        Situacion::EnMarcha(Paso::Entra) => {
-            "Se abre tu navegador. Entra allí con tu cuenta y vuelve: esto sigue solo.".into()
-        }
+        Situacion::EnMarcha(Paso::Entra) => t!("accounts.browser_opens"),
         Situacion::HaFallado(paso) => {
             let que = match paso {
-                Paso::Instala => format!("No se ha podido instalar {nombre}."),
-                Paso::Entra => format!("No se ha podido entrar en {nombre}."),
-                Paso::PonAlDia => format!("No se ha podido poner {nombre} al día."),
+                Paso::Instala => t!("accounts.not_installed", ai = nombre),
+                Paso::Entra => t!("accounts.not_signed_in", ai = nombre),
+                Paso::PonAlDia => t!("accounts.not_updated", ai = nombre),
             };
             let porque = gestion.and_then(|gestion| gestion.fallo.as_deref()).unwrap_or_default();
-            [que.as_str(), porque].join(" ").trim().to_string()
+            return [&*que, porque].join(" ").trim().to_string();
         }
     }
+    .into_owned()
 }
 
 type AlPedir = Rc<dyn Fn(Paso, &mut Window, &mut App)>;
@@ -97,26 +94,26 @@ impl RenderOnce for Conexion {
             let al_pedir = self.al_pedir.clone();
             Button::new("siguiente").primary().small().label(nombre).on_click(move |_, window, cx| al_pedir(paso, window, cx))
         });
-        let copia = |que: String, id: &'static str, nombre: &'static str| {
+        let copia = |que: String, id: &'static str, nombre: Cow<'static, str>| {
             Button::new(id).small().outline().label(nombre).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(que.clone()));
             })
         };
         let abre = enlace.clone().filter(|_| en_marcha).map(|enlace| {
-            Button::new("abre").small().outline().label("Abrir otra vez").on_click(move |_, _, cx| cx.open_url(&enlace))
+            Button::new("abre").small().outline().label(t!("accounts.open_again")).on_click(move |_, _, cx| cx.open_url(&enlace))
         });
-        let copia_el_enlace = enlace.filter(|_| en_marcha && codigo.is_none()).map(|enlace| copia(enlace, "copia", "Copiar el enlace"));
-        let copia_el_codigo = codigo.clone().filter(|_| en_marcha).map(|codigo| copia(codigo, "copia-codigo", "Copiar el código"));
+        let copia_el_enlace = enlace.filter(|_| en_marcha && codigo.is_none()).map(|enlace| copia(enlace, "copia", t!("accounts.copy_link")));
+        let copia_el_codigo = codigo.clone().filter(|_| en_marcha).map(|codigo| copia(codigo, "copia-codigo", t!("accounts.copy_code")));
         let con_codigo = queda_el_codigo.then(|| {
             Button::new("con-codigo")
                 .small()
                 .ghost()
-                .label("No se abre")
-                .tooltip("Entrar con un código, en este ordenador o en el móvil")
+                .label(t!("accounts.does_not_open"))
+                .tooltip(t!("accounts.use_code"))
                 .on_click(move |_, _, cx| Cuentas::entra_con_codigo(ia, cx))
         });
         let deja = (en_marcha || mal).then(|| {
-            let nombre = if mal { "Dejarlo" } else { "Cancelar" };
+            let nombre = if mal { t!("accounts.give_up") } else { t!("accounts.cancel") };
             Button::new("deja").small().ghost().label(nombre).on_click(move |_, _, cx| Cuentas::cancela(ia, cx))
         });
         let hay_botones = siguiente.is_some() || en_marcha || mal;
@@ -148,14 +145,15 @@ mod pruebas {
 
     #[test]
     fn siempre_se_sabe_que_boton_sigue() {
-        let sigue = |ia, como, nueva| lo_siguiente(ia, como, nueva).map(|(nombre, _)| nombre);
-        assert_eq!(sigue(Ia::Claude, Situacion::NoEsta, false), Some("Conectar"));
-        assert_eq!(sigue(Ia::OpenCode, Situacion::NoEsta, false), Some("Instalar"));
-        assert_eq!(sigue(Ia::Claude, Situacion::FaltaEntrar, true), Some("Entrar con mi cuenta"));
-        assert_eq!(sigue(Ia::Claude, Situacion::Lista, true), Some("Poner al día"));
+        let sigue = |ia, como, nueva| lo_siguiente(ia, como, nueva).map(|(nombre, _)| nombre.into_owned());
+        let said = |text: &str| Some(text.to_string());
+        assert_eq!(sigue(Ia::Claude, Situacion::NoEsta, false), said("Connect"));
+        assert_eq!(sigue(Ia::OpenCode, Situacion::NoEsta, false), said("Install"));
+        assert_eq!(sigue(Ia::Claude, Situacion::FaltaEntrar, true), said("Sign in with my account"));
+        assert_eq!(sigue(Ia::Claude, Situacion::Lista, true), said("Update"));
         assert_eq!(sigue(Ia::Claude, Situacion::Lista, false), None);
         assert_eq!(sigue(Ia::Claude, Situacion::EnMarcha(Paso::Entra), true), None);
-        assert_eq!(lo_siguiente(Ia::Claude, Situacion::HaFallado(Paso::Entra), false), Some(("Probar otra vez", Paso::Entra)));
+        assert_eq!(lo_siguiente(Ia::Claude, Situacion::HaFallado(Paso::Entra), false), Some(("Try again".into(), Paso::Entra)));
     }
 
     #[test]
@@ -163,6 +161,6 @@ mod pruebas {
         let dice = |ia, hay_npm| frase(ia, Situacion::NoEsta, false, hay_npm, None);
         assert!(dice(Ia::Gemini, false).contains("Node.js"));
         assert!(!dice(Ia::Gemini, true).contains("Node.js") && !dice(Ia::Claude, false).contains("Node.js"));
-        assert!(dice(Ia::OpenCode, true).contains("sin cuenta"));
+        assert!(dice(Ia::OpenCode, true).contains("without an account"));
     }
 }

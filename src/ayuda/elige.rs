@@ -313,9 +313,9 @@ mod pruebas {
         let puestos = [puesto("openai", &["gpt-6.3-astra", "gpt-6-luna"]), puesto("nearai", &["a", "b", "c", "d", "glm-flash", "e"])];
         assert_eq!(se_ve(&grupos(&claude(), &puestos, &Ayuda::default(), "", None)), [
             "De Claude, con tu cuenta: Haiku 5.5* (El que menos gasta), Opus 5.6",
-            "OpenAI, por uso: gpt-6-luna (0,10 $ y 0,50 $), gpt-6.3-astra (0,10 $ y 0,50 $)",
-            "NEAR AI, por uso: glm-flash (No guarda nada) (0,10 $ y 0,50 $), a (0,10 $ y 0,50 $), b (0,10 $ y 0,50 $), \
-             c (0,10 $ y 0,50 $), Más modelos (También se pueden buscar) (2)",
+            "OpenAI, por uso: gpt-6-luna ($0.10 and $0.50), gpt-6.3-astra ($0.10 and $0.50)",
+            "NEAR AI, por uso: glm-flash (No guarda nada) ($0.10 and $0.50), a ($0.10 and $0.50), b ($0.10 and $0.50), \
+             c ($0.10 and $0.50), Más modelos (También se pueden buscar) (2)",
         ]);
         let todos = grupos(&claude(), &puestos, &Ayuda::default(), "", Some("nearai"));
         assert_eq!(todos[2].filas.len(), 6);
@@ -339,7 +339,7 @@ mod pruebas {
     fn se_busca_entre_todos_y_sin_clave_no_salen() {
         let puestos = [puesto("openai", &["gpt-6.3-astra", "gpt-6-luna"]), puesto("nearai", &["a", "b"])];
         let vistos = grupos(&claude(), &puestos, &Ayuda::default(), " LUNA", None);
-        assert_eq!(se_ve(&vistos), ["OpenAI, por uso: gpt-6-luna (0,10 $ y 0,50 $)"]);
+        assert_eq!(se_ve(&vistos), ["OpenAI, por uso: gpt-6-luna ($0.10 and $0.50)"]);
         let sin_clave = Puesto { tapada: None, ..puesto("openai", &["gpt-6-luna"]) };
         assert_eq!(grupos(&claude(), &[sin_clave], &Ayuda::default(), "", None).len(), 1);
         assert!(grupos(&claude(), &puestos, &Ayuda::default(), "no hay tal", None).is_empty());

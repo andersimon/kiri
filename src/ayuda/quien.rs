@@ -6,7 +6,7 @@ use gpui_kit::App;
 use rust_i18n::t;
 
 use super::{Ayuda, LOS_DE_SIEMPRE, recado};
-use crate::claves::{self, Claves, Contestado, Elegido, con_coma};
+use crate::claves::{self, Claves, Contestado, Elegido, dollars};
 use crate::cuentas::{Cuentas, Situacion};
 use crate::guardado;
 use crate::ias::{Ia, Instaladas};
@@ -92,7 +92,7 @@ impl Ayuda {
 
 /// «0,02 $». Nunca parece gratis si no lo es.
 pub(super) fn dinero(dolares: f64) -> String {
-    if dolares == 0. { "gratis".into() } else { format!("{} $", con_coma(dolares)) }
+    if dolares == 0. { "gratis".into() } else { dollars(dolares) }
 }
 
 #[cfg(test)]
@@ -117,10 +117,10 @@ mod pruebas {
     fn se_dice_lo_que_costaria_solo_si_se_sabe() {
         assert_eq!(Ayuda::default().costaria(2_000), None, "con la cuenta no se paga por uso");
         assert_eq!(con(None).costaria(2_000), None);
-        assert_eq!(con(Some((0.1, 0.5))).costaria(2_000).unwrap(), "menos de 0,001 $");
-        assert_eq!(con(Some((5., 25.))).costaria(2_000).unwrap(), "0,014 $");
+        assert_eq!(con(Some((0.1, 0.5))).costaria(2_000).unwrap(), "less than $0.001");
+        assert_eq!(con(Some((5., 25.))).costaria(2_000).unwrap(), "$0.014");
         assert_eq!(con(Some((0., 0.))).costaria(2_000).unwrap(), "gratis");
-        assert_eq!(dinero(1.5), "1,50 $");
+        assert_eq!(dinero(1.5), "$1.50");
     }
 
     #[test]

@@ -1,11 +1,14 @@
 //! «Tus IA»: todas las que Lup sabe manejar, cuáles están listas y lo que le falta a cada una.
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::vista::lo_siguiente;
 use super::{Cuentas, Paso, Situacion, conexion};
@@ -43,14 +46,14 @@ fn todas() -> impl Iterator<Item = Ia> {
 }
 
 /// Lo que se dice de ella a la derecha, si no hay un botón.
-fn palabra(como: Situacion) -> &'static str {
+fn palabra(como: Situacion) -> Cow<'static, str> {
     match como {
-        Situacion::EnMarcha(Paso::Instala) => "Instalando",
-        Situacion::EnMarcha(Paso::Entra) => "Te espera en el navegador",
-        Situacion::EnMarcha(Paso::PonAlDia) => "Poniéndose al día",
-        Situacion::HaFallado(_) => "No ha salido",
-        Situacion::Lista => "Lista",
-        Situacion::NoEsta | Situacion::FaltaEntrar | Situacion::NoSeSabe => "",
+        Situacion::EnMarcha(Paso::Instala) => t!("accounts.installing"),
+        Situacion::EnMarcha(Paso::Entra) => t!("accounts.waiting_browser"),
+        Situacion::EnMarcha(Paso::PonAlDia) => t!("accounts.updating"),
+        Situacion::HaFallado(_) => t!("accounts.did_not_work"),
+        Situacion::Lista => t!("accounts.ready"),
+        Situacion::NoEsta | Situacion::FaltaEntrar | Situacion::NoSeSabe => "".into(),
     }
 }
 
@@ -112,7 +115,7 @@ impl Panel {
         };
         // Desplegada, el botón está abajo, con su explicación.
         let siguiente = lo_siguiente(ia, como, nueva).filter(|_| !abierta && !mal).map(|(nombre, paso)| {
-            let nombre = if paso == Paso::Entra { "Entrar" } else { nombre };
+            let nombre = if paso == Paso::Entra { t!("accounts.sign_in_short") } else { nombre };
             Button::new(("empieza", n)).small().outline().label(nombre).on_click(cx.listener(move |este, _, _, cx| {
                 este.ensena(ia, cx);
                 cx.emit(AvisoPanel::Pide(ia, paso));
@@ -145,7 +148,7 @@ impl Panel {
                             .text_xs()
                             .line_height(rems(1.1))
                             .text_color(t.lana_tenue())
-                            .child(format!("{}. {}", ia.made_by(crate::i18n::SPANISH), ia.account(crate::i18n::SPANISH))),
+                            .child(format!("{}. {}", ia.made_by(&crate::i18n::current()), ia.account(&crate::i18n::current()))),
                     ),
             )
             .children(dice)
@@ -177,7 +180,7 @@ impl Panel {
                     este.update(cx, |_, cx| cx.emit(AvisoPanel::Pide(ia, paso))).ok();
                 });
                 let usa = lista.then(|| {
-                    let boton = Button::new(("usa", n)).small().primary().label(format!("Empezar con {}", ia.nombre()));
+                    let boton = Button::new(("usa", n)).small().primary().label(t!("accounts.start_with", ai = ia.nombre()));
                     div().h_flex().child(boton.on_click(cx.listener(move |_, _, _, cx| cx.emit(AvisoPanel::Usa(ia)))))
                 });
                 let dentro = div().v_flex().gap(px(10.)).pl(px(40.)).pr(px(14.)).pt(px(2.)).pb(px(14.));
@@ -205,15 +208,11 @@ impl Render for Panel {
                     .flex_1()
                     .min_w_0()
                     .gap(px(2.))
-                    .child(div().text_size(rems(1.25)).line_height(rems(1.6)).font_weight(FontWeight::SEMIBOLD).child("Tus IA"))
-                    .child(
-                        div().text_sm().line_height(rems(1.3)).text_color(t.lana_tenue()).child(
-                            "Se entra en tu navegador, con tu cuenta de cada una. Lup no ve tus contraseñas.",
-                        ),
-                    ),
+                    .child(div().text_size(rems(1.25)).line_height(rems(1.6)).font_weight(FontWeight::SEMIBOLD).child(t!("accounts.title")))
+                    .child(div().text_sm().line_height(rems(1.3)).text_color(t.lana_tenue()).child(t!("accounts.intro"))),
             )
             .child(
-                boton("cierra-ias", IconName::X, "Cerrar (Esc)")
+                boton("cierra-ias", IconName::X, t!("accounts.close"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoPanel::Cierra))),
             );
         div()

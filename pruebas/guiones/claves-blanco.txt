@@ -15,7 +15,7 @@ key down
 key enter
 pausa 500
 screenshot 02-uno-abierto.png
-click label:"Quitar"
+click label:"Remove"
 pausa 500
 screenshot 03-quitar.png
 key escape

@@ -19,7 +19,7 @@ mod red;
 mod surtido;
 
 pub use entorno::Entorno;
-pub use lista::{Suyo, con_coma, precio_corto};
+pub use lista::{Suyo, dollars, precio_corto};
 /// Lo de dentro, sin título ni velo, para meterlo en otra ventana.
 #[allow(unused_imports)]
 pub use panel::Contenido as ContenidoDeClaves;
@@ -185,7 +185,7 @@ impl Claves {
     fn pon(proveedor: Proveedor, clave: Option<&Clave>, modelos: Option<Vec<Suyo>>, cx: &mut App) -> Result<(), String> {
         if let Some(otro) = Self::puestos(cx).iter().find(|puesto| es_la_misma(&puesto.proveedor, &proveedor)) {
             let (otro, este) = (&otro.proveedor.nombre, &proveedor.nombre);
-            return Err(format!("{este} y {otro} usan la misma clave, y OpenCode ya la tiene por {otro}. Quita ese si prefieres este."));
+            return Err(t!("keys.same_key", this = este, other = otro).into_owned());
         }
         if let Some(clave) = clave {
             almacen::guarda(&proveedor.id, clave)?;
@@ -288,6 +288,7 @@ impl Claves {
         }
         let nombre = Self::de(id, cx).map(|puesto| puesto.proveedor.nombre.clone());
         let nombre = nombre.or_else(|| conocido(id).map(|uno| uno.nombre.into())).unwrap_or_else(|| id.into());
+        let nombre = shown_name(&nombre);
         let Some((puesto, suya)) = Self::de(id, cx).and_then(|puesto| Some((puesto, puesto.suya(ia)?))) else {
             return Err(t!("key_error.chat_key_gone", name = nombre).into_owned());
         };
@@ -332,8 +333,8 @@ impl Claves {
     pub fn no_vale(clave_de: &str, sin_saldo: bool, cx: &App) -> String {
         let quien = Self::de(clave_de, cx).map(|puesto| puesto.proveedor.nombre.as_str());
         match (quien, sin_saldo) {
-            (Some(quien), false) => t!("key_error.rejected", name = quien),
-            (Some(quien), true) => t!("key_error.no_credit", name = quien),
+            (Some(quien), false) => t!("key_error.rejected", name = shown_name(quien)),
+            (Some(quien), true) => t!("key_error.no_credit", name = shown_name(quien)),
             (None, false) => t!("key_error.windows_rejected"),
             (None, true) => t!("key_error.windows_no_credit"),
         }

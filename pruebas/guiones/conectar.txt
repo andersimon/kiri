@@ -12,11 +12,11 @@ pausa 400
 screenshot 03-una-abierta.png
 key enter
 tira 4 350 04-instalando
-hasta label:"Abrir otra vez"
+hasta label:"Open again"
 tira 4 350 05-entrando
-hasta label:"Empezar con Antigravity"
+hasta label:"Start with Antigravity"
 screenshot 06-lista.png
-click label:"Empezar con Antigravity"
+click label:"Start with Antigravity"
 pausa 700
 type trabaja 2
 key enter
