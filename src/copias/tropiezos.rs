@@ -108,7 +108,7 @@ fn si_hay_que_cambiar_uno_cogido_se_dice_cual() {
     pon(&copia.raiz, "notas.txt", "de la IA\n");
     pon(&base, "notas.txt", "más mías\n");
     let cogido = coge(&base.join("notas.txt"));
-    assert!(porque(lleva(&copia, None)).contains("«notas.txt» no se deja leer"));
+    assert!(porque(lleva(&copia, None)).contains("\"notas.txt\" can't be read"));
     drop(cogido);
     assert_eq!((lee(&base, "pan.txt"), lee(&base, "notas.txt")), ("uno\ndos\ntres\n".into(), "más mías\n".into()));
 }
@@ -176,7 +176,7 @@ fn lo_apuntado_de_otra_vez_no_vale_si_la_copia_sigue_entera() {
     guarda_todo(&copia.raiz, "La IA lo guarda");
     let visto = que_lleva(&copia).unwrap();
     let abierto = fs::File::open(copia.raiz.join("pan.txt")).unwrap();
-    assert!(quita_de(&sitio, &copia, &visto).unwrap_err().to_string().contains("Algo tiene abierta esa copia"));
+    assert!(quita_de(&sitio, &copia, &visto).unwrap_err().to_string().contains("Something has that copy open"));
     assert_eq!(lee(&copia.raiz, "notas.txt"), "mías\n");
     drop(abierto);
     assert_eq!(quita_de(&sitio, &copia, &visto).unwrap(), None);

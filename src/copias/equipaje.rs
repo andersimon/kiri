@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::Context as _;
+use rust_i18n::t;
 
 use super::leer::es_de_windows;
 use super::{Copia, Git, dentro, sitios};
@@ -44,7 +45,7 @@ pub(super) fn pon(de_verdad: &Path, copia: &Copia) -> anyhow::Result<()> {
             fs::create_dir_all(destino.parent().unwrap_or(&copia.raiz))?;
             fs::copy(dentro(de_verdad, ruta), &destino)
         };
-        pon().with_context(|| format!("«{ruta}» no se deja copiar"))?;
+        pon().with_context(|| t!("copy.not_copied", path = ruta))?;
     }
     Ok(())
 }
@@ -164,7 +165,7 @@ mod pruebas {
         let copias = prepara_en(&sitio, &base, &["Claude"], "Pan", 7, true).unwrap();
         fs::remove_file(base.join(".env")).unwrap();
         let dicho = haz(&copias, |_| {}).unwrap_err().to_string();
-        assert!(dicho.contains("«.env»"), "{dicho}");
+        assert!(dicho.contains("\".env\""), "{dicho}");
         assert!(!copias[0].raiz.exists());
     }
 }

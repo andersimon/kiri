@@ -6,6 +6,7 @@ use std::io;
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
+use rust_i18n::t;
 use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
 use crate::arbol::{carpeta_de, une};
@@ -41,14 +42,14 @@ pub fn destino(
     let escrito = escrito.trim();
     let acabado = !escrito.ends_with(['/', '\\']) || clase == Clase::Carpeta;
     if escrito.starts_with(['/', '\\']) {
-        return Err(Some("Quita la barra del principio.".into()));
+        return Err(Some(t!("disk.leading_slash").into_owned()));
     }
     let mut partes: Vec<&str> = carpeta.split('/').filter(|parte| !parte.is_empty()).collect();
     let mut hay_nombre = false;
     for parte in escrito.split(['/', '\\']).filter(|parte| !parte.is_empty() && *parte != ".") {
         hay_nombre = parte != "..";
         if !hay_nombre {
-            partes.pop().ok_or("Se sale de la carpeta del proyecto.".to_string())?;
+            partes.pop().ok_or(t!("disk.outside").into_owned())?;
             continue;
         }
         if let Some(pega) = pega_del_nombre(parte) {
@@ -70,25 +71,25 @@ pub fn destino(
 fn pega_del_nombre(nombre: &str) -> Option<String> {
     const SUYOS: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
     if let Some(letra) = nombre.chars().find(|letra| r#"<>:"|?*"#.contains(*letra)) {
-        return Some(format!("Windows no admite «{letra}» en un nombre."));
+        return Some(t!("disk.bad_letter", letter = letra).into_owned());
     }
     if nombre.chars().any(char::is_control) {
-        return Some("Hay una letra que no se ve y que Windows no admite.".into());
+        return Some(t!("disk.hidden_letter").into_owned());
     }
     if nombre.ends_with('.') || nombre.ends_with(' ') {
-        let como = if nombre.ends_with('.') { "un punto" } else { "un espacio" };
-        return Some(format!("Windows no admite un nombre que acabe en {como}."));
+        let why = if nombre.ends_with('.') { t!("disk.ends_dot") } else { t!("disk.ends_space") };
+        return Some(why.into_owned());
     }
     // «con.txt» también es suyo: solo mira lo de antes del primer punto.
     let principio = nombre.split('.').next().unwrap_or_default().trim_end().to_uppercase();
     let puerto = principio.strip_prefix("COM").or_else(|| principio.strip_prefix("LPT"));
     if SUYOS.contains(&principio.as_str()) || puerto.is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n)) {
-        return Some(format!("«{nombre}» es un nombre que Windows se guarda para él."));
+        return Some(t!("disk.reserved", name = nombre).into_owned());
     }
     if nombre.eq_ignore_ascii_case(".git") {
-        return Some("Lo de «.git» lo lleva git: desde aquí no se toca.".into());
+        return Some(t!("disk.git").into_owned());
     }
-    (nombre.encode_utf16().count() > 255).then(|| "El nombre es demasiado largo.".into())
+    (nombre.encode_utf16().count() > 255).then(|| t!("disk.name_too_long").into_owned())
 }
 
 fn pega_del_sitio(raiz: &Path, ruta: &str, clase: Clase, antes: Option<&str>) -> Option<String> {
@@ -97,7 +98,7 @@ fn pega_del_sitio(raiz: &Path, ruta: &str, clase: Clase, antes: Option<&str>) ->
     let se_lee_igual = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
     let destino = entera(raiz, ruta);
     if destino.as_os_str().encode_wide().count() > LO_MAS_LARGO {
-        return Some("Es demasiado largo, contando las carpetas en las que está.".into());
+        return Some(t!("disk.path_too_long").into_owned());
     }
     if let Some(antes) = antes {
         // Es él mismo, con otras mayúsculas o sin cambiar nada.
@@ -105,19 +106,19 @@ fn pega_del_sitio(raiz: &Path, ruta: &str, clase: Clase, antes: Option<&str>) ->
             return None;
         }
         if clase == Clase::Carpeta && ruta.to_lowercase().starts_with(&format!("{}/", antes.to_lowercase())) {
-            return Some("Una carpeta no se puede meter dentro de sí misma.".into());
+            return Some(t!("disk.into_itself").into_owned());
         }
     }
     let estorba = crate::arbol::hasta(ruta).into_iter().find(|carpeta| entera(raiz, carpeta).is_file());
     if let Some(archivo) = estorba {
-        return Some(format!("«{archivo}» es un archivo, no una carpeta."));
+        return Some(t!("disk.is_file", name = archivo).into_owned());
     }
-    let que = match destino.symlink_metadata() {
-        Ok(datos) if datos.is_dir() => "una carpeta que se llama",
-        Ok(_) => "un archivo que se llama",
+    let why = match destino.symlink_metadata() {
+        Ok(datos) if datos.is_dir() => t!("disk.folder_exists"),
+        Ok(_) => t!("disk.file_exists"),
         Err(_) => return None,
     };
-    Some(format!("Ya hay {que} así."))
+    Some(why.into_owned())
 }
 
 /// Lo crea vacío, con las carpetas que falten. Devuelve cómo ha quedado escrito.
@@ -171,10 +172,8 @@ fn con_todo_su_largo(ruta: &Path) -> Vec<u16> {
 /// Por qué no se ha podido, en una frase.
 pub fn porque(error: io::Error, clase: Clase) -> String {
     match error.raw_os_error() {
-        Some(5) if clase == Clase::Carpeta => {
-            "Windows no deja: puede que otro programa tenga abierto algo de dentro.".into()
-        }
-        Some(80 | 183) => "Ya hay algo que se llama así.".into(),
+        Some(5) if clase == Clase::Carpeta => t!("disk.open_inside").into_owned(),
+        Some(80 | 183) => t!("disk.exists").into_owned(),
         _ => en_llano(&error.into()),
     }
 }
@@ -237,15 +236,16 @@ pub fn cuenta(ruta: &Path) -> Cuenta {
     cuenta
 }
 
-/// «la carpeta «web», con 12 archivos».
+/// "the folder "web", with 12 files".
 pub fn que_es(nombre: &str, clase: Clase, cuenta: Cuenta) -> String {
     match (clase, cuenta) {
-        (Clase::Archivo, _) => format!("el archivo «{nombre}»"),
-        (_, Cuenta { hay_mas: true, .. }) => format!("la carpeta «{nombre}», con más de 20.000 archivos"),
-        (_, Cuenta { archivos: 0, .. }) => format!("la carpeta «{nombre}», que no tiene archivos"),
-        (_, Cuenta { archivos: 1, .. }) => format!("la carpeta «{nombre}», con un archivo"),
-        (_, Cuenta { archivos, .. }) => format!("la carpeta «{nombre}», con {archivos} archivos"),
+        (Clase::Archivo, _) => t!("disk.the_file", name = nombre),
+        (_, Cuenta { hay_mas: true, .. }) => t!("disk.the_folder_more", name = nombre),
+        (_, Cuenta { archivos: 0, .. }) => t!("disk.the_folder_empty", name = nombre),
+        (_, Cuenta { archivos: 1, .. }) => t!("disk.the_folder_one", name = nombre),
+        (_, Cuenta { archivos, .. }) => t!("disk.the_folder", name = nombre, count = archivos),
     }
+    .into_owned()
 }
 
 #[cfg(test)]
@@ -270,21 +270,21 @@ mod pruebas {
         pon(&base, "LEEME.md", "");
         let pega = |escrito: &str| destino(&base, "web", escrito, Clase::Archivo, None).unwrap_err().unwrap_or_default();
         for (escrito, dice) in [
-            ("a:b", "Windows no admite «:» en un nombre."),
-            ("que?.md", "Windows no admite «?» en un nombre."),
-            ("nota.", "Windows no admite un nombre que acabe en un punto."),
-            ("carpeta /a.md", "Windows no admite un nombre que acabe en un espacio."),
-            ("con", "«con» es un nombre que Windows se guarda para él."),
-            ("Lpt1.txt", "«Lpt1.txt» es un nombre que Windows se guarda para él."),
-            ("dentro/nul.md", "«nul.md» es un nombre que Windows se guarda para él."),
-            ("../../fuera.md", "Se sale de la carpeta del proyecto."),
-            ("/web/a.css", "Quita la barra del principio."),
-            ("../.git/hooks/a", "Lo de «.git» lo lleva git: desde aquí no se toca."),
-            ("estilos", "Ya hay una carpeta que se llama así."),
-            ("estilos/BASE.css", "Ya hay un archivo que se llama así."),
-            ("../leeme.md/a.txt", "«leeme.md» es un archivo, no una carpeta."),
-            (&"a".repeat(256), "El nombre es demasiado largo."),
-            (&"a".repeat(240), "Es demasiado largo, contando las carpetas en las que está."),
+            ("a:b", "Windows doesn't allow \":\" in a name."),
+            ("que?.md", "Windows doesn't allow \"?\" in a name."),
+            ("nota.", "Windows doesn't allow a name that ends with a dot."),
+            ("carpeta /a.md", "Windows doesn't allow a name that ends with a space."),
+            ("con", "\"con\" is a name Windows keeps for itself."),
+            ("Lpt1.txt", "\"Lpt1.txt\" is a name Windows keeps for itself."),
+            ("dentro/nul.md", "\"nul.md\" is a name Windows keeps for itself."),
+            ("../../fuera.md", "It goes outside the project folder."),
+            ("/web/a.css", "Take off the slash at the start."),
+            ("../.git/hooks/a", "\".git\" belongs to git: it can't be touched from here."),
+            ("estilos", "There's already a folder with that name."),
+            ("estilos/BASE.css", "There's already a file with that name."),
+            ("../leeme.md/a.txt", "\"leeme.md\" is a file, not a folder."),
+            (&"a".repeat(256), "The name is too long."),
+            (&"a".repeat(240), "It's too long, counting the folders it's in."),
             // A medio escribir no se dice nada.
             ("", ""),
             ("  ", ""),
@@ -320,9 +320,9 @@ mod pruebas {
         let cambia = |escrito| destino(&base, "web", escrito, Clase::Archivo, Some("web/Carta.md"));
         assert_eq!(cambia("carta.md").as_deref(), Ok("web/carta.md"));
         assert_eq!(cambia("Carta.md").as_deref(), Ok("web/Carta.md"));
-        assert_eq!(cambia("OTRA.md"), Err(Some("Ya hay un archivo que se llama así.".into())));
+        assert_eq!(cambia("OTRA.md"), Err(Some("There's already a file with that name.".into())));
         let dentro = destino(&base, "", "web/dentro/web", Clase::Carpeta, Some("web"));
-        assert_eq!(dentro, Err(Some("Una carpeta no se puede meter dentro de sí misma.".into())));
+        assert_eq!(dentro, Err(Some("A folder can't be moved inside itself.".into())));
         assert_eq!(destino(&base, "", "webs", Clase::Carpeta, Some("web")).as_deref(), Ok("webs"));
     }
 
@@ -336,7 +336,7 @@ mod pruebas {
         assert!(base.join("vacia/dentro").is_dir());
         // Alguien lo ha creado después de comprobar que no estaba.
         let error = crea(&base, "Web/A.css", Clase::Archivo).unwrap_err();
-        assert_eq!(porque(error, Clase::Archivo), "Ya hay algo que se llama así.");
+        assert_eq!(porque(error, Clase::Archivo), "There's already something with that name.");
         assert!(crea(&base, "Web/a.css", Clase::Carpeta).is_err());
         assert_eq!(fs::read_to_string(base.join("Web/a.css")).unwrap(), "mío");
     }
@@ -361,13 +361,13 @@ mod pruebas {
         pon(&base, "web/a.css", "tres");
         // Una IA lo ha creado mientras se escribía el nombre.
         let error = renombra(&base, "a.md", "b.md").unwrap_err();
-        assert_eq!(porque(error, Clase::Archivo), "Ya hay algo que se llama así.");
+        assert_eq!(porque(error, Clase::Archivo), "There's already something with that name.");
         let cogido = OpenOptions::new().read(true).share_mode(1).open(base.join("a.md")).unwrap();
         let error = renombra(&base, "a.md", "c.md").unwrap_err();
         assert_eq!(porque(error, Clase::Archivo), "Lo está usando otro programa.");
         let de_dentro = OpenOptions::new().read(true).share_mode(1).open(base.join("web/a.css")).unwrap();
         let error = renombra(&base, "web", "sitio").unwrap_err();
-        assert!(porque(error, Clase::Carpeta).contains("algo de dentro"));
+        assert!(porque(error, Clase::Carpeta).contains("something inside"));
         drop((cogido, de_dentro));
         assert_eq!(nombres(&base), ["a.md", "b.md", "web"]);
         assert_eq!(fs::read_to_string(base.join("b.md")).unwrap(), "dos");
@@ -394,10 +394,10 @@ mod pruebas {
             let entera = base.join(ruta);
             que_es(ruta, Clase::de(&entera), cuenta(&entera))
         };
-        assert_eq!(dice("web"), "la carpeta «web», con 2 archivos");
-        assert_eq!(dice("web/estilos"), "la carpeta «web/estilos», con un archivo");
-        assert_eq!(dice("vacia"), "la carpeta «vacia», que no tiene archivos");
-        assert_eq!(dice("web/a.css"), "el archivo «web/a.css»");
+        assert_eq!(dice("web"), "the folder \"web\", with 2 files");
+        assert_eq!(dice("web/estilos"), "the folder \"web/estilos\", with 1 file");
+        assert_eq!(dice("vacia"), "the folder \"vacia\", with no files");
+        assert_eq!(dice("web/a.css"), "the file \"web/a.css\"");
         assert_eq!(cuenta(&base.join("web")), Cuenta { archivos: 2, ocupa: 7, hay_mas: false });
     }
 }

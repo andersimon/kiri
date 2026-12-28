@@ -407,9 +407,9 @@ fn cuenta_lo_que_ha_cambiado_este_guardado_o_no() {
 fn si_alguien_la_ha_borrado_lo_dice() {
     let (base, sitio, copia) = una("copias-borrada");
     fs::remove_dir_all(&copia.raiz).unwrap();
-    assert_eq!(mira(&copia).err().unwrap().to_string(), YA_NO_ESTA);
+    assert_eq!(mira(&copia).err().unwrap().to_string(), ya_no_esta());
     let antes = huella(&base);
-    assert_eq!(porque(lleva(&copia, None)), YA_NO_ESTA);
+    assert_eq!(porque(lleva(&copia, None)), ya_no_esta());
     assert_eq!(huella(&base), antes);
     // Y se puede quitar lo que quede apuntado.
     let visto = que_lleva(&copia).unwrap();
@@ -429,8 +429,8 @@ fn una_sin_su_git_no_se_confunde_con_la_de_arriba() {
     fs::remove_file(copia.raiz.join(".git")).unwrap();
     pon(&copia.raiz, "de la IA.txt", "importante\n");
     let antes = huella(&base);
-    assert!(mira(&copia).err().unwrap().to_string().contains("ya no reconoce esta copia"));
-    assert!(porque(lleva(&copia, None)).contains("ya no reconoce esta copia"));
+    assert!(mira(&copia).err().unwrap().to_string().contains("no longer recognizes this copy"));
+    assert!(porque(lleva(&copia, None)).contains("no longer recognizes this copy"));
     // Quitarla la olvida, pero la carpeta se queda: Lup no borra a mano.
     let visto = que_lleva(&copia).unwrap();
     assert_eq!(quita_de(&sitio, &copia, &visto).unwrap(), Some(copia.raiz.clone()));
@@ -565,7 +565,7 @@ fn lo_que_no_se_puede_llevar_se_dice() {
     git(&copia.raiz.join("clonado"), &["init", "-q"]);
     pon(&copia.raiz, "clonado/algo.txt", "algo\n");
     let antes = huella(&base);
-    assert!(porque(lleva(&copia, None)).contains("«clonado»"));
+    assert!(porque(lleva(&copia, None)).contains("\"clonado\""));
     assert_eq!(huella(&base), antes);
 }
 
@@ -632,7 +632,7 @@ fn quita_solo_la_suya_y_dice_lo_que_se_pierde() {
     assert_eq!((visto.sin_llevar, visto.fuera_de_git.clone()), (1, vec!["node_modules".to_string()]));
     // Si sigue trabajando después de haberlo mirado, no se quita.
     pon(&dos[0].raiz, "a última hora.txt", "algo\n");
-    assert!(quita_de(&sitio, &dos[0], &visto).unwrap_err().to_string().contains("ha cambiado"));
+    assert!(quita_de(&sitio, &dos[0], &visto).unwrap_err().to_string().contains("has changed"));
     assert!(dos[0].raiz.exists());
     assert_eq!(quita_de(&sitio, &dos[0], &que_lleva(&dos[0]).unwrap()).unwrap(), None);
     assert!(!dos[0].raiz.exists() && dos[1].raiz.join("pan.txt").exists());
@@ -666,7 +666,7 @@ fn no_quita_lo_que_no_es_suyo() {
     let no_se_deja = |falsa: Copia| {
         let visto = que_lleva(&falsa).unwrap();
         let error = quita_de(&sitio, &falsa, &visto).unwrap_err().to_string();
-        assert!(error.contains("no la ha hecho Lup"), "{error}");
+        assert!(error.contains("didn't make that folder"), "{error}");
     };
     let falsa = |raiz: PathBuf, rama: &str| Copia { raiz, rama: rama.into(), ..copia.clone() };
     no_se_deja(falsa(suya.to_path_buf(), "mía"));
@@ -697,7 +697,7 @@ fn si_algo_la_tiene_abierta_no_se_empieza_a_quitar() {
     let quedan = archivos(&copia.raiz);
     dentro.kill().unwrap();
     dentro.wait().unwrap();
-    assert!(dicho.unwrap_err().to_string().contains("tiene abierta"));
+    assert!(dicho.unwrap_err().to_string().contains("that copy open"));
     assert_eq!(quedan, antes);
 }
 

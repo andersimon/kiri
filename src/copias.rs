@@ -197,7 +197,7 @@ impl Indice {
         let suyo = PathBuf::from(git.texto(&["rev-parse", "--path-format=absolute", "--git-path", "index"])?);
         // En un repositorio recién hecho todavía no hay.
         if suyo.exists() {
-            insiste(5, || fs::copy(&suyo, &aparte.0)).context("No se ha podido leer el índice de git")?;
+            insiste(5, || fs::copy(&suyo, &aparte.0)).with_context(|| t!("copy.index_unread"))?;
         }
         Ok(aparte)
     }
@@ -652,9 +652,9 @@ impl Comparada {
 
 /// Que siga ahí y siga siendo ella: sin su git, en esa carpeta contestaría el de más arriba.
 fn comprueba(copia: &Copia) -> anyhow::Result<()> {
-    anyhow::ensure!(copia.raiz.is_dir(), YA_NO_ESTA);
+    anyhow::ensure!(copia.raiz.is_dir(), ya_no_esta());
     let de_git = sitios(&copia.raiz).is_ok_and(|sitios| la_misma(&sitios.raiz, &copia.raiz));
-    anyhow::ensure!(de_git, "Git ya no reconoce esta copia. Lo que tiene está en {}", copia.raiz.display());
+    anyhow::ensure!(de_git, t!("copy.unknown_to_git", path = copia.raiz.display()).into_owned());
     Ok(())
 }
 
@@ -704,7 +704,10 @@ pub fn desde(raiz: &Path, base: &str) -> anyhow::Result<Comparada> {
 mod retrato;
 pub use retrato::{Grande, Retrato, retrata};
 
-pub const YA_NO_ESTA: &str = "Esta copia ya no está en el disco.";
+/// The copy's folder is gone. Only said, never saved or compared with anything saved.
+pub fn ya_no_esta() -> String {
+    t!("copy.gone").into_owned()
+}
 
 impl Git<'_> {
     /// Como `trozos`, con los vacíos en su sitio: en una lista de cambios quieren decir algo.

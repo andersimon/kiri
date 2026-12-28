@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::motor::claude::CON_PUNTOS;
@@ -44,7 +45,7 @@ impl AQuien {
     }
 
     fn pide(&self, solo_mira: bool) -> Result<Value, NoVuelve> {
-        let falla = |error: std::io::Error| NoVuelve::Falla(format!("No ha podido abrirse Claude: {error}"));
+        let falla = |error: std::io::Error| NoVuelve::Falla(t!("undo.claude_not_opened", error = error).into_owned());
         let mut orden = orden_sin_ventana(&self.claude);
         orden.args(argumentos(&self.sesion)).envs([CON_PUNTOS]).current_dir(&self.proyecto);
         orden.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -78,7 +79,7 @@ impl AQuien {
         }
         atadura.corta();
         hijo.wait().ok();
-        entiende(&dicho.map_err(|_| NoVuelve::Falla("Claude se ha cerrado, o tarda demasiado en contestar.".into()))?)
+        entiende(&dicho.map_err(|_| NoVuelve::Falla(t!("undo.claude_closed").into_owned()))?)
     }
 }
 
@@ -118,21 +119,21 @@ fn entiende(linea: &Value) -> Result<Value, NoVuelve> {
     let porque = [texto(dicho, "error"), texto(respuesta, "error"), &textos(&linea["errors"]).join("\n")]
         .into_iter()
         .find(|porque| !porque.is_empty())
-        .unwrap_or("No ha dicho por qué.")
-        .to_string();
+        .map(String::from)
+        .unwrap_or_else(|| t!("undo.no_reason").into_owned());
     Err(if porque.starts_with("No file checkpoint found") { NoVuelve::SinCopias } else { NoVuelve::Falla(en_llano(porque)) })
 }
 
 /// Lo que puede contestar, sacado de su programa.
 fn en_llano(porque: String) -> String {
     if porque.contains("still being copied") {
-        "Claude aún está guardando las copias de los archivos. Prueba otra vez en un momento.".into()
+        t!("undo.still_copying").into_owned()
     } else if porque.contains("rewinding is not enabled") || porque.contains("Unsupported control request") {
-        "Esta versión de Claude Code no sabe devolver los archivos. Ponlo al día y prueba otra vez.".into()
+        t!("undo.old_claude").into_owned()
     } else if porque.starts_with("No conversation found") {
-        "Claude ya no tiene guardada esta conversación.".into()
+        t!("undo.chat_gone").into_owned()
     } else {
-        format!("Claude no ha podido: {porque}")
+        t!("undo.claude_failed", why = porque).into_owned()
     }
 }
 
@@ -165,12 +166,12 @@ mod pruebas {
         let sin = contesta(json!({"canRewind": false, "error": "No file checkpoint found for this message."}));
         assert_eq!(entiende(&sin), Err(NoVuelve::SinCopias));
         let apagado = contesta(json!({"canRewind": false, "error": "File rewinding is not enabled."}));
-        assert!(matches!(entiende(&apagado), Err(NoVuelve::Falla(porque)) if porque.contains("Ponlo al día")));
+        assert!(matches!(entiende(&apagado), Err(NoVuelve::Falla(porque)) if porque.contains("Update it")));
         // Una versión que no lo conoce, y una conversación que ya no está.
         let no_sabe = json!({"type": "control_response", "response": {"subtype": "error", "request_id": PEDIDO,
             "error": "Unsupported control request subtype: rewind_files"}});
-        assert!(matches!(entiende(&no_sabe), Err(NoVuelve::Falla(porque)) if porque.contains("Ponlo al día")));
+        assert!(matches!(entiende(&no_sabe), Err(NoVuelve::Falla(porque)) if porque.contains("Update it")));
         let no_esta = json!({"type": "result", "is_error": true, "errors": ["No conversation found with session ID: s1"]});
-        assert_eq!(entiende(&no_esta), Err(NoVuelve::Falla("Claude ya no tiene guardada esta conversación.".into())));
+        assert_eq!(entiende(&no_esta), Err(NoVuelve::Falla("Claude no longer has this conversation saved.".into())));
     }
 }

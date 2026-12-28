@@ -56,12 +56,17 @@ mod tests {
         }
     }
 
+    /// Modules that hold only tests: their `#[cfg(test)]` is where they are declared, not inside them.
+    fn is_tests(path: &Path) -> bool {
+        path.file_name().is_some_and(|name| name == "pruebas.rs" || name == "tropiezos.rs")
+    }
+
     fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(folder).unwrap().flatten() {
             let path = entry.path();
             if path.is_dir() {
                 sources(&path, found);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
+            } else if path.extension().is_some_and(|ext| ext == "rs") && !is_tests(&path) {
                 found.push(path);
             }
         }
@@ -69,7 +74,7 @@ mod tests {
 
     /// Every text between quotes in the code, without comments or tests, and whether it is the key of a `t!`.
     fn literals(code: &str) -> Vec<(String, bool)> {
-        let code = code.split("#[cfg(test)]\nmod ").next().unwrap_or(code);
+        let code = ["#[cfg(test)]\nmod ", "#[cfg(test)]\npub mod "].iter().fold(code, |code, tests| code.split(tests).next().unwrap_or(code));
         let letters: Vec<char> = code.chars().collect();
         let (mut found, mut at) = (vec![], 0);
         while at < letters.len() {
@@ -157,8 +162,8 @@ mod tests {
     }
 
     /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar, the chat, the "/" and
-    /// "@" lists and Ctrl K.
-    const MOVED: [&str; 27] = [
+    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back.
+    const MOVED: [&str; 33] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -186,6 +191,12 @@ mod tests {
         "sugerencias",
         "paleta.rs",
         "paleta",
+        "copias.rs",
+        "copias",
+        "volver",
+        "rastreo",
+        "papelera.rs",
+        "disco.rs",
     ];
 
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
@@ -388,6 +399,50 @@ mod tests {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {ancho_suyo} {alto_suyo}\">{dentro}</svg>",
         // Written in the message box and sent to the AI as it is: in English in every language.
         "{} (lines {desde} to {hasta})",
+        // Variables of the environment, names in git and the folder of older copies.
+        "LUP_DATOS",
+        "LOCALAPPDATA",
+        "Llop",
+        "DIR",
+        "WORK_TREE",
+        "COMMON_DIR",
+        "OBJECT_DIRECTORY",
+        "INDEX_FILE",
+        "PREFIX",
+        "GIT_{ajena}",
+        "GIT_INDEX_FILE",
+        "GIT_AUTHOR",
+        "GIT_COMMITTER",
+        "HEAD",
+        "HEAD^{commit}",
+        // What git says, which is matched.
+        "not a git repository",
+        // Messages of the save points Lup keeps in git: arguments of git, which Lup never shows.
+        "Como estaba la carpeta al hacer la copia",
+        "Como estaba la copia",
+        "Como estaba la carpeta",
+        "Como queda la carpeta",
+        "Lup: cómo estaba la carpeta al escribirle a una IA",
+        // What Claude Code and OpenCode say, which is matched.
+        "Created file",
+        "Wrote file",
+        "No file checkpoint found",
+        "still being copied",
+        "rewinding is not enabled",
+        "Unsupported control request",
+        "No conversation found",
+        // Where Windows notes how its Recycle Bin works, and the names it keeps for itself.
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{cual}",
+        "NukeOnDelete",
+        "MaxCapacity",
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        "CONIN$",
+        "CONOUT$",
+        "COM",
+        "LPT",
         // Units, the same in every language.
         "GB",
         "MB",
