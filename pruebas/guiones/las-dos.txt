@@ -2,7 +2,7 @@
 memoria {"mesa":[[1]],"piezas":40,"hace_horas":50,"tema":"Blanco","ayuda":{"al_dia":true,"peticion":true}}
 cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
 claude de mentira
-hasta label:"Ponme al día"
+hasta label:"Catch me up"
 pausa 700
 type ponlo todo igual que en la tienda, y mira tambien el horario de la puerta
 click label:"Tidy up what you wrote, with the wolf. Nothing gets sent"

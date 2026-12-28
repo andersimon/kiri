@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use std::path::Path;
 
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Donde, Puesto, Taller, Vivo};
 use crate::cambios::{Cambios, Chat};
@@ -64,7 +65,7 @@ impl Taller {
         };
         let mandado = match charla {
             Some(charla) => charla.update(cx, |charla, cx| charla.recibe_comentarios(recado, cx)),
-            None => Err("Ese chat ya no está. Elige otro."),
+            None => Err(t!("chat.changes.no_chat")),
         };
         match mandado {
             Ok(()) => {
@@ -79,7 +80,7 @@ impl Taller {
                 if nuevo {
                     self.memoria.hilos.retain(|hilo| hilo.id != id);
                 }
-                cambios.update(cx, |cambios, cx| cambios.no_se_han_mandado(porque, cx));
+                cambios.update(cx, |cambios, cx| cambios.no_se_han_mandado(&porque, cx));
             }
         }
     }

@@ -2,12 +2,12 @@
 memoria {"mesa":[[1],[2],[3],[4]],"lleno":{"1":31,"2":62,"3":12,"4":84},"lateral":false}
 pausa 3000
 screenshot 01-cuatro-columnas.png
-click label:"Este chat va al 62 %. Conviene empezar de nuevo. Lleva 124.000 de 200.000 fichas"
+click label:"This chat is at 62%. Time to start fresh. 124,000 of 200,000 tokens used"
 pausa 800
 screenshot 02-globo.png
 key escape
 pausa 400
-click label:"Este chat va al 84 %. Pronto resumirá sola lo anterior. Lleva 168.000 de 200.000 fichas"
+click label:"This chat is at 84%. It'll soon sum up the earlier part by itself. 168,000 of 200,000 tokens used"
 pausa 800
 screenshot 03-globo-del-borde.png
 key escape

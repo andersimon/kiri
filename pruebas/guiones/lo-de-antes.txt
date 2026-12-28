@@ -7,19 +7,19 @@ quita horario.md
 escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
 type cambia el helado por el pan de calabaza y pon el horario aparte
 key enter
-hasta label:"Copiar la respuesta"
+hasta label:"Copy the answer"
 pausa 600
 type /compact
 pausa 300
 key enter
-hasta label:"Ver el resumen"
+hasta label:"See the summary"
 type ¿Y qué queda por hacer?
 key enter
 pausa 2000
-click label:"Ver el resumen"
+click label:"See the summary"
 pausa 500
 screenshot 01-ha-resumido.png
-click label:"Este chat va al 15 %. Lleva 30.000 de 200.000 fichas"
+click label:"This chat is at 15%. 30,000 of 200,000 tokens used"
 pausa 500
 key enter
 pausa 1500
@@ -28,30 +28,30 @@ key enter
 pausa 2500
 screenshot 02-de-nuevo.png
 reabre
-hasta label:"Ver el resumen"
+hasta label:"See the summary"
 pausa 500
 screenshot 03-al-volver-a-abrir.png
-click label:"Volver aquí: «¿Y qué queda por hacer?»"
-hasta label:"Volver"
+click label:"Go back here: “¿Y qué queda por hacer?”"
+hasta label:"Go back"
 pausa 500
 screenshot 04-de-antes-solo-lo-hablado.png
-click label:"Volver"
-hasta label:"Deshacer"
+click label:"Go back"
+hasta label:"Undo"
 pausa 500
 screenshot 05-ha-vuelto.png
-click label:"Deshacer"
+click label:"Undo"
 pausa 1500
 screenshot 06-deshecho.png
-click label:"Volver aquí: «¿Y qué queda por hacer?»"
-hasta label:"Volver"
+click label:"Go back here: “¿Y qué queda por hacer?”"
+hasta label:"Go back"
 pausa 500
-click label:"Volver"
-hasta label:"Deshacer"
+click label:"Go back"
+hasta label:"Undo"
 pausa 500
 key enter
 pausa 2500
 reabre
-hasta label:"Ver el resumen"
+hasta label:"See the summary"
 pausa 500
 screenshot 07-sigue-entero.png
 ha oído

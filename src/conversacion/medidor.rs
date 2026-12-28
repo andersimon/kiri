@@ -6,6 +6,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::globo::{AvisoGlobo, Datos, Globo, Momento};
 use super::{AvisoHilo, Conversacion, Recado};
@@ -120,7 +121,7 @@ impl Conversacion {
         let aviso = lleno.aviso(nivel);
         let (luz, letra) =
             if nivel == Nivel::Bien { (t.lana_tenue(), t.lana_tenue()) } else { (t.azul(), t.azul_letra()) };
-        let tanto = format!("{} %", lleno.tanto());
+        let tanto = t!("usage.percent", value = lleno.tanto()).into_owned();
         let explica: Vec<String> = aviso.as_ref().map(|aviso| aviso.to_string()).into_iter().chain([lleno.en_fichas()]).collect();
         let explica = explica.join(". ");
         let a_la_vista = aviso.filter(|_| self.medidor.enterada.falta_decirle(nivel));
@@ -130,7 +131,7 @@ impl Conversacion {
             .small()
             .flex_initial()
             .min_w_0()
-            .accessibility_label(format!("Este chat va al {tanto}. {explica}"))
+            .accessibility_label(t!("meter.chat_at", percent = tanto, why = explica))
             .child(
                 lo_que_quepa(
                     arco(lleno.parte(), luz, t.hebra_fuerte()),
@@ -233,7 +234,7 @@ impl Conversacion {
         }
         // Si falla no hay mensaje que volver a mandar.
         self.enviado = Recado::default();
-        self.nueva_pieza(Pieza::Aviso("Le has pedido que resuma lo anterior y siga.".into()), cx);
+        self.nueva_pieza(Pieza::Aviso(t!("meter.asked_summary").into_owned()), cx);
         self.lista.update(cx, |lista, cx| lista.scroll_to_end(cx));
         self.le_manda(Orden::Resume, cx);
     }

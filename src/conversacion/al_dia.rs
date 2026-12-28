@@ -4,13 +4,14 @@
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Conversacion;
 use super::piezas::ANCHO;
 use crate::ayuda::al_dia::{self, Contada};
 use crate::ayuda::{self, Ayuda, tarjeta};
 use crate::hilo::Estado;
-use crate::piezas::{ahora, duracion, hace};
+use crate::piezas::{ahora, duracion, hace_en};
 use crate::tema::ConTintes as _;
 
 #[derive(Default)]
@@ -27,16 +28,16 @@ pub(super) enum AlDia {
 /// «Ha terminado en 12 min 30 s».
 fn como_ha_acabado(estado: Estado, segundos: Option<u64>) -> String {
     match (estado, segundos) {
-        (Estado::Fallo, _) => "Se ha parado sin terminar.".into(),
-        (_, Some(segundos)) => format!("Ha terminado en {}.", duracion(segundos)),
-        _ => "Ha terminado.".into(),
+        (Estado::Fallo, _) => t!("chat.recap.stopped").into_owned(),
+        (_, Some(segundos)) => t!("chat.recap.took", time = duracion(segundos)).into_owned(),
+        _ => t!("chat.recap.finished").into_owned(),
     }
 }
 
 fn cuanto_hace(cuando: u64) -> String {
-    match hace(cuando).as_str() {
-        "ayer" => "Lo dejaste ayer.".into(),
-        dicho => format!("Lo dejaste hace {dicho}."),
+    match ahora().saturating_sub(cuando) {
+        86_400..=172_799 => t!("chat.recap.left_yesterday").into_owned(),
+        _ => t!("chat.recap.left", time = hace_en(cuando, &crate::i18n::current())).into_owned(),
     }
 }
 
@@ -89,7 +90,7 @@ impl Conversacion {
                 // Si se ha cerrado mientras tanto, ya no interesa.
                 if matches!(este.al_dia, AlDia::Leyendo) {
                     este.al_dia = match traido {
-                        Ok(traido) => traido.que.map_or_else(|| AlDia::NoPuede("No hay nada que contar.".into()), AlDia::Contado),
+                        Ok(traido) => traido.que.map_or_else(|| AlDia::NoPuede(t!("chat.recap.nothing").into_owned()), AlDia::Contado),
                         Err(porque) => AlDia::NoPuede(porque),
                     };
                     cx.notify();
@@ -114,23 +115,24 @@ impl Conversacion {
                 let pon = Button::new("ponme-al-dia")
                     .xsmall()
                     .outline()
-                    .label("Ponme al día")
+                    .label(t!("chat.recap.catch_me_up"))
                     .on_click(cx.listener(|este, _, _, cx| este.que_lo_cuente(cx)))
                     .into_any_element();
                 if ayuda.al_dia {
-                    tarjeta::linea(dicho.clone(), vec![pon], cierra("Ahora no (Esc)"), cx)
+                    tarjeta::linea(dicho.clone(), vec![pon], cierra(t!("chat.recap.not_now")), cx)
                 } else {
-                    let dicho = format!("{dicho} ¿Te cuento cómo ha quedado? Lo lee {}.", ayuda.de_quien(crate::i18n::SPANISH));
+                    let who = ayuda.de_quien(&crate::i18n::current());
+                    let dicho = t!("chat.recap.offer", said = dicho, who = who).into_owned();
                     let no = cx.listener(|este, _: &ClickEvent, _, cx| {
                         Ayuda::cambia(cx, |ayuda| ayuda.al_dia_ofrecido = true);
                         este.olvida_lo_contado(cx);
                     });
-                    tarjeta::linea(dicho, vec![pon], ("No, gracias", Box::new(no)), cx)
+                    tarjeta::linea(dicho, vec![pon], (t!("tidy.no_thanks"), Box::new(no)), cx)
                 }
             }
-            AlDia::Leyendo => tarjeta::linea("El lobo lo está leyendo…", vec![], cierra("Dejarlo (Esc)"), cx),
-            AlDia::NoPuede(porque) => tarjeta::linea(porque.clone(), vec![], cierra("Cerrar (Esc)"), cx),
-            AlDia::Contado(lineas) => tarjeta::hoja("Cómo ha quedado", contado(lineas, cx), None, cierra("").1, cx),
+            AlDia::Leyendo => tarjeta::linea(t!("chat.recap.reading"), vec![], cierra(t!("tidy.stop")), cx),
+            AlDia::NoPuede(porque) => tarjeta::linea(porque.clone(), vec![], cierra(t!("tidy.close")), cx),
+            AlDia::Contado(lineas) => tarjeta::hoja(t!("chat.recap.how_it_ended"), contado(lineas, cx), None, cierra("".into()).1, cx),
         };
         Some(div().w_full().max_w(ANCHO).mx_auto().pt_1().pb_2().child(tarjeta).into_any_element())
     }
@@ -167,10 +169,10 @@ mod pruebas {
 
     #[test]
     fn se_dice_cuanto_ha_pasado() {
-        assert_eq!(como_ha_acabado(Estado::Lista, Some(750)), "Ha terminado en 12 min 30 s.");
-        assert_eq!(como_ha_acabado(Estado::Lista, None), "Ha terminado.");
-        assert_eq!(como_ha_acabado(Estado::Fallo, None), "Se ha parado sin terminar.");
-        assert_eq!(cuanto_hace(ahora() - 90_000), "Lo dejaste ayer.");
-        assert_eq!(cuanto_hace(ahora() - 300_000), "Lo dejaste hace 3 días.");
+        assert_eq!(como_ha_acabado(Estado::Lista, Some(750)), "It finished in 12 min 30 s.");
+        assert_eq!(como_ha_acabado(Estado::Lista, None), "It has finished.");
+        assert_eq!(como_ha_acabado(Estado::Fallo, None), "It stopped before finishing.");
+        assert_eq!(cuanto_hace(ahora() - 90_000), "You left it yesterday.");
+        assert_eq!(cuanto_hace(ahora() - 300_000), "You left it 3 days ago.");
     }
 }

@@ -164,7 +164,7 @@ impl Taller {
                 Some(nombre_de(proyecto)),
                 None,
             ),
-            Puesto::Esquema(hilo, _) => (icono(IconName::Workflow), "Esquema".to_string(), Some(self.titulo(*hilo, cx)), None),
+            Puesto::Esquema(hilo, _) => (icono(IconName::Workflow), t!("diagram.tab").into_owned(), Some(self.titulo(*hilo, cx)), None),
             Puesto::Hilo(hilo) => {
                 let estado = self.estado(*hilo, cx);
                 let ia = self.guardado(*hilo).map_or(Ia::Terminal, |hilo| hilo.ia);

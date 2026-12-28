@@ -17,6 +17,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::piezas::fijo;
 use super::{AvisoHilo, Conversacion};
@@ -105,7 +106,7 @@ impl Conversacion {
         let ahora = self.es_lo_de_ahora(tanda);
         div()
             .id(("tanda", tanda.primero))
-            .pulsable(if abierta { format!("Plegar: {dicho}") } else { format!("Ver uno a uno: {dicho}") })
+            .pulsable(if abierta { t!("step.hide_group", said = dicho) } else { t!("step.one_by_one", said = dicho) })
             .aria_expanded(abierta)
             .h_flex()
             .gap_2()
@@ -125,7 +126,7 @@ impl Conversacion {
             )
             .child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(self.marcado.llano(nombres, cx).con_mano(true)))
             .when(mal > 0, |fila| {
-                let dicho = if mal == 1 { "Uno ha fallado".to_string() } else { format!("{mal} han fallado") };
+                let dicho = if mal == 1 { t!("step.one_failed") } else { t!("step.some_failed", count = mal) };
                 fila.child(div().flex_none().text_color(t.grana()).child(dicho))
             })
             .child(self.flecha(abierta, cx))
@@ -227,7 +228,7 @@ impl Conversacion {
             .pr_2()
             .text_sm()
             .when(se_abre, |fila| {
-                fila.pulsable(format!("{} {verbo} {objeto}", if abierta { "Plegar:" } else { "Ver:" }))
+                fila.pulsable(format!("{} {verbo} {objeto}", if abierta { t!("step.fold") } else { t!("step.see") }))
                     .aria_expanded(abierta)
                     .cursor_pointer()
                     .hover(|fila| fila.bg(t.roce()))
@@ -249,8 +250,8 @@ impl Conversacion {
     fn como_ha_ido(&self, paso: &Paso, cx: &App) -> Option<Div> {
         let t = cx.t();
         let (dicho, color) = match paso.resultado.as_ref()? {
-            fin if fin.es_un_no() => ("Has dicho que no", t.lana_tenue()),
-            fin if fin.error => ("Ha fallado", t.grana()),
+            fin if fin.es_un_no() => (t!("step.you_said_no"), t.lana_tenue()),
+            fin if fin.error => (t!("status.failed"), t.grana()),
             _ => return None,
         };
         Some(div().flex_none().text_color(color).child(self.marcado.llano(dicho, cx).con_mano(true)))
@@ -279,7 +280,7 @@ impl Conversacion {
         let ruta = self.hilo.proyecto.join(ruta);
         ruta.is_file().then(|| {
             div().flex_none().opacity(0.).group_hover("paso", |boton| boton.opacity(1.)).child(
-                boton(("abre", ix), IconName::SquareArrowOutUpRight, "Abrir el archivo").xsmall().on_click(cx.listener(
+                boton(("abre", ix), IconName::SquareArrowOutUpRight, t!("step.open_file")).xsmall().on_click(cx.listener(
                     move |_, _, _, cx| {
                         cx.stop_propagation();
                         cx.emit(AvisoHilo::Archivo(ruta.clone(), None));
@@ -310,7 +311,7 @@ impl Conversacion {
         let mini = esta.then(|| self.miniatura(&paso.id, |este| DeDonde::Archivo(este.hilo.proyecto.join(&ruta)), cx)).flatten();
         let abre = self.abre_el_archivo(ix, &ruta, cx);
         self.ventanita(cx)
-            .child(self.cabeza(ix, paso, IconName::Image, false, ("Mira", nombre, self.carpeta_de(&ruta)), cx).children(abre))
+            .child(self.cabeza(ix, paso, IconName::Image, false, (&t!("step.looks"), nombre, self.carpeta_de(&ruta)), cx).children(abre))
             .children(mini.map(|mini| self.marco_de(&mini, cx)))
             .into_any_element()
     }

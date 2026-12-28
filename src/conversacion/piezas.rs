@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::antes::{con_su_tono, raya};
 use super::enlaces::{abre_enlace, enlaza};
@@ -16,7 +17,6 @@ use crate::cuentas::Paso as Gestion;
 use crate::marcar::Texto;
 use crate::tema::{ConTintes as _, FIJA};
 
-const DE_NUEVO: &str = "Desde aquí empieza de nuevo: de lo de arriba ya no se acuerda";
 
 /// El ancho a partir del cual una línea se hace larga de leer.
 pub const ANCHO: Pixels = px(800.);
@@ -77,7 +77,7 @@ impl Conversacion {
             Pieza::Lista(cosas) => self.lista_de_cosas(&cosas, cx),
             Pieza::Aviso(aviso) => self.aviso(aviso, cx),
             Pieza::Error(error) => self.error(ix, error, es_ultima, cx),
-            Pieza::DeNuevo => raya(DE_NUEVO, cx).into_any_element(),
+            Pieza::DeNuevo => raya(t!("chat.fresh_from_here"), cx).into_any_element(),
             Pieza::Resumido(resumen) => self.resumido(ix, resumen, cx),
         };
         let dentro = con_su_tono(div().relative().w_full().max_w(ANCHO).mx_auto(), self.ya_no_lo_recuerda(ix));
@@ -123,7 +123,7 @@ impl Conversacion {
                 caja.child(div().font_weight(FontWeight::MEDIUM).child(trozo.pinta(0, visible, cx)))
             })
             .when(largo > LINEAS_PERSONA, |caja| {
-                let texto = if plegado { format!("Ver las {largo} líneas") } else { "Plegar".into() };
+                let texto = if plegado { t!("chat.see_lines", count = largo) } else { t!("chat.show_less") };
                 caja.child(
                     div()
                         .id(("plegar", ix))
@@ -136,7 +136,7 @@ impl Conversacion {
                 )
             })
             .when(imagenes > 0, |caja| {
-                let texto = if imagenes == 1 { "Una imagen".into() } else { format!("{imagenes} imágenes") };
+                let texto = if imagenes == 1 { t!("chat.one_image") } else { t!("chat.images", count = imagenes) };
                 caja.child(
                     div()
                         .h_flex()
@@ -172,7 +172,7 @@ impl Conversacion {
             .stream_fade(!acabada && !cx.reduce_motion())
             .code_block_actions(move |bloque, _, cx| {
                 let id = format!("copia-codigo-{ix}-{}", bloque.span.map_or(0, |s| s.start));
-                let boton = de_aqui.read_with(cx, |este, _| este.marcado.boton(id, "Copiar", bloque.code()));
+                let boton = de_aqui.read_with(cx, |este, _| este.marcado.boton(id, t!("chat.copy.selection"), bloque.code()));
                 div().children(boton.ok())
             })
             .on_link_click(move |enlace, _, _, cx| match abre_enlace(enlace, &proyecto) {
@@ -200,7 +200,7 @@ impl Conversacion {
                 caja.child(
                     div().h_flex().ml(px(-6.)).child(
                         self.marcado
-                            .boton(format!("copia-{ix}"), "Copiar la respuesta", texto)
+                            .boton(format!("copia-{ix}"), t!("chat.copy.answer"), texto)
                             .xsmall()
                             .text_color(cx.t().lana_tenue()),
                     ),
@@ -247,7 +247,7 @@ impl Conversacion {
         let t = cx.t();
         let hay = !texto.trim().is_empty();
         let abierto = hay && self.las_abiertas().contains(&ix);
-        let dicho = if acabado { "Lo ha pensado" } else { "Pensando" };
+        let dicho = if acabado { t!("chat.thought") } else { t!("chat.thinking") };
         // En su sitio, como el dibujo de los demás pasos.
         let icono = div().h_flex().justify_center().w(px(22.)).flex_none().child(Icon::new(IconName::Brain).small());
         let renglon = self
@@ -338,7 +338,7 @@ impl Conversacion {
                         .h_flex()
                         .gap_2()
                         .children(arregla.map(|ia| {
-                            Button::new(("al-dia", ix)).primary().small().label("Ponerla al día").on_click(
+                            Button::new(("al-dia", ix)).primary().small().label(t!("chat.update_it")).on_click(
                                 cx.listener(move |este, _, _, cx| este.pide_y_manda(ia, Gestion::PonAlDia, cx)),
                             )
                         }))
@@ -347,7 +347,7 @@ impl Conversacion {
                                 Button::new(("repite", ix))
                                     .small()
                                     .outline()
-                                    .label("Volver a mandarlo")
+                                    .label(t!("chat.send_again"))
                                     .on_click(cx.listener(|este, _, _, cx| este.repite(cx))),
                             )
                         }),

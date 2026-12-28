@@ -350,7 +350,7 @@ impl Conversacion {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Adjuntar".into()),
+            prompt: Some(t!("chat.box.attach").into()),
         });
         cx.spawn_in(window, async move |este, cx| {
             if let Ok(Ok(Some(rutas))) = pide.await {
@@ -366,8 +366,8 @@ impl Conversacion {
         const LADOS: Pixels = px(66.);
         let ancho = self.hueco.map_or(ANCHO, |hueco| hueco.size.width).min(ANCHO + LADOS) - LADOS;
         let con_agentes = !self.sabe(cx).agentes.is_empty();
-        let dice = format!("Escribe a {}", self.hilo.ia.nombre());
-        invita(&dice, crate::i18n::SPANISH, con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
+        let dice = t!("chat.box.write_to", ai = self.hilo.ia.nombre());
+        invita(&dice, &crate::i18n::current(), con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
     }
 
     fn pon_la_invitacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -418,7 +418,7 @@ impl Conversacion {
                                             .miniatura(ix, cx)
                                             .cursor_pointer()
                                             .tooltip(|window, cx| {
-                                                Tooltip::new("Quitar esta imagen").build(window, cx)
+                                                Tooltip::new(t!("chat.box.remove_image").into_owned()).build(window, cx)
                                             })
                                             .on_click(cx.listener(move |este, _, _, cx| {
                                                 if ix < este.adjuntos.len() {
@@ -462,25 +462,25 @@ impl Conversacion {
         let t = cx.t();
         let fila = div().h_flex().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().text_sm().text_color(t.lana_tenue());
         if let Some(programa) = self.abierta_en {
-            let dicho = format!("Está abierta en {programa}. Ciérrala allí para seguir aquí.");
+            let dicho = t!("chat.box.open_in", program = programa);
             let sigue = Button::new("de-todos-modos")
                 .outline()
                 .small()
-                .label("Seguir igualmente")
-                .tooltip("Se mezclará lo que se escriba en los dos sitios")
+                .label(t!("chat.box.go_anyway"))
+                .tooltip(t!("chat.box.go_anyway_tip"))
                 .on_click(cx.listener(|este, _, _, cx| este.sigue_de_todos_modos(cx)));
             let fila = fila.flex_wrap().justify_between().child(div().text_color(t.lana()).child(dicho)).child(sigue);
             return Some(fila.into_any_element());
         }
         if self.cargando {
-            return Some(fila.child("Trayendo lo que ya habíais hablado").into_any_element());
+            return Some(fila.child(t!("chat.box.loading")).into_any_element());
         }
         // Si cada cosa ya tiene su fila, aquí no hay nada que añadir.
         if self.agentes.trabajando() > 0 {
             return None;
         }
         // Lo de fondo sigue cuando acaba el turno, y Esc no lo para: solo su botón.
-        let para = boton("para-fondo", IconName::Square, "Parar lo que sigue de fondo")
+        let para = boton("para-fondo", IconName::Square, t!("chat.box.stop_background"))
             .xsmall()
             .on_click(cx.listener(|este, _, _, cx| este.para_lo_de_fondo(cx)));
         let dicho = div().min_w_0().truncate().child(self.dicho_de_fondo()?);
@@ -490,12 +490,12 @@ impl Conversacion {
     /// Lo que lleva o lo que ha tardado, junto al botón de parar o de mandar.
     fn tiempo(&self, cx: &App) -> Option<impl IntoElement + use<>> {
         let (segundos, explica) = match (self.estado, self.desde) {
-            (Estado::Trabaja, Some(desde)) => (desde.elapsed().as_secs(), "Lo que lleva trabajando"),
-            (_, None) => (self.tardo?, "Lo que ha tardado en contestar"),
+            (Estado::Trabaja, Some(desde)) => (desde.elapsed().as_secs(), t!("chat.box.working_time")),
+            (_, None) => (self.tardo?, t!("chat.box.answer_time")),
             _ => return None,
         };
         let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(cx.t().lana_tenue());
-        Some(cifra.child(duracion(segundos)).tooltip(move |window, cx| Tooltip::new(explica).build(window, cx)))
+        Some(cifra.child(duracion(segundos)).tooltip(move |window, cx| Tooltip::new(explica.clone().into_owned()).build(window, cx)))
     }
 
     fn mandos(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -517,22 +517,25 @@ impl Conversacion {
             .children(self.boton_de_ordenar(cx))
             .children(self.boton_del_movil(cx))
             .child(
-                boton("adjunta", IconName::Paperclip, "Adjuntar archivos o imágenes")
+                boton("adjunta", IconName::Paperclip, t!("chat.box.attach_tip"))
                     .on_click(cx.listener(|este, _, window, cx| este.elige_archivos(window, cx))),
             )
             .when(trabaja, |fila| {
                 fila.child(
-                    boton("para", IconName::Square, "Parar (Esc)")
+                    boton("para", IconName::Square, t!("chat.box.stop"))
                         .on_click(cx.listener(|este, _, _, cx| este.para(cx))),
                 )
             })
             .when(!trabaja || !vacio, |fila| {
                 let nombre = match trabaja {
-                    true if lee_a_mitad(self.hilo.ia) => "Mandar: lo lee sin parar (Intro)",
-                    true => "Mandar: lo lee en cuanto acabe (Intro)",
-                    false => "Mandar (Intro)",
+                    true if lee_a_mitad(self.hilo.ia) => t!("chat.box.send_reading"),
+                    true => t!("chat.box.send_when_done"),
+                    false => t!("chat.box.send"),
                 };
-                let explica = if trabaja { format!("{nombre}. Con Ctrl Intro, contesta ya") } else { nombre.into() };
+                let explica = match trabaja {
+                    true => t!("chat.box.send_hint", send = nombre),
+                    false => nombre.clone(),
+                };
                 fila.child(
                     Button::new("manda").primary()
                         .small()

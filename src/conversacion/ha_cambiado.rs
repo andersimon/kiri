@@ -7,6 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::piezas::ANCHO;
 use super::{AvisoHilo, Conversacion, Recado};
@@ -57,12 +58,12 @@ impl Conversacion {
     }
 
     /// Los comentarios de la persona a lo que ha cambiado. Si no se le pueden mandar ahora, devuelve por qué.
-    pub fn recibe_comentarios(&mut self, recado: Recado, cx: &mut Context<Self>) -> Result<(), &'static str> {
+    pub fn recibe_comentarios(&mut self, recado: Recado, cx: &mut Context<Self>) -> Result<(), std::borrow::Cow<'static, str>> {
         if self.de_mudanza {
-            return Err("Ese chat se está llevando sus cambios a otra carpeta. Prueba cuando acabe.");
+            return Err(t!("chat.changes.moving"));
         }
         if self.la_tiene_otro(cx) {
-            return Err("Ese chat está abierto en otro programa. Ciérralo allí y mándalos otra vez.");
+            return Err(t!("chat.changes.open_elsewhere"));
         }
         self.entrega(recado, false, cx);
         Ok(())
@@ -77,7 +78,7 @@ impl Conversacion {
             .ghost()
             .small()
             .max_w_full()
-            .accessibility_label(format!("Ver lo que ha cambiado: {dicho}"))
+            .accessibility_label(t!("chat.changes.see", summary = dicho))
             .text_color(t.lana_tenue())
             .icon(Icon::new(IconName::FileDiff))
             .child(div().min_w_0().truncate().child(dicho))

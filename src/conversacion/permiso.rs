@@ -10,6 +10,7 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::copiar::TARJETA;
 use super::{Conversacion, SIN_PREGUNTAR};
@@ -284,15 +285,15 @@ impl Conversacion {
             ClasePermiso::Accion => match &self.borrador.vista {
                 Some(vista) => (self.marcado.llano(vista.titulo.clone(), cx), self.accion(vista, cx)),
                 None => (
-                    self.marcado.llano(format!("{nombre} quiere cambiar un archivo"), cx),
-                    div().px_4().text_sm().text_color(t.lana_tenue()).child("Mirando qué cambia").into_any_element(),
+                    self.marcado.llano(t!("card.wants_change_one", ai = nombre).into_owned(), cx),
+                    div().px_4().text_sm().text_color(t.lana_tenue()).child(t!("card.looking")).into_any_element(),
                 ),
             },
             ClasePermiso::Preguntas(preguntas) => {
-                let titulo = if preguntas.len() == 1 { "Una pregunta" } else { "Unas preguntas" };
+                let titulo = if preguntas.len() == 1 { t!("card.one_question") } else { t!("card.questions") };
                 (self.marcado.llano(titulo, cx), self.preguntas(preguntas, cx))
             }
-            ClasePermiso::Plan(plan) => (self.marcado.llano(format!("El plan de {nombre}"), cx), self.plan(plan, cx)),
+            ClasePermiso::Plan(plan) => (self.marcado.llano(t!("card.plan", ai = nombre).into_owned(), cx), self.plan(plan, cx)),
         };
         // En las pruebas la ventana está fuera de la pantalla y nunca es la activa.
         if window.is_window_active() || cfg!(feature = "manejo") {
@@ -321,7 +322,7 @@ impl Conversacion {
                                 .flex_none()
                                 .text_sm()
                                 .text_color(t.lana_tenue())
-                                .child(format!("Después, {quedan} más")),
+                                .child(t!("card.more", count = quedan)),
                         )
                     }),
             )
@@ -403,7 +404,7 @@ impl Conversacion {
                     };
                     div()
                         .id(("opcion", p * 100 + o))
-                        .pulsable(if elegida { format!("{}, elegida", opcion.nombre) } else { opcion.nombre.clone() })
+                        .pulsable(if elegida { t!("card.chosen", option = opcion.nombre).into_owned() } else { opcion.nombre.clone() })
                         .flex()
                         .items_start()
                         .gap_2p5()
@@ -469,26 +470,26 @@ impl Conversacion {
     fn botones(&self, permiso: &Permiso, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let fila = div().h_flex().flex_wrap().gap_2().px_4().pt_3().pb_3();
-        let pista = |texto: &'static str| div().ml_auto().text_xs().text_color(t.lana_tenue()).child(texto);
+        let pista = |texto: std::borrow::Cow<'static, str>| div().ml_auto().text_xs().text_color(t.lana_tenue()).child(texto);
         if let ClasePermiso::Preguntas(preguntas) = &permiso.clase {
             let escrito = self.entrada.read(cx).value();
             let listas = self.borrador.respuestas(preguntas, &escrito).is_some();
             return fila
-                .child(de_azul(Button::new("contesta")).small().label("Contestar").disabled(!listas).on_click(
+                .child(de_azul(Button::new("contesta")).small().label(t!("card.answer")).disabled(!listas).on_click(
                     cx.listener(|este, clic: &ClickEvent, window, cx| {
                         if clic.click_count() < 2 {
                             este.contesta_preguntas(window, cx);
                         }
                     }),
                 ))
-                .child(Button::new("no-contesta").ghost().small().label("Ahora no").on_click(cx.listener(
+                .child(Button::new("no-contesta").ghost().small().label(t!("card.not_now")).on_click(cx.listener(
                     |este, clic: &ClickEvent, window, cx| {
                         if clic.click_count() < 2 {
                             este.niega(window, cx);
                         }
                     },
                 )))
-                .child(pista("También puedes contestar abajo con tus palabras"))
+                .child(pista(t!("card.own_words")))
                 .into_any_element();
         }
         let es_plan = matches!(permiso.clase, ClasePermiso::Plan(_));
@@ -499,7 +500,7 @@ impl Conversacion {
             let suyo = (SharedString::from(format!("permiso-{id}")), ix);
             if permiso.delicado && opcion.clase == ClaseOpcion::Permitir && !mirando {
                 let este = cx.entity().downgrade();
-                return Mantener::nuevo(suyo, "Mantén pulsado para permitir", move |window, cx| {
+                return Mantener::nuevo(suyo, t!("card.hold"), move |window, cx| {
                     let si = Respuesta::Opcion(elegida.clone());
                     este.update(cx, |este, cx| este.contesta(&id, si, window, cx)).ok();
                 })
@@ -530,7 +531,7 @@ impl Conversacion {
                 }))
                 .into_any_element()
         }))
-        .child(pista(if permiso.delicado { "Esc dice que no" } else { "Ctrl+Intro permite, Esc dice que no" }))
+        .child(pista(if permiso.delicado { t!("card.esc") } else { t!("card.keys") }))
         .into_any_element()
     }
 }
@@ -597,36 +598,44 @@ fn lista_de_lineas(
 /// Lo que pone en el botón y lo que explica al pasar por encima.
 pub(super) fn en_el_boton(opcion: &OpcionPermiso, es_plan: bool, ia: &str) -> (String, String) {
     match (opcion.clase, es_plan) {
-        (ClaseOpcion::Permitir, true) => return ("Adelante".into(), String::new()),
-        (ClaseOpcion::Negar, true) => return ("Seguir dándole vueltas".into(), String::new()),
+        (ClaseOpcion::Permitir, true) => return (t!("card.go_ahead").into_owned(), String::new()),
+        (ClaseOpcion::Negar, true) => return (t!("card.keep_thinking").into_owned(), String::new()),
         _ => {}
     }
-    let nombre = en_castellano(&opcion.nombre).map_or_else(|| a_la_vista(&opcion.nombre), String::from);
+    let de_siempre = en_castellano(&opcion.nombre);
+    // It says "always" and nothing about how far that goes.
+    let sin_fin = matches!(de_siempre, Some((_, true)));
+    let nombre = de_siempre.map_or_else(|| a_la_vista(&opcion.nombre), |(dicho, _)| dicho.into_owned());
     let corto = recorta(&nombre, 160);
     let detalle = if !opcion.detalle.is_empty() {
         opcion.detalle.clone()
     } else if corto != nombre {
         nombre
-    } else if corto == "Permitir siempre" {
-        format!("{ia} no dice hasta dónde llega ese «siempre».")
+    } else if sin_fin {
+        t!("card.always_unknown", ai = ia).into_owned()
     } else {
         String::new()
     };
     (corto, detalle)
 }
 
-/// Lo que mandan otras marcas en inglés, si es de lo de siempre. Lo que diga algo más concreto se
-/// queda como viene: traducirlo a medias sería callarse lo que concede.
-fn en_castellano(nombre: &str) -> Option<&'static str> {
+/// Lo que mandan otras marcas en inglés, si es de lo de siempre, dicho en el idioma de la persona. Lo que diga algo más
+/// concreto se queda como viene: traducirlo a medias sería callarse lo que concede. The flag is whether it grants
+/// "always" without saying how far.
+fn en_castellano(nombre: &str) -> Option<(std::borrow::Cow<'static, str>, bool)> {
     Some(match nombre.trim().trim_end_matches(['.', '!']).to_lowercase().as_str() {
         "allow" | "allow once" | "yes" | "yes, allow once" | "accept" | "accept once" | "approve" | "approve once"
-        | "proceed" | "proceed once" | "run" | "run once" => "Permitir",
+        | "proceed" | "proceed once" | "run" | "run once" => (t!("permission.allow"), false),
         "always allow" | "allow always" | "yes, always" | "yes, allow always" | "yes, always allow" | "always approve"
-        | "approve always" | "always" | "proceed always" => "Permitir siempre",
+        | "approve always" | "always" | "proceed always" => (t!("permission.always"), true),
         "allow for session" | "allow for this session" | "allow this session" | "yes, allow for this session"
-        | "approve for session" | "approve for this session" => "Permitir en este hilo",
-        "no" | "reject" | "reject once" | "deny" | "deny once" | "decline" | "cancel" | "no, reject" | "no, thanks" => "No",
-        "never" | "never allow" | "always reject" | "reject always" | "always deny" | "deny always" => "No, nunca",
+        | "approve for session" | "approve for this session" => (t!("permission.this_thread"), false),
+        "no" | "reject" | "reject once" | "deny" | "deny once" | "decline" | "cancel" | "no, reject" | "no, thanks" => {
+            (t!("permission.deny"), false)
+        }
+        "never" | "never allow" | "always reject" | "reject always" | "always deny" | "deny always" => {
+            (t!("permission.never"), false)
+        }
         _ => return None,
     })
 }
@@ -728,16 +737,17 @@ mod pruebas {
 
     #[test]
     fn solo_se_traduce_lo_que_no_dice_nada_mas() {
-        assert_eq!(en_castellano("Allow once"), Some("Permitir"));
-        assert_eq!(en_castellano("No, thanks"), Some("No"));
-        assert_eq!(en_castellano("Reject always"), Some("No, nunca"));
+        let dice = |nombre| en_castellano(nombre).map(|(dicho, _)| dicho.into_owned());
+        assert_eq!(dice("Allow once").as_deref(), Some("Allow"));
+        assert_eq!(dice("No, thanks").as_deref(), Some("No"));
+        assert_eq!(dice("Reject always").as_deref(), Some("No, never"));
         for concreto in ["Allow all edits", "Always allow npm in all projects", "Yes, and switch to auto mode"] {
             assert_eq!(en_castellano(concreto), None);
         }
         let opcion = |nombre: &str| OpcionPermiso::nueva("x", nombre, ClaseOpcion::PermitirSiempre);
         assert_eq!(en_el_boton(&opcion("Allow all edits"), false, "Gemini").0, "Allow all edits");
         let (nombre, detalle) = en_el_boton(&opcion("Always allow"), false, "Gemini");
-        assert_eq!((nombre.as_str(), detalle.as_str()), ("Permitir siempre", "Gemini no dice hasta dónde llega ese «siempre»."));
+        assert_eq!((nombre.as_str(), detalle.as_str()), ("Always allow", "Gemini doesn't say how far that “always” goes."));
     }
 
     #[test]

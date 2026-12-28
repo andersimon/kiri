@@ -15,7 +15,7 @@ type y no te olvides del horno
 key enter
 pausa 300
 screenshot 01-al-acabar.png
-click label:"Ahora mismo"
+click label:"Right now"
 pausa 2500
 screenshot 02-ahora.png
 cierra

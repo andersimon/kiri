@@ -167,9 +167,9 @@ impl Uso {
         self.cuanto(sabe).map(|nivel| nivel.nombre)
     }
 
-    /// «Opus 5.6, y piensa mucho», hasta donde se sepa. For the chat, which is still in Spanish.
+    /// "Opus 5.6, thinks a lot", as far as it is known.
     pub fn dicho(&self, sabe: &Capacidades) -> Option<String> {
-        Some(y_piensa(self.nombre(sabe)?, self.cuanto(sabe), crate::i18n::SPANISH))
+        Some(y_piensa(self.nombre(sabe)?, self.cuanto(sabe), &crate::i18n::current()))
     }
 }
 
@@ -278,7 +278,7 @@ mod pruebas {
         let mut a_mano = con("rapido");
         assert_eq!(a_mano.nivel(&sabe), None);
         a_mano.gusto.esfuerzo = Some("max".into());
-        assert_eq!((a_mano.nivel(&sabe), a_mano.dicho(&sabe).as_deref()), (Some("Max"), Some("rapido, y piensa todo lo que puede")));
+        assert_eq!((a_mano.nivel(&sabe), a_mano.dicho(&sabe).as_deref()), (Some("Max"), Some("rapido, thinks as hard as it can")));
         // Al ponerlo lo dice, y al volver al otro no se olvida.
         sabe.junta(Capacidades { modelos: vec![modelo("grande", &[], true), modelo("rapido", &["max"], false)], ..Default::default() });
         assert_eq!(con("rapido").regla(&sabe).unwrap().pasos.len(), 1);
@@ -357,7 +357,7 @@ mod pruebas {
         assert_eq!(elige(Some("opus"), Some("xhigh")).nivel(&sabe()), Some("Extra high"));
         assert_eq!(elige(Some("claude-haiku-4-5-20251001"), Some("max")).nivel(&sabe()), None);
         let a_tope = elige(Some("opus"), Some("max")).dicho(&sabe());
-        assert_eq!(a_tope.as_deref(), Some("Opus 5.6, y piensa todo lo que puede"));
+        assert_eq!(a_tope.as_deref(), Some("Opus 5.6, thinks as hard as it can"));
         assert_eq!(elige(None, None).dicho(&Capacidades::default()), None);
     }
 

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui_kit::{FocusHandle, Image, ImageFormat};
+use rust_i18n::t;
 
 use super::super::Adjunto;
 use super::Que;
@@ -21,12 +22,17 @@ use crate::volver::punto::{self, Hecho, Punto, mismo};
 use crate::volver::vuelve::{Archivo, Quien, Vuelto, los_de_lup, que_volveria};
 use crate::volver::{Corte, Tramo};
 
-pub const YA_NO: &str = "Ese mensaje ya no está en lo que guarda Claude: no se puede seguir desde ahí.";
-const SIN_COPIAS: &str = "Los archivos se quedan como están: Claude no guarda cómo estaban en ese mensaje.";
-const SIN_APUNTAR: &str = "Los archivos se quedan como están: Lup no tiene apuntado cómo estaban en ese mensaje.";
-const YA_ESTAN: &str = "Los archivos ya están como entonces.";
-const NO_SE_SABE: &str = "Los archivos se quedan como están: no se sabe cómo estaban en ese mensaje.";
-const SIN_CAMBIOS: &str = "Desde ese mensaje no ha cambiado ningún archivo con sus herramientas.";
+pub fn ya_no() -> String {
+    t!("back.message_gone").into_owned()
+}
+
+fn sin_copias() -> String {
+    t!("back.files.no_copies").into_owned()
+}
+
+fn sin_cambios() -> String {
+    t!("back.files.unchanged").into_owned()
+}
 
 pub struct Plan {
     pub numero: String,
@@ -67,10 +73,7 @@ impl Plan {
             imagenes: vec![],
             archivos: vec![],
             quien: None,
-            sin_archivos: Some(format!(
-                "Los archivos se quedan como están: {} no sabe devolverlos.",
-                hilo.ia.nombre()
-            )),
+            sin_archivos: Some(t!("back.files.cannot", ai = hilo.ia.nombre()).into_owned()),
             hecho: Hecho::default(),
             se_le_cuenta: false,
             tambien: HashSet::new(),
@@ -84,7 +87,9 @@ impl Plan {
     /// Con lo que Lup ha ido apuntando. `piezas` es lo hablado desde ese mensaje: si ahí consta un archivo que en lo
     /// apuntado no está, es que no se pudo apuntar, y hay que decirlo.
     pub fn con_lo_apuntado(self, punto: Option<Punto>, copias: &Path, piezas: &[Pieza], proyecto: &Path) -> Self {
-        let Some(punto) = punto else { return Self { sin_archivos: Some(SIN_APUNTAR.into()), ..self } };
+        let Some(punto) = punto else {
+            return Self { sin_archivos: Some(t!("back.files.not_noted").into_owned()), ..self };
+        };
         let mut hecho = punto.hecho;
         let (archivos, no) = los_de_lup(&punto.archivos, &hecho.archivos, copias);
         hecho.archivos = no;
@@ -96,11 +101,11 @@ impl Plan {
         }
         let sin_archivos = match (archivos.is_empty(), punto.archivos.is_empty(), hecho.archivos.is_empty()) {
             (false, ..) => None,
-            (_, _, false) => Some(NO_SE_SABE),
-            (_, false, _) => Some(YA_ESTAN),
-            _ => Some(SIN_CAMBIOS),
+            (_, _, false) => Some(t!("back.files.unknown").into_owned()),
+            (_, false, _) => Some(t!("back.files.already").into_owned()),
+            _ => Some(sin_cambios()),
         };
-        Self { archivos, hecho, quien: Some(Quien::Lup), sin_archivos: sin_archivos.map(Into::into), ..self }
+        Self { archivos, hecho, quien: Some(Quien::Lup), sin_archivos, ..self }
     }
 
     /// Que ese vuelva también, o que se quede, con los otros sitios por los que ha pasado.
@@ -132,7 +137,7 @@ impl Plan {
                 format!(
                     "La persona ha devuelto estos archivos a como estaban antes de su mensaje {}: {cuales}. Lo que \
                      recuerdas de ellos ya no vale. {MIRA}",
-                    super::en_corto(&self.texto)
+                    super::en_corto_en(&self.texto, crate::i18n::SPANISH)
                 )
             });
         }
@@ -168,9 +173,15 @@ fn enumera(rutas: &[PathBuf], proyecto: &Path, tope: usize) -> String {
     }
 }
 
-/// Para una frase: «carta.md, pan.rs y 4 más».
+/// Para una frase que se lee: "menu.md, bread.rs and 4 more".
 pub fn nombres(rutas: &[PathBuf], proyecto: &Path) -> String {
-    enumera(rutas, proyecto, 3)
+    const TOPE: usize = 3;
+    let corta = |ruta: &PathBuf| ruta_corta(&ruta.to_string_lossy(), proyecto);
+    let mut dichos: Vec<String> = rutas.iter().take(TOPE).map(corta).collect();
+    if rutas.len() > TOPE {
+        dichos.push(t!("list.more", count = rutas.len() - TOPE).into_owned());
+    }
+    crate::i18n::and(&dichos, &crate::i18n::current()).into_owned()
 }
 
 /// Los que dice haber cambiado, y le ha salido bien.
@@ -208,7 +219,7 @@ pub fn adjuntos(imagenes: &[(String, Vec<u8>)]) -> Vec<Adjunto> {
 
 /// Lo mira todo sin tocar nada. Tarda lo que tarda Claude en abrirse: medio segundo.
 pub fn piensa(hilo: &HiloGuardado, numero: &str, texto: String, se_van: usize, claude: PathBuf) -> Result<Plan, String> {
-    let (sesion, antes, punto) = donde_esta(hilo, numero).ok_or(YA_NO)?;
+    let (sesion, antes, punto) = donde_esta(hilo, numero).ok_or_else(ya_no)?;
     let corte = Corte { hasta: punto.hasta.clone(), antes_de: Some(numero.into()), resumio: punto.resumio.clone() };
     let mut plan = Plan {
         antes,
@@ -220,7 +231,7 @@ pub fn piensa(hilo: &HiloGuardado, numero: &str, texto: String, se_van: usize, c
     };
     if hilo.sesion.as_ref() != Some(&sesion) {
         // Lo de después está en otra conversación: Claude solo devolvería lo que tocó en esta.
-        plan.sin_archivos = Some(SIN_COPIAS.into());
+        plan.sin_archivos = Some(sin_copias());
         return Ok(plan);
     }
     let copias = historial::copias_de(&sesion).unwrap_or_default();
@@ -233,12 +244,12 @@ pub fn piensa(hilo: &HiloGuardado, numero: &str, texto: String, se_van: usize, c
             for archivo in &mut plan.archivos {
                 archivo.otra_mano &= !dejados.iter().find_map(|copia| copia.sigue_igual(&archivo.ruta)).unwrap_or(false);
             }
-            plan.sin_archivos = plan.archivos.is_empty().then(|| SIN_CAMBIOS.into());
+            plan.sin_archivos = plan.archivos.is_empty().then(sin_cambios);
             plan.quien = Some(Quien::Claude(a_quien));
         }
-        Err(NoVuelve::SinCopias) => plan.sin_archivos = Some(SIN_COPIAS.into()),
+        Err(NoVuelve::SinCopias) => plan.sin_archivos = Some(sin_copias()),
         Err(NoVuelve::Falla(porque)) => {
-            plan.sin_archivos = Some(format!("Los archivos se quedan como están: no se han podido mirar. {porque}"));
+            plan.sin_archivos = Some(t!("back.files.not_looked", why = porque).into_owned());
         }
     }
     Ok(plan)
@@ -316,19 +327,19 @@ mod pruebas {
         let con = |punto| plan().con_lo_apuntado(punto, Path::new("no está"), &piezas, proyecto);
         let sin_nada = con(None);
         assert!(sin_nada.archivos.is_empty() || sin_nada.quien.is_some());
-        assert_eq!(sin_nada.sin_archivos.as_deref(), Some(SIN_APUNTAR));
+        assert_eq!(sin_nada.sin_archivos.as_deref(), Some("The files stay as they are: Lup didn't note how they were at that message."));
         // Hay algo apuntado de ese mensaje, pero no ese archivo.
         let coja = con(Some(Punto::default()));
-        assert_eq!((coja.hecho.archivos.as_slice(), coja.sin_archivos.as_deref()), (&[proyecto.join("a.md")][..], Some(NO_SE_SABE)));
+        assert_eq!((coja.hecho.archivos.as_slice(), coja.sin_archivos.as_deref()), (&[proyecto.join("a.md")][..], Some("The files stay as they are: there's no telling how they were at that message.")));
         assert!(coja.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap().contains("siguen como quedaron después: a.md."));
         let nada = plan().con_lo_apuntado(Some(Punto::default()), Path::new("no está"), &[], proyecto);
-        assert_eq!(nada.sin_archivos.as_deref(), Some(SIN_CAMBIOS));
+        assert_eq!(nada.sin_archivos.as_deref(), Some("It hasn't changed any file with its tools since that message."));
     }
 
     #[test]
     fn de_muchos_archivos_se_nombran_unos_pocos() {
         let rutas: Vec<PathBuf> = (1..=5).map(|n| format!("C:\\pan\\{n}.md").into()).collect();
         let dice = |cuantos: usize| nombres(&rutas[..cuantos], Path::new("C:\\pan"));
-        assert_eq!([dice(1), dice(2), dice(5)], ["1.md", "1.md y 2.md", "1.md, 2.md, 3.md y 2 más"]);
+        assert_eq!([dice(1), dice(2), dice(5)], ["1.md", "1.md and 2.md", "1.md, 2.md, 3.md and 2 more"]);
     }
 }

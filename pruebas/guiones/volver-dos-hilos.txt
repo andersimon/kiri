@@ -31,13 +31,13 @@ dice nuevo.md Ofertas
 dice notas.md Centeno\nMiel
 reabre
 pausa 1500
-move label:"Volver aquí: «edita carta.md Helado>Tarta; crea nuevo.md…»"
-click label:"Volver aquí: «edita carta.md Helado>Tarta; crea nuevo.md…»"
-hasta label:"Conversación y archivos"
+move label:"Go back here: “edita carta.md Helado>Tarta; crea nuevo.md…”"
+click label:"Go back here: “edita carta.md Helado>Tarta; crea nuevo.md…”"
+hasta label:"Conversation and files"
 pausa 500
 screenshot 02-lo-que-va-a-pasar.png
-click label:"Conversación y archivos"
-hasta label:"Deshacer"
+click label:"Conversation and files"
+hasta label:"Undo"
 pausa 500
 screenshot 03-ha-vuelto.png
 dice carta.md Pan de pueblo\nHelado de higo
@@ -46,21 +46,21 @@ dice horario.txt Lunes 14:00
 dice notas.md Centeno\nMiel
 dice suelto.md hola
 reabre
-hasta label:"Deshacer"
-click label:"Deshacer"
+hasta label:"Undo"
+click label:"Undo"
 pausa 1500
 screenshot 04-deshecho.png
 dice carta.md Pan de pueblo\nTarta de higo
 dice nuevo.md Ofertas
 dice notas.md Centeno\nMiel
-click label:"Volver aquí: «edita notas.md Harina>Centeno; ordena…»"
-hasta label:"Que vuelva también"
+click label:"Go back here: “edita notas.md Harina>Centeno; ordena…”"
+hasta label:"Bring it back too"
 pausa 500
-click label:"Que vuelva también"
+click label:"Bring it back too"
 pausa 500
 screenshot 05-solo-lo-ultimo.png
-click label:"Conversación y archivos"
-hasta label:"Deshacer"
+click label:"Conversation and files"
+hasta label:"Undo"
 dice carta.md Pan de pueblo\nTarta de higo
 dice nuevo.md Ofertas
 dice notas.md Harina\nAzúcar

@@ -9,12 +9,12 @@ pausa 400
 key escape
 type Di «hola» y nada más.
 key enter
-hasta label:"Seguir en el móvil"
+hasta label:"Follow on your phone"
 pausa 6000
-click label:"Seguir en el móvil"
+click label:"Follow on your phone"
 pausa 400
 key enter
-hasta label:"Se sigue en el móvil"
+hasta label:"Following on your phone"
 pausa 500
 screenshot 01-codigo.png
 key escape
@@ -23,12 +23,12 @@ type Di «adiós» y nada más.
 key enter
 pausa 7000
 screenshot 02-sin-repetirse.png
-click label:"Se sigue en el móvil"
+click label:"Following on your phone"
 pausa 400
 key down
 key down
 key enter
-hasta label:"Seguir en el móvil"
+hasta label:"Follow on your phone"
 pausa 1000
 screenshot 03-apagado.png
 cierra

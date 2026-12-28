@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::leido::{Hallado, hallados};
 use super::{Conversacion, ha_fallado};
@@ -21,11 +22,15 @@ const TOPE: usize = 200;
 /// «En 3 archivos», «No ha salido», «En un archivo, 12 veces».
 fn en_cuantos(hallados: &[Hallado]) -> String {
     let veces: Option<usize> = hallados.iter().map(|uno| uno.veces).sum();
-    let veces = veces.filter(|veces| *veces > hallados.len()).map(|veces| format!(", {veces} veces")).unwrap_or_default();
-    match hallados.len() {
-        0 => "No ha salido nada".into(),
-        1 => format!("En un archivo{veces}"),
-        varios => format!("En {varios} archivos{veces}"),
+    let veces = veces.filter(|veces| *veces > hallados.len());
+    let donde = match hallados.len() {
+        0 => return t!("step.nothing_found").into_owned(),
+        1 => t!("step.in_one_file"),
+        varios => t!("step.in_files", count = varios),
+    };
+    match veces {
+        Some(veces) => t!("step.with_times", found = donde, count = veces).into_owned(),
+        None => donde.into_owned(),
     }
 }
 
@@ -44,7 +49,7 @@ impl Conversacion {
             salen.iter().take(4).map(|uno| nombre_de_archivo(&uno.ruta)).collect::<Vec<_>>().join(", ")
         });
         let cabeza = self
-            .cabeza(ix, paso, IconName::Search, se_abre, ("Busca", que, nombres.filter(|nombres| !nombres.is_empty())), cx)
+            .cabeza(ix, paso, IconName::Search, se_abre, (&t!("tool.find"), que, nombres.filter(|nombres| !nombres.is_empty())), cx)
             .children(salen.as_ref().map(|salen| div().flex_none().text_color(t.lana_tenue()).child(en_cuantos(salen))))
             .when(se_abre, |fila| fila.child(self.flecha(abierta, cx)));
         let tal_cual = salen.is_none().then_some(salida).flatten().map(str::to_string);
@@ -62,7 +67,7 @@ impl Conversacion {
                         .when(!filas.is_empty(), |todo| todo.py_1())
                         .children(filas)
                         .when(faltan > 0, |todo| {
-                            todo.child(div().px_3().py_1().text_xs().text_color(t.lana_tenue()).child(format!("Y {faltan} más.")))
+                            todo.child(div().px_3().py_1().text_xs().text_color(t.lana_tenue()).child(t!("step.and_more", count = faltan)))
                         })
                         .children(tal_cual.map(|dicho| fijo(self.marcado.llano(dicho, cx), t.lana_media()))),
                 )
@@ -79,7 +84,7 @@ impl Conversacion {
         let carpeta = corta.strip_suffix(&nombre).map(|carpeta| carpeta.trim_end_matches('/').to_string());
         div()
             .id(SharedString::from(format!("hallado-{ix}-{n}")))
-            .pulsable(format!("Abrir {corta}"))
+            .pulsable(t!("step.open_named", file = corta))
             .h_flex()
             .gap_2()
             .h(px(28.))
@@ -91,7 +96,7 @@ impl Conversacion {
             .children(carpeta.map(|carpeta| div().min_w_0().truncate().text_color(t.lana_tenue()).child(carpeta)))
             .child(div().flex_1())
             .children(uno.veces.map(|veces| {
-                let dicho = if veces == 1 { "Una vez".to_string() } else { format!("{veces} veces") };
+                let dicho = if veces == 1 { t!("step.once_cap") } else { t!("step.times_cap", count = veces) };
                 div().flex_none().text_xs().text_color(t.lana_tenue()).child(dicho)
             }))
             .on_click(cx.listener(move |este, _, _, cx| {
@@ -112,10 +117,10 @@ mod pruebas {
         let con = |veces: &[Option<usize>]| {
             en_cuantos(&veces.iter().map(|veces| Hallado { ruta: "a".into(), veces: *veces }).collect::<Vec<_>>())
         };
-        assert_eq!(con(&[]), "No ha salido nada");
-        assert_eq!(con(&[None]), "En un archivo");
-        assert_eq!(con(&[Some(12)]), "En un archivo, 12 veces");
-        assert_eq!(con(&[Some(1), Some(1)]), "En 2 archivos");
-        assert_eq!(con(&[Some(3), Some(1), None]), "En 3 archivos");
+        assert_eq!(con(&[]), "Nothing turned up");
+        assert_eq!(con(&[None]), "In one file");
+        assert_eq!(con(&[Some(12)]), "In one file, 12 times");
+        assert_eq!(con(&[Some(1), Some(1)]), "In 2 files");
+        assert_eq!(con(&[Some(3), Some(1), None]), "In 3 files");
     }
 }

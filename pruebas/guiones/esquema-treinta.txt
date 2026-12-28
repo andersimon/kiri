@@ -5,7 +5,7 @@ hasta label:"Opus 5.6"
 pausa 800
 type agentes 30
 key enter
-hasta label:"Esquema"
+hasta label:"Diagram"
 pausa 1500
 key secondary-shift-e
 pausa 1200

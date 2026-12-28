@@ -4,15 +4,15 @@ claude de mentira
 conversaciones {}
 pausa 1500
 click 100 186
-hasta label:"Seguir en el móvil"
+hasta label:"Follow on your phone"
 screenshot 01-apagado.png
-click label:"Seguir en el móvil"
+click label:"Follow on your phone"
 pausa 400
 screenshot 02-que-es.png
 key enter
-hasta label:"Conectando con el móvil"
+hasta label:"Connecting to your phone"
 screenshot 03-conectando.png
-hasta label:"Se sigue en el móvil"
+hasta label:"Following on your phone"
 screenshot 04-codigo.png
 key enter
 pausa 300
@@ -23,7 +23,7 @@ screenshot 05-desde-el-movil.png
 type piensa 3
 key enter
 pausa 500
-click label:"Se sigue en el móvil"
+click label:"Following on your phone"
 pausa 400
 key escape
 pausa 300
@@ -34,13 +34,13 @@ pausa 3500
 key enter
 pausa 1500
 screenshot 07-los-dos.png
-click label:"Se sigue en el móvil"
+click label:"Following on your phone"
 pausa 400
 key down
 key down
 screenshot 08-dejarlo.png
 key enter
-hasta label:"Seguir en el móvil"
+hasta label:"Follow on your phone"
 pausa 500
 screenshot 09-apagado.png
 ha oído

@@ -19,6 +19,6 @@ type vete sin leerlo
 key enter
 pausa 5000
 screenshot 1-se-ha-cerrado.png
-click label:"Volver a mandarlo"
+click label:"Send it again"
 pausa 5000
 screenshot 2-otra-vez.png

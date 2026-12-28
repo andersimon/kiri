@@ -39,6 +39,7 @@ use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerStat
 use gpui_kit::assets::IconName;
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::agentes::Agentes;
 use crate::archivo::Punto;
@@ -84,9 +85,8 @@ pub use redactar::{
     Adjunto, Modo, SIN_PREGUNTAR, a_la_izquierda, boton_de_modo, invita, modo_con, modo_para, modos, modos_de, recupera,
 };
 
+/// Told apart by its words and saved in chats with them: it stays as it is, and `dicho_ya` says it in the person's language.
 pub(crate) const FALTA_PROGRAMA: &str = "No está instalado en este ordenador.";
-const MODO_DESPUES: &str = "El modo nuevo vale desde tu próximo mensaje.";
-const A_MITAD: &str = "Se ha cerrado a mitad, sin decir por qué.";
 /// Con menos alto que esto, la hebra va más fina y sin lobo: lo que hace falta es leer.
 const HUECO_BAJO: Pixels = px(360.);
 /// Con menos ancho que esto, lo que no es lo principal solo se dice al pasar por encima.
@@ -417,8 +417,8 @@ impl Conversacion {
     fn dicho_de_fondo(&self) -> Option<String> {
         match self.de_fondo.as_slice() {
             [] => None,
-            [una] => Some(format!("Sigue de fondo: {}", recorta(&primera_linea(una), 80))),
-            varias => Some(format!("Sigue con {} cosas de fondo", varias.len())),
+            [una] => Some(t!("chat.background_one", what = recorta(&primera_linea(una), 80)).into_owned()),
+            varias => Some(t!("chat.background_many", count = varias.len()).into_owned()),
         }
     }
 
@@ -498,9 +498,9 @@ impl Conversacion {
             Err(error) => {
                 let carpeta = &self.hilo.proyecto;
                 let porque = if carpeta.is_dir() {
-                    format!("No ha podido abrirse: {error}")
+                    t!("chat.failed_to_open", error = error).into_owned()
                 } else {
-                    format!("Ya no está la carpeta de este hilo: {}", carpeta.display())
+                    t!("chat.folder_gone", folder = carpeta.display()).into_owned()
                 };
                 self.nueva_pieza(Pieza::Error(porque), cx);
                 return false;
@@ -545,7 +545,7 @@ impl Conversacion {
     fn pasa(&mut self, suceso: Suceso, cx: &mut Context<Self>) {
         let suceso = match suceso {
             // Aunque se vaya sin quejarse, lo que se le mandó se queda sin contestar.
-            Suceso::Cerrado(None) if self.trabaja() => Suceso::Cerrado(Some(A_MITAD.into())),
+            Suceso::Cerrado(None) if self.trabaja() => Suceso::Cerrado(Some(t!("chat.closed_halfway").into_owned())),
             otro => otro,
         };
         if suceso == Suceso::DeNuevo {
@@ -728,7 +728,7 @@ impl Conversacion {
             este.update(cx, |este, cx| {
                 let ya_dicho = std::mem::replace(&mut este.sin_guardar, fallo.is_some());
                 if let (Some(fallo), false) = (fallo, ya_dicho) {
-                    let aviso = format!("Lo que se habla aquí no se está guardando: se pierde al cerrar Lup. {fallo}");
+                    let aviso = t!("chat.not_saved", why = fallo).into_owned();
                     este.nueva_pieza(Pieza::Aviso(aviso), cx);
                 }
             })
@@ -896,9 +896,10 @@ impl Conversacion {
             self.contesta_lo_pendiente(cx);
         }
         // Codex lleva el modo en cada mensaje: el que está contestando sigue con el que tenía.
-        let ya_dicho = matches!(self.charla.piezas.last(), Some(Pieza::Aviso(aviso)) if aviso == MODO_DESPUES);
+        let despues = t!("chat.mode_next");
+        let ya_dicho = matches!(self.charla.piezas.last(), Some(Pieza::Aviso(aviso)) if *aviso == despues);
         if self.hilo.ia == Ia::Codex && self.trabaja() && !ya_dicho {
-            self.nueva_pieza(Pieza::Aviso(MODO_DESPUES.into()), cx);
+            self.nueva_pieza(Pieza::Aviso(despues.into_owned()), cx);
         }
         cx.emit(AvisoHilo::Cambia);
         cx.notify();
@@ -906,7 +907,7 @@ impl Conversacion {
 
     pub fn titulo(&self) -> String {
         if self.hilo.titulo.is_empty() {
-            format!("Hilo nuevo con {}", self.hilo.ia.nombre())
+            t!("chat.new_thread", ai = self.hilo.ia.nombre()).into_owned()
         } else {
             self.hilo.titulo.clone()
         }
@@ -1024,19 +1025,17 @@ impl Conversacion {
             este.update(cx, |este, cx| este.fila(ix, window, cx)).unwrap_or_else(|_| Empty.into_any_element())
         })
         .with_row_style(StyleRefinement::default().px_4().pb_0())
-        .with_jump_button_label("Ir al final")
+        .with_jump_button_label(t!("chat.to_the_end"))
         .with_bottom_fade(cx.t().pano())
         .into_any_element()
     }
 
     fn sin_empezar(&self, cx: &App) -> impl IntoElement {
         let t = cx.t();
+        let ia = self.hilo.ia.nombre();
         let (donde, puede) = match Copias::de(&self.hilo.proyecto, cx) {
-            Some(copia) => (
-                format!("una copia de {}", nombre_de(&copia.proyecto)),
-                "Tu carpeta no se toca hasta que te quedes con sus cambios.",
-            ),
-            None => (nombre_de(&self.hilo.proyecto), "Puede leer y cambiar lo que hay en esa carpeta."),
+            Some(copia) => (t!("chat.in_copy", ai = ia, folder = nombre_de(&copia.proyecto)), t!("copies.one_apart")),
+            None => (t!("chat.in_folder", ai = ia, folder = nombre_de(&self.hilo.proyecto)), t!("chat.can_change")),
         };
         div()
             .v_flex()
@@ -1047,7 +1046,7 @@ impl Conversacion {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{} está en {donde}", self.hilo.ia.nombre())),
+                    .child(donde),
             )
             .child(
                 div()

@@ -14,7 +14,7 @@ key enter
 pausa 600
 type cambia el helado por el pan de calabaza y pon el horario aparte
 key enter
-hasta label:"Copiar la respuesta"
+hasta label:"Copy the answer"
 type arregla los precios de la carta y publícala
 key enter
 pausa 3000
@@ -22,28 +22,28 @@ escribe notas.md # Notas\n\n- Llamar al molino (hecho)\n- Pedir sal\n- Comprar n
 move 600 330
 pausa 500
 screenshot 01-al-pasar.png
-click label:"Volver aquí: «arregla los precios de la carta y publícala»"
-hasta label:"Conversación y archivos"
+click label:"Go back here: “arregla los precios de la carta y publícala”"
+hasta label:"Conversation and files"
 pausa 400
 screenshot 02-la-tarjeta.png
-click label:"Que vuelva también"
+click label:"Bring it back too"
 pausa 300
 screenshot 03-que-vuelva-tambien.png
-click label:"Solo los archivos"
-hasta label:"Deshacer"
+click label:"Only the files"
+hasta label:"Undo"
 pausa 500
 screenshot 04-solo-los-archivos.png
 enseña carta.md
 enseña notas.md
-click label:"Deshacer"
+click label:"Undo"
 pausa 1500
 enseña carta.md
 enseña notas.md
-click label:"Volver aquí: «arregla los precios de la carta y publícala»"
-hasta label:"Solo la conversación"
+click label:"Go back here: “arregla los precios de la carta y publícala”"
+hasta label:"Only the conversation"
 pausa 500
-click label:"Solo la conversación"
-hasta label:"Deshacer"
+click label:"Only the conversation"
+hasta label:"Undo"
 pausa 500
 screenshot 05-solo-la-conversacion.png
 enseña carta.md

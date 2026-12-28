@@ -19,7 +19,7 @@ pausa 13000
 key secondary-1
 pausa 900
 screenshot 03-al-volver.png
-click label:"Ponme al día"
+click label:"Catch me up"
 pausa 2600
 screenshot 04-contado.png
 ha oído

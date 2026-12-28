@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Conversacion;
 use super::en_marcha::como_se_dibuja;
@@ -62,22 +63,22 @@ pub struct Retrato {
 
 /// Qué tiene entre manos quien manda. Mientras los suyos trabajan, lo normal es que esté esperando.
 fn que_hace(charla: &Charla, estado: Estado, trabajan: usize) -> String {
-    let espera = if trabajan == 1 { "Espera a que acabe" } else { "Espera a que acaben" };
+    let espera = if trabajan == 1 { t!("chat.boss.waits_one") } else { t!("chat.boss.waits_many") };
     match estado {
-        Estado::Espera => return "Te pide permiso".into(),
-        Estado::Fallo => return "Ha fallado".into(),
+        Estado::Espera => return t!("chat.agents.needs_ok").into_owned(),
+        Estado::Fallo => return t!("status.failed").into_owned(),
         Estado::Trabaja => {}
-        _ if trabajan > 0 => return espera.into(),
-        _ => return "Ha terminado".into(),
+        _ if trabajan > 0 => return espera.into_owned(),
+        _ => return t!("status.done").into_owned(),
     }
     let ultima = charla.piezas.iter().rev().find(|pieza| !matches!(pieza, Pieza::Lista(_)));
     match ultima {
         Some(Pieza::Paso(paso)) => {
             let que = describe(&paso.nombre, &paso.entrada);
-            if que.clase == Clase::Encargo && trabajan > 0 { espera.into() } else { que.frase() }
+            if que.clase == Clase::Encargo && trabajan > 0 { espera.into_owned() } else { que.frase() }
         }
-        Some(Pieza::Respuesta { .. }) => "Te contesta".into(),
-        _ => "Piensa".into(),
+        Some(Pieza::Respuesta { .. }) => t!("chat.boss.answering").into_owned(),
+        _ => t!("chat.boss.thinks").into_owned(),
     }
 }
 
@@ -112,7 +113,7 @@ impl Conversacion {
                     id: uno.id.clone(),
                     tarea: uno.tarea.clone(),
                     tipo: uno.tipo.clone(),
-                    ahora: if te_espera { "Te pide permiso".into() } else { uno.ahora() },
+                    ahora: if te_espera { t!("chat.agents.needs_ok").into_owned() } else { uno.ahora() },
                     estado: if te_espera { Estado::Espera } else { como_se_dibuja(uno.va) },
                     modelo: suyo.map(|suyo| (Casa::de(ia, Some(&suyo)), suyo)),
                     lleva: uno.lleva(),
@@ -175,17 +176,17 @@ mod pruebas {
     #[test]
     fn de_quien_manda_se_dice_lo_que_hace_o_a_quien_espera() {
         let mut charla = Charla::default();
-        assert_eq!(que_hace(&charla, Estado::Trabaja, 0), "Piensa");
+        assert_eq!(que_hace(&charla, Estado::Trabaja, 0), "Thinking");
         let hace = |nombre: &str, entrada| Suceso::Herramienta { id: nombre.into(), nombre: nombre.into(), entrada };
         charla.aplica(&hace("Read", json!({"file_path": "C:/horno/pan.md"})));
         assert_eq!(que_hace(&charla, Estado::Trabaja, 2), "Reads pan.md");
         charla.aplica(&hace("Agent", json!({"description": "Contar los panes", "prompt": "Todo"})));
-        assert_eq!(que_hace(&charla, Estado::Trabaja, 2), "Espera a que acaben");
+        assert_eq!(que_hace(&charla, Estado::Trabaja, 2), "Waiting for them to finish");
         // Aunque ya haya dicho lo suyo, sigue pendiente de ellos.
         charla.aplica(&Suceso::Texto("Los he puesto a ello".into()));
-        assert_eq!(que_hace(&charla, Estado::Trabaja, 1), "Te contesta");
-        assert_eq!(que_hace(&charla, Estado::Quieta, 1), "Espera a que acabe");
-        assert_eq!(que_hace(&charla, Estado::Lista, 0), "Ha terminado");
-        assert_eq!(que_hace(&charla, Estado::Espera, 3), "Te pide permiso");
+        assert_eq!(que_hace(&charla, Estado::Trabaja, 1), "Answering you");
+        assert_eq!(que_hace(&charla, Estado::Quieta, 1), "Waiting for it to finish");
+        assert_eq!(que_hace(&charla, Estado::Lista, 0), "Finished");
+        assert_eq!(que_hace(&charla, Estado::Espera, 3), "Needs your OK");
     }
 }

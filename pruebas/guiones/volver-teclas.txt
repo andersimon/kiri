@@ -7,7 +7,7 @@ quita horario.md
 escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
 type cambia el helado por el pan de calabaza y pon el horario aparte
 key enter
-hasta label:"Copiar la respuesta"
+hasta label:"Copy the answer"
 pausa 1000
 key shift-tab
 key shift-tab
@@ -15,7 +15,7 @@ key shift-tab
 pausa 300
 screenshot 01-volver-aqui.png
 key enter
-hasta label:"Conversación y archivos"
+hasta label:"Conversation and files"
 pausa 500
 key enter
 pausa 700
@@ -30,16 +30,16 @@ pausa 300
 screenshot 04-cerrada-y-en-el-cuadro.png
 key secondary-a
 key backspace
-click label:"Volver aquí: «cambia el helado por el pan de calabaza y…»"
-hasta label:"Solo los archivos"
+click label:"Go back here: “cambia el helado por el pan de calabaza y…”"
+hasta label:"Only the files"
 pausa 500
-click label:"Solo los archivos"
-hasta label:"Deshacer"
+click label:"Only the files"
+hasta label:"Undo"
 pausa 500
 type y sigo
 pausa 300
 screenshot 05-solo-los-archivos-y-se-escribe.png
-click label:"Deshacer"
+click label:"Undo"
 pausa 1200
 type igual
 pausa 300

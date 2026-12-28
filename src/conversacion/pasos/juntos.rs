@@ -1,6 +1,8 @@
 //! Los pasos seguidos que se parecen: doce lecturas son una sola línea, que se abre. El que está haciendo ahora sí se ve,
 //! debajo de esa línea, y al pasar a otra cosa se pliega.
 
+use rust_i18n::t;
+
 use crate::charla::{Paso, Pieza};
 use crate::motor::herramienta::{Clase, describe};
 use crate::motor::texto;
@@ -125,7 +127,7 @@ pub fn dicho(tanda: Tanda, piezas: &[Pieza]) -> (String, String, usize) {
         let busca = que.clase == Clase::Busqueda || paso.nombre == "WebSearch";
         let nombre = match que.clase {
             Clase::Web if !busca => sitio_de(&que.objeto).unwrap_or(que.objeto),
-            _ if busca => format!("«{}»", que.objeto),
+            _ if busca => t!("permission.quoted", text = que.objeto).into_owned(),
             _ => que.objeto,
         };
         // El mismo archivo leído a trozos es un archivo.
@@ -139,19 +141,19 @@ pub fn dicho(tanda: Tanda, piezas: &[Pieza]) -> (String, String, usize) {
             nombres.push(nombre);
         }
     }
-    let veces = |cuantas: usize| if cuantas == 1 { "una vez".to_string() } else { format!("{cuantas} veces") };
-    let cuantos = |cuantos: usize, uno: &str, varios: &str| if cuantos == 1 { uno.to_string() } else { format!("{cuantos} {varios}") };
+    let veces = |cuantas: usize| if cuantas == 1 { t!("step.once") } else { t!("step.times", count = cuantas) };
+    let archivos = |cuantos: usize| if cuantos == 1 { t!("step.one_file") } else { t!("step.files", count = cuantos) };
+    let paginas = |cuantas: usize| if cuantas == 1 { t!("step.one_page") } else { t!("step.pages", count = cuantas) };
     let dicho = match (tanda.familia, unos, otros) {
-        (Familia::Ordenes, ..) => format!("Ejecuta {otros} órdenes"),
-        (Familia::Mira, unos, 0) => format!("Lee {}", cuantos(unos, "un archivo", "archivos")),
-        (Familia::Mira, 0, otros) => format!("Busca {}", veces(otros)),
-        (Familia::Mira, unos, otros) => format!("Lee {} y busca {}", cuantos(unos, "un archivo", "archivos"), veces(otros)),
-        (Familia::Internet, unos, 0) => format!("Abre {}", cuantos(unos, "una página", "páginas")),
-        (Familia::Internet, 0, otros) => format!("Busca {} en internet", veces(otros)),
-        (Familia::Internet, unos, otros) => {
-            format!("Busca {} en internet y abre {}", veces(otros), cuantos(unos, "una página", "páginas"))
-        }
-    };
+        (Familia::Ordenes, ..) => t!("step.commands", count = otros),
+        (Familia::Mira, unos, 0) => t!("step.reads", files = archivos(unos)),
+        (Familia::Mira, 0, otros) => t!("step.searches", times = veces(otros)),
+        (Familia::Mira, unos, otros) => t!("step.reads_and_searches", files = archivos(unos), times = veces(otros)),
+        (Familia::Internet, unos, 0) => t!("step.opens", pages = paginas(unos)),
+        (Familia::Internet, 0, otros) => t!("step.searches_web", times = veces(otros)),
+        (Familia::Internet, unos, otros) => t!("step.searches_and_opens", times = veces(otros), pages = paginas(unos)),
+    }
+    .into_owned();
     (dicho, nombres.join(", "), mal)
 }
 
@@ -205,15 +207,15 @@ mod pruebas {
     fn la_linea_dice_cuantas_cosas_y_cuales() {
         let de = |piezas: &[Pieza]| dicho(tandas(piezas)[0], piezas);
         let busca = |que: &str| paso("Grep", json!({"pattern": que}));
-        assert_eq!(de(&[lee("x/a.rs"), lee("b.rs"), lee("x/a.rs")]), ("Lee 2 archivos".into(), "a.rs, b.rs".into(), 0));
-        assert_eq!(de(&[lee("a.rs"), busca("pan"), busca("sal")]).0, "Lee un archivo y busca 2 veces");
+        assert_eq!(de(&[lee("x/a.rs"), lee("b.rs"), lee("x/a.rs")]), ("Reads 2 files".into(), "a.rs, b.rs".into(), 0));
+        assert_eq!(de(&[lee("a.rs"), busca("pan"), busca("sal")]).0, "Reads one file and searches 2 times");
         let red = [paso("WebSearch", json!({"query": "pan"})), paso("WebFetch", json!({"url": "https://a.es/x"})), paso("WebFetch", json!({"url": "https://b.es"}))];
-        assert_eq!(de(&red), ("Busca una vez en internet y abre 2 páginas".into(), "«pan», a.es, b.es".into(), 0));
+        assert_eq!(de(&red), ("Searches the web once and opens 2 pages".into(), "“pan”, a.es, b.es".into(), 0));
         let mut ordenes = [orden("uno"), orden("dos"), orden("tres")];
         if let Pieza::Paso(paso) = &mut ordenes[1] {
             paso.resultado = Some(Fin { texto: "Exit code 1".into(), error: true });
         }
-        assert_eq!(de(&ordenes), ("Ejecuta 3 órdenes".into(), "uno, dos, tres".into(), 1));
+        assert_eq!(de(&ordenes), ("Runs 3 commands".into(), "uno, dos, tres".into(), 1));
     }
 
     #[test]

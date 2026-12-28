@@ -11,7 +11,7 @@ key enter
 pausa 600
 type agentes 9 permiso
 key enter
-hasta label:"Esquema"
+hasta label:"Diagram"
 pausa 1500
 key secondary-shift-e
 pausa 2400

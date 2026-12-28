@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::leido::{Pagina, nombradas, paginas, sitio_de};
 use super::{Conversacion, ha_fallado};
@@ -54,15 +55,15 @@ impl Conversacion {
         }
         let cuantas = match salen.len() {
             0 => None,
-            1 => Some("Una página".to_string()),
-            varias => Some(format!("{varias} páginas")),
+            1 => Some(t!("step.one_page_cap").into_owned()),
+            varias => Some(t!("step.pages_cap", count = varias).into_owned()),
         };
         let que = texto(&paso.entrada, "query").to_string();
         // Donde no cabe todo se queda lo que busca: que es en internet ya lo dice el icono.
         let justa = self.va_justa();
-        let verbo = if justa { "Busca" } else { "Busca en internet" };
+        let verbo = if justa { t!("tool.find") } else { t!("tool.web_search") };
         let cabeza = self
-            .cabeza(ix, paso, IconName::Globe, se_abre, (verbo, que, None), cx)
+            .cabeza(ix, paso, IconName::Globe, se_abre, (&verbo, que, None), cx)
             .when(!justa, |fila| fila.child(div().h_flex().flex_none().children(sitios.iter().take(A_LA_VISTA).enumerate().map(|(n, sitio)| {
                 // Montados uno sobre otro, con el borde del color de debajo: ocupan poco y se ve que son varios.
                 redondel(sitio, cx).size(px(22.)).border_2().border_color(t.hondo()).when(n > 0, |uno| uno.ml(px(-6.)))
@@ -92,7 +93,7 @@ impl Conversacion {
         let (marcado, direccion) = (self.marcado.clone(), pagina.direccion.clone());
         div()
             .id(SharedString::from(format!("pagina-{ix}-{n}")))
-            .pulsable(format!("Abrir en el navegador: {}", pagina.titulo))
+            .pulsable(t!("step.open_browser_named", title = pagina.titulo))
             .h_flex()
             .gap_2()
             .h(px(32.))
@@ -126,7 +127,7 @@ impl Conversacion {
         let sale = sitio.is_some().then(|| {
             let direccion = direccion.clone();
             div().flex_none().opacity(0.).group_hover("paso", |boton| boton.opacity(1.)).child(
-                boton(("sale", ix), IconName::ExternalLink, "Abrir en el navegador").on_click(move |_, _, cx| {
+                boton(("sale", ix), IconName::ExternalLink, t!("step.open_browser")).on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     cx.open_url(&direccion);
                 }),
@@ -134,7 +135,7 @@ impl Conversacion {
         });
         let nombre = sitio.unwrap_or(direccion);
         let cabeza = self
-            .cabeza(ix, paso, IconName::Globe, dicho.is_some(), ("Abre", nombre, detras), cx)
+            .cabeza(ix, paso, IconName::Globe, dicho.is_some(), (&t!("tool.open"), nombre, detras), cx)
             .children(sale)
             .when(dicho.is_some(), |fila| fila.child(self.flecha(abierta, cx)));
         self.ventanita(cx)

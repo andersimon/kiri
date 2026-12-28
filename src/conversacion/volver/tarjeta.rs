@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::super::Conversacion;
 use super::super::copiar::TARJETA;
@@ -20,60 +21,65 @@ use crate::volver::Vuelta;
 use crate::volver::punto::Hecho;
 use crate::volver::vuelve::Archivo;
 
-fn uno_o_varios(cuantos: usize, uno: &str, varios: &str) -> String {
-    if cuantos == 1 { format!("1 {uno}") } else { format!("{cuantos} {varios}") }
-}
-
 /// Lo que se va de lo hablado.
 fn lo_que_se_quita(se_van: usize) -> String {
     match se_van {
-        0 | 1 => "Este mensaje y lo que vino después se quitan de aquí. Queda en el cuadro, para cambiarlo.".into(),
-        2 => "Este mensaje y el siguiente se quitan de aquí, con sus respuestas. Este queda en el cuadro, para cambiarlo.".into(),
-        n => format!(
-            "Este mensaje y los {} siguientes se quitan de aquí, con sus respuestas. Este queda en el cuadro, para cambiarlo.",
-            n - 1
-        ),
+        0 | 1 => t!("back.removes_one"),
+        2 => t!("back.removes_two"),
+        n => t!("back.removes_many", count = n - 1),
     }
+    .into_owned()
 }
 
 /// Qué le pasa al archivo, si las líneas no lo dicen solas.
 fn que_le_pasa(como: Como) -> Option<std::borrow::Cow<'static, str>> {
     match como {
-        Como::Borra => Some("No estaba: se borra".into()),
-        Como::Nuevo => Some("Ya no está: vuelve".into()),
-        Como::Reescribe => Some("Vuelve entero".into()),
+        Como::Borra => Some(t!("back.file_deleted")),
+        Como::Nuevo => Some(t!("back.file_returns")),
+        Como::Reescribe => Some(t!("back.file_whole")),
         otro => otro.dicho(),
     }
 }
 
 /// «2 órdenes de consola y 1 agente».
 fn lo_que_no_se_deshace(hecho: &Hecho) -> String {
+    let ordenes = match hecho.ordenes.len() {
+        1 => t!("back.commands_one"),
+        count => t!("back.commands", count = count),
+    };
+    let agentes = match hecho.agentes.len() {
+        1 => t!("back.agents_one"),
+        count => t!("back.agents", count = count),
+    };
+    let fuera = match hecho.fuera.len() {
+        1 => t!("back.outside_one"),
+        count => t!("back.outside", count = count),
+    };
+    let archivos = match hecho.archivos.len() {
+        1 => t!("back.unknown_one"),
+        count => t!("back.unknown", count = count),
+    };
     let cosas = [
-        (hecho.ordenes.len(), "orden de consola", "órdenes de consola"),
-        (hecho.agentes.len(), "agente", "agentes"),
-        (hecho.fuera.len(), "cosa en otros programas", "cosas en otros programas"),
-        (hecho.archivos.len(), "archivo que no se sabe cómo estaba", "archivos que no se sabe cómo estaban"),
+        (hecho.ordenes.len(), ordenes),
+        (hecho.agentes.len(), agentes),
+        (hecho.fuera.len(), fuera),
+        (hecho.archivos.len(), archivos),
     ];
-    let dichas: Vec<String> =
-        cosas.into_iter().filter(|cosa| cosa.0 > 0).map(|(cuantas, una, varias)| uno_o_varios(cuantas, una, varias)).collect();
-    match dichas.split_last() {
-        Some((ultima, [])) => ultima.clone(),
-        Some((ultima, otras)) => format!("{} y {ultima}", otras.join(", ")),
-        None => String::new(),
-    }
+    let dichas: Vec<String> = cosas.into_iter().filter(|cosa| cosa.0 > 0).map(|cosa| cosa.1.into_owned()).collect();
+    crate::i18n::and(&dichas, &crate::i18n::current()).into_owned()
 }
 
 /// Cómo ha quedado después de volver.
 fn como_ha_quedado(vuelta: &Vuelta) -> String {
-    let archivos = match vuelta.archivos {
-        1 => "Un archivo está como".into(),
-        n => format!("{n} archivos están como"),
-    };
+    let message = &vuelta.mensaje;
     match (vuelta.hablado, vuelta.archivos) {
-        (true, 0) => format!("Has vuelto a {}. Los archivos no han cambiado.", vuelta.mensaje),
-        (true, _) => format!("Has vuelto a {}. {archivos} entonces.", vuelta.mensaje),
-        (false, _) => format!("{archivos} antes de {}. La conversación sigue igual.", vuelta.mensaje),
+        (true, 0) => t!("back.went_unchanged", message = message),
+        (true, 1) => t!("back.went_one", message = message),
+        (true, count) => t!("back.went_many", message = message, count = count),
+        (false, 1) => t!("back.only_files_one", message = message),
+        (false, count) => t!("back.only_files_many", message = message, count = count),
     }
+    .into_owned()
 }
 
 fn caja(cx: &App) -> Div {
@@ -103,7 +109,7 @@ impl Conversacion {
     /// Lo que haya que enseñar de volver atrás. Nada, casi siempre.
     pub(in crate::conversacion) fn tarjeta_de_volver(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let cierra = |cx: &mut Context<Self>| {
-            boton("cierra-volver", IconName::X, "Cerrar (Esc)")
+            boton("cierra-volver", IconName::X, t!("tidy.close"))
                 .xsmall()
                 .on_click(cx.listener(|este, _, window, cx| {
                     este.deja_lo_de_volver(window, cx);
@@ -113,9 +119,9 @@ impl Conversacion {
         let suyo = match &self.volver {
             Volver::Nada => None,
             Volver::Mirando(_) => {
-                Some(linea(IconName::Undo2, false, "Mirando qué cambiaría…", vec![cierra(cx)], cx).into_any_element())
+                Some(linea(IconName::Undo2, false, t!("back.looking"), vec![cierra(cx)], cx).into_any_element())
             }
-            Volver::EnEllo(dicho) => Some(linea(IconName::Undo2, false, *dicho, vec![], cx).into_any_element()),
+            Volver::EnEllo(dicho) => Some(linea(IconName::Undo2, false, dicho.clone(), vec![], cx).into_any_element()),
             Volver::Dice { que, mal } => {
                 let icono = if *mal { IconName::CircleAlert } else { IconName::Info };
                 Some(linea(icono, *mal, que.clone(), vec![cierra(cx)], cx).into_any_element())
@@ -128,8 +134,8 @@ impl Conversacion {
             let boton = Button::new("deshaz-volver")
                 .xsmall()
                 .outline()
-                .label("Deshacer")
-                .tooltip("Se puede hasta que mandes algo")
+                .label(t!("back.undo"))
+                .tooltip(t!("back.undo_tip"))
                 .disabled(self.ocupada())
                 .on_click(cx.listener(|este, clic: &ClickEvent, window, cx| {
                     if clic.click_count() < 2 {
@@ -166,9 +172,9 @@ impl Conversacion {
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.marcado.llano(format!("Volver a {}", en_corto(&plan.texto)), cx)),
+                    .child(self.marcado.llano(t!("back.title", message = en_corto(&plan.texto)).into_owned(), cx)),
             )
-            .child(boton("cierra-volver", IconName::X, "No tocar nada (Esc)").xsmall().on_click(cx.listener(
+            .child(boton("cierra-volver", IconName::X, t!("back.dont_touch")).xsmall().on_click(cx.listener(
                 |este, _, window, cx| {
                     este.deja_lo_de_volver(window, cx);
                 },
@@ -187,10 +193,7 @@ impl Conversacion {
             .line_height(rems(1.3))
             .child(div().text_color(t.lana_media()).child(self.marcado.llano(lo_que_se_quita(plan.se_van), cx)))
             .children(plan.se_le_cuenta.then(|| {
-                let dicho = format!(
-                    "{} empieza otra conversación: lo de antes de este mensaje se le pasa por escrito con lo próximo que le mandes.",
-                    self.hilo.ia.nombre()
-                );
+                let dicho = t!("back.new_conversation", ai = self.hilo.ia.nombre()).into_owned();
                 div().text_color(t.lana_media()).child(self.marcado.llano(dicho, cx))
             }))
             .child(self.los_archivos(plan, cx))
@@ -210,10 +213,11 @@ impl Conversacion {
             return div().text_color(t.lana_media()).child(self.marcado.llano(porque, cx));
         }
         let titulo = match plan.cuantos_vuelven() {
-            0 => "Los archivos han cambiado después: se quedan como están".to_string(),
-            1 => "Vuelve a estar como estaba".into(),
-            n => format!("{n} archivos vuelven a estar como estaban"),
-        };
+            0 => t!("back.all_changed"),
+            1 => t!("back.one_returns"),
+            n => t!("back.many_return", count = n),
+        }
+        .into_owned();
         div()
             .v_flex()
             .gap_0p5()
@@ -255,7 +259,7 @@ impl Conversacion {
                 div().flex_none().text_color(t.lana_tenue()).child(dicho)
             }))
             .when(hay_lineas, |fila| {
-                fila.pulsable(format!("Ver qué cambia en {ruta}"))
+                fila.pulsable(t!("back.see_changes", file = ruta))
                     .aria_expanded(abierto)
                     .cursor_pointer()
                     .hover(|s| s.bg(t.roce()))
@@ -270,9 +274,9 @@ impl Conversacion {
         let otra_mano = archivo.otra_mano.then(|| {
             let el_otro = archivo.por.as_ref().map(|otro| ruta_corta(&otro.to_string_lossy(), &self.hilo.proyecto));
             let (dicho, nombre) = match (vuelve, el_otro) {
-                (true, _) => ("Vuelve, y se va lo que cambió después".to_string(), "Dejarlo como está"),
-                (false, None) => ("Ha cambiado después: se queda como está".into(), "Que vuelva también"),
-                (false, Some(otro)) => (format!("Es el mismo que {otro}, que ha cambiado después: se quedan los dos"), "Que vuelvan los dos"),
+                (true, _) => (t!("back.returns_and_loses"), t!("back.leave_it")),
+                (false, None) => (t!("back.changed_stays"), t!("back.bring_too")),
+                (false, Some(otro)) => (t!("back.same_as", other = otro), t!("back.bring_both")),
             };
             div()
                 .h_flex()
@@ -314,7 +318,7 @@ impl Conversacion {
     fn lo_ya_hecho(&self, plan: &Plan, cx: &mut Context<Self>) -> Div {
         let t = cx.t();
         let abierto = plan.ve_lo_hecho;
-        let dicho = format!("No se deshace: {}", lo_que_no_se_deshace(&plan.hecho));
+        let dicho = t!("back.not_undone", what = lo_que_no_se_deshace(&plan.hecho)).into_owned();
         let renglon = div()
             .id("lo-ya-hecho")
             .pulsable(dicho.clone())
@@ -370,14 +374,14 @@ impl Conversacion {
         };
         let botones: Vec<Button> = if con_archivos {
             vec![
-                opcion(Button::new("vuelve-todo").primary().label("Conversación y archivos"), Que::Todo, cx),
-                opcion(Button::new("vuelve-lo-hablado").outline().label("Solo la conversación"), Que::Hablado, cx),
-                opcion(Button::new("vuelven-los-archivos").outline().label("Solo los archivos"), Que::Archivos, cx),
+                opcion(Button::new("vuelve-todo").primary().label(t!("back.everything")), Que::Todo, cx),
+                opcion(Button::new("vuelve-lo-hablado").outline().label(t!("back.only_conversation")), Que::Hablado, cx),
+                opcion(Button::new("vuelven-los-archivos").outline().label(t!("back.only_files")), Que::Archivos, cx),
             ]
         } else {
-            vec![opcion(Button::new("vuelve-lo-hablado").primary().label("Volver"), Que::Hablado, cx)]
+            vec![opcion(Button::new("vuelve-lo-hablado").primary().label(t!("back.go_back")), Que::Hablado, cx)]
         };
-        let pista = div().text_xs().text_color(cx.t().lana_tenue()).child("Lo podrás deshacer hasta que mandes algo");
+        let pista = div().text_xs().text_color(cx.t().lana_tenue()).child(t!("back.undo_hint"));
         div().h_flex().flex_wrap().gap_2().pl(px(33.)).pr_3().pt_2().pb_3().children(botones).child(pista)
     }
 }
@@ -388,16 +392,16 @@ mod pruebas {
 
     #[test]
     fn se_dice_lo_que_se_quita_y_lo_que_no_se_deshace() {
-        assert!(lo_que_se_quita(1).starts_with("Este mensaje y lo que vino después"));
-        assert!(lo_que_se_quita(4).starts_with("Este mensaje y los 3 siguientes"));
+        assert!(lo_que_se_quita(1).starts_with("This message and what came after"));
+        assert!(lo_que_se_quita(4).starts_with("This message and the next 3"));
         let mut hecho = Hecho { ordenes: vec!["a".into(), "b".into()], ..Hecho::default() };
-        assert_eq!(lo_que_no_se_deshace(&hecho), "2 órdenes de consola");
+        assert_eq!(lo_que_no_se_deshace(&hecho), "2 console commands");
         hecho.agentes.push("c".into());
-        assert_eq!(lo_que_no_se_deshace(&hecho), "2 órdenes de consola y 1 agente");
+        assert_eq!(lo_que_no_se_deshace(&hecho), "2 console commands and 1 agent");
         hecho.fuera.push("d".into());
-        assert_eq!(lo_que_no_se_deshace(&hecho), "2 órdenes de consola, 1 agente y 1 cosa en otros programas");
+        assert_eq!(lo_que_no_se_deshace(&hecho), "2 console commands, 1 agent and 1 thing in other programs");
         let hecho = Hecho { archivos: vec!["a.md".into()], ..Hecho::default() };
-        assert_eq!(lo_que_no_se_deshace(&hecho), "1 archivo que no se sabe cómo estaba");
+        assert_eq!(lo_que_no_se_deshace(&hecho), "1 file there's no telling how it was");
     }
 
     #[test]
@@ -405,9 +409,9 @@ mod pruebas {
         let hilo = serde_json::json!({"id": 7, "ia": "Claude", "proyecto": "C:\\pan", "titulo": "", "modo": "", "cuando": 0});
         let hilo: crate::guardado::HiloGuardado = serde_json::from_value(hilo).unwrap();
         let dice = |hablado, archivos| como_ha_quedado(&Vuelta { hablado, archivos, ..hilo.como_estaba("«Haz pan»".into()) });
-        assert_eq!(dice(true, 0), "Has vuelto a «Haz pan». Los archivos no han cambiado.");
-        assert_eq!(dice(true, 3), "Has vuelto a «Haz pan». 3 archivos están como entonces.");
-        assert_eq!(dice(false, 1), "Un archivo está como antes de «Haz pan». La conversación sigue igual.");
-        assert_eq!(dice(false, 2), "2 archivos están como antes de «Haz pan». La conversación sigue igual.");
+        assert_eq!(dice(true, 0), "You went back to «Haz pan». The files haven't changed.");
+        assert_eq!(dice(true, 3), "You went back to «Haz pan». 3 files are as they were then.");
+        assert_eq!(dice(false, 1), "One file is as it was before «Haz pan». The conversation is unchanged.");
+        assert_eq!(dice(false, 2), "2 files are as they were before «Haz pan». The conversation is unchanged.");
     }
 }

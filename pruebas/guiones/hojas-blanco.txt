@@ -12,7 +12,7 @@ key enter
 pausa 600
 type agentes 10 permiso
 key enter
-hasta label:"Ver el chat"
+hasta label:"See the chat"
 pausa 1500
 key secondary-shift-e
 pausa 1500

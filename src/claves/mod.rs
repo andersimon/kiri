@@ -283,24 +283,24 @@ impl Claves {
             // Tal como la abriría la persona.
             return match la_de_windows(en_windows) {
                 Some(_) => Ok(con(Entorno::default())),
-                None => Err("La clave que había en las variables de Windows ya no está. Elige con qué se paga.".into()),
+                None => Err(t!("key_error.windows_gone").into_owned()),
             };
         }
         let nombre = Self::de(id, cx).map(|puesto| puesto.proveedor.nombre.clone());
         let nombre = nombre.or_else(|| conocido(id).map(|uno| uno.nombre.into())).unwrap_or_else(|| id.into());
         let Some((puesto, suya)) = Self::de(id, cx).and_then(|puesto| Some((puesto, puesto.suya(ia)?))) else {
-            return Err(format!("Este chat iba con tu clave de {nombre}, y ya no está puesta. Ponla otra vez o elige con qué se paga."));
+            return Err(t!("key_error.chat_key_gone", name = nombre).into_owned());
         };
         let clave = almacen::lee(id);
         if clave.is_none() && puesto.proveedor.necesita_clave() {
-            return Err(format!("No encuentro tu clave de {nombre} en Windows. Ponla otra vez en «Claves y proveedores»."));
+            return Err(t!("key_error.not_found", name = nombre).into_owned());
         }
         let modelo = modelo.or_else(|| {
             let suyo = surtido::con_los_suyos(ia, &suya, &puesto.modelos, &Capacidades::default()).de_siempre;
             suyo.map(|suyo| suyo.modelo).filter(|_| !son_los_suyos(id))
         });
         if modelo.is_none() && !son_los_suyos(id) {
-            return Err(format!("Aún no sé qué modelos tiene {nombre}. Pruébalo en «Claves y proveedores» y vuelve."));
+            return Err(t!("key_error.no_models", name = nombre).into_owned());
         }
         Ok(match ia {
             Ia::Codex => {
@@ -331,13 +331,13 @@ impl Claves {
     /// Por qué a un hilo con clave no le contestan: no vale, o se ha acabado el saldo.
     pub fn no_vale(clave_de: &str, sin_saldo: bool, cx: &App) -> String {
         let quien = Self::de(clave_de, cx).map(|puesto| puesto.proveedor.nombre.as_str());
-        let que = match (quien, sin_saldo) {
-            (Some(quien), false) => format!("{quien} no acepta tu clave. Pruébala en «Claves y proveedores»"),
-            (Some(quien), true) => format!("En {quien} no te queda saldo. Se pone en su página"),
-            (None, false) => "La clave que tienes en las variables de Windows no vale. Cámbiala allí".into(),
-            (None, true) => "La clave que tienes en las variables de Windows se ha quedado sin saldo".into(),
-        };
-        format!("{que}, o elige con qué se paga donde pone el modelo.")
+        match (quien, sin_saldo) {
+            (Some(quien), false) => t!("key_error.rejected", name = quien),
+            (Some(quien), true) => t!("key_error.no_credit", name = quien),
+            (None, false) => t!("key_error.windows_rejected"),
+            (None, true) => t!("key_error.windows_no_credit"),
+        }
+        .into_owned()
     }
 
     /// Si con eso alguien cobra por cada cosa que se le pida.

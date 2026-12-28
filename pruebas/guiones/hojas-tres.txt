@@ -5,9 +5,9 @@ hasta label:"Opus 5.6"
 pausa 800
 type agentes 3
 key enter
-hasta label:"Ver el chat"
+hasta label:"See the chat"
 pausa 1500
-click label:"Ver el esquema de sus agentes (Ctrl Mayús E)"
+click label:"See its agent diagram (Ctrl Shift E)"
 pausa 900
 screenshot 01-tres.png
 pausa 16000

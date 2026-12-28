@@ -266,7 +266,7 @@ pub struct Permiso {
     pub preguntas: Vec<Pregunta>,
     /// Por qué desde el móvil no se puede decir que sí.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub solo_en_el_ordenador: Option<&'static str>,
+    pub solo_en_el_ordenador: Option<std::borrow::Cow<'static, str>>,
     pub si: String,
     pub no: String,
     /// Le llega por qué se le dice que no.

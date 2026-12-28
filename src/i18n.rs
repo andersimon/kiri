@@ -156,7 +156,7 @@ mod tests {
     }
 
     /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar and the chat.
-    const MOVED: [&str; 21] = [
+    const MOVED: [&str; 24] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -178,11 +178,15 @@ mod tests {
         "charla.rs",
         "lleno.rs",
         "piezas.rs",
+        "conversacion",
+        "marcar",
+        "taller/esquema.rs",
     ];
 
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
-    /// skills, and the words that sort agents. There, a text in lowercase with no Spanish letter is one of those.
-    const WORD_LISTS: [&str; 2] = ["motor/en_llano.rs", "esquema/clases.rs"];
+    /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
+    /// Spanish letter is one of those.
+    const WORD_LISTS: [&str; 3] = ["motor/en_llano.rs", "esquema/clases.rs", "conversacion/pasos/colores.rs"];
 
     /// Texts in those files that are not translated, and why.
     const ALLOWED: &[&str] = &[
@@ -304,6 +308,79 @@ mod tests {
         "errores pedidos",
         // Names for the code: where the keyboard is.
         "Esquema",
+        // A context of the keyboard: a name for the code.
+        "Conversacion",
+        "Marcable",
+        // Saved in chats and told apart by its words, like the two errors above.
+        "No está instalado en este ordenador.",
+        // How older Lups started the notice of a new way of paying, and named a thread that follows another: recognised.
+        "Desde tu próximo mensaje, ",
+        "Otra vía: ",
+        // What an AI is told: a note in front of a message, what happened on going back, and a chat handed over.
+        "(Nota de Lup: {nota})nn{texto}",
+        "Trabajas en una copia del proyecto que Lup ha hecho para ti: {}, en la rama {}. La carpeta de verdad es {}, \
+         y ahí no cambies nada: la persona decide luego si se lleva tus cambios. No uses «git stash»: es el mismo para \
+         todas las copias y para la carpeta de verdad, y se mezclaría lo de unos con lo de otros. Si tienes que \
+         apartar algo, guárdalo en tu rama.",
+        "Mira cómo está cada archivo antes de cambiarlo.",
+        "La persona ha devuelto estos archivos a como estaban antes de su mensaje {}: {cuales}. Lo que \
+         recuerdas de ellos ya no vale. {MIRA}",
+        "Estos siguen como quedaron después: {}.",
+        "Los archivos no han vuelto atrás: siguen como quedaron después.",
+        "Lo que se hizo con órdenes de consola, con agentes o en otros programas sigue hecho.",
+        "La persona ha vuelto a este punto de la conversación y lo que vino después ya no lo ves. {} {MIRA}",
+        "Esta conversación sigue otra desde aquí, y aquella ha seguido por su lado en la misma \
+         carpeta. Los archivos pueden no estar como los recuerdas: míralos antes de cambiarlos.",
+        "{} y {} más",
+        " Es solo el final: el principio no cabe.",
+        "Esta conversación sigue otra que la persona ya tenía contigo. Esto es lo que os dijisteis, para que sigas \
+         desde ahí; no lo repitas ni lo contestes.{falta}nn{cabe}",
+        "Tú",
+        // The label the wolf puts on what is waiting for the person, in its answer.
+        "Te toca",
+        // What the programs say, which is matched.
+        "Invalid API key",
+        "Unauthorized",
+        "Credit balance is too low",
+        "Insufficient Balance",
+        "Please run /login",
+        "Links:",
+        "No files found",
+        "No matches found",
+        "[Showing results",
+        "(Results are",
+        "Found ",
+        "Exit code ",
+        // The plain answers other brands give to a permission, said in the person's language.
+        "allow once",
+        "yes, allow once",
+        "accept once",
+        "approve once",
+        "proceed once",
+        "run once",
+        "allow always",
+        "yes, always",
+        "yes, allow always",
+        "yes, always allow",
+        "always approve",
+        "approve always",
+        "proceed always",
+        "allow for session",
+        "allow for this session",
+        "allow this session",
+        "yes, allow for this session",
+        "approve for session",
+        "approve for this session",
+        "reject once",
+        "deny once",
+        "no, reject",
+        "no, thanks",
+        "never allow",
+        "always reject",
+        "always deny",
+        "deny always",
+        // The frame a drawing is put in.
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {ancho_suyo} {alto_suyo}\">{dentro}</svg>",
         // Units, the same in every language.
         "GB",
         "MB",

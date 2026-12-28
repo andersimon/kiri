@@ -9,6 +9,7 @@ use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, 
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion, Recado};
 use crate::efectos::Codigo;
@@ -20,7 +21,9 @@ use crate::selector::{Percha, colgador};
 use crate::sistema::Despierto;
 use crate::tema::ConTintes as _;
 
-const NOMBRE: &str = "Seguir en el móvil";
+fn nombre_del_movil() -> std::borrow::Cow<'static, str> {
+    t!("mobile.name")
+}
 
 /// Cómo va en este chat. No se guarda: cada vez que se abre Lup, está apagado.
 #[derive(Default)]
@@ -53,8 +56,8 @@ impl Conversacion {
             self.pide_el_movil();
         } else if !self.arranca(cx) {
             let porque = match self.abierta_en {
-                Some(programa) => format!("Este chat está abierto en {programa}. Ciérralo allí primero."),
-                None => "Claude no ha podido abrirse.".into(),
+                Some(programa) => t!("mobile.open_elsewhere", program = programa).into_owned(),
+                None => t!("mobile.claude_wont_open").into_owned(),
             };
             self.va_el_movil(Movil::Falla(porque), cx);
         }
@@ -113,10 +116,10 @@ impl Conversacion {
         }
         let t = cx.t();
         let (color, dice) = match self.movil.como {
-            Movil::Puesto(_) => (Some(t.azul_letra()), "Se sigue en el móvil"),
-            Movil::Conecta => (None, "Conectando con el móvil"),
-            Movil::Cortado => (None, "Se ha cortado la conexión con el móvil"),
-            Movil::Apagado | Movil::Falla(_) => (None, NOMBRE),
+            Movil::Puesto(_) => (Some(t.azul_letra()), t!("mobile.following")),
+            Movil::Conecta => (None, t!("mobile.connecting_phone")),
+            Movil::Cortado => (None, t!("mobile.cut")),
+            Movil::Apagado | Movil::Falla(_) => (None, nombre_del_movil()),
         };
         let percha = self.movil.globo.as_ref().map(|(globo, _)| globo.read(cx).percha.clone());
         let icono = Icon::new(IconName::Smartphone).when_some(color, |icono, color| icono.text_color(color));
@@ -124,7 +127,7 @@ impl Conversacion {
             .ghost()
             .small()
             .icon(icono)
-            .accessibility_label(dice)
+            .accessibility_label(dice.clone())
             .aria_expanded(percha.is_some())
             .when(percha.is_none(), |boton| boton.tooltip(dice))
             .on_click(cx.listener(|este, _, window, cx| este.abre_o_cierra_el_movil(window, cx)));
@@ -187,7 +190,7 @@ enum Aviso {
 }
 
 fn que_se_puede(como: &Movil) -> Vec<(Renglon, Aviso)> {
-    let renglon = |icono, nombre: &'static str, detalle: &'static str| Renglon {
+    let renglon = |icono, nombre: std::borrow::Cow<'static, str>, detalle: std::borrow::Cow<'static, str>| Renglon {
         icono,
         nombre: nombre.into(),
         letras: vec![],
@@ -196,34 +199,27 @@ fn que_se_puede(como: &Movil) -> Vec<(Renglon, Aviso)> {
         marcado: None,
     };
     match como {
-        Movil::Apagado => vec![(renglon(IconName::Smartphone, "Encenderlo", ""), Aviso::Enciende)],
-        Movil::Falla(_) => vec![(renglon(IconName::RotateCcw, "Probar otra vez", ""), Aviso::Enciende)],
-        Movil::Conecta | Movil::Cortado => vec![(renglon(IconName::X, "Dejarlo", ""), Aviso::Apaga)],
+        Movil::Apagado => vec![(renglon(IconName::Smartphone, t!("mobile.turn_on"), "".into()), Aviso::Enciende)],
+        Movil::Falla(_) => vec![(renglon(IconName::RotateCcw, t!("mobile.retry"), "".into()), Aviso::Enciende)],
+        Movil::Conecta | Movil::Cortado => vec![(renglon(IconName::X, t!("mobile.never_mind"), "".into()), Aviso::Apaga)],
         Movil::Puesto(_) => vec![
-            (renglon(IconName::Copy, "Copiar el enlace", ""), Aviso::Copia),
-            (renglon(IconName::ExternalLink, "Abrirlo en el navegador", ""), Aviso::Abre),
-            (renglon(IconName::X, "Dejar de seguirlo", "El chat sigue aquí, con lo que hayáis hablado."), Aviso::Apaga),
+            (renglon(IconName::Copy, t!("mobile.copy_link"), "".into()), Aviso::Copia),
+            (renglon(IconName::ExternalLink, t!("mobile.open_link"), "".into()), Aviso::Abre),
+            (renglon(IconName::X, t!("mobile.stop"), t!("mobile.stop_detail")), Aviso::Apaga),
         ],
     }
 }
 
 /// Lo que se explica: lo que importa ahora y, en pequeño, lo que hay que saber.
-fn explica(como: &Movil, titulo: &str) -> (String, &'static str) {
-    match como {
-        Movil::Apagado => (
-            "Sigue este chat desde el móvil".into(),
-            "Sale en la app de Claude, con tu misma cuenta: allí lees, escribes y das permisos. El trabajo se sigue \
-             haciendo en este ordenador.",
-        ),
-        Movil::Conecta => ("Conectando…".into(), "Tarda unos segundos."),
-        Movil::Puesto(_) => (
-            format!("Enfócalo con la cámara. O abre la app de Claude, entra en «Code» y elige «{titulo}»."),
-            "Funciona mientras Lup siga abierto. Hasta que lo dejes, el ordenador no se duerme solo; si es un \
-             portátil, no bajes la tapa.",
-        ),
-        Movil::Cortado => ("Se ha ido la conexión".into(), "Vuelve sola en cuanto haya internet."),
-        Movil::Falla(_) => ("No se ha podido encender".into(), ""),
-    }
+fn explica(como: &Movil, titulo: &str) -> (String, std::borrow::Cow<'static, str>) {
+    let (said, small) = match como {
+        Movil::Apagado => (t!("mobile.follow_title"), t!("mobile.follow_detail")),
+        Movil::Conecta => (t!("mobile.connecting"), t!("mobile.few_seconds")),
+        Movil::Puesto(_) => (t!("mobile.scan", title = titulo), t!("mobile.works_while")),
+        Movil::Cortado => (t!("mobile.gone"), t!("mobile.comes_back")),
+        Movil::Falla(_) => (t!("mobile.failed"), "".into()),
+    };
+    (said.into_owned(), small)
 }
 
 struct Globo {
@@ -382,6 +378,6 @@ mod pruebas {
 
     #[test]
     fn encendido_dice_como_se_llama_en_la_lista_del_movil() {
-        assert!(explica(&Movil::Puesto("https://x".into()), "La carta").0.contains("«La carta»"));
+        assert!(explica(&Movil::Puesto("https://x".into()), "La carta").0.contains("“La carta”"));
     }
 }

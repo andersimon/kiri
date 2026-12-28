@@ -10,7 +10,7 @@ key enter
 pausa 3000
 screenshot 02-en-el-hilo.png
 ha pedido
-click label:"Usar esa clave"
+click label:"Use that key"
 pausa 3500
 screenshot 03-con-ella.png
 ha pedido

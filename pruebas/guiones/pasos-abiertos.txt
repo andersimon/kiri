@@ -5,7 +5,7 @@ hasta label:"Opus 5.6"
 pausa 800
 type de todo 40
 key enter
-hasta label:"Copiar la respuesta"
+hasta label:"Copy the answer"
 pausa 4000
 scroll 800 400 0 9000
 pausa 500

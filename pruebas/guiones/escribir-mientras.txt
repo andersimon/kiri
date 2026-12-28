@@ -18,7 +18,7 @@ pausa 200
 type esto no iba aquí
 key enter
 pausa 100
-click label:"Quitarlo, si aún no lo ha leído" nth=1
+click label:"Remove it, if it hasn't read it yet" nth=1
 pausa 200
 screenshot 03-uno-quitado.png
 pausa 6500
