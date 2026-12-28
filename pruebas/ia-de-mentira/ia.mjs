@@ -8,11 +8,14 @@
 //   llena 45     dice que el chat va al 45 % y que sabe resumir; si luego se le pide, baja al 6 %
 //   cambia       cambia archivos de la carpeta en la que está, cada IA los suyos. Si se le dice «nul», deja uno que se
 //                llama así, como hace cualquier «orden > nul» en Git Bash
+//   edita carta.md helado>pan; crea a.md hola; borra b.md; ordena b.md hola
+//                cambia esos archivos uno a uno y lo cuenta como OpenCode 2.6.7: el archivo entero, antes y después.
+//                Lo de «ordena» lo hace con una orden de consola, que no cuenta qué ha cambiado
 //   di hola      contesta eso mismo
 // Con la orden «cuentas» del guion (cuentas.mjs), además, no contesta hasta que se entra: «login» lo hace solo en un par
 // de segundos, y una «vieja» no sabe hablar la lengua común.
 // Lo que le llega, tal cual, queda en oido.txt, con la memoria de la prueba.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { apunta } from './que-ve.mjs'
@@ -55,10 +58,10 @@ apunta(quien)
 // OpenCode da los modelos de los proveedores de los que encuentra la clave, y los suyos.
 const DE_CADA_UNO = { OPENROUTER_API_KEY: ['openrouter', 'OpenRouter', ['anthropic/claude-sonnet-5.6', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4', 'google/gemini-3.5-flash']],
   DEEPSEEK_API_KEY: ['deepseek', 'DeepSeek', ['deepseek-flash', 'deepseek-pro']], GROQ_API_KEY: ['groq', 'Groq', ['openai/gpt-oss-120b']] }
-const suyos = [['opencode/big-pickle', 'OpenCode Zen/Big Pickle'], ...Object.entries(DE_CADA_UNO).filter(([variable]) => process.env[variable])
-  .flatMap(([, [id, nombre, modelos]]) => modelos.map(uno => [`${id}/${uno}`, `${nombre}/${uno.split('/').at(-1)}`])),
+const suyos = [['opencode/big-pickle', 'OpenCode Zen / Big Pickle'], ...Object.entries(DE_CADA_UNO).filter(([variable]) => process.env[variable])
+  .flatMap(([, [id, nombre, modelos]]) => modelos.map(uno => [`${id}/${uno}`, `${nombre} / ${uno.split('/').at(-1)}`])),
   // Y los que le cuentan, que no están en su catálogo.
-  ...Object.entries(JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || '{}').provider ?? {}).flatMap(([id, { name, models }]) => Object.entries(models).map(([uno, { name: suyo }]) => [`${id}/${uno}`, `${name}/${suyo}`]))]
+  ...Object.entries(JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || '{}').provider ?? {}).flatMap(([id, { name, models }]) => Object.entries(models).map(([uno, { name: suyo }]) => [`${id}/${uno}`, `${name} / ${suyo}`]))]
 let elegido = suyos[0][0]
 
 // Los modelos de Antigravity, con sus nombres (2026-12-27).
@@ -118,6 +121,27 @@ async function trabaja(segundos) {
   }
 }
 
+/** Un cambio detrás de otro, cada uno anunciado, hecho y contado. */
+async function edita(pedido) {
+  for (const [ix, uno] of pedido.split(';').map(uno => uno.trim()).filter(Boolean).entries()) {
+    const [, que, nombre, lo = ''] = /^(\S+)\s+(\S+)\s*(.*)$/.exec(uno)
+    const [path, toolCallId] = [join(process.cwd(), nombre), `edita-${Date.now()}-${ix}`]
+    const oldText = existsSync(path) ? readFileSync(path, 'utf8') : null
+    const newText = que === 'edita' ? oldText.replace(...lo.split('>')) : que === 'borra' ? '' : `${lo}\n`
+    const orden = que === 'ordena'
+    const suyo = orden ? { title: `echo ${lo} > ${nombre}`, kind: 'execute', rawInput: { command: `echo ${lo} > ${nombre}` } }
+      : { title: que === 'crea' ? 'write' : 'edit', kind: 'edit', rawInput: { filePath: path }, locations: [{ path }] }
+    novedad({ sessionUpdate: 'tool_call', toolCallId, title: suyo.title, kind: suyo.kind, status: 'pending', rawInput: {} })
+    await pausa(120)
+    novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', ...suyo })
+    if (que === 'borra') rmSync(path)
+    else writeFileSync(path, newText)
+    const content = orden ? [] : [{ type: 'diff', path, oldText, newText }]
+    novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', locations: suyo.locations, content })
+    await pausa(120)
+  }
+}
+
 async function contesta(id, texto) {
   appendFileSync(join(process.env.LUP_DATOS, 'oido.txt'), `${quien}: ${texto}\n---\n`)
   // Lup puede contarle algo delante, y no es lo que se le pide.
@@ -157,6 +181,8 @@ async function contesta(id, texto) {
   } else if (que === '/compact') {
     await pausa(1500)
     llena(6)
+  } else if (/^(edita|crea|borra|ordena)$/.test(que)) {
+    await edita(pedido)
   } else if (que === 'cambia') {
     await trabaja(4)
     cambia()

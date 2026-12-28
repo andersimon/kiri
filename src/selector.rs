@@ -1,6 +1,8 @@
 //! La lista de lo que se elige con un botón: con qué IA se trabaja, con qué modelo, cuánta mano se le da y en qué
 //! carpeta. Es la misma al empezar y en un chat.
 
+mod unica;
+
 use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -29,14 +31,16 @@ use crate::modelos::{self, EL_DE_SIEMPRE, Regla, Uso};
 use crate::motor::{Capacidades, Modelo};
 use crate::piezas::{Pulsable as _, nombre_de, nota};
 use crate::tema::ConTintes as _;
+use unica::{Fuente, Mira};
 
 /// Para qué se ha abierto.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Para {
-    /// Con qué modelo va una IA en una carpeta. En un chat, además, se puede seguir con otra.
-    Modelo { uso: Uso, carpeta: PathBuf, en_un_chat: bool },
-    /// Quién recibe el recado: las que ya están elegidas.
-    Quien(Vec<Ia>),
+    /// Con qué modelo va un chat, y con qué otra IA se puede seguir.
+    Modelo { uso: Uso, carpeta: PathBuf },
+    /// Con qué modelo se empieza, entre los de todas las IA que haya. Se le cambia a una de las elegidas o, sin decir a
+    /// cuál, se añade otra.
+    Todos { usos: Vec<Uso>, cambia: Option<Ia>, elegidas: Vec<Ia>, carpeta: Option<PathBuf> },
     /// Cuánta mano se le da: el modo que tiene y los que hay.
     Modo { puesto: String, entre: &'static [Modo] },
     /// En qué carpeta trabaja: entre cuáles se elige y en cuál está.
@@ -49,13 +53,14 @@ pub enum Para {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Cual {
     Modelo(Ia),
+    /// La de añadir otro.
     Quien,
     Modo,
     Carpeta,
     Otras,
 }
 
-/// La de los modelos de una IA o, si no se dice de cuál, la de todas las IA.
+/// La de cambiarle el modelo a una IA o, si no se dice a cuál, la de añadir otro.
 impl From<Option<Ia>> for Cual {
     fn from(ia: Option<Ia>) -> Self {
         ia.map_or(Self::Quien, Self::Modelo)
@@ -66,27 +71,19 @@ impl Para {
     fn cual(&self) -> Cual {
         match self {
             Para::Modelo { uso, .. } => Cual::Modelo(uso.gusto.ia),
-            Para::Quien(_) => Cual::Quien,
+            Para::Todos { cambia, .. } => (*cambia).into(),
             Para::Modo { .. } => Cual::Modo,
             Para::Carpeta { .. } => Cual::Carpeta,
             Para::Otras(_) => Cual::Otras,
         }
     }
 
-    /// Los modelos, si de esa IA aún no se saben.
-    fn pide_lo_que_falta(&self, cx: &mut App) {
-        if let Para::Modelo { uso, carpeta, en_un_chat } = self {
-            // En un chat ya lo dice ella sola.
-            Listas::pide(uso.gusto.ia, carpeta, !en_un_chat, cx);
-        }
-    }
-
     /// Lo que se lee en el cuadro de buscar. En los modos no lo hay: son pocos y se ven de una vez.
     fn pista(&self) -> Option<&'static str> {
         match self {
-            Para::Modelo { en_un_chat: false, .. } => Some("Busca un modelo"),
+            Para::Todos { .. } => Some("Busca un modelo o una marca"),
             Para::Modelo { .. } => Some("Busca un modelo u otra IA"),
-            Para::Quien(_) | Para::Otras(_) => Some("Busca una IA"),
+            Para::Otras(_) => Some("Busca una IA"),
             Para::Carpeta { .. } => Some("Busca una carpeta"),
             Para::Modo { .. } => None,
         }
@@ -113,13 +110,17 @@ pub enum AvisoSelector {
     Modo(&'static str),
     Carpeta(PathBuf),
     OtraCarpeta,
+    /// Preguntarle a esa qué modelos tiene. Lo hace la lista misma: a quien la ha abierto no le llega.
+    Pregunta(Ia),
     Cierra,
 }
 
-/// Un renglón y lo que pide al elegirlo. «Más modelos» no pide nada: enseña los que faltan.
+/// Un renglón y lo que pide al elegirlo. «Más modelos» no pide nada: enseña los que faltan en su grupo.
 struct Fila {
     renglon: Renglon,
     pide: Option<AvisoSelector>,
+    /// Qué modelo es, si se sabe. El de siempre no se pide por su nombre, pero es uno.
+    es: Option<String>,
 }
 
 impl Fila {
@@ -130,7 +131,12 @@ impl Fila {
         pide: Option<AvisoSelector>,
     ) -> Self {
         let (nombre, detalle) = (nombre.into(), detalle.into());
-        Self { renglon: Renglon { icono, nombre, letras: vec![], detalle, valor: "".into(), marcado: None }, pide }
+        Self { renglon: Renglon { icono, nombre, letras: vec![], detalle, valor: "".into(), marcado: None }, pide, es: None }
+    }
+
+    fn que_es(mut self, modelo: Option<String>) -> Self {
+        self.es = modelo;
+        self
     }
 
     fn marcada(mut self, si: bool) -> Self {
@@ -151,21 +157,91 @@ struct Grupo {
     nota: Option<String>,
 }
 
+/// Qué renglón es, y no en qué puesto está: con la lista abierta van llegando los modelos de otras IA y los de debajo se
+/// mueven. Por el puesto, Intro elegiría otro.
+#[derive(Debug, Clone, PartialEq)]
+enum Senas {
+    /// Cuál se pide y cuál es. Sin lo que piensa, que cambia con la regla y el renglón sigue siendo el mismo.
+    Modelo { ia: Ia, pide: Option<String>, es: Option<String> },
+    Paga(Option<String>),
+    /// El de «Más», de ese grupo.
+    Mas(String),
+    /// Con su grupo: «Claves» se ofrece en más de uno.
+    Otro(String, AvisoSelector),
+}
+
+impl Senas {
+    fn de(grupo: &str, fila: &Fila) -> Self {
+        match &fila.pide {
+            None => Self::Mas(grupo.into()),
+            Some(AvisoSelector::Modelo(gusto)) => Self::Modelo { ia: gusto.ia, pide: gusto.modelo.clone(), es: fila.es.clone() },
+            Some(AvisoSelector::Paga(gusto)) => Self::Paga(gusto.clave_de.clone()),
+            Some(otro) => Self::Otro(grupo.into(), otro.clone()),
+        }
+    }
+
+    /// Si `otras` son las del mismo renglón, aunque mientras tanto su IA haya dicho que ese es el de siempre o cuál es el
+    /// de siempre, o su grupo haya cambiado de nombre.
+    fn casi(&self, otras: &Self) -> bool {
+        match (self, otras) {
+            (Self::Modelo { ia, pide, es }, Self::Modelo { ia: otra, pide: pide_otro, es: es_otro }) => {
+                ia == otra && if es.is_some() && es_otro.is_some() { es == es_otro } else { pide == pide_otro }
+            }
+            (Self::Otro(_, pide), Self::Otro(_, pide_otro)) => pide == pide_otro,
+            _ => self == otras,
+        }
+    }
+}
+
+/// Todos los renglones, de arriba abajo, con sus señas.
+fn con_sus_senas(grupos: &[Grupo]) -> impl Iterator<Item = (Senas, &Fila)> {
+    grupos.iter().flat_map(|grupo| grupo.filas.iter().map(|fila| (Senas::de(&grupo.nombre, fila), fila)))
+}
+
+/// En qué puesto está ahora ese renglón.
+fn donde_esta(grupos: &[Grupo], cual: &Senas) -> Option<usize> {
+    let el_mismo = con_sus_senas(grupos).position(|(senas, _)| senas == *cual);
+    el_mismo.or_else(|| con_sus_senas(grupos).position(|(senas, _)| senas.casi(cual)))
+}
+
+/// De cuál se sale: del marcado o, buscando, del primero.
+fn de_donde_sale(grupos: &[Grupo], buscando: bool) -> usize {
+    // Lo que se viene a cambiar es el modelo, y no con qué se paga ni los programas de más abajo.
+    let es_otra_cosa = |fila: &Fila| matches!(fila.pide, Some(AvisoSelector::Paga(_) | AvisoSelector::Marca(_)));
+    let marcado = |(_, fila): (Senas, &Fila)| fila.renglon.marcado == Some(true) && !es_otra_cosa(fila);
+    if buscando { 0 } else { con_sus_senas(grupos).position(marcado).unwrap_or(0) }
+}
+
+/// Por cuál se va. Si el renglón en el que se estaba ya no está, por ninguno: Intro no puede elegir otro en su lugar.
+fn por_cual_va(grupos: &[Grupo], en: Option<&Senas>, buscando: bool) -> Option<usize> {
+    en.map_or_else(|| Some(de_donde_sale(grupos, buscando)), |en| donde_esta(grupos, en))
+}
+
+/// En cuál se empieza, para seguir en él aunque luego lleguen otros por encima: el que se lleva o, buscando o añadiendo
+/// uno más, el primero. Si el que se lleva aún no ha llegado, en ninguno: cuando llegue, se va a él. Lo que se ofrece
+/// cuando no hay ningún modelo tampoco se queda: ahí sí se quiere el que llegue.
+fn el_de_salida(grupos: &[Grupo], buscando: bool, lleva_uno: bool) -> Option<Senas> {
+    let (senas, fila) = con_sus_senas(grupos).nth(de_donde_sale(grupos, buscando))?;
+    let ya_ha_llegado = buscando || !lleva_uno || fila.renglon.marcado == Some(true);
+    Some(senas).filter(|senas| ya_ha_llegado && matches!(senas, Senas::Modelo { .. }))
+}
+
 /// Lo que se ve con lo que se lleva escrito. `todos` enseña también los modelos de antes.
 fn grupos(para: &Para, sabe: &Capacidades, hay: &[Ia], pide: &str, todos: bool) -> Vec<Grupo> {
     let grupo = |nombre: &str, filas| Grupo { nombre: nombre.into(), filas: casan(filas, pide), nota: None };
     let las_demas = |ia| grupo("Seguir con otra IA", otras(ia, hay));
     let grupos = match para {
-        Para::Modelo { uso, en_un_chat, .. } => {
+        Para::Modelo { uso, .. } => {
             let ia = uso.gusto.ia;
             let modelos = de_modelos(uso, sabe, todos || !pide.is_empty());
             let modelos = grupo(&format!("Modelos de {}", ia.nombre()), modelos);
             let nota = sabe.modelos.is_empty().then(|| format!("{} aún no ha dicho qué modelos tiene.", ia.nombre()));
-            let modelos = Grupo { nota, ..modelos };
-            if *en_un_chat { vec![modelos, las_demas(ia)] } else { vec![modelos] }
+            vec![Grupo { nota, ..modelos }, las_demas(ia)]
         }
-        Para::Quien(elegidas) => vec![
-            grupo("En este ordenador", las_que_hay(elegidas, hay)),
+        // Los modelos van delante: los pone `los_de_todas`, que es quien los sabe.
+        Para::Todos { cambia: Some(_), .. } => vec![],
+        Para::Todos { elegidas, .. } => vec![
+            grupo("Programas", las_que_hay(elegidas, hay)),
             grupo("Se pueden conectar", las_que_faltan(hay)),
         ],
         Para::Modo { puesto, entre } => vec![grupo("Cuánta mano le das", cuanta_mano(puesto, entre))],
@@ -188,11 +264,13 @@ struct Cuenta {
     falta_entrar: bool,
     /// Se le está preguntando ahora mismo.
     preguntando: bool,
+    /// No se le ha preguntado, porque no se sabe si se ha entrado y eso podría abrir el navegador sin que nadie lo pida.
+    por_preguntar: bool,
 }
 
 /// Añade a los modelos lo que haya que hacer para que salgan todos. Buscando, no: se busca un modelo.
 fn con_su_cuenta(mut grupos: Vec<Grupo>, para: &Para, cuenta: Cuenta) -> Vec<Grupo> {
-    let (Para::Modelo { uso, en_un_chat, .. }, Some(suyos)) = (para, grupos.first_mut()) else { return grupos };
+    let (Para::Modelo { uso, .. }, Some(suyos)) = (para, grupos.first_mut()) else { return grupos };
     let (ia, nombre) = (uso.gusto.ia, uso.gusto.ia.nombre());
     let sin_saber = suyos.nota.is_some();
     if cuenta.falta_entrar {
@@ -210,32 +288,69 @@ fn con_su_cuenta(mut grupos: Vec<Grupo>, para: &Para, cuenta: Cuenta) -> Vec<Gru
     } else if !sin_saber && ia == Ia::Antigravity {
         suyos.nota = Some("Cuáles salen aquí lo decide Google, según tu plan.".into());
     }
-    if *en_un_chat && let Some(otras) = grupos.get_mut(1) {
-        let pide = AvisoSelector::Conecta(None, None);
-        otras.filas.push(Fila::nueva(IconName::Plus, "Conectar otra IA", "Se instala y se entra desde aquí", Some(pide)));
+    if let Some(otras) = grupos.get_mut(1) {
+        otras.filas.push(conectar_otra());
     }
     grupos
 }
 
+fn conectar_otra() -> Fila {
+    let pide = AvisoSelector::Conecta(None, None);
+    Fila::nueva(IconName::Plus, "Conectar otra IA", "Se instala y se entra desde aquí", Some(pide))
+}
+
+fn poner_una_clave(nombre: &str, detalle: &str) -> Fila {
+    Fila::nueva(IconName::Plus, nombre.to_string(), detalle.to_string(), Some(AvisoSelector::Claves))
+}
+
+fn usar_tu_clave() -> Fila {
+    poner_una_clave("Usar tu propia clave", "De OpenRouter, DeepSeek… Se paga por uso")
+}
+
+/// Con una clave no hace falta entrar en ninguna cuenta.
+fn falta_entrar(uso: &Uso, cx: &App) -> bool {
+    uso.gusto.clave_de.is_none() && Cuentas::como_esta(uso.gusto.ia, cx) == Situacion::FaltaEntrar
+}
+
+/// Si se le puede preguntar sin que lo pida nadie. No todas dicen si se ha entrado; si ya ha dicho sus modelos, es que sí.
+fn se_le_puede_preguntar(uso: &Uso, carpeta: &Path, cx: &App) -> bool {
+    let ia = uso.gusto.ia;
+    uso.gusto.clave_de.is_some()
+        || match Cuentas::como_esta(ia, cx) {
+            Situacion::Lista => true,
+            Situacion::NoSeSabe => !propias_de(ia, Some(carpeta), cx).modelos.is_empty(),
+            _ => false,
+        }
+}
+
+/// Lo que se hace si el que se busca no está. Sale siempre, aunque no case con lo escrito.
+fn si_no_esta(hay_alguno: bool, filas: Vec<Fila>, nota: Option<String>) -> Grupo {
+    let nombre = if hay_alguno { "Si no está" } else { "No hay ninguno que se llame así" };
+    Grupo { nombre: nombre.into(), filas, nota }
+}
+
 /// Con qué se paga, delante de los modelos, si hay más de una manera. De quién son los modelos cambia con eso.
 fn con_lo_que_se_paga(mut grupos: Vec<Grupo>, uso: &Uso, formas: Vec<Forma>) -> Vec<Grupo> {
-    let ia = uso.gusto.ia;
     // Lo del día a día no cambia para quien no tiene ninguna clave: solo se dice dónde se pone.
-    let pon_una = |nombre: &str, detalle: &str| {
-        Fila::nueva(IconName::Plus, nombre.to_string(), detalle.to_string(), Some(AvisoSelector::Claves))
-    };
     if formas.is_empty() {
-        if let (Some(suyos), Ia::Claude | Ia::Codex | Ia::OpenCode) = (grupos.first_mut(), ia) {
-            suyos.filas.push(pon_una("Usar tu propia clave", "De OpenRouter, DeepSeek… Se paga por uso"));
+        if let (Some(suyos), Ia::Claude | Ia::Codex | Ia::OpenCode) = (grupos.first_mut(), uso.gusto.ia) {
+            suyos.filas.push(usar_tu_clave());
         }
         return grupos;
     }
-    let suya = |forma: &Forma| forma.clave_de == uso.gusto.clave_de;
-    if let (Some(forma), Some(suyos)) = (formas.iter().find(|forma| suya(forma)), grupos.first_mut())
+    let suya = |forma: &&Forma| forma.clave_de == uso.gusto.clave_de;
+    if let (Some(forma), Some(suyos)) = (formas.iter().find(suya), grupos.first_mut())
         && trae_los_suyos(forma.clave_de.as_deref())
     {
         suyos.nombre = format!("Modelos de {}", forma.nombre.trim_start_matches("Tu clave de "));
     }
+    grupos.insert(0, Grupo { nombre: "Con qué se paga".into(), filas: de_pagar(uso, &formas), nota: None });
+    grupos
+}
+
+/// Las maneras de pagar una IA, con la que lleva marcada.
+fn de_pagar(uso: &Uso, formas: &[Forma]) -> Vec<Fila> {
+    let ia = uso.gusto.ia;
     let filas = formas.iter().map(|forma| {
         let mismos = !trae_los_suyos(forma.clave_de.as_deref()) && !trae_los_suyos(uso.gusto.clave_de.as_deref());
         let gusto = Gusto { clave_de: forma.clave_de.clone(), ..if mismos { uso.gusto.clone() } else { Gusto::de_serie(ia) } };
@@ -245,11 +360,9 @@ fn con_lo_que_se_paga(mut grupos: Vec<Grupo>, uso: &Uso, formas: Vec<Forma>) -> 
             Some(_) => IconName::Monitor,
         };
         let fila = Fila::nueva(icono, forma.nombre.clone(), forma.detalle.clone(), Some(AvisoSelector::Paga(gusto)));
-        fila.marcada(suya(forma)).con_valor(if forma.cobra { "Por uso" } else { "" })
+        fila.marcada(forma.clave_de == uso.gusto.clave_de).con_valor(if forma.cobra { "Por uso" } else { "" })
     });
-    let filas = filas.chain([pon_una("Añadir otra clave", "")]).collect();
-    grupos.insert(0, Grupo { nombre: "Con qué se paga".into(), filas, nota: None });
-    grupos
+    filas.chain([poner_una_clave("Añadir otra clave", "")]).collect()
 }
 
 /// El de siempre, los demás y, detrás de «Más modelos», los de antes. Si se usa uno de esos, ese también está.
@@ -257,8 +370,9 @@ fn de_modelos(uso: &Uso, sabe: &Capacidades, todos: bool) -> Vec<Fila> {
     let marcado = uso.marcado(sabe);
     let una = |icono, nombre: &str, detalle: &str, valor: Option<String>| {
         let marcada = marcado == valor;
+        let es = valor.clone().or_else(|| modelos::cual_es_el_de_siempre(sabe));
         let pide = AvisoSelector::Modelo(uso.con_modelo(valor, sabe));
-        Fila::nueva(icono, nombre.to_string(), detalle.to_string(), Some(pide)).marcada(marcada)
+        Fila::nueva(icono, nombre.to_string(), detalle.to_string(), Some(pide)).marcada(marcada).que_es(es)
     };
     let suyo = modelos::el_de_siempre(sabe);
     let (nombre, detalle) = con_que_nombre(suyo, uso.gusto.ia, sabe);
@@ -361,23 +475,35 @@ fn otra_carpeta() -> Fila {
     Fila::nueva(IconName::FolderPlus, "Otra carpeta", "Búscala en este ordenador", pide)
 }
 
-/// Las que casan con lo escrito, primero las que mejor. Las que solo lo llevan en la explicación, al final.
+/// Las que casan con lo escrito, primero las que mejor.
 fn casan(filas: Vec<Fila>, pide: &str) -> Vec<Fila> {
     if pide.is_empty() {
         return filas;
     }
+    puntuadas(filas, pide, "").into_iter().map(|(_, fila)| fila).collect()
+}
+
+/// Lo mismo, con cuánto casa cada una. Las que no lo llevan en el nombre, sino en la explicación o en el del grupo, al
+/// final: ahí tienen que estar todas las palabras.
+fn puntuadas(filas: Vec<Fila>, pide: &str, grupo: &str) -> Vec<(i32, Fila)> {
     let al_final = || Encaje { puntos: i32::MIN, letras: vec![] };
+    let palabras = llano(pide);
     let casa = |mut fila: Fila| {
-        let explicado = || llano(&fila.renglon.detalle).contains(&llano(pide)).then(al_final);
-        let encaje = encaja(pide, &fila.renglon.nombre).or_else(explicado)?;
-        fila.renglon.letras = encaje.letras;
+        let explicado = || {
+            let todo = llano(&format!("{grupo} {} {}", fila.renglon.nombre, fila.renglon.detalle));
+            palabras.split_whitespace().all(|palabra| todo.contains(palabra)).then(al_final)
+        };
         // Lo que se pierde por tener el nombre largo se devuelve: a igualdad manda el orden de la lista, que pone
         // antes los nuevos, y no «Opus 5» delante de «Opus 5.6».
-        Some((encaje.puntos + fila.renglon.nombre.chars().count() as i32, fila))
+        let largo = fila.renglon.nombre.chars().count() as i32;
+        let por_su_nombre = encaja(pide, &fila.renglon.nombre).map(|encaje| Encaje { puntos: encaje.puntos + largo, ..encaje });
+        let encaje = por_su_nombre.or_else(explicado)?;
+        fila.renglon.letras = encaje.letras;
+        Some((encaje.puntos, fila))
     };
     let mut casan: Vec<(i32, Fila)> = filas.into_iter().filter_map(casa).collect();
     casan.sort_by_key(|(puntos, _)| Reverse(*puntos));
-    casan.into_iter().map(|(_, fila)| fila).collect()
+    casan
 }
 
 /// Dónde está pintado el botón del que cuelga la lista, o el cuadro del que no se sale.
@@ -406,9 +532,12 @@ pub struct Selector {
     busca: Option<Entity<InputState>>,
     /// De quién es el teclado: del cuadro de buscar o, si no lo hay, de la hoja.
     foco: FocusHandle,
-    /// Por qué renglón se va, contando desde arriba. `None` hasta que se mueve de donde sale.
-    en: Option<usize>,
-    todos: bool,
+    /// Por qué renglón se va. `None` hasta que se mueve de donde sale.
+    en: Option<Senas>,
+    /// A las que ya se les ha preguntado por sus modelos: una vez cada una mientras está abierta.
+    preguntadas: HashSet<Ia>,
+    /// Los grupos de los que se ha pedido verlo todo.
+    abiertas: HashSet<String>,
     percha: Percha,
     corre: ScrollHandle,
     /// Lo más alto que han llegado a ser los renglones, si hay que guardarlo.
@@ -434,17 +563,21 @@ impl Focusable for Selector {
 impl Selector {
     /// Con `pide` ya buscado.
     pub fn nuevo(para: Para, pide: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        para.pide_lo_que_falta(cx);
         Cuentas::mira_si_hay_nuevas(cx);
+        // Recién abierto Lup aún no se sabe qué IA hay, ni si se ha entrado, ni qué dijeron la última vez: según se sabe,
+        // se les puede preguntar.
+        let ya_se_sabe_mas = |este: &mut Self, cx: &mut Context<Self>| {
+            este.pide_lo_que_falta(cx);
+            if este.en.is_none() {
+                este.se_coloca(cx);
+            }
+            cx.notify();
+        };
         let mut oyen = vec![
-            cx.observe_global::<Cuentas>(|_, cx| cx.notify()),
-            cx.observe_global::<Listas>(|_, cx| cx.notify()),
+            cx.observe_global::<Cuentas>(ya_se_sabe_mas),
+            cx.observe_global::<Listas>(ya_se_sabe_mas),
             cx.observe_global::<Claves>(|_, cx| cx.notify()),
-            // Recién abierto Lup aún no se sabe qué IA hay, y hasta entonces no se les puede preguntar.
-            cx.observe_global::<Instaladas>(|este, cx| {
-                este.para.pide_lo_que_falta(cx);
-                cx.notify();
-            }),
+            cx.observe_global::<Instaladas>(ya_se_sabe_mas),
         ];
         let busca = para.pista().map(|pista| cx.new(|cx| InputState::new(window, cx).placeholder(pista)));
         if let Some(busca) = &busca {
@@ -453,7 +586,7 @@ impl Selector {
             }
             oyen.push(cx.subscribe(busca, |este, _, suceso: &InputEvent, cx| {
                 if let InputEvent::Change = suceso {
-                    este.en = None;
+                    este.se_coloca(cx);
                     este.corre.scroll_to_item(0);
                     cx.notify();
                 }
@@ -466,12 +599,13 @@ impl Selector {
         let (percha, corre) = (Percha::default(), ScrollHandle::new());
         let esfuerzo = cx.new(|_| Esfuerzo::nuevo());
         oyen.push(cx.subscribe(&esfuerzo, |este, _, esfuerzo::Pide(nivel), cx| este.pide_nivel(nivel, cx)));
-        Self {
+        let mut este = Self {
             para,
             busca,
             foco,
             en: None,
-            todos: false,
+            preguntadas: HashSet::new(),
+            abiertas: HashSet::new(),
             percha,
             corre,
             alto: px(0.),
@@ -479,6 +613,44 @@ impl Selector {
             esfuerzo,
             nuevas: Cuentas::con_version_nueva(cx),
             _oyen: oyen,
+        };
+        este.pide_lo_que_falta(cx);
+        este.se_coloca(cx);
+        este
+    }
+
+    fn se_coloca(&mut self, cx: &App) {
+        let lleva_uno = !matches!(self.para, Para::Todos { cambia: None, .. });
+        self.en = el_de_salida(&self.grupos(cx), self.buscando(cx), lleva_uno);
+    }
+
+    /// Los modelos, si aún no se saben.
+    fn pide_lo_que_falta(&mut self, cx: &mut Context<Self>) {
+        match &self.para {
+            // En un chat ya lo dice ella sola.
+            Para::Modelo { uso, carpeta } => Listas::pide(uso.gusto.ia, carpeta, false, cx),
+            Para::Todos { usos, cambia, carpeta: Some(carpeta), .. } if Instaladas::se_sabe(cx) => {
+                for uso in usos {
+                    let ia = uso.gusto.ia;
+                    if *cambia != Some(ia) && !se_le_puede_preguntar(uso, carpeta, cx) {
+                        // Lo que dijera la última vez sí se trae: para eso no hace falta abrirla.
+                        Listas::recuerda(ia, carpeta, cx);
+                    } else if self.preguntadas.insert(ia) {
+                        Listas::pide(ia, carpeta, true, cx);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Lo ha pedido la persona.
+    fn pregunta(&mut self, ia: Ia, cx: &mut Context<Self>) {
+        if let Para::Todos { carpeta: Some(carpeta), .. } = &self.para {
+            self.preguntadas.insert(ia);
+            Listas::pregunta(ia, carpeta, cx);
+            // Su renglón se va: se sigue en el de la misma IA que está encima.
+            self.en = Some(Senas::Modelo { ia, pide: None, es: None });
         }
     }
 
@@ -506,11 +678,18 @@ impl Selector {
 
     fn sabe(&self, cx: &App) -> Arc<Capacidades> {
         match &self.para {
-            Para::Modelo { uso, carpeta, .. } => {
-                let propias = Listas::de(uso.gusto.ia, carpeta, cx).unwrap_or_default();
-                Claves::sabe(uso.gusto.ia, uso.gusto.clave_de.as_deref(), propias, cx)
-            }
+            Para::Modelo { uso, carpeta } => sabe_de(uso, Some(carpeta), cx),
             _ => Arc::default(),
+        }
+    }
+
+    fn cuenta(&self, uso: &Uso, carpeta: Option<&Path>, cx: &App) -> Cuenta {
+        let ia = uso.gusto.ia;
+        Cuenta {
+            nueva: self.nuevas.contains(&ia) && Cuentas::hay_nueva(ia, cx),
+            falta_entrar: falta_entrar(uso, cx),
+            preguntando: carpeta.is_some_and(|carpeta| Listas::preguntando(ia, carpeta, cx)),
+            por_preguntar: carpeta.is_some() && !self.preguntadas.contains(&ia),
         }
     }
 
@@ -521,40 +700,77 @@ impl Selector {
 
     fn grupos(&self, cx: &App) -> Vec<Grupo> {
         let pide = self.escrito(cx);
-        let grupos = grupos(&self.para, &self.sabe(cx), &Instaladas::cuales(cx), pide.trim(), self.todos);
+        let todos = !self.abiertas.is_empty();
+        let grupos = grupos(&self.para, &self.sabe(cx), &Instaladas::cuales(cx), pide.trim(), todos);
         match &self.para {
-            Para::Modelo { uso, carpeta, .. } if pide.trim().is_empty() => {
+            Para::Modelo { uso, carpeta } if pide.trim().is_empty() => {
                 let ia = uso.gusto.ia;
-                // Con una clave no hace falta entrar en ninguna cuenta.
-                let con_cuenta = uso.gusto.clave_de.is_none();
-                let cuenta = Cuenta {
-                    nueva: self.nuevas.contains(&ia) && Cuentas::hay_nueva(ia, cx),
-                    falta_entrar: con_cuenta && Cuentas::como_esta(ia, cx) == Situacion::FaltaEntrar,
-                    preguntando: Listas::preguntando(ia, carpeta, cx),
-                };
+                let cuenta = self.cuenta(uso, Some(carpeta), cx);
                 let propias = Listas::de(ia, carpeta, cx).unwrap_or_default();
                 con_lo_que_se_paga(con_su_cuenta(grupos, &self.para, cuenta), uso, Claves::formas(ia, &propias, cx))
+            }
+            Para::Todos { usos, cambia, elegidas, carpeta } => {
+                let mira = Mira { cambia: *cambia, elegidas, pide: pide.trim(), abiertas: &self.abiertas };
+                self.los_de_todas(usos, carpeta.as_deref(), &mira, grupos, cx)
             }
             _ => grupos,
         }
     }
 
-    fn regla(&self, cx: &App) -> Option<Regla> {
+    /// Delante, los modelos de todas las que haya; detrás, `programas` y qué hacer si no está el que se busca.
+    fn los_de_todas(&self, usos: &[Uso], carpeta: Option<&Path>, mira: &Mira, programas: Vec<Grupo>, cx: &App) -> Vec<Grupo> {
+        let fuente = |uso: &Uso| {
+            let suya = uso.gusto.clave_de.as_deref().filter(|id| trae_los_suyos(Some(id)));
+            Fuente {
+                uso: uso.clone(),
+                sabe: sabe_de(uso, carpeta, cx),
+                con_la_de: suya.and_then(|id| Claves::de(id, cx)).map(|puesto| puesto.proveedor.nombre.clone()),
+                cuenta: self.cuenta(uso, carpeta, cx),
+            }
+        };
+        let fuentes: Vec<Fuente> = usos.iter().map(fuente).collect();
+        let cobro = |fuente: &Fuente, modelo: Option<&str>| {
+            let gusto = &fuente.uso.gusto;
+            Claves::cobro(gusto.ia, gusto.clave_de.as_deref(), modelo, &fuente.sabe, cx)
+        };
+        let mut grupos = unica::casas(&fuentes, mira, cobro);
+        let la_que_cambia = usos.iter().find(|uso| Some(uso.gusto.ia) == mira.cambia).filter(|_| mira.pide.is_empty());
+        let formas = la_que_cambia.map(|uso| (uso, Claves::formas(uso.gusto.ia, &propias_de(uso.gusto.ia, carpeta, cx), cx)));
+        if let Some((uso, formas)) = formas.filter(|(_, formas)| !formas.is_empty()) {
+            let nombre = format!("Con qué se paga {}", uso.gusto.ia.nombre());
+            // Lo primero es el modelo: esto va justo detrás de los de la casa del que se lleva.
+            grupos.insert(1.min(grupos.len()), Grupo { nombre, filas: de_pagar(uso, &formas), nota: None });
+        }
+        grupos.extend(programas);
+        let mut que_hacer = vec![usar_tu_clave()];
+        // Añadiendo otra, las que se pueden conectar ya salen una por una.
+        if mira.cambia.is_some() || !mira.pide.is_empty() {
+            que_hacer.push(conectar_otra());
+        }
+        grupos.push(si_no_esta(!grupos.is_empty(), que_hacer, unica::no_salen(mira)));
+        grupos
+    }
+
+    /// De quién es la regla de cuánto piensa, y lo que se sabe de su IA.
+    fn el_que_piensa(&self, cx: &App) -> Option<(&Uso, Arc<Capacidades>)> {
         match &self.para {
-            Para::Modelo { uso, .. } => uso.regla(&self.sabe(cx)),
+            Para::Modelo { uso, .. } => Some((uso, self.sabe(cx))),
+            Para::Todos { usos, cambia, carpeta, .. } => {
+                let uso = usos.iter().find(|uso| Some(uso.gusto.ia) == *cambia)?;
+                Some((uso, sabe_de(uso, carpeta.as_deref(), cx)))
+            }
             _ => None,
         }
     }
 
-    /// Por cuál se va: al abrirse, el marcado; buscando, el primero.
-    fn elegido(&self, grupos: &[Grupo], cx: &App) -> usize {
-        let marcado = || {
-            // Lo que se viene a cambiar es el modelo, y no con qué se paga.
-            let es_de_pagar = |fila: &Fila| matches!(fila.pide, Some(AvisoSelector::Paga(_)));
-            let mut filas = grupos.iter().flat_map(|grupo| &grupo.filas);
-            filas.position(|fila| fila.renglon.marcado == Some(true) && !es_de_pagar(fila))
-        };
-        self.en.or_else(|| if self.buscando(cx) { None } else { marcado() }).unwrap_or(0)
+    fn regla(&self, cx: &App) -> Option<Regla> {
+        let (uso, sabe) = self.el_que_piensa(cx)?;
+        let regla = uso.regla(&sabe)?;
+        Some(Regla { modelo: modelos::quien_y_cual(uso.gusto.ia, &regla.modelo).1.to_string(), ..regla })
+    }
+
+    fn elegido(&self, grupos: &[Grupo], cx: &App) -> Option<usize> {
+        por_cual_va(grupos, self.en.as_ref(), self.buscando(cx))
     }
 
     fn buscando(&self, cx: &App) -> bool {
@@ -566,27 +782,41 @@ impl Selector {
         let grupos = self.grupos(cx);
         let cuantos: usize = grupos.iter().map(|grupo| grupo.filas.len()).sum();
         if cuantos > 0 {
-            let en = (self.elegido(&grupos, cx) as isize + paso).rem_euclid(cuantos as isize) as usize;
-            self.en = Some(en);
+            // Si el suyo se ha ido, se vuelve a salir de donde siempre.
+            let en = self.elegido(&grupos, cx).map(|en| (en as isize + paso).rem_euclid(cuantos as isize) as usize);
+            let en = en.unwrap_or_else(|| de_donde_sale(&grupos, self.buscando(cx)));
+            self.en = con_sus_senas(&grupos).nth(en).map(|(senas, _)| senas);
             self.corre.scroll_to_item(entre_todo(&grupos, en));
             cx.notify();
         }
     }
 
-    fn elige(&mut self, en: usize, cx: &mut Context<Self>) {
-        let Some(fila) = self.grupos(cx).into_iter().flat_map(|grupo| grupo.filas).nth(en) else { return };
-        self.en = Some(en);
-        match fila.pide {
+    fn elige(&mut self, senas: Senas, cx: &mut Context<Self>) {
+        let grupos = self.grupos(cx);
+        let Some(en) = donde_esta(&grupos, &senas) else { return };
+        let Some(pide) = con_sus_senas(&grupos).nth(en).map(|(_, fila)| fila.pide.clone()) else { return };
+        self.en = Some(senas.clone());
+        match pide {
+            Some(AvisoSelector::Pregunta(ia)) => self.pregunta(ia, cx),
             Some(aviso) => cx.emit(aviso),
-            None => self.todos = true,
+            None => {
+                if let Senas::Mas(grupo) = senas {
+                    self.abiertas.insert(grupo);
+                }
+                // Se sigue en el primero de los que salen en su sitio.
+                self.en = con_sus_senas(&self.grupos(cx)).nth(en).map(|(senas, _)| senas);
+            }
         }
         cx.notify();
     }
 
     fn elige_en_el_que_va(&mut self, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        let en = self.elegido(&self.grupos(cx), cx);
-        self.elige(en, cx);
+        let grupos = self.grupos(cx);
+        let en = self.elegido(&grupos, cx);
+        if let Some(senas) = en.and_then(|en| Some(con_sus_senas(&grupos).nth(en)?.0)) {
+            self.elige(senas, cx);
+        }
     }
 
     /// Las flechas de los lados mueven la regla. Buscando, o si no la hay, son del cursor, como en cualquier texto.
@@ -603,14 +833,14 @@ impl Selector {
     }
 
     fn pide_nivel(&self, nivel: &str, cx: &mut Context<Self>) {
-        if let Para::Modelo { uso, .. } = &self.para {
+        if let Some((uso, _)) = self.el_que_piensa(cx) {
             cx.emit(AvisoSelector::Piensa(Gusto { esfuerzo: Some(nivel.into()), ..uso.gusto.clone() }));
         }
     }
 
     fn al_apretar(&mut self, tecla: &KeyDownEvent, cx: &mut Context<Self>) {
         // Donde un espacio no es parte de lo que se busca, marca, como en cualquier lista.
-        let marca = matches!(self.para, Para::Quien(_) | Para::Modo { .. });
+        let marca = matches!(self.para, Para::Modo { .. });
         if marca && tecla.keystroke.key == "space" && !tecla.keystroke.modifiers.modified() {
             cx.stop_propagation();
             if !tecla.is_held {
@@ -618,6 +848,16 @@ impl Selector {
             }
         }
     }
+}
+
+fn propias_de(ia: Ia, carpeta: Option<&Path>, cx: &App) -> Arc<Capacidades> {
+    carpeta.and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default()
+}
+
+/// Lo que sabe hacer esa IA ahí, yendo como va.
+fn sabe_de(uso: &Uso, carpeta: Option<&Path>, cx: &App) -> Arc<Capacidades> {
+    let ia = uso.gusto.ia;
+    Claves::sabe(ia, uso.gusto.clave_de.as_deref(), propias_de(ia, carpeta, cx), cx)
 }
 
 /// Qué puesto ocupa un renglón entre todo lo que corre: también van los nombres de los grupos y sus notas.
@@ -644,7 +884,8 @@ impl Render for Selector {
         hoja(cx)
             .id("selector")
             .max_w(px(560.))
-            .max_h(px(470.))
+            // Con los de todas hay más que mirar.
+            .max_h(px(if matches!(self.para, Para::Todos { .. }) { 560. } else { 470. }))
             // Sin cuadro de buscar, las teclas las recibe la hoja, que se hace pasar por uno: son las mismas.
             .when(self.busca.is_none(), |hoja| hoja.track_focus(&self.foco).key_context("Input"))
             .capture_action(cx.listener(|este, _: &MoveUp, _, cx| este.mueve(-1, cx)))
@@ -714,7 +955,7 @@ impl Selector {
         for grupo in grupos {
             filas.push(cabecera(grupo.nombre.clone(), cx).into_any_element());
             for fila in &grupo.filas {
-                filas.push(self.pinta_fila(en, fila, en == elegido, cx));
+                filas.push(self.pinta_fila(Senas::de(&grupo.nombre, fila), fila, Some(en) == elegido, cx));
                 en += 1;
             }
             filas.extend(grupo.nota.clone().map(|dicho| nota(dicho, cx).into_any_element()));
@@ -730,7 +971,7 @@ impl Selector {
             .children(nada)
     }
 
-    fn pinta_fila(&self, en: usize, fila: &Fila, elegida: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn pinta_fila(&self, senas: Senas, fila: &Fila, elegida: bool, cx: &mut Context<Self>) -> AnyElement {
         let renglon = match fila.pide {
             // Lo que se le permite hay que leerlo entero antes de elegir.
             Some(AvisoSelector::Modo(_)) => fila.renglon.pinta_explicado(elegida, cx),
@@ -738,17 +979,19 @@ impl Selector {
             Some(AvisoSelector::Carpeta(_)) => fila.renglon.pinta(elegida, cx).text_ellipsis_start(),
             _ => fila.renglon.pinta(elegida, cx),
         };
+        let al_pasar = senas.clone();
         renglon
-            .id(("fila", en))
+            // Por lo que es: si se mueve mientras se pulsa, soltar no elige el que haya quedado debajo del ratón.
+            .id(SharedString::from(format!("{senas:?}")))
             .pulsable(fila.renglon.nombre.clone())
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |este, _, _, cx| {
-                if este.en != Some(en) {
-                    este.en = Some(en);
+                if este.en.as_ref() != Some(&al_pasar) {
+                    este.en = Some(al_pasar.clone());
                     cx.notify();
                 }
             }))
-            .on_click(cx.listener(move |este, _, _, cx| este.elige(en, cx)))
+            .on_click(cx.listener(move |este, _, _, cx| este.elige(senas.clone(), cx)))
             .into_any_element()
     }
 
@@ -778,7 +1021,10 @@ impl Selector {
 mod pruebas {
     use std::path::PathBuf;
 
-    use super::{AvisoSelector, Cuenta, Fila, Grupo, Para, con_lo_que_se_paga, con_su_cuenta, entre_todo, grupos};
+    use super::{
+        AvisoSelector, Cuenta, Fila, Grupo, Para, con_lo_que_se_paga, con_su_cuenta, con_sus_senas, conectar_otra, entre_todo,
+        grupos, por_cual_va, usar_tu_clave,
+    };
     use crate::claves::Forma;
     use crate::conversacion::modos;
     use crate::cuentas::Paso;
@@ -790,7 +1036,7 @@ mod pruebas {
     fn sabe() -> Capacidades {
         let modelo = |valor: &str, nombre: &str, detalle: &str, antiguo| {
             let esfuerzos = vec!["low".into(), "high".into()];
-            Modelo { valor: valor.into(), nombre: nombre.into(), detalle: detalle.into(), esfuerzos, antiguo }
+            Modelo { valor: valor.into(), nombre: nombre.into(), detalle: detalle.into(), esfuerzos, antiguo, sin_abrir: false }
         };
         Capacidades {
             modelos: vec![
@@ -805,13 +1051,13 @@ mod pruebas {
         }
     }
 
-    fn con(modelo: Option<&str>, en_un_chat: bool) -> Para {
+    fn con(modelo: Option<&str>) -> Para {
         let gusto = Gusto { ia: Ia::Claude, modelo: modelo.map(Into::into), esfuerzo: Some("high".into()), clave_de: None };
-        Para::Modelo { uso: Uso::sin_empezar(gusto), carpeta: PathBuf::new(), en_un_chat }
+        Para::Modelo { uso: Uso::sin_empezar(gusto), carpeta: PathBuf::new() }
     }
 
     /// Cada grupo en una línea. Los marcados llevan un asterisco, y lo de la derecha va entre paréntesis.
-    fn se_ve(grupos: &[Grupo]) -> Vec<String> {
+    pub(super) fn se_ve(grupos: &[Grupo]) -> Vec<String> {
         let fila = |fila: &Fila| {
             let marca = if fila.renglon.marcado == Some(true) { "*" } else { "" };
             let valor = &fila.renglon.valor;
@@ -825,13 +1071,13 @@ mod pruebas {
     }
 
     fn modelos(modelo: Option<&str>, pide: &str, todos: bool) -> Vec<String> {
-        se_ve(&grupos(&con(modelo, false), &sabe(), &[Ia::Claude], pide, todos))
+        se_ve(&grupos(&con(modelo), &sabe(), &[Ia::Claude], pide, todos))
     }
 
     /// Los modelos de Claude cuando el de siempre es ese otro.
     fn si_el_de_siempre_es(cual: &str) -> Vec<Grupo> {
         let de_siempre = Some(DeSiempre { modelo: cual.into(), esfuerzo: Some("high".into()) });
-        grupos(&con(None, false), &Capacidades { de_siempre, ..sabe() }, &[Ia::Claude], "", false)
+        grupos(&con(None), &Capacidades { de_siempre, ..sabe() }, &[Ia::Claude], "", false)
     }
 
     #[test]
@@ -871,7 +1117,7 @@ mod pruebas {
 
     #[test]
     fn sin_saber_que_modelos_tiene_queda_el_de_siempre() {
-        let vistos = grupos(&con(None, false), &Capacidades::default(), &[Ia::Claude], "", false);
+        let vistos = grupos(&con(None), &Capacidades::default(), &[Ia::Claude], "", false);
         assert_eq!(se_ve(&vistos), ["Modelos de Claude: El de siempre*"]);
         assert_eq!(vistos[0].filas[0].renglon.detalle, "El que use Claude si no se le dice otro");
         assert_eq!(vistos[0].nota.as_deref(), Some("Claude aún no ha dicho qué modelos tiene."));
@@ -880,16 +1126,39 @@ mod pruebas {
     #[test]
     fn en_un_chat_se_puede_seguir_con_las_demas_que_haya() {
         let hay = [Ia::Claude, Ia::Codex, Ia::Antigravity];
-        let vistos = grupos(&con(None, true), &sabe(), &hay, "", false);
+        let vistos = grupos(&con(None), &sabe(), &hay, "", false);
         assert_eq!(se_ve(&vistos)[1..], ["Seguir con otra IA: Codex, Antigravity"]);
         assert_eq!(vistos[1].filas[0].pide, Some(AvisoSelector::SigueCon(Ia::Codex)));
-        assert_eq!(grupos(&con(None, true), &sabe(), &[Ia::Claude], "", false).len(), 1);
-        assert_eq!(grupos(&con(None, false), &sabe(), &hay, "", false).len(), 1);
+        assert_eq!(grupos(&con(None), &sabe(), &[Ia::Claude], "", false).len(), 1);
+    }
+
+    #[test]
+    fn se_puede_bajar_por_todos_los_renglones_aunque_dos_pidan_lo_mismo() {
+        let claves = |nombre: &str| Grupo { nombre: nombre.into(), filas: vec![usar_tu_clave()], nota: None };
+        let vistos = [claves("Con qué se paga Claude"), claves("Si no está")];
+        for en in 0..2 {
+            let senas = con_sus_senas(&vistos).nth(en).unwrap().0;
+            assert_eq!(por_cual_va(&vistos, Some(&senas), false), Some(en));
+        }
+        // Con el grupo ya con otro nombre, sigue siendo el mismo renglón.
+        let conectar = |nombre: &str| Grupo { nombre: nombre.into(), filas: vec![usar_tu_clave(), conectar_otra()], nota: None };
+        let senas = con_sus_senas(&[conectar("No hay ninguno que se llame así")]).nth(1).unwrap().0;
+        assert_eq!(por_cual_va(&[conectar("Si no está")], Some(&senas), true), Some(1));
+    }
+
+    #[test]
+    fn mover_la_regla_no_cambia_de_renglon() {
+        let con_nivel = |nivel: &str| {
+            let gusto = Gusto { modelo: Some("haiku".into()), esfuerzo: Some(nivel.into()), ..Gusto::de_serie(Ia::Claude) };
+            grupos(&Para::Modelo { uso: Uso::sin_empezar(gusto), carpeta: PathBuf::new() }, &sabe(), &[], "", false)
+        };
+        let senas = con_sus_senas(&con_nivel("low")).nth(1).unwrap().0;
+        assert_eq!(por_cual_va(&con_nivel("high"), Some(&senas), false), Some(1));
     }
 
     #[test]
     fn elegir_un_modelo_lleva_lo_que_piensa_y_volver_al_de_siempre_lo_quita() {
-        let pide = |elegido, en: usize| match &grupos(&con(elegido, false), &sabe(), &[], "", false)[0].filas[en].pide {
+        let pide = |elegido, en: usize| match &grupos(&con(elegido), &sabe(), &[], "", false)[0].filas[en].pide {
             Some(AvisoSelector::Modelo(gusto)) => Some((gusto.modelo.clone(), gusto.esfuerzo.clone())),
             _ => None,
         };
@@ -908,32 +1177,31 @@ mod pruebas {
         let con_ella = |para: &Para, sabe: &Capacidades, cuenta| {
             con_su_cuenta(grupos(para, sabe, &[Ia::Claude, Ia::Codex], "", false), para, cuenta)
         };
-        let nada = Cuenta::default();
-        let al_empezar = con(None, false);
-        assert_eq!(se_ve(&con_ella(&al_empezar, &sabe(), nada)), se_ve(&grupos(&al_empezar, &sabe(), &[], "", false)));
+        let (nada, para) = (Cuenta::default(), con(None));
+        assert_eq!(se_ve(&con_ella(&para, &sabe(), nada))[0], se_ve(&grupos(&para, &sabe(), &[], "", false))[0]);
 
-        let nueva = con_ella(&al_empezar, &sabe(), Cuenta { nueva: true, ..nada });
+        let nueva = con_ella(&para, &sabe(), Cuenta { nueva: true, ..nada });
         let ultima = nueva[0].filas.last().unwrap();
         assert_eq!(ultima.renglon.nombre, "Hay un Claude más nuevo");
         assert_eq!(ultima.pide, Some(AvisoSelector::Conecta(Some(Ia::Claude), Some(Paso::PonAlDia))));
 
         // Sin haber entrado no dice sus modelos: lo que toca es entrar, no esperar.
-        let fuera = con_ella(&al_empezar, &Capacidades::default(), Cuenta { nueva: true, falta_entrar: true, preguntando: true });
-        assert_eq!(se_ve(&fuera), ["Modelos de Claude: El de siempre*, Entrar en Claude (Entrar)"]);
+        let fuera = con_ella(&para, &Capacidades::default(), Cuenta { nueva: true, falta_entrar: true, preguntando: true, ..nada });
+        assert_eq!(se_ve(&fuera)[0], "Modelos de Claude: El de siempre*, Entrar en Claude (Entrar)");
         assert_eq!(fuera[0].nota, None);
-        let pregunta = con_ella(&al_empezar, &Capacidades::default(), Cuenta { preguntando: true, ..nada });
+        let pregunta = con_ella(&para, &Capacidades::default(), Cuenta { preguntando: true, ..nada });
         assert_eq!(pregunta[0].nota.as_deref(), Some("Preguntando a Claude qué modelos tiene…"));
 
-        let en_un_chat = con_ella(&con(None, true), &sabe(), nada);
-        assert_eq!(se_ve(&en_un_chat)[1], "Seguir con otra IA: Codex, Conectar otra IA");
+        assert_eq!(se_ve(&con_ella(&para, &sabe(), nada))[1], "Seguir con otra IA: Codex, Conectar otra IA");
     }
 
     #[test]
-    fn la_de_todas_separa_las_que_hay_de_las_que_faltan() {
+    fn al_anadir_otra_los_programas_que_hay_van_aparte_de_los_que_faltan() {
         let hay = [Ia::Claude, Ia::Copilot];
-        let vistos = grupos(&Para::Quien(vec![Ia::Copilot]), &Capacidades::default(), &hay, "", false);
+        let anade = |elegidas| Para::Todos { usos: vec![], cambia: None, elegidas, carpeta: None };
+        let vistos = grupos(&anade(vec![Ia::Copilot]), &Capacidades::default(), &hay, "", false);
         assert_eq!(se_ve(&vistos), [
-            "En este ordenador: Claude (Alt 1), Copilot* (Alt 2)",
+            "Programas: Claude (Alt 1), Copilot* (Alt 2)",
             "Se pueden conectar: Codex (Conectar), Antigravity (Conectar), OpenCode (Conectar), Grok (Conectar), \
              Gemini (Conectar)",
         ]);
@@ -941,7 +1209,7 @@ mod pruebas {
         assert_eq!(vistos[1].filas[0].pide, Some(AvisoSelector::Conecta(Some(Ia::Codex), Some(Paso::Instala))));
         assert_eq!(vistos[1].filas[2].renglon.detalle, "De código abierto. Sin cuenta: trae modelos gratis. Necesita Node.js");
         // Quien no sabe cómo se llama la de ChatGPT la encuentra igual.
-        let vistos = grupos(&Para::Quien(vec![]), &Capacidades::default(), &hay, "chatgpt", false);
+        let vistos = grupos(&anade(vec![]), &Capacidades::default(), &hay, "chatgpt", false);
         assert_eq!(se_ve(&vistos), ["Se pueden conectar: Codex (Conectar)"]);
     }
 
@@ -992,12 +1260,12 @@ mod pruebas {
     #[test]
     fn al_correr_la_lista_cuentan_los_nombres_de_los_grupos() {
         let hay = [Ia::Claude, Ia::Codex, Ia::Copilot];
-        let vistos = grupos(&con(None, true), &sabe(), &hay, "", false);
+        let vistos = grupos(&con(None), &sabe(), &hay, "", false);
         // Tres del primer grupo y dos del segundo.
         let puestos: Vec<usize> = (0..5).map(|en| entre_todo(&vistos, en)).collect();
         assert_eq!(puestos, [0, 2, 3, 5, 6]);
         // Uno, su nota y los otros dos.
-        let vistos = grupos(&con(None, true), &Capacidades::default(), &hay, "", false);
+        let vistos = grupos(&con(None), &Capacidades::default(), &hay, "", false);
         let puestos: Vec<usize> = (0..3).map(|en| entre_todo(&vistos, en)).collect();
         assert_eq!(puestos, [0, 4, 5]);
     }
@@ -1018,13 +1286,13 @@ mod pruebas {
     #[test]
     fn delante_de_los_modelos_va_con_que_se_paga_si_hay_mas_de_una_manera() {
         let uso = Uso::sin_empezar(Gusto { clave_de: Some("openrouter".into()), ..Gusto::de_serie(Ia::Claude) });
-        let vistos = con_lo_que_se_paga(grupos(&con(None, false), &sabe(), &[], "", false), &uso, formas());
+        let vistos = con_lo_que_se_paga(grupos(&con(None), &sabe(), &[], "", false), &uso, formas());
         assert_eq!(se_ve(&vistos), [
             "Con qué se paga: Tu suscripción, Tu clave de Anthropic (Por uso), Tu clave de OpenRouter* (Por uso), Añadir otra clave",
             "Modelos de OpenRouter: Opus 5.6*, Haiku 5.5, Más modelos (2)",
         ]);
         let uso = Uso::sin_empezar(Gusto::de_serie(Ia::Claude));
-        let vistos = con_lo_que_se_paga(grupos(&con(None, false), &sabe(), &[], "", false), &uso, vec![]);
+        let vistos = con_lo_que_se_paga(grupos(&con(None), &sabe(), &[], "", false), &uso, vec![]);
         assert_eq!(se_ve(&vistos), ["Modelos de Claude: Opus 5.6*, Haiku 5.5, Más modelos (2), Usar tu propia clave"]);
     }
 

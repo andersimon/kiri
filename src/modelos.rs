@@ -1,10 +1,16 @@
 //! Con qué modelo va una IA y cuánto piensa, dicho como se habla.
 
 use crate::guardado::Gusto;
+use crate::ias::Ia;
 use crate::motor::{Capacidades, Modelo};
 
 /// No haber elegido ninguno: el que ella use.
 pub const EL_DE_SIEMPRE: &str = "El de siempre";
+
+/// Lo mismo donde no se ve de qué IA es. Ella va delante: en una columna estrecha, lo de detrás se corta.
+pub fn el_de_siempre_de(ia: Ia) -> String {
+    format!("{}, el de siempre", ia.nombre())
+}
 
 /// Cuánto piensa antes de contestar: como se le pide, con el nombre que le dan ellas y dentro de una frase.
 #[derive(Debug, PartialEq)]
@@ -129,9 +135,9 @@ impl Uso {
         }
     }
 
-    /// `None` si del modelo con el que va no se sabe nada.
+    /// `None` si del modelo con el que va no se sabe nada, o no si se elige.
     pub fn regla(&self, sabe: &Capacidades) -> Option<Regla> {
-        let modelo = busca(self.va_con(sabe)?, sabe)?;
+        let modelo = busca(self.va_con(sabe)?, sabe).filter(|modelo| !modelo.sin_abrir)?;
         let suyo = sabe.de_siempre.as_ref().filter(|suyo| busca(&suyo.modelo, sabe) == Some(modelo));
         let nivel = self.esfuerzo.as_deref().or(self.gusto.esfuerzo.as_deref());
         let nivel = nivel.or_else(|| suyo?.esfuerzo.as_deref());
@@ -140,16 +146,23 @@ impl Uso {
         Some(Regla { modelo: modelo.nombre.clone(), pasos, en, a_mano: self.gusto.esfuerzo.is_some() })
     }
 
+    /// Cuánto piensa. De uno sin abrir no se sabe cuánto puede, pero sí lo que se le va a pedir.
+    fn cuanto(&self, sabe: &Capacidades) -> Option<&'static Nivel> {
+        if let Some(regla) = self.regla(sabe) {
+            return Some(regla.pasos[regla.en?]);
+        }
+        let sin_abrir = busca(self.va_con(sabe)?, sabe)?.sin_abrir;
+        self.gusto.esfuerzo.as_deref().filter(|_| sin_abrir).and_then(puesto).map(|nivel| &NIVELES[nivel])
+    }
+
     /// Cuánto piensa, en una palabra: «Max». Nada, si no se sabe o con ese modelo no se elige.
     pub fn nivel(&self, sabe: &Capacidades) -> Option<&'static str> {
-        let regla = self.regla(sabe)?;
-        Some(regla.pasos[regla.en?].nombre)
+        self.cuanto(sabe).map(|nivel| nivel.nombre)
     }
 
     /// «Opus 5.6, y piensa mucho», hasta donde se sepa.
     pub fn dicho(&self, sabe: &Capacidades) -> Option<String> {
-        let nivel = self.regla(sabe).and_then(|regla| Some(regla.pasos[regla.en?]));
-        Some(y_piensa(self.nombre(sabe)?, nivel))
+        Some(y_piensa(self.nombre(sabe)?, self.cuanto(sabe)))
     }
 }
 
@@ -161,6 +174,12 @@ fn y_piensa(modelo: String, nivel: Option<&Nivel>) -> String {
 /// El modelo que usa si no se le elige ninguno, si está en la lista.
 pub fn el_de_siempre(sabe: &Capacidades) -> Option<&Modelo> {
     busca(&sabe.de_siempre.as_ref()?.modelo, sabe)
+}
+
+/// Cómo lo llama ella: el de la lista o, si no está ahí, como lo haya dicho.
+pub fn cual_es_el_de_siempre(sabe: &Capacidades) -> Option<String> {
+    let suyo = &sabe.de_siempre.as_ref()?.modelo;
+    Some(busca(suyo, sabe).map_or(suyo, |modelo| &modelo.valor).clone())
 }
 
 /// «Opus 5.6, y piensa mucho», de lo que usa si no se le elige nada.
@@ -195,6 +214,12 @@ pub fn nombre_del_nivel(valor: &str) -> Option<&'static str> {
     puesto(valor).map(|nivel| NIVELES[nivel].nombre)
 }
 
+/// OpenCode los llama «DeepSeek / DeepSeek V4.1 Flash»: quién lo da y cuál es. En las demás, una barra es parte del nombre.
+pub fn quien_y_cual(ia: Ia, nombre: &str) -> (Option<&str>, &str) {
+    let partes = nombre.split_once(" / ").or_else(|| nombre.split_once('/')).filter(|_| ia == Ia::OpenCode);
+    partes.map_or((None, nombre), |(quien, cual)| (Some(quien.trim()).filter(|quien| !quien.is_empty()), cual.trim()))
+}
+
 pub fn nombre(valor: &str, sabe: &Capacidades) -> String {
     busca(valor, sabe).map_or_else(|| legible(valor), |modelo| modelo.nombre.clone())
 }
@@ -217,8 +242,41 @@ fn legible(modelo: &str) -> String {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use crate::ias::Ia;
     use crate::motor::DeSiempre;
+
+    #[test]
+    fn quien_da_el_modelo_se_separa_del_modelo() {
+        let de_opencode = |nombre| quien_y_cual(Ia::OpenCode, nombre);
+        assert_eq!(de_opencode("DeepSeek / DeepSeek V4.1 Flash"), (Some("DeepSeek"), "DeepSeek V4.1 Flash"));
+        assert_eq!(de_opencode("OpenRouter / z-ai/glm-5"), (Some("OpenRouter"), "z-ai/glm-5"));
+        assert_eq!(de_opencode("OpenRouter/z-ai/glm-5"), (Some("OpenRouter"), "z-ai/glm-5"));
+        assert_eq!(de_opencode("Big Pickle"), (None, "Big Pickle"));
+        assert_eq!(quien_y_cual(Ia::Claude, "z-ai/glm-5"), (None, "z-ai/glm-5"));
+    }
+
+    #[test]
+    fn de_uno_sin_abrir_no_se_dice_cuanto_piensa() {
+        let modelo = |valor: &str, esfuerzos: &[&str], sin_abrir| Modelo {
+            valor: valor.into(),
+            nombre: valor.into(),
+            esfuerzos: esfuerzos.iter().map(ToString::to_string).collect(),
+            sin_abrir,
+            ..Default::default()
+        };
+        let mut sabe = Capacidades { modelos: vec![modelo("grande", &["low", "high"], false), modelo("rapido", &[], true)], ..Default::default() };
+        let con = |cual: &str| Uso::sin_empezar(Gusto { modelo: Some(cual.into()), ..Gusto::de_serie(Ia::OpenCode) });
+        assert_eq!(con("grande").regla(&sabe).unwrap().pasos.len(), 2);
+        assert_eq!(con("rapido").regla(&sabe), None, "ni que se elige ni que no");
+        // Pero si la persona ya le ha dicho cuánto, se le va a pedir, y eso sí se dice.
+        let mut a_mano = con("rapido");
+        assert_eq!(a_mano.nivel(&sabe), None);
+        a_mano.gusto.esfuerzo = Some("max".into());
+        assert_eq!((a_mano.nivel(&sabe), a_mano.dicho(&sabe).as_deref()), (Some("Max"), Some("rapido, y piensa todo lo que puede")));
+        // Al ponerlo lo dice, y al volver al otro no se olvida.
+        sabe.junta(Capacidades { modelos: vec![modelo("grande", &[], true), modelo("rapido", &["max"], false)], ..Default::default() });
+        assert_eq!(con("rapido").regla(&sabe).unwrap().pasos.len(), 1);
+        assert_eq!(con("grande").regla(&sabe).unwrap().pasos.len(), 2);
+    }
 
     /// Tres de los que dice la 2.1.358, y con qué va si no se le elige nada.
     fn sabe() -> Capacidades {

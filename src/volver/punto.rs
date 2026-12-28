@@ -9,6 +9,7 @@ use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::historial::{es_de_la_charla, escrito_en, segundos};
@@ -28,17 +29,25 @@ pub struct Punto {
 }
 
 /// Lo que se hizo desde ese mensaje sin pasar por sus herramientas de editar: Claude no guarda cómo estaba nada antes.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Hecho {
     pub ordenes: Vec<String>,
     pub agentes: Vec<String>,
     /// Lo que ha hecho en otros programas.
     pub fuera: Vec<String>,
+    /// Los que ha cambiado sin que se sepa cómo estaban.
+    pub archivos: Vec<PathBuf>,
 }
 
 impl Hecho {
-    pub fn nada(&self) -> bool {
+    /// No ha hecho nada más que, como mucho, cambiar archivos.
+    pub fn solo_archivos(&self) -> bool {
         self.ordenes.is_empty() && self.agentes.is_empty() && self.fuera.is_empty()
+    }
+
+    pub fn nada(&self) -> bool {
+        self.solo_archivos() && self.archivos.is_empty()
     }
 }
 
@@ -50,9 +59,17 @@ pub struct Tocado {
     pub copia: Option<String>,
     /// Cómo lo dejó Claude la última vez, si se sabe entero, y cuándo.
     pub dejo: Option<String>,
+    /// Lo mismo, hasta el último byte. Lo que no es texto no se puede comparar de otra manera.
+    pub exacto: Option<Vec<u8>>,
+    /// Lo último que hizo fue borrarlo.
+    pub borro: bool,
     pub cuando: Option<u64>,
     /// Entre una vez y otra que lo tocó Claude, alguien más lo cambió.
     pub otra_mano: bool,
+    /// El otro sitio, si lo ha movido.
+    pub con: Vec<PathBuf>,
+    /// Los que se le parecían cuando apareció.
+    pub parecidos: Vec<PathBuf>,
 }
 
 /// Lee todo lo de ese mensaje. Nada, si no está en ese archivo.
@@ -123,7 +140,7 @@ impl Tocados {
         };
         if self.de(&ruta).is_none() {
             let copia = copia["backupFileName"].as_str().map(Into::into);
-            self.0.push(Tocado { ruta, copia, dejo: None, cuando: None, otra_mano: false });
+            self.0.push(Tocado { ruta, copia, dejo: None, exacto: None, borro: false, cuando: None, otra_mano: false, con: vec![], parecidos: vec![] });
         }
     }
 
@@ -181,7 +198,7 @@ fn despues(fila: &Value, punto: &mut Punto, tocados: &mut Tocados) {
     }
 }
 
-fn apunta(nombre: &str, entrada: &Value, hecho: &mut Hecho) {
+pub(super) fn apunta(nombre: &str, entrada: &Value, hecho: &mut Hecho) {
     let dicho = describe(nombre, entrada);
     match nombre {
         "Bash" | "PowerShell" => {
@@ -277,8 +294,12 @@ mod pruebas {
             ruta: r"C:\obra\carta.md".into(),
             copia: Some("c@v1".into()),
             dejo: Some("UNO\nDOS\ntres\n".into()),
+            exacto: None,
+            borro: false,
             cuando: segundos("2026-12-27T10:15:00.000Z"),
             otra_mano: true,
+            con: vec![],
+            parecidos: vec![],
         };
         let nuevo = Tocado {
             ruta: r"C:\obra\src\nuevo.rs".into(),
@@ -291,7 +312,7 @@ mod pruebas {
         assert_eq!(punto.hecho, Hecho {
             ordenes: vec!["npm run pan".into()],
             agentes: vec!["Mira los precios".into()],
-            fuera: vec![],
+            ..Hecho::default()
         });
         // Desde el siguiente mensaje, la carta ya estaba cambiada, y el nuevo ya estaba.
         let punto = lee(&ruta, "m3").unwrap();

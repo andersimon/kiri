@@ -1,15 +1,19 @@
 //! Con qué se paga el hilo que se va a empezar. Lo normal es la cuenta: una clave que cobra vale para un hilo y no más.
 
+use std::path::Path;
+
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
 
 use super::Lanzador;
-use crate::claves::{Claves, LA_DE_WINDOWS};
+use crate::claves::{Claves, Cobro, LA_DE_WINDOWS};
 use crate::cuentas::{Cuentas, Situacion};
 use crate::guardado::Gusto;
 use crate::ias::Ia;
 use crate::listas::Listas;
+use crate::modelos::Uso;
+use crate::tema::ConTintes as _;
 
 /// Lo que se queda para la próxima vez que se abra Lup: con lo que cobra, lo que había antes de elegirlo.
 fn para_guardar(gustos: &[Gusto], antes: &[Gusto]) -> Vec<Gusto> {
@@ -17,15 +21,40 @@ fn para_guardar(gustos: &[Gusto], antes: &[Gusto]) -> Vec<Gusto> {
     gustos.iter().map(de_siempre).collect()
 }
 
+/// Cómo se paga lo que se empiece así en esa carpeta.
+pub fn cobro_de(gusto: &Gusto, carpeta: Option<&Path>, cx: &App) -> Cobro {
+    let (ia, clave_de) = (gusto.ia, gusto.clave_de.as_deref());
+    let propias = carpeta.and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default();
+    let sabe = Claves::sabe(ia, clave_de, propias, cx);
+    let modelo = Uso::sin_empezar(gusto.clone()).va(&sabe).map(|(modelo, _)| modelo).or(gusto.modelo.clone());
+    Claves::cobro(ia, clave_de, modelo.as_deref(), &sabe, cx)
+}
+
 impl Lanzador {
     pub fn gustos_para_guardar(&self) -> Vec<Gusto> {
         para_guardar(&self.gustos, &self.antes_de_la_clave)
     }
 
+    pub(super) fn cobro(&self, ia: Ia, cx: &App) -> Cobro {
+        cobro_de(&Gusto::de(ia, &self.gustos), self.proyecto.as_deref(), cx)
+    }
+
+    /// Se quita a esa. Lo que valía para un hilo se acaba aquí: si se la vuelve a elegir, es con lo suyo.
+    pub(super) fn deja_de_ir(&mut self, ia: Ia, cx: &mut Context<Self>) {
+        // En este orden: el lobo pudo proponer cuando ya iba con una clave.
+        if self.antes_del_lobo.as_ref().is_some_and(|antes| antes.ia == ia) {
+            self.vuelve_del_lobo(cx);
+        }
+        if let Some(ya) = self.antes_de_la_clave.iter().position(|antes| antes.ia == ia) {
+            let antes = self.antes_de_la_clave.remove(ya);
+            self.pon_gusto(&antes, cx);
+        }
+    }
+
     /// «Con tu clave de OpenRouter (••••1234): se paga por uso», si con esa IA es que sí.
     pub(super) fn por_uso(&self, ia: Ia, cx: &App) -> Option<String> {
         let (uso, sabe) = (self.uso(ia), self.sabe(ia, cx));
-        let modelo = uso.va(&sabe).map(|(modelo, _)| modelo);
+        let modelo = uso.va(&sabe).map(|(modelo, _)| modelo).or(uso.gusto.modelo.clone());
         let propias = self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default();
         Claves::por_uso(ia, uso.gusto.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
     }
@@ -78,17 +107,17 @@ impl Lanzador {
     }
 }
 
-/// «Por uso» encima del azul del botón, donde los demás colores no se leerían.
-pub(super) fn por_uso_en_macizo() -> Div {
+/// «Por uso» encima del botón macizo, donde los demás colores no se leerían.
+pub(super) fn en_macizo(dicho: &'static str, cx: &App) -> Div {
     div()
         .flex_none()
         .px(px(5.))
         .rounded(px(5.))
         .border_1()
-        .border_color(white().opacity(0.45))
+        .border_color(cx.t().pano().opacity(0.45))
         .text_xs()
         .line_height(rems(1.05))
-        .child("Por uso")
+        .child(dicho)
 }
 
 #[cfg(test)]
