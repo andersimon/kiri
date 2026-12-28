@@ -1328,7 +1328,7 @@ back:
   go_back: "Go back"
   undo_hint: "You can undo it until you send something"
 suggest:
-  who: "Who with"
+  who: "Talk to"
   this_project: "This project"
   yours: "Yours"
   from: "From %{name}"

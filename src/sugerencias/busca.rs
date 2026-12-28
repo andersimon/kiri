@@ -1085,10 +1085,10 @@ mod pruebas {
         let todas = ["Agents:", "panadero", "pastelera", "Folders:", "mi carpeta", "src", "Files:", "LEEME.md"];
         assert_eq!(Todo::en_un_hilo().nombres("@"), todas);
         let todo = Todo::al_empezar();
-        assert_eq!(todo.nombres("@")[..4], ["Who with:", "Claude", "Codex", "Agents:"]);
+        assert_eq!(todo.nombres("@")[..4], ["Talk to:", "Claude", "Codex", "Agents:"]);
         // A mitad de una frase lo normal es nombrar un archivo.
         assert_eq!(todo.nombres("mira @")[..8], todas);
-        assert_eq!(todo.nombres("mira @")[8..], ["Who with:", "Claude", "Codex"]);
+        assert_eq!(todo.nombres("mira @")[8..], ["Talk to:", "Claude", "Codex"]);
     }
 
     #[test]
