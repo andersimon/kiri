@@ -23,7 +23,7 @@ pausa 500
 screenshot 05-app.png
 scroll 480 600 0 6000
 pausa 500
-click label:"Web"
+click label:"Website"
 pausa 900
 scroll 480 600 0 -4000
 pausa 500

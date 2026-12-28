@@ -13,13 +13,13 @@ screenshot 01-cards.png
 move label:"Graphics. Logos, posters and posts"
 pausa 600
 screenshot 02-card-hover.png
-click label:"Web. Pages people remember"
+click label:"Website. Pages people remember"
 pausa 900
 screenshot 03-web.png
 scroll 1000 600 0 -2000
 pausa 600
 screenshot 04-web-bottom.png
-click label:"Inspire: Opus 5.6, High. Change the model"
+click label:"get inspired: Opus 5.6, High. Change the model"
 pausa 2500
 screenshot 05-step-list.png
 key escape
