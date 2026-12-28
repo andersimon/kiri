@@ -8,6 +8,28 @@ La última va arriba. El número es el de `Cargo.toml`, y tiene tres partes:
 
 Al cambiarlo se toca en `Cargo.toml`, en `Cargo.lock` y en `recursos/lup.rc`.
 
+## 0.3.0
+
+**Volver atrás, también con los archivos, con cualquier IA.** Antes «Volver aquí» solo los devolvía con Claude.
+
+### Nuevo
+- «Volver aquí» devuelve los archivos con OpenCode, Codex, Copilot, Grok, Gemini y Antigravity, uses git o no. Lup apunta cómo estaba cada archivo antes de que la IA lo tocara.
+- Si otro hilo, otro programa o tú habéis cambiado un archivo entre medias, se queda como está, y lo dice. Se puede pedir que vuelva también.
+- «No se deshace» dice de qué archivos no se sabe cómo estaban. Pasa sobre todo si la IA cambia uno sin haberlo leído, y la carpeta no usa git o git no sigue ese archivo.
+- Si le dices que no a un cambio, o falla, lo que haya en el archivo no se toma por suyo.
+
+### Hay que saber
+- Lo que cambie una orden de consola no se deshace.
+- Menos Claude y Codex, estas IA no saben olvidar solo el final: empiezan otra conversación, y lo de antes se les pasa por escrito con tu siguiente mensaje.
+- Vale para los mensajes que mandes desde esta versión.
+- Las copias van en la carpeta de datos de Lup, en `puntos`. Lup quita las de los hilos que llevan un mes sin usarse.
+- Un archivo que la IA ha cambiado de sitio vuelve a donde estaba, o se queda donde está. Si en uno de los dos sitios hay algo tuyo, se quedan los dos. Lo mismo si en vez de moverlo lo copia y borra el de antes, salvo que lo deje muy distinto.
+- Si un programa da formato al archivo después de que lo escriba la IA, Lup no sabe que no has sido tú: se queda como está, y puedes pedir que vuelva.
+- Lo que Lup no puede notar: cambias un archivo con la IA trabajando, ella lo mira con una orden de consola y lo escribe entero con lo tuyo dentro. Al volver se va también lo tuyo. Mientras no mandes nada, «Deshacer» lo recupera.
+
+### Cambia
+- De lo que escribe OpenCode se ven las líneas también cuando no cuenta cómo ha quedado el archivo.
+
 ## 0.2.0
 
 **Primero el modelo.** Antes se elegía un programa y luego su modelo. Ahora se elige el modelo, y Lup sabe con qué programa va.

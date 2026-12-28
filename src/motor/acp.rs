@@ -387,6 +387,7 @@ impl Acp {
         rutas.extend(entrada["archivos"].as_array().into_iter().flatten().map(|a| texto(a, "ruta")));
         let fuera = rutas.iter().any(|ruta| !ruta.is_empty() && cae_fuera(ruta, &self.carpeta));
         let permiso = Suceso::Permiso(Permiso {
+            paso: Some(texto(llamada, "toolCallId").to_string()).filter(|paso| !paso.is_empty()),
             id: linea["id"].to_string(),
             herramienta,
             de: None,
@@ -596,6 +597,19 @@ fn pon(entrada: &mut Value, clave: &str, otros: &[&str], si_no: &str) {
     entrada[clave] = valor.unwrap_or_else(|| json!(si_no));
 }
 
+/// Los archivos que cambia de sitio un «patch» de OpenCode, que solo lo dice ahí.
+fn los_que_mueve(parche: &str) -> Value {
+    let (mut de, mut movidos) = (None, vec![]);
+    for linea in parche.lines() {
+        if let Some(ruta) = linea.strip_prefix("*** Update File: ") {
+            de = Some(ruta.trim());
+        } else if let (Some(a), Some(de)) = (linea.strip_prefix("*** Move to: "), de) {
+            movidos.push(json!({"de": de, "a": a.trim()}));
+        }
+    }
+    json!(movidos)
+}
+
 /// Pasa sus herramientas a los nombres que ya sabe contar `herramienta.rs`, sin perder nada de lo
 /// que trae: lo que aquí no se entienda, la tarjeta del permiso lo enseña tal cual.
 fn traduce(llamada: &Value) -> (String, Value) {
@@ -607,16 +621,22 @@ fn traduce(llamada: &Value) -> (String, Value) {
                 "parche": diff["newText"]})
         })
         .collect();
+    let sitios: Vec<&str> =
+        llamada["locations"].as_array().into_iter().flatten().map(|l| texto(l, "path")).filter(|p| !p.is_empty()).collect();
     if let Some(primero) = archivos.first() {
-        return ("Edit".into(), json!({"file_path": primero["ruta"], "archivos": archivos}));
+        let mut entrada = json!({"file_path": primero["ruta"], "archivos": archivos});
+        // Al mover un archivo, el cambio solo dice el sitio nuevo: el de antes está aquí.
+        if sitios.len() > archivos.len() {
+            entrada["sitios"] = json!(sitios);
+            entrada["movidos"] = los_que_mueve(texto(&llamada["rawInput"], "patchText"));
+        }
+        return ("Edit".into(), entrada);
     }
     let mut entrada = match &llamada["rawInput"] {
         Value::Null => json!({}),
         suelta if !suelta.is_object() => json!({"entrada": suelta}),
         entera => entera.clone(),
     };
-    let sitios: Vec<&str> =
-        llamada["locations"].as_array().into_iter().flatten().map(|l| texto(l, "path")).filter(|p| !p.is_empty()).collect();
     const RUTAS: [&str; 5] = ["path", "filePath", "filepath", "absolute_path", "file"];
     let sitio = sitios.first().copied().unwrap_or(titulo);
     let nombre = match texto(llamada, "kind") {
@@ -626,7 +646,16 @@ fn traduce(llamada: &Value) -> (String, Value) {
         }
         "edit" => {
             pon(&mut entrada, "file_path", &RUTAS, sitio);
-            "Edit"
+            if sitios.len() > 1 {
+                entrada["sitios"] = json!(sitios);
+            }
+            // Con los nombres de siempre se ve qué va a cambiar antes de que cuente cómo ha quedado.
+            for (suyo, el_de_siempre) in [("oldString", "old_string"), ("newString", "new_string"), ("replaceAll", "replace_all")] {
+                if let Some(valor) = entrada.as_object_mut().and_then(|entrada| entrada.remove(suyo)) {
+                    entrada[el_de_siempre] = valor;
+                }
+            }
+            if entrada["content"].is_string() && entrada["old_string"].is_null() { "Write" } else { "Edit" }
         }
         "delete" if !sitios.is_empty() => {
             entrada["archivos"] = sitios.iter().map(|ruta| json!({"ruta": ruta, "clase": "borra"})).collect();
@@ -1017,6 +1046,43 @@ mod pruebas {
         let cambios = herramienta::cambios(&p.herramienta, &p.entrada);
         let visto: Vec<_> = cambios.iter().map(|c| (c.ruta.as_str(), c.como, c.cuenta())).collect();
         assert_eq!(visto, [("a.rs", Como::Cambia, (1, 1)), ("b.rs", Como::Nuevo, (2, 0))]);
+    }
+
+    /// Lo que mandó OpenCode 2.6.7 de verdad, con un modelo de mentira: al escribir uno entero no cuenta cómo queda.
+    #[test]
+    fn lo_que_va_a_escribir_se_ve_aunque_no_cuente_como_queda() {
+        let mut acp = lista();
+        let mut dice = |id: &str, titulo: &str, suyo: Value| {
+            let (s, _) = acp.oye(&json!({"method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":id,
+                "status":"in_progress","kind":"edit","title":titulo,"locations":[{"path":"C:\\x\\a.md"}],"rawInput":suyo}}}));
+            let Suceso::Herramienta { nombre, entrada, .. } = &s[0] else { panic!("{s:?}") };
+            let cambios = herramienta::cambios(nombre, entrada);
+            (nombre.clone(), cambios[0].ruta.clone(), cambios[0].cuenta())
+        };
+        let ruta = "C:\\x\\a.md";
+        assert_eq!(dice("c1", "write", json!({"path": ruta, "content": "uno\ndos\n"})), ("Write".into(), ruta.into(), (2, 0)));
+        assert_eq!(dice("c2", "edit", json!({"path": ruta, "oldString": "1", "newString": "2\n3"})), ("Edit".into(), ruta.into(), (2, 1)));
+    }
+
+    #[test]
+    fn al_mover_un_archivo_se_sabe_tambien_de_donde() {
+        let mut acp = lista();
+        let novedad = |u: Value| json!({"method":"session/update","params":{"update":u}});
+        // Como lo cuenta OpenCode 2.6.7 con su «patch».
+        let sitios = json!([{"path":"C:\\x\\a.md"},{"path":"C:\\x\\b.md"}]);
+        let (s, _) = acp.oye(&novedad(json!({"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"in_progress","kind":"edit",
+            "title":"patch","locations":sitios,"rawInput":{"patchText":"*** Begin Patch\n*** Update File: a.md\n*** Move to: b.md\n@@\n-1\n+2\n*** End Patch"}})));
+        let Suceso::Herramienta { entrada, .. } = &s[0] else { panic!("{s:?}") };
+        assert_eq!(entrada["sitios"], json!(["C:\\x\\a.md", "C:\\x\\b.md"]));
+        let (s, _) = acp.oye(&novedad(json!({"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","locations":sitios,
+            "content":[{"type":"diff","path":"C:\\x\\b.md","oldText":"1","newText":"2"}]})));
+        let Suceso::Herramienta { entrada, .. } = &s[0] else { panic!("{s:?}") };
+        assert_eq!((entrada["archivos"][0]["ruta"].as_str(), entrada["sitios"][0].as_str()), (Some("C:\\x\\b.md"), Some("C:\\x\\a.md")));
+        assert_eq!(entrada["movidos"], json!([{"de": "a.md", "a": "b.md"}]));
+        // Con un solo archivo no hace falta decirlo.
+        let (s, _) = acp.oye(&novedad(json!({"sessionUpdate":"tool_call","toolCallId":"c2","kind":"edit","title":"edit","status":"pending",
+            "locations":[{"path":"C:\\x\\a.md"}]})));
+        assert!(matches!(&s[1], Suceso::Herramienta { entrada, .. } if entrada["sitios"].is_null()), "{s:?}");
     }
 
     #[test]
