@@ -1,53 +1,61 @@
-<p align="center"><img src="lup.png" width="96" alt=""></p>
+<p align="center"><img src="lup.png" width="96" alt="The Lup logo, a wolf in profile"></p>
 <h1 align="center">Lup</h1>
-<p align="center">Un sitio para trabajar con muchas IA a la vez.</p>
-<p align="center"><a href="https://github.com/imdaricky/lup/raw/main/Lup.zip"><b>Descargar para Windows</b></a></p>
+<p align="center">One place to work with many AIs at once.</p>
+<p align="center"><a href="https://github.com/imdaricky/lup/raw/main/Lup.zip"><b>Download for Windows</b></a></p>
 
-![Lup con varios hilos abiertos, uno al lado del otro](lup-hilos.png)
+Lup is a Windows 11 program for people who work with more than one AI on their projects. It runs Claude, Codex, GitHub Copilot, Gemini, OpenCode, Grok and Antigravity side by side in one window, each with your own account, or with your own key from OpenRouter, Anthropic, OpenAI and many others.
 
-- **Cada conversación es un hilo.** Abre varios, uno al lado del otro, y manda lo mismo a varias IA para comparar.
-- **Claude, Codex, Copilot, Gemini, OpenCode, Grok y Antigravity,** con tu propia cuenta en cada una, o con tu clave de OpenRouter, Anthropic, OpenAI y muchos más.
-- **Cada IA en su copia del proyecto.** Trabajan a la vez, cada una en sus archivos; comparas lo que han hecho y te quedas con la que más te guste.
-- **Encuentra lo que se dijo** en cualquier conversación, y te lleva a ese mensaje.
-- **Dice cuánto lleva lleno cada chat** y cuándo conviene empezar de nuevo.
-- **Sigue en el móvil,** con cualquier IA y sin cuentas: enfocas un código y lees, contestas y das permiso desde el sofá, en la red de tu casa.
-- **Un esquema en vivo de tus agentes,** en el mismo chat: quién ha mandado a quién, con qué modelo, qué hace cada uno ahora mismo y cuál te necesita.
-- **Revisa lo que ha cambiado una IA:** comentas las líneas, se las mandas juntas, quitas lo que no quieras y lo subes.
-- **Vuelve atrás** a cualquier mensaje tuyo, con sus archivos, o sigue desde ahí en otro hilo.
-- **Dice si te llega lo que queda de tu plan** al ritmo que llevas, y cuándo se reinicia.
-- **Tu sistema en un sitio:** las instrucciones de cada IA, el `.env`, los permisos, las conexiones MCP y las habilidades, para todo o por proyecto.
-- **Te avisa** cuando una termina o necesita tu permiso, aunque estés en otro programa.
-- **Editor de código:** varios archivos en pestañas, con los atajos de VS Code. Al margen se ve lo que ha cambiado desde la última vez que lo guardaste en git.
-- **Busca y cambia en todos los archivos,** y si te arrepientes, lo deshaces de una vez.
-- **Pregunta por un trozo:** lo marcas, y la IA sabe de qué líneas hablas. Si ella nombra una, al pulsarla se abre ahí.
-- **Terminal y cambios de git,** en la misma ventana.
-- **Es rápido:** está hecho en Rust y no lleva un navegador dentro.
+![Lup with several threads open side by side](lup-hilos.png)
 
-![El editor, con lo encontrado en los archivos a un lado y una pregunta sobre unas líneas](lup-editor.png)
+## What you can do with it
 
-![Lo que ha cambiado cada IA en su copia, una al lado de otra](lup-comparar.png)
+### Work with several AIs at once
+- **Every conversation is a thread.** Open several side by side, and send the same message to several AIs to compare them.
+- **Each AI gets its own copy of the project.** They work at the same time, each on its own files. You compare what they did and keep the one you like best.
+- **A live diagram of your agents,** inside the chat: who sent whom, with which model, what each one is doing right now and which one needs you.
+- **It tells you** when one finishes or needs your permission, even if you are in another program.
+- **Carry on from your phone,** with any AI and no accounts: point the camera at a code, then read, reply and give permission from the sofa, on your home network.
 
-## Cómo se abre
-1. Descarga el zip y saca la carpeta donde quieras. No hay que instalar nada.
-2. Abre `Lup.exe`. La primera vez, Windows puede decir que no conoce el programa, porque no lleva una firma de pago: «Más información» y «Ejecutar de todas formas».
-3. Elige una carpeta y una IA. Las que no tengas se instalan desde el propio Lup.
+### Stay in control of what they do
+- **Review what an AI changed:** comment on lines, send the comments all together, remove what you don't want and push the rest.
+- **Go back** to any message of yours, with its files, or carry on from there in another thread.
+- **Find what was said** in any conversation, and jump to that message.
+- **See how full each chat is** and when it is worth starting fresh.
+- **See whether what is left of your plan will last** at your current pace, and when it resets.
+- **Your setup in one place:** each AI's instructions, the `.env` file, permissions, MCP connections and skills, for everything or per project.
 
-¿Lo usabas cuando se llamaba Llop? Ciérralo y abre este: tus hilos y tus gustos pasan solos.
+### Edit code in the same window
+- **Code editor:** several files in tabs, with VS Code's shortcuts. The margin shows what has changed since you last committed the file to git.
+- **Search and replace across all files,** and if you change your mind, undo it all in one go.
+- **Ask about a piece of code:** select it, and the AI knows which lines you mean. When it names a line, click it and the file opens there.
+- **Terminal and git changes,** in the same window.
+- **It is fast:** it is written in Rust and has no web browser inside.
 
-Hace falta Windows 11.
+![The editor, with file search results on one side and a question about some lines](lup-editor.png)
 
-## Qué guarda
-Tus hilos y tus gustos, en tu ordenador. Si pones una clave, la guarda Windows, cifrada, y no Lup. Si tienes Discord abierto, en tu perfil sale que estás con Lup, con qué IA y cuántos hilos; nunca en qué carpeta ni de qué va. Se quita en Ajustes.
+![What each AI changed in its own copy, shown side by side](lup-comparar.png)
 
-## El código y cómo colaborar
-Lup está hecho en Rust. Hace falta Windows 11, [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
+## How to open it
+1. Download the zip and extract the folder wherever you like. There is nothing to install.
+2. Open `Lup.exe`. The first time, Windows may say it does not know the program, because it has no paid code signature: click "More info" and then "Run anyway".
+3. Choose a folder and an AI. You can install the ones you don't have from inside Lup.
+
+Did you use it when it was called Llop? Close it and open this one: your threads and preferences move over on their own.
+
+You need Windows 11.
+
+## What it saves
+Your threads and preferences, on your computer. If you enter a key, Windows stores it, encrypted, not Lup. If Discord is open, your profile shows that you are using Lup, with which AI and how many threads; never which folder or what it is about. You can turn this off in Settings.
+
+## The code, and how to contribute
+Lup is written in Rust. You need Windows 11, [Rust](https://rustup.rs) and the Visual Studio C++ tools.
 
 ```sh
-./compilar.sh run     # abrirlo
-./compilar.sh test    # las pruebas
+./compilar.sh run     # open it
+./compilar.sh test    # run the tests
 ```
 
-Cómo está hecho, en [LEEME.md](LEEME.md), y qué cambia en cada versión, en [CAMBIOS.md](CAMBIOS.md). Para aportar, haz una copia del repositorio (*fork*), cambia lo que quieras y abre un *pull request*. Lo que aportes va bajo la misma licencia.
+[GUIDE.md](GUIDE.md) explains how Lup works and how it is built, and [CHANGELOG.md](CHANGELOG.md) lists what changes in each version. To contribute, fork the repository, change what you like and open a pull request. What you contribute goes under the same license.
 
-## Licencia
-[Apache-2.0](LICENSE). Quedan fuera los [efectos adaptados de React Bits](src/efectos/LICENCIA-REACT-BITS.md), el nombre y el lobo: ver [NOTICE](NOTICE).
+## License
+[Apache-2.0](LICENSE). The [effects adapted from React Bits](src/efectos/LICENCIA-REACT-BITS.md), the name and the wolf are not covered by it: see [NOTICE](NOTICE).

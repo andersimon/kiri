@@ -1,0 +1,70 @@
+# What changes in each version
+
+The latest one is on top. The number is the one in `Cargo.toml`, and has three parts:
+
+- **The first** will be 1 when Lup is considered finished. Until then, 0.
+- **The middle one** goes up when there is something new, or something starts to work differently: from 0.1.0 to 0.2.0.
+- **The last one** goes up when only bugs are fixed: from 0.2.0 to 0.2.1.
+
+Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
+
+## Unreleased
+
+**The start screen is in English.** Also the model list, the top bar and the sidebar, whatever language Windows is in.
+
+- The texts live in `locales/`, one file per language. Spanish is kept as it was; choosing a language comes later.
+- Every workflow step has a new name, in the world of its kind of work, and its own icon.
+- The other screens, and the "/" and "@" list, are still in Spanish.
+
+**"What are you making?", on the start screen.** For now it is only shown: it does not run yet.
+
+- With a folder chosen, pick one of six kinds of work: App, Website, Graphics, Video, Research or Fix. Its steps appear as a diagram, each with a short name, what happens in it, the model that would do it and how much it thinks.
+- Say how you want to work ("Show me everything", "Only what matters" or "You do it") and a hand marks where it would stop for you.
+- Press a step to change its model. The task, the way of working and the changed models are remembered for each project.
+- "Start" does what it always did: the model above does everything.
+
+## 0.3.0
+
+**Go back, files included, with any AI.** Before, "Go back here" only restored files with Claude.
+
+### New
+- "Go back here" restores files with OpenCode, Codex, Copilot, Grok, Gemini and Antigravity, whether you use git or not. Lup notes how each file was before the AI touched it.
+- If another thread, another program or you have changed a file in the meantime, it stays as it is, and Lup says so. You can ask for it to be restored too.
+- "Can't be undone" names the files whose earlier state is unknown. This mostly happens when the AI changes a file without having read it, and the folder does not use git or git does not track that file.
+- If you refuse a change, or it fails, whatever is in the file is not treated as the AI's.
+
+### Good to know
+- What a console command changes is not undone.
+- Except for Claude and Codex, these AIs cannot forget just the end: they start a new conversation, and what came before is passed to them in writing with your next message.
+- It works for the messages you send from this version on.
+- The copies go in Lup's data folder, in `puntos`. Lup removes those of threads that have not been used for a month.
+- A file the AI has moved goes back to where it was, or stays where it is. If one of the two places holds something of yours, both stay. The same if, instead of moving it, it copies it and deletes the old one, unless it leaves it very different.
+- If a program formats the file after the AI writes it, Lup cannot know it was not you: it stays as it is, and you can ask for it to be restored.
+- What Lup cannot notice: you change a file while the AI is working, it looks at it with a console command and writes it whole with your change inside. Going back removes your change too. As long as you send nothing, "Undo" gets it back.
+
+### Changes
+- For what OpenCode writes, you see the lines even when it does not report how the file ended up.
+
+## 0.2.0
+
+**The model comes first.** Before, you chose a program and then its model. Now you choose the model, and Lup knows which program it goes with.
+
+### New
+- A single list with the models of all your AIs, grouped by who makes them. The ones that run on your computer are listed apart.
+- Each model says which way it goes and how it is paid for: "Your account", "Free", "Pay per use" or "May cost money".
+- You can search by model, brand or program.
+- "Compare with another" adds one more model, and each works in its own thread. For now, one per program.
+- "See … models" asks an AI when it is not known whether you have signed in to it. It does not open on its own.
+
+### Changes
+- The button on the start screen shows the model, and also says if it is pay per use. You also see this when sending comments to a new chat and when starting one from your phone.
+- If you switch AI after asking the wolf to tidy up what you wrote, the text it proposes stays but not the model, which was meant for the other one.
+
+### Fixed
+- Claude on your plan shows as "Your account" again. With Claude 2.1.358 it had stopped being reported.
+- A model that has not been opened yet no longer says how much it thinks: before, it showed another one's setting.
+- While models are still arriving in the list, `Enter` chooses the one you see highlighted, not the one that has taken its place.
+
+## 0.1.0
+
+The first with the code published, on December 27, 2026. What it did then is already in `GUIDE.md`: threads with seven AIs, copies of the project, reviewing changes, going back, your own keys, the phone, the editor and the terminal.

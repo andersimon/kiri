@@ -45,7 +45,7 @@ const sin = []
 for (const pieza of piezas) {
   const carpeta = dirname(pieza.manifest_path)
   const archivos = readdirSync(carpeta).filter((nombre) => ES_LICENCIA.test(nombre) && statSync(join(carpeta, nombre)).isFile())
-  const quien = `${pieza.name} ${pieza.version} (${pieza.license ?? 'ver el texto'})`
+  const quien = `${pieza.name} ${pieza.version} (${pieza.license ?? 'see the text'})`
   if (!archivos.length) {
     // Algunas la llevan escrita al principio del código. De las demás se dice de quién son.
     const suya = delCodigo(join(carpeta, 'src', 'lib.rs'))
@@ -64,20 +64,20 @@ const pagina = join(lup, 'recursos', 'movil')
 const suyas = readdirSync(pagina).filter((nombre) => existsSync(join(pagina, nombre, 'LICENSE')))
 const raya = '\n\n' + '='.repeat(100) + '\n\n'
 const licencias = [
-  'Licencias de lo que lleva dentro Lup',
-  readFileSync(join(lup, 'LICENCIAS.md'), 'utf8').split('## Los efectos')[1].split('## Para compilarlo')[0].trim(),
-  ...letras.map((nombre) => `Letra: ${nombre}\n\n${readFileSync(join(lup, 'recursos', 'letras', nombre), 'utf8').trim()}`),
-  ...suyas.map((nombre) => `En la página del móvil: ${nombre}\n\n${readFileSync(join(pagina, nombre, 'LICENSE'), 'utf8').trim()}`),
+  'Licenses of what is inside Lup',
+  readFileSync(join(lup, 'THIRD-PARTY.md'), 'utf8').split('## The effects')[1].split('## To compile it')[0].trim(),
+  ...letras.map((nombre) => `Font: ${nombre}\n\n${readFileSync(join(lup, 'recursos', 'letras', nombre), 'utf8').trim()}`),
+  ...suyas.map((nombre) => `In the phone page: ${nombre}\n\n${readFileSync(join(pagina, nombre, 'LICENSE'), 'utf8').trim()}`),
   ...[...textos].map(([texto, quienes]) => `${[...new Set(quienes)].join('\n')}\n\n${texto}`),
-  `Piezas que no traen el texto en su descarga; vale el de su licencia, que está arriba:\n\n${sin.join('\n')}`,
+  `Pieces whose download does not include the text; the text of their license, above, applies:\n\n${sin.join('\n')}`,
 ].join(raya)
 
 const version = todas.find((pieza) => pieza.name === 'lup').version
 const carpeta = join(aqui, 'salida', `Lup-${version}`)
 mkdirSync(carpeta, { recursive: true })
 copyFileSync(join(lup, 'Lup.exe'), join(carpeta, 'Lup.exe'))
-copyFileSync(join(aqui, 'LEEME.txt'), join(carpeta, 'LEEME.txt'))
-writeFileSync(join(carpeta, 'LICENCIAS.txt'), '\ufeff' + licencias.replace(/\n/g, '\r\n'))
+copyFileSync(join(aqui, 'README.txt'), join(carpeta, 'README.txt'))
+writeFileSync(join(carpeta, 'THIRD-PARTY.txt'), '\ufeff' + licencias.replace(/\n/g, '\r\n'))
 const zip = join(aqui, 'salida', 'Lup.zip')
 execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, `Lup-${version}`], { cwd: join(aqui, 'salida') })
 if (!existsSync(zip)) throw new Error('no se ha hecho el zip')

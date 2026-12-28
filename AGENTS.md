@@ -1,6 +1,6 @@
 # Lup
 
-A Windows program, in Rust and with GPUI, for working with many AIs at once. What it does and why, in `LEEME.md`.
+A Windows program, in Rust and with GPUI, for working with many AIs at once. What it does and why, in `GUIDE.md`.
 
 ## Commands
 You need Windows 11, Visual Studio's C++ tools and **Rust 1.101 or newer**: with 1.100, Cargo does not understand `trim-paths` and does not even start compiling.

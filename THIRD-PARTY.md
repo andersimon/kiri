@@ -1,39 +1,39 @@
-# Licencias de lo que lleva dentro Lup
+# Licenses of what is inside Lup
 
-Sacado de `cargo metadata` el 2026-12-26, menos los efectos, que se han leído a mano. Ninguna obliga a publicar el código de Lup. Si algún día se reparte a otras personas, hay que incluir los textos de estas licencias.
+Taken from `cargo metadata` on 2026-12-26, except the effects, which were read by hand. None of them requires publishing Lup's code. If it is ever distributed to other people, the texts of these licenses have to be included.
 
-## Lo principal
-| Qué | Versión | Licencia |
+## The main ones
+| What | Version | License |
 |---|---|---|
-| gpui-kit y sus piezas (ventana, botones, editor) | 1.1.0 | Apache-2.0 |
-| gpui (el motor que dibuja, de Zed) | 0.3.0 | Apache-2.0 |
-| alacritty_terminal (el terminal) | 0.26.0 | Apache-2.0 |
-| syntect (los colores del código en lo que cambia) | 5.3.0 | MIT |
-| two-face (los lenguajes que conoce) | 0.4.5 | MIT o Apache-2.0 |
-| qrcodegen (el código para el móvil) | 1.8.0 | MIT |
-| noble-ciphers (el cifrado, en la página del móvil) | 1.0.0 | MIT, en `recursos/movil/noble-ciphers/` |
-| noble-hashes (sus claves, en la página del móvil) | 2.5.1 | MIT, en `recursos/movil/noble-hashes/` |
-| Iconos Lucide, dentro de gpui-kit | la de gpui-kit 1.1.0 | ISC |
-| Letra Wix Madefor Text | en `recursos/letras/` | SIL OFL 1.1 |
-| Letra Cascadia Mono | en `recursos/letras/` | SIL OFL 1.1 |
-| Logos de quien hace cada modelo y de quien lo sirve, de [Lobe Icons](https://github.com/lobehub/lobe-icons) (© 2023 LobeHub; copia del 2026-12-27, y los añadidos el 2026-12-28, del paquete `@lobehub/icons-static-svg` 1.107.0) | en `recursos/logos/`, con su licencia | MIT |
+| gpui-kit and its parts (window, buttons, editor) | 1.1.0 | Apache-2.0 |
+| gpui (the drawing engine, from Zed) | 0.3.0 | Apache-2.0 |
+| alacritty_terminal (the terminal) | 0.26.0 | Apache-2.0 |
+| syntect (code colors in what changes) | 5.3.0 | MIT |
+| two-face (the languages it knows) | 0.4.5 | MIT or Apache-2.0 |
+| qrcodegen (the code for the phone) | 1.8.0 | MIT |
+| noble-ciphers (encryption, in the phone page) | 1.0.0 | MIT, in `recursos/movil/noble-ciphers/` |
+| noble-hashes (its keys, in the phone page) | 2.5.1 | MIT, in `recursos/movil/noble-hashes/` |
+| Lucide icons, inside gpui-kit | that of gpui-kit 1.1.0 | ISC |
+| Wix Madefor Text font | in `recursos/letras/` | SIL OFL 1.1 |
+| Cascadia Mono font | in `recursos/letras/` | SIL OFL 1.1 |
+| Logos of who makes each model and who serves it, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (© 2023 LobeHub; copy of 2026-12-27, and those added on 2026-12-28, from the package `@lobehub/icons-static-svg` 1.107.0) | in `recursos/logos/`, with its license | MIT |
 
-**Los logos son marcas de sus dueños** (Anthropic, OpenAI, Google, GitHub, xAI, OpenCode, Alibaba, DeepSeek, Moonshot AI, Z.ai, Mistral AI, Meta, MiniMax, Xiaomi, NVIDIA, Microsoft, Cohere, Perplexity, Amazon, ByteDance, Tencent, Baidu, StepFun, Nous Research, OpenRouter, Ollama, Groq, Cerebras, Hugging Face, Together AI, Fireworks AI, Vercel y LM Studio). Lup los usa solo para nombrar de quién es cada modelo y quién lo sirve, en una sola tinta (el color de la marca, más apagado, o el del texto de al lado en las que son en blanco y negro) y sin cambiar su forma; no quiere decir que esas empresas lo hagan ni lo apoyen. La licencia MIT es del dibujo, no de la marca. `otra.svg`, el de lo desconocido, es propio.
+**The logos are trademarks of their owners** (Anthropic, OpenAI, Google, GitHub, xAI, OpenCode, Alibaba, DeepSeek, Moonshot AI, Z.ai, Mistral AI, Meta, MiniMax, Xiaomi, NVIDIA, Microsoft, Cohere, Perplexity, Amazon, ByteDance, Tencent, Baidu, StepFun, Nous Research, OpenRouter, Ollama, Groq, Cerebras, Hugging Face, Together AI, Fireworks AI, Vercel and LM Studio). Lup uses them only to name who each model is from and who serves it, in a single ink (the brand's color, more muted, or that of the text beside it for the black and white ones) and without changing their shape; it does not mean those companies make or support Lup. The MIT license covers the drawing, not the trademark. `otra.svg`, the one for the unknown, is Lup's own.
 
-El icono y la marca son propios. **El lobo** es un dibujo propio en vectores, calcado de una imagen que se eligió y que salió de `openai/gpt-image-2` a través de fal.ai el 2026-12-27. La página del modelo dice «Commercial use», pero las condiciones de fal no aseguran que lo que sale sea original (leído ese día). Para usarlo aquí no hace falta más; si un día Lup se vende o se registra la marca, antes hay que buscar lobos parecidos en los registros.
+The icon and the brand are Lup's own. **The wolf** is Lup's own vector drawing, traced from an image that was chosen and that came from `openai/gpt-image-2` through fal.ai on 2026-12-27. The model's page says "Commercial use", but fal's terms do not guarantee that the output is original (read that day). Nothing more is needed to use it here; if Lup is ever sold or the brand registered, similar wolves have to be searched for in the registries first.
 
-## Los efectos
-Los de `src/efectos/` están hechos a partir de [React Bits](https://github.com/DavidHDev/react-bits), de David Haz (copia del 2026-12-26, `43b795261859066fc528b547e0104a1e00524eb3`). Son piezas para páginas web, así que aquí están escritas de nuevo en Rust: no se ha copiado ningún archivo.
+## The effects
+The ones in `src/efectos/` are built from [React Bits](https://github.com/DavidHDev/react-bits), by David Haz (copy of 2026-12-26, `43b795261859066fc528b547e0104a1e00524eb3`). Those are pieces for web pages, so here they are written again in Rust: no file has been copied.
 
-| Aquí | De dónde sale la idea |
+| Here | Where the idea comes from |
 |---|---|
-| `hebras.rs`, `haz.rs` y `viva.rs`: las hebras del cuadro de empezar y las de cada chat | Threads |
-| `letras.rs`: letras que se encienden | SplitText |
-| `borde.rs`: luz en el borde junto al ratón y dando una vuelta | BorderGlow y StarBorder |
-| `mantener.rs`: el botón que hay que mantener apretado | HoldButton |
-| `../esfuerzo.rs`: la regla de cuánto piensa, que cede en los extremos | ElasticSlider (copia del 2026-12-27, `7b3b7c299dcb84a213443be19245cbdf9df617a4`) |
+| `hebras.rs`, `haz.rs` and `viva.rs`: the strands of the start box and of each chat | Threads |
+| `letras.rs`: letters that light up | SplitText |
+| `borde.rs`: light on the edge next to the mouse and going around it | BorderGlow and StarBorder |
+| `mantener.rs`: the button you have to hold down | HoldButton |
+| `../esfuerzo.rs`: the slider for how much it thinks, which gives at the ends | ElasticSlider (copy of 2026-12-27, `7b3b7c299dcb84a213443be19245cbdf9df617a4`) |
 
-**Se pueden usar dentro de Lup, también si un día se vende. No se pueden vender ni repartir los efectos sueltos, tampoco esta versión en Rust.** Este es su aviso, que tiene que ir con el programa:
+**They can be used inside Lup, also if it is sold one day. The effects cannot be sold or distributed on their own, and neither can this Rust version.** This is their notice, which has to go with the program:
 
 > MIT + Commons Clause License Condition v1.0
 >
@@ -47,10 +47,10 @@ Los de `src/efectos/` están hechos a partir de [React Bits](https://github.com/
 >
 > **No Warranty.** THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## Para compilarlo
-Rust 1.101.0 (MIT o Apache-2.0) y Visual Studio Build Tools 2026 18.13.2 (de Microsoft, con su propia licencia). No van dentro del programa.
+## To compile it
+Rust 1.101.0 (MIT or Apache-2.0) and Visual Studio Build Tools 2026 18.13.2 (from Microsoft, with its own license). They do not go inside the program.
 
-## Las 475 piezas
+## The 475 pieces
 
 **MIT OR Apache-2.0** (241): accesskit 0.24.1, accesskit 0.25.2, accesskit_consumer 0.38.0, accesskit_consumer 0.39.3, accesskit_windows 0.34.0, accesskit_windows 0.35.3, aligned 0.4.3, allocator-api2 0.2.22, annotate-snippets 0.12.18, anstyle 1.0.15, anyhow 1.0.105, arc-swap 1.9.5, arraydeque 0.5.1, arrayvec 0.7.9, as-slice 0.2.1, backtrace 0.3.77, base64 0.22.1, base64 0.23.1, bit_field 0.10.4, bitflags 1.3.2, bitflags 2.13.2, bitstream-io 4.10.0, block-buffer 0.12.3, bstr 1.14.0, bumpalo 3.20.4, cc 1.16.0, cfg-if 1.0.5, core_detect 1.0.0, cpufeatures 0.3.2, crc32fast 1.5.6, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, crypto-common 0.2.2, data-url 0.3.2, digest 0.11.3, dirs 6.0.0, dirs-sys 0.5.0, displaydoc 0.2.7, dyn-clone 1.0.20, either 1.19.0, encoding_rs_io 0.1.8, enumn 0.1.14, errno 0.3.15, etagere 0.2.15, etagere 0.3.1, euclid 0.22.14, fdeflate 0.3.7, find-msvc-tools 0.1.18, flate2 1.1.11, font-types 0.12.7, form_urlencoded 1.2.3, futf 0.1.5, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.4, gif 0.14.2, glob 0.3.4, granit-parser 1.3.0, half 2.7.1, hash32 0.3.1, hashbrown 0.16.1, hashbrown 0.17.2, heapless 0.9.4, heck 0.5.0, home 0.5.12, html5ever 0.27.0, http 1.6.0, hybrid-array 0.4.16, idna 1.1.0, image 0.25.10, image-webp 0.2.5, inventory 0.3.29, itertools 0.11.0, itertools 0.14.0, itoa 1.0.19, jobserver 0.1.36, libc 0.2.192, lock_api 0.4.14, log 0.4.35, lyon_geom 1.0.20, lyon_path 1.0.19, mac 0.1.1, markup5ever 0.12.1, markup5ever_rcdom 0.3.0, memmap2 0.9.12, mime 0.3.18, miow 0.6.1, multiversion 0.8.1, multiversion-macros 0.8.1, normpath 1.5.2, notify-types 2.3.1, num-bigint 0.4.8, num-derive 0.4.2, num-integer 0.1.47, num-rational 0.4.2, num-traits 0.2.19, num_cpus 1.17.0, once_cell 1.21.4, parking_lot 0.12.5, parking_lot_core 0.9.12, paste 1.0.15, pastey 0.1.1, percent-encoding 2.3.2, piper 0.2.5, png 0.18.1, pollster 1.0.3, polycool 0.4.0, ppv-lite86 0.2.21, proc-macro-crate 3.5.0, proc-macro2 1.0.109, profiling 1.0.18, profiling-procmacros 1.0.18, qoi 0.4.1, qrcodegen 1.8.0, quick-error 2.0.1, quote 1.0.47, rand 0.8.8, rand 0.9.5, rand_chacha 0.3.1, rand_chacha 0.9.0, rand_core 0.10.1, rand_core 0.6.4, rand_core 0.9.5, rayon 1.12.0, rayon-core 1.13.0, read-fonts 0.41.0, ref-cast 1.0.27, ref-cast-impl 1.0.27, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, ropey 2.0.0-beta.1, roxmltree 0.21.3, rustc-demangle 0.1.28, rustc_version 0.4.1, rustversion 1.0.23, scopeguard 1.2.0, semver 1.0.28, serde 1.0.230, serde-saphyr 1.3.0, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, serde_spanned 0.6.9, serde_spanned 1.1.3, serde_urlencoded 0.7.1, sha2 0.11.3, shellexpand 3.1.2, shlex 2.0.1, simdutf8 0.1.5, siphasher 1.0.6, skrifa 0.44.0, smallvec 1.16.7, smol_str 0.3.7, stable_deref_trait 1.2.1, static_assertions 1.1.0, str_indices 0.4.4, string_cache 0.8.9, string_cache_codegen 0.5.4, svg_fmt 0.4.5, syn 2.0.119, syn 3.0.10, sys-locale 0.3.2, target-features 0.1.6, tendril 0.4.3, thiserror 2.0.24, thiserror-impl 2.0.24, toml 0.8.23, toml 1.2.3+spec-1.1.0, toml_datetime 0.6.11, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.22.27, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_write 0.1.2, toml_writer 1.2.0+spec-1.1.0, triomphe 0.1.17, ttf-parser 0.25.1, two-face 0.4.5, typenum 1.20.1, unicase 2.10.0, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-script 0.5.9, unicode-segmentation 1.14.0, unicode-vo 0.1.0, unicode-width 0.2.3, url 2.5.9, utf-8 0.7.6, version_check 0.9.5, wasm-bindgen 0.2.131, wasm-bindgen-macro 0.2.131, wasm-bindgen-macro-support 0.2.131, wasm-bindgen-shared 0.2.131, web-time 1.1.0, weezl 0.1.12, winapi 0.3.9, windows 0.57.0, windows 0.61.3, windows 0.62.2, windows-collections 0.2.0, windows-collections 0.3.2, windows-core 0.57.0, windows-core 0.61.2, windows-core 0.62.2, windows-future 0.2.1, windows-future 0.3.2, windows-implement 0.57.0, windows-implement 0.60.2, windows-interface 0.57.0, windows-interface 0.59.3, windows-link 0.1.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.2.0, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.1.2, windows-result 0.3.4, windows-result 0.4.1, windows-strings 0.4.2, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.1.0, windows-threading 0.2.1, windows_x86_64_msvc 0.52.6, xml5ever 0.18.1.
 
