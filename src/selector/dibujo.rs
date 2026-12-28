@@ -33,7 +33,7 @@ pub(super) const TRAS_LA_LUPA: f32 = 6. + DONDE_VA_EL_NOMBRE - ANTES_DE_LA_LUPA 
 fn ficha(fila: &Fila, elegida: bool, cx: &App) -> Div {
     let t = cx.t();
     let dentro = match fila.casa {
-        Some(casa) => casa.logo(16., t.lana()).into_any_element(),
+        Some(casa) => casa.logo(16., t.de_marca(casa, t.lana())).into_any_element(),
         None => Icon::new(fila.renglon.icono).size(px(15.)).text_color(t.lana_tenue()).into_any_element(),
     };
     div()
@@ -97,7 +97,7 @@ pub(super) fn titulo(nombre: &str, cx: &App) -> Div {
         .font_medium()
         .text_color(t.lana_tenue())
         // Todos empiezan donde las fichas, lleven logo o no.
-        .children(casa.map(|casa| casa.logo(13., t.lana_media())))
+        .children(casa.map(|casa| casa.logo(13., t.de_marca(casa, t.lana_media()))))
         .child(div().min_w_0().truncate().child(SharedString::from(nombre.to_string())))
 }
 
@@ -140,7 +140,7 @@ impl Selector {
         let tinta = if puesta { t.lana() } else { t.lana_media() };
         let nombre = casa.map_or("Todos", |casa| casa.nombre().unwrap_or("Otros"));
         let dibujo = match casa {
-            Some(casa) => casa.logo(15., tinta).into_any_element(),
+            Some(casa) => casa.logo(15., t.de_marca(casa, tinta)).into_any_element(),
             None => Icon::new(IconName::LayoutGrid).size(px(15.)).text_color(tinta).into_any_element(),
         };
         div()

@@ -102,6 +102,7 @@ impl Panel {
         let (como, nueva) = (Cuentas::como_esta(ia, cx), Cuentas::hay_nueva(ia, cx));
         let (abierta, elegida) = (self.abierta == Some(ia), self.en == n);
         let lista = como == Situacion::Lista;
+        let casa = Casa::de(ia, None);
         let mal = matches!(como, Situacion::HaFallado(_));
         let marca = match como {
             Situacion::Lista => Icon::new(IconName::CircleCheck).text_color(t.lana()),
@@ -130,7 +131,8 @@ impl Panel {
             .gap(px(12.))
             .cursor_pointer()
             .child(marca.size(px(16.)).flex_none())
-            .child(Casa::de(ia, None).logo(18., if lista { t.lana() } else { t.lana_tenue() }))
+            // Con su color solo si está lista: si no, apagado como el resto.
+            .child(casa.logo(18., if lista { t.de_marca(casa, t.lana()) } else { t.lana_tenue() }))
             .child(
                 div()
                     .v_flex()

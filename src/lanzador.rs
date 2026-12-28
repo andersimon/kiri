@@ -599,7 +599,7 @@ impl Lanzador {
             .rounded(ButtonRounded::None)
             .rounded_l(ESQUINA)
             .when(!varios, |boton| boton.rounded_r(ESQUINA))
-            .child(casa.logo(14., cx.t().pano()))
+            .child(casa.logo(14., cx.t().de_marca_en_macizo(casa, cx.t().pano())))
             .child(letrero.clone())
             .children(uso.nivel(&sabe).map(|nivel| div().opacity(0.6).child(nivel)))
             .children(cobro.puede_costar().then(|| en_macizo(cobro.dicho(), cx)))

@@ -113,7 +113,7 @@ impl Conversacion {
                 let dicho = modelo.as_ref().map_or(ia.into(), |modelo| format!("{ia}, {modelo}"));
                 if por_uso.is_some() { format!("{dicho}, por uso") } else { dicho }
             })
-            .child(casa.logo(14., cx.t().lana()))
+            .child(casa.logo(14., cx.t().de_marca(casa, cx.t().lana())))
             .child(lo_que_quepa(ia, modelo))
             .children(nivel.map(|nivel| div().flex_none().text_color(cx.t().lana_tenue()).child(nivel)))
             // También en una columna estrecha: es dinero.

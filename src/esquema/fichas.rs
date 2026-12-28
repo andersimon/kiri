@@ -66,7 +66,7 @@ impl Esquema {
                     .bg(fondos(&t).1)
                     .cursor_pointer()
                     .hover(|caja| caja.bg(t.pulsado()))
-                    .child(manda.casa.logo(LOGO * letra * 0.56, t.lana()))
+                    .child(manda.casa.logo(LOGO * letra * 0.56, t.de_marca(manda.casa, t.lana())))
                     .on_click(cx.listener(|este, _, _, cx| {
                         este.elige(None, cx);
                         if este.aqui {
@@ -214,7 +214,7 @@ impl Esquema {
                 .min_w_0()
                 .gap_1()
                 .text_color(t.lana_tenue())
-                .child(casa.logo(11., t.lana_tenue()))
+                .child(casa.logo(11., t.de_marca(*casa, t.lana_tenue())))
                 .child(div().min_w_0().truncate().child(modelo.clone()))
         });
         let borde = match (te_espera, elegida) {

@@ -1,5 +1,6 @@
-//! El logo de quien hace cada modelo, en una tinta y del color del texto que lleva al lado. También el de los
-//! servicios que los sirven, para los nombres de los grupos.
+//! El logo de quien hace cada modelo, en una sola tinta. También el de los servicios que los sirven, para los nombres
+//! de los grupos. Es la única excepción a los colores de Lup: cada uno lleva el de su marca, apagado, y las que son en
+//! blanco y negro, el del texto de al lado. Los colores, como todos, en `tema.rs`.
 //!
 //! Las marcas son de sus dueños: aquí solo sirven para nombrarlas. De dónde salen los dibujos, en `LICENCIAS.md`.
 
@@ -274,19 +275,20 @@ impl Casa {
     }
 }
 
+/// Todas, en su orden, para las pruebas.
+#[cfg(test)]
+pub(crate) const TODAS: [Casa; 34] = [
+    Casa::Anthropic, Casa::OpenAi, Casa::Google, Casa::Xai, Casa::DeepSeek, Casa::Alibaba, Casa::Moonshot, Casa::Zai,
+    Casa::Mistral, Casa::Meta, Casa::MiniMax, Casa::Xiaomi, Casa::Nvidia, Casa::Microsoft, Casa::Cohere,
+    Casa::Perplexity, Casa::Amazon, Casa::ByteDance, Casa::Tencent, Casa::Baidu, Casa::StepFun, Casa::Nous,
+    Casa::GitHub, Casa::OpenCode, Casa::OpenRouter, Casa::Ollama, Casa::Groq, Casa::Cerebras, Casa::HuggingFace,
+    Casa::Together, Casa::Fireworks, Casa::Vercel, Casa::LmStudio, Casa::Otra,
+];
+
 #[cfg(test)]
 mod pruebas {
-    use super::Casa;
+    use super::{Casa, TODAS};
     use crate::ias::Ia;
-
-    /// Todas, en su orden.
-    const TODAS: [Casa; 34] = [
-        Casa::Anthropic, Casa::OpenAi, Casa::Google, Casa::Xai, Casa::DeepSeek, Casa::Alibaba, Casa::Moonshot, Casa::Zai,
-        Casa::Mistral, Casa::Meta, Casa::MiniMax, Casa::Xiaomi, Casa::Nvidia, Casa::Microsoft, Casa::Cohere,
-        Casa::Perplexity, Casa::Amazon, Casa::ByteDance, Casa::Tencent, Casa::Baidu, Casa::StepFun, Casa::Nous,
-        Casa::GitHub, Casa::OpenCode, Casa::OpenRouter, Casa::Ollama, Casa::Groq, Casa::Cerebras, Casa::HuggingFace,
-        Casa::Together, Casa::Fireworks, Casa::Vercel, Casa::LmStudio, Casa::Otra,
-    ];
 
     #[test]
     fn cada_modelo_lleva_el_logo_de_quien_lo_hace() {
