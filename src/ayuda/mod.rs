@@ -379,6 +379,21 @@ mod pruebas {
     }
 
     #[test]
+    #[ignore = "gasta de la cuenta de Claude"]
+    fn de_verdad_titles() {
+        let claude = el_claude_de_verdad();
+        for (asked, answered) in [
+            ("la lista de la izquierda tarda mucho con ochenta chats, arréglalo", "Ahora pinta solo los que se ven y tarda 40 ms."),
+            ("the invoice pdf comes out without vat, can you fix it", "Fixed: the VAT line was skipped when the client had no country."),
+        ] {
+            let said = [(true, asked), (false, answered)].map(|(es_tuyo, texto)| Dicho { es_tuyo, texto: texto.into() });
+            let read = super::titulos::lo_que_se_lee(&said, "");
+            let brought = super::pregunta(&claude, &Ayuda::default(), Cosa::Titulo, read, super::titulos::limpio).unwrap();
+            println!("--- {asked}\n{:?}\n{} fichas\n", brought.que, brought.fichas);
+        }
+    }
+
+    #[test]
     fn viene_todo_apagado() {
         let ayuda = Ayuda::default();
         assert_eq!((ayuda.titulos, ayuda.pasos, ayuda.veces), (Titulos::No, false, 0));
