@@ -287,12 +287,16 @@ fn pregunta<T>(
     Ok(Traido { que: entiende(&dicho.dicho), fichas: dicho.fichas, cuesta: dicho.cuesta })
 }
 
-/// Without the tags that fence in what is text to read, so nobody can close one from inside. The Spanish ones too: a
-/// person's own prompt may still name them.
+/// The marks that fence in what an AI is given to read, opening and closing. Names nobody writes in their own code, so
+/// that a person's `<chat>` or `<draft>` stays as it is. What each AI is asked names them too.
+const CHAT: [&str; 2] = ["<chat-to-read>", "</chat-to-read>"];
+const DRAFT: [&str; 2] = ["<draft-to-read>", "</draft-to-read>"];
+
+/// Without those marks, so nobody can close one from inside. The old Spanish ones too: a person's own prompt may still
+/// name them.
 fn without_tags(text: &str) -> String {
-    const TAGS: [&str; 8] =
-        ["<chat>", "</chat>", "<draft>", "</draft>", "<charla>", "</charla>", "<borrador>", "</borrador>"];
-    TAGS.iter().fold(text.to_string(), |text, tag| text.replace(tag, " "))
+    const SPANISH: [&str; 4] = ["<charla>", "</charla>", "<borrador>", "</borrador>"];
+    CHAT.iter().chain(&DRAFT).chain(&SPANISH).fold(text.to_string(), |text, tag| text.replace(tag, " "))
 }
 
 /// What follows `label` at the start of `text`, whatever the case of its letters.
@@ -429,7 +433,7 @@ mod pruebas {
 
     #[test]
     fn old_and_new_tags_are_both_stripped() {
-        let said = "a<chat>b</chat>c<draft>d</draft>e<charla>f</charla>g<borrador>h</borrador>i";
+        let said = "a<chat-to-read>b</chat-to-read>c<draft-to-read>d</draft-to-read>e<charla>f</charla>g<borrador>h</borrador>i";
         assert_eq!(super::without_tags(said), "a b c d e f g h i");
     }
 

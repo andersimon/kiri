@@ -53,7 +53,7 @@ if (process.argv.includes('--system-prompt')) {
   let leido = ''
   for await (const trozo of process.stdin) leido += trozo
   const encargo = process.argv[process.argv.indexOf('--system-prompt') + 1]
-  const borrador = leido.match(/<draft>\n([^]*)\n<\/draft>/)?.[1]
+  const borrador = leido.match(/<draft-to-read>\n([^]*)\n<\/draft-to-read>/)?.[1]
   const dice = borrador ?? leido.match(/Person: (.*)/)?.[1] ?? ''
   const que = borrador ? 'que ordene' : encargo.includes('has just come back') ? 'que cuente' : 'un título'
   apunta(`le piden ${que} (${process.env.ANTHROPIC_API_KEY ? 'con clave' : 'sin clave'}): ${dice.split('\n')[0].slice(0, 60)}`)
