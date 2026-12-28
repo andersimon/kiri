@@ -19,6 +19,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -33,8 +34,10 @@ pub const FALTA_ENTRAR: &str = "Falta entrar con tu cuenta.";
 /// Lo que dice un motor cuando la conversación que tenía que retomar ya no está. Se sigue empezando otra.
 pub const YA_NO_ESTA: &str = "Esta conversación ya no está en el ordenador. Lo que mandes ahora empieza otra, sin lo de antes.";
 
-/// Lo que se le contesta a una IA que ha pedido permiso y no se le da. Detrás puede ir el porqué.
-pub const DICHO_QUE_NO: &str = "La persona ha dicho que no.";
+/// What an AI gets back when it asked for permission and didn't get it. The reason may follow.
+pub const DICHO_QUE_NO: &str = "The person said no.";
+/// What older Lups sent: saved chats still carry it.
+pub const DICHO_QUE_NO_BEFORE: &str = "La persona ha dicho que no.";
 
 /// El modo en el que a los permisos que pida la IA contesta Lup. La palabra es la de Claude Code.
 pub const SIN_PREGUNTAR: &str = "bypassPermissions";
@@ -544,7 +547,7 @@ impl Motor {
                 let dicho = ultimas.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
                 let error = (!bien).then(|| {
                     if dicho.trim().is_empty() {
-                        "Se ha cerrado sin decir por qué.".to_string()
+                        t!("engine.closed_silently").into_owned()
                     } else {
                         dicho
                     }
@@ -667,7 +670,10 @@ pub fn textos(valor: &Value) -> Vec<String> {
     valor.as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect()
 }
 
-const FUERA: &str = "Está fuera de la carpeta de este proyecto.";
+/// The warning when something falls outside the project's folder.
+fn fuera() -> String {
+    t!("permission.warn.outside").into_owned()
+}
 
 /// Si una ruta cae fuera de la carpeta del proyecto. Solo mira cómo está escrita, sin ir al disco.
 fn cae_fuera(ruta: &str, carpeta: &str) -> bool {

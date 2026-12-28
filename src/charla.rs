@@ -1,11 +1,12 @@
 //! Una conversación, sin pantalla: qué piezas tiene y qué cambia con cada cosa que pasa.
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::historial::Pasado;
 use crate::motor::herramienta::describe;
-use crate::motor::{Aparte, DICHO_QUE_NO, Suceso, VACIA, texto};
+use crate::motor::{Aparte, DICHO_QUE_NO, DICHO_QUE_NO_BEFORE, Suceso, VACIA, texto};
 use crate::piezas::ahora;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,7 +73,8 @@ pub struct Fin {
 impl Fin {
     /// No lo ha hecho porque la persona no ha querido: no hay nada que arreglar.
     pub fn es_un_no(&self) -> bool {
-        self.error && self.texto.trim_start().starts_with(DICHO_QUE_NO)
+        let dicho = self.texto.trim_start();
+        self.error && [DICHO_QUE_NO, DICHO_QUE_NO_BEFORE].iter().any(|no| dicho.starts_with(no))
     }
 }
 
@@ -403,7 +405,7 @@ fn acorta(texto: &str) -> String {
     let mitad = TOPE_RESULTADO / 2;
     let principio: String = texto.chars().take(mitad).collect();
     let final_: String = texto.chars().skip(largo - mitad).collect();
-    format!("{principio}\n\n… {} letras en medio …\n\n{final_}", largo - TOPE_RESULTADO)
+    format!("{principio}\n\n{}\n\n{final_}", t!("chat.left_out", count = largo - TOPE_RESULTADO))
 }
 
 /// Quita los códigos de color de los terminales: aquí saldrían como letras sueltas.
@@ -479,6 +481,9 @@ mod pruebas {
         let fin = |texto: &str, error| Fin { texto: texto.into(), error };
         assert!(fin(DICHO_QUE_NO, true).es_un_no());
         assert!(fin(&format!("{DICHO_QUE_NO} Mejor en otra carpeta"), true).es_un_no());
+        // Saved by an older Lup.
+        assert!(fin("La persona ha dicho que no.", true).es_un_no());
+        assert!(fin("La persona ha dicho que no. Mejor en otra carpeta", true).es_un_no());
         assert!(!fin("No existe el archivo", true).es_un_no());
         assert!(!fin(DICHO_QUE_NO, false).es_un_no());
     }
@@ -586,7 +591,7 @@ mod pruebas {
     fn un_resultado_enorme_se_acorta() {
         let largo = "ñ".repeat(TOPE_RESULTADO + 10);
         let corto = acorta(&largo);
-        assert!(corto.contains("10 letras en medio"));
+        assert!(corto.contains("10 characters left out"));
         assert!(corto.chars().count() < TOPE_RESULTADO + 60);
     }
 }

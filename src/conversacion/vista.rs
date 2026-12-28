@@ -3,6 +3,7 @@
 //! Se prepara una vez, al llegar la pregunta: comparar un archivo con el disco o recorrer miles de
 //! líneas no es cosa de cada pintada.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ pub struct Vista {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Archivo {
     pub ruta: String,
-    pub dicho: Option<&'static str>,
+    pub dicho: Option<Cow<'static, str>>,
     pub cuenta: (usize, usize),
 }
 
@@ -253,7 +254,7 @@ mod pruebas {
         let v = vista("Bash", json!({"command":orden,"description":"Prueba","run_in_background":true}), &["Está fuera."]);
         assert_eq!(v.titulo, "Claude quiere ejecutar esto");
         assert_eq!(v.explica, ["Prueba"]);
-        assert_eq!(v.avisos, ["Está fuera.", "Se queda trabajando de fondo."]);
+        assert_eq!(v.avisos, ["Está fuera.", "It keeps working in the background."]);
         assert_eq!(v.cuerpo, Cuerpo::Texto("npm test⟨U+202E⟩ &&     rm -rf x\n# fin".into()));
         assert_eq!(vista("Monitor", json!({"command":"tail -f x"}), &[]).cuerpo, Cuerpo::Texto("tail -f x".into()));
         assert_eq!(vista("Bash", json!({"command":null}), &[]).avisos, ["No dice qué quiere ejecutar."]);
@@ -262,15 +263,15 @@ mod pruebas {
     #[test]
     fn de_lo_que_no_conoce_sale_todo() {
         let v = vista("mcp__correo__send_mail", json!({"to":"a@b.c","description":"hola","body":"uno\ndos"}), &[]);
-        assert_eq!(v.titulo, "Claude quiere usar send mail de correo");
+        assert_eq!(v.titulo, "Claude quiere usar send mail from correo");
         assert!(v.explica.is_empty());
-        assert_eq!(v.cuerpo, Cuerpo::Texto("to: a@b.c\ndescripción: hola\nbody:\nuno\ndos".into()));
+        assert_eq!(v.cuerpo, Cuerpo::Texto("to: a@b.c\ndescription: hola\nbody:\nuno\ndos".into()));
         // La explicación, si es larga, se queda con lo demás en vez de cortarse.
         let larga = "a ".repeat(200);
         let v = vista("Task", json!({"description":larga,"prompt":"Revisa"}), &[]);
         assert_eq!((v.titulo.as_str(), v.explica.len()), ("Claude quiere encargar algo a un ayudante", 0));
         let Cuerpo::Texto(dicho) = &v.cuerpo else { panic!() };
-        assert!(dicho.contains(larga.trim_end()) && dicho.contains("encargo: Revisa"), "{dicho}");
+        assert!(dicho.contains(larga.trim_end()) && dicho.contains("task: Revisa"), "{dicho}");
         assert_eq!(vista("Read", json!({"file_path":"C:\\casa\\a.txt"}), &[]).cuerpo, Cuerpo::Texto("C:\\casa\\a.txt".into()));
     }
 
@@ -280,10 +281,10 @@ mod pruebas {
             {"ruta":"C:\\casa\\a.rs","clase":"cambia","parche":"@@ -1 +1 @@\n-1\n+2"},
             {"ruta":"b.rs","clase":"borra","parche":"3\n"}]}), &[]);
         assert_eq!((v.titulo.as_str(), v.archivo.is_none()), ("Claude quiere cambiar 2 archivos", true));
-        assert_eq!(filas(&v.cuerpo), ["a.rs None (1, 1)", "Quita 1", "Pone 2", "b.rs Some(\"Lo borra\") (0, 1)", "Quita 3"]);
+        assert_eq!(filas(&v.cuerpo), ["a.rs None (1, 1)", "Quita 1", "Pone 2", "b.rs Some(\"Deletes it\") (0, 1)", "Quita 3"]);
         let v = vista("Edit", json!({"archivos":[{"ruta":"b.rs","clase":"borra","parche":"3\n"}]}), &[]);
         assert_eq!(v.titulo, "Claude quiere borrar un archivo");
-        assert_eq!(v.archivo, Some(Archivo { ruta: "b.rs".into(), dicho: Some("Lo borra"), cuenta: (0, 1) }));
+        assert_eq!(v.archivo, Some(Archivo { ruta: "b.rs".into(), dicho: Some("Deletes it".into()), cuenta: (0, 1) }));
     }
 
     #[test]
@@ -292,7 +293,7 @@ mod pruebas {
         assert_eq!(vista("Edit", json!({"file_path":"a.rs"}), &[]).avisos, ["No enseña qué cambia."]);
         // De un cuaderno no se saca la comparación, pero lo que escribe sí se ve.
         let v = vista("NotebookEdit", json!({"notebook_path":"a.ipynb","new_source":"print(1)"}), &[]);
-        assert_eq!((v.avisos.len(), v.cuerpo), (0, Cuerpo::Texto("archivo: a.ipynb\nnew_source: print(1)".into())));
+        assert_eq!((v.avisos.len(), v.cuerpo), (0, Cuerpo::Texto("file: a.ipynb\nnew_source: print(1)".into())));
     }
 
     #[test]

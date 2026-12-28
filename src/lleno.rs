@@ -3,12 +3,14 @@
 //! Se cuenta en fichas, que son trozos de palabra. Cuanto más lleva, más gasta cada mensaje y peor atiende: por eso
 //! llega un momento en que conviene empezar de nuevo. Lo dice cada IA; si no lo dice, no se enseña nada.
 
+use std::borrow::Cow;
 use std::num::NonZeroU64;
 
 use gpui_kit::{App, Global};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use crate::piezas::con_puntos;
+use crate::piezas::con_miles;
 
 /// Desde aquí queda muy poco sitio, se avise cuando se avise.
 const CASI: u8 = 80;
@@ -51,17 +53,17 @@ impl Lleno {
     }
 
     /// Lo que se dice con palabras al llegar a ese nivel.
-    pub fn aviso(&self, nivel: Nivel) -> Option<&'static str> {
+    pub fn aviso(&self, nivel: Nivel) -> Option<Cow<'static, str>> {
         match nivel {
             Nivel::Bien => None,
-            Nivel::Toca => Some("Conviene empezar de nuevo"),
-            Nivel::Casi if self.se_resume => Some("Pronto resumirá sola lo anterior"),
-            Nivel::Casi => Some("Se está quedando sin sitio"),
+            Nivel::Toca => Some(t!("fill.start_over")),
+            Nivel::Casi if self.se_resume => Some(t!("fill.sums_up_soon")),
+            Nivel::Casi => Some(t!("fill.running_out")),
         }
     }
 
     pub fn en_fichas(&self) -> String {
-        format!("Lleva {} de {} fichas", en_miles(self.lleva), en_miles(self.cabe.get()))
+        t!("fill.tokens", used = en_miles(self.lleva), room = en_miles(self.cabe.get())).into_owned()
     }
 }
 
@@ -94,7 +96,7 @@ impl Tope {
     }
 
     pub fn nombre(&self) -> String {
-        self.0.map_or("No avisar".into(), |tanto| format!("{tanto} %"))
+        self.0.map_or_else(|| t!("fill.no_warning"), |tanto| t!("usage.percent", value = tanto)).into_owned()
     }
 
     /// El de al lado en la fila. En las puntas se queda donde está.
@@ -123,9 +125,9 @@ impl Enterada {
     }
 }
 
-/// A la centena, que más no dice nada, y con los puntos de los miles.
+/// A la centena, que más no dice nada, y con la marca de los miles.
 fn en_miles(fichas: u64) -> String {
-    con_puntos(fichas.saturating_add(50).div_euclid(100).saturating_mul(100))
+    con_miles(fichas.saturating_add(50).div_euclid(100).saturating_mul(100), &crate::i18n::current())
 }
 
 #[cfg(test)]
@@ -139,8 +141,8 @@ mod pruebas {
     #[test]
     fn dice_cuanto_lleva_como_lo_diria_una_persona() {
         let lleno = Lleno::nuevo(76_034, 200_000, true).unwrap();
-        assert_eq!((lleno.tanto(), lleno.en_fichas().as_str()), (38, "Lleva 76.000 de 200.000 fichas"));
-        assert_eq!([0, 49, 950, 1_000, 30_574, 1_000_000].map(en_miles), ["0", "0", "1.000", "1.000", "30.600", "1.000.000"]);
+        assert_eq!((lleno.tanto(), lleno.en_fichas().as_str()), (38, "76,000 of 200,000 tokens used"));
+        assert_eq!([0, 49, 950, 1_000, 30_574, 1_000_000].map(en_miles), ["0", "0", "1,000", "1,000", "30,600", "1,000,000"]);
     }
 
     #[test]
@@ -162,9 +164,9 @@ mod pruebas {
     #[test]
     fn solo_dice_que_se_resumira_sola_si_se_sabe() {
         let sin_saber = Lleno { se_resume: false, ..al(85) };
-        assert_eq!(al(85).aviso(Nivel::Casi), Some("Pronto resumirá sola lo anterior"));
-        assert_eq!(sin_saber.aviso(Nivel::Casi), Some("Se está quedando sin sitio"));
-        assert_eq!(sin_saber.aviso(Nivel::Toca), Some("Conviene empezar de nuevo"));
+        assert_eq!(al(85).aviso(Nivel::Casi).as_deref(), Some("It'll soon sum up the earlier part by itself"));
+        assert_eq!(sin_saber.aviso(Nivel::Casi).as_deref(), Some("It's running out of room"));
+        assert_eq!(sin_saber.aviso(Nivel::Toca).as_deref(), Some("Time to start fresh"));
         assert_eq!(al(10).aviso(Nivel::Bien), None);
     }
 
@@ -189,9 +191,9 @@ mod pruebas {
         assert_eq!(Tope::TODOS.map(guardado), ["30", "40", "50", "null"]);
         assert_eq!(serde_json::from_str::<Tope>("null").unwrap(), Tope(None));
         let cuarenta = Tope::default();
-        assert_eq!(cuarenta.siguiente(true).nombre(), "30 %");
-        assert_eq!(cuarenta.siguiente(true).siguiente(true).nombre(), "30 %");
-        assert_eq!(cuarenta.siguiente(false).siguiente(false).nombre(), "No avisar");
+        assert_eq!(cuarenta.siguiente(true).nombre(), "30%");
+        assert_eq!(cuarenta.siguiente(true).siguiente(true).nombre(), "30%");
+        assert_eq!(cuarenta.siguiente(false).siguiente(false).nombre(), "Don't warn");
         assert_eq!(Tope(None).siguiente(false), Tope(None));
     }
 }

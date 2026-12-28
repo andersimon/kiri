@@ -2,7 +2,7 @@
 //! de los grupos. Es la única excepción a los colores de Lup: cada uno lleva el de su marca, apagado, y las que son en
 //! blanco y negro, el del texto de al lado. Los colores, como todos, en `tema.rs`.
 //!
-//! Las marcas son de sus dueños: aquí solo sirven para nombrarlas. De dónde salen los dibujos, en `LICENCIAS.md`.
+//! Las marcas son de sus dueños: aquí solo sirven para nombrarlas. De dónde salen los dibujos, en `THIRD-PARTY.md`.
 
 use gpui_kit::*;
 

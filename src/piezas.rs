@@ -122,7 +122,8 @@ pub fn lineas(cambio: &Cambio, marcado: &Marcado, cx: &App) -> Div {
             linea_de_cambio(*signo, trozo.pinta(desde, linea.clone(), cx), &t)
         }))
         .children((sobran > 0).then(|| {
-            div().px_3().py_1().text_color(t.lana_tenue()).child(format!("Y {sobran} líneas más."))
+            let more = if sobran == 1 { t!("lines.more_one") } else { t!("lines.more", count = sobran) };
+            div().px_3().py_1().text_color(t.lana_tenue()).child(more)
         }))
 }
 
@@ -149,13 +150,19 @@ pub fn ruta_corta(ruta: &str, proyecto: &std::path::Path) -> String {
         .map_or_else(|_| ruta.to_string(), |corta| corta.to_string_lossy().replace('\\', "/"))
 }
 
-/// Con los puntos de los miles.
+/// Con los puntos de los miles. For the screens that are still in Spanish.
 pub fn con_puntos(numero: u64) -> String {
+    con_miles(numero, crate::i18n::SPANISH)
+}
+
+/// The same, with the thousands mark of that language.
+pub fn con_miles(numero: u64, locale: &str) -> String {
+    let mark = t!("units.thousands", locale = locale);
     let cifras = numero.to_string();
     let mut dicho = String::new();
     for (ix, cifra) in cifras.chars().enumerate() {
         if ix > 0 && (cifras.len() - ix).is_multiple_of(3) {
-            dicho.push('.');
+            dicho.push_str(&mark);
         }
         dicho.push(cifra);
     }

@@ -37,11 +37,11 @@ fn lo_que_se_quita(se_van: usize) -> String {
 }
 
 /// Qué le pasa al archivo, si las líneas no lo dicen solas.
-fn que_le_pasa(como: Como) -> Option<&'static str> {
+fn que_le_pasa(como: Como) -> Option<std::borrow::Cow<'static, str>> {
     match como {
-        Como::Borra => Some("No estaba: se borra"),
-        Como::Nuevo => Some("Ya no está: vuelve"),
-        Como::Reescribe => Some("Vuelve entero"),
+        Como::Borra => Some("No estaba: se borra".into()),
+        Como::Nuevo => Some("Ya no está: vuelve".into()),
+        Como::Reescribe => Some("Vuelve entero".into()),
         otro => otro.dicho(),
     }
 }

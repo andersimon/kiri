@@ -362,6 +362,7 @@ list:
   more: "%{count} más"
 units:
   decimal: ","
+  thousands: "."
 ago:
   now: "ahora"
   minutes: "%{count} min"
@@ -615,3 +616,363 @@ helper:
   claude_silent: "Claude no ha contestado."
   claude_sign_in: "Falta entrar con tu cuenta de Claude, en «Tus IA»."
   claude_failed: "Claude no ha podido contestar."
+tool:
+  new: "Es nuevo"
+  deletes: "Lo borra"
+  rewrites: "Lo reescribe entero"
+  unchanged: "Lo deja igual que está"
+  line_endings: "Solo cambian los finales de línea"
+  run: "Ejecuta"
+  watch: "Vigila"
+  read: "Lee"
+  edit: "Edita"
+  and_more: " y %{count} más"
+  write: "Escribe"
+  find: "Busca"
+  web_search: "Busca en internet"
+  open: "Abre"
+  hand_off: "Encarga"
+  split: "Reparte el trabajo"
+  skill: "Usa la habilidad"
+  note_steps: "Apunta los pasos"
+  note_step: "Apunta un paso"
+  update_step: "Pone al día un paso"
+  asks: "Te pregunta"
+  shows_plan: "Te enseña su plan"
+  gets_ready: "Prepara sus herramientas"
+  use: "Usa"
+  from_site: "%{what} de %{site}"
+  stays_behind: "Se queda trabajando de fondo."
+  keeps_running: "Sigue en marcha hasta que se pare."
+  no_sandbox: "Va sin la caja de protección."
+  everywhere: "En todos los sitios donde aparece."
+  field:
+    file: "archivo"
+    where: "dónde"
+    address: "dirección"
+    search: "busca"
+    task: "encargo"
+    command: "orden"
+    content: "contenido"
+    description: "descripción"
+    why: "por qué"
+    skill: "habilidad"
+  yes: "sí"
+  no_value: "no"
+  image: "[imagen]"
+  still_running: "Sigue de fondo."
+  run_described: "Ejecuta"
+  watch_described: "Vigila"
+engine:
+  closed_silently: "Se ha cerrado sin decir por qué."
+  no_phone_link: "No ha dicho dónde se sigue."
+  phone_disabled: "Tu cuenta de Claude lo tiene desactivado."
+  phone_plan: "Hace falta un plan de pago de Claude, y haber entrado con esa cuenta."
+  phone_org: "Tu organización lo tiene desactivado."
+  background_failed: "Ha fallado lo que hacía de fondo"
+  background_done: "Ha acabado lo que hacía de fondo"
+  background_stopped: "Se ha parado lo que hacía de fondo"
+  ended_with_error: "Ha acabado con un error (%{kind})."
+  refused: "No ha querido contestar a esto."
+  max_tokens: "Ha llegado al límite de una respuesta."
+  max_turns: "Ha llegado al límite de pasos seguidos."
+  unknown_permission: "Ha pedido un permiso que Lup aún no sabe enseñar, y se le ha dicho que no."
+  connection:
+    closed: "Se corta nada más conectar."
+    no_program: "No encuentro ese programa en el ordenador."
+    not_found: "No encuentro ese programa o esa dirección."
+    slow: "Ha tardado demasiado en contestar."
+    refused: "En esa dirección no contesta nadie."
+    no_address: "Esa dirección no existe, o no hay internet."
+    needs_key: "Pide una clave, o la que tiene no vale."
+    off: "Está apagada."
+permission:
+  allow: "Permitir"
+  deny: "No"
+  always: "Permitir siempre"
+  never: "No, nunca"
+  always_this: "Permitir siempre %{what}"
+  and_more: "%{first}, %{second} y %{count} más"
+  quoted: "«%{text}»"
+  in:
+    thread: "%{what} en este hilo"
+    folder: "%{what} en esta carpeta"
+    shared: "%{what} en esta carpeta, también para quien la comparta"
+    everywhere: "%{what} en todas tus carpetas"
+  edits: "cambiar y borrar archivos"
+  edits_whole: "crear, cambiar y borrar archivos sin preguntar"
+  everything: "todo"
+  everything_whole: "todo, también borrar y ejecutar cualquier orden"
+  enter: "entrar en %{what}"
+  rule:
+    any_command: "cualquier orden"
+    starting_with: "lo que empiece por %{what}"
+    read: "leer %{what}"
+    read_any: "leer cualquier archivo"
+    edit: "cambiar %{what}"
+    edit_any: "cambiar cualquier archivo"
+    write: "escribir %{what}"
+    write_any: "escribir cualquier archivo"
+    fetch: "abrir %{what}"
+    fetch_any: "abrir cualquier página"
+    search: "buscar en internet %{what}"
+    search_any: "buscar en internet"
+    skill: "usar la habilidad %{what}"
+    skill_any: "usar cualquier habilidad"
+    hand_off: "encargar trabajo a %{what}"
+    hand_off_any: "encargar trabajo a cualquier ayudante"
+    all_from: "usar todo lo de %{site}"
+    use: "usar %{what}"
+  inside: "lo que hay en %{what}"
+  codex:
+    same_command: "Permitir siempre esta misma orden en este hilo"
+    connect: "Permitir siempre conectarse a %{site} en este hilo"
+    files: "Permitir siempre cambiar estos archivos en este hilo"
+  warn:
+    sensitive: "Es un archivo delicado: con él se cambia cómo trabajan tus programas."
+    claude_config: "Es un archivo delicado: con él se cambia cómo trabaja Claude Code."
+    outside: "Está fuera de la carpeta de este proyecto."
+    link: "Es un enlace a otro sitio: en realidad toca %{target}"
+    nested: "Lleva otra orden dentro que no se puede mirar antes."
+    claude_says: "Claude Code avisa: %{what}"
+    connects: "Quiere conectarse a %{site}."
+    stdin: "Es para escribirle a un programa que ya está en marcha."
+    runs_outside: "Lo ejecuta fuera de la carpeta de este proyecto: %{folder}"
+    grant: "Si dices que sí, podrá escribir en todo lo que hay en %{folder} hasta que acabe este hilo."
+claude:
+  kind:
+    explore: "Explora"
+    plan: "Planea"
+  command:
+    advisor:
+      does: "Deja que pregunte a un modelo mejor en los momentos clave"
+      asks: "<fable, opus, sonnet u off>"
+    android-widget-builder:
+      does: "Hace widgets de Claude para un móvil Android"
+    auto-mode-setup:
+      does: "Le cuenta al modo automático cómo trabajas"
+    autocompact:
+      does: "Cuánto deja que se llene antes de resumir lo hablado"
+      asks: "<auto o un número>"
+    batch:
+      does: "Reparte un cambio grande entre varios ayudantes"
+      asks: "<el cambio>"
+    big-bets:
+      does: "Busca los trabajos grandes que más dinero te darían o te ahorrarían"
+      asks: "<sobre qué>"
+    built-in-browser:
+      does: "Usa el navegador de la aplicación de Claude"
+    chrome-browser:
+      does: "Usa tu Chrome, con la extensión de Claude"
+    claude-api:
+      does: "Ayuda a hacer programas que usan Claude"
+    claude-approvals:
+      does: "Escribe o explica las normas de Claude Approvals"
+      asks: "<qué cambiar o explicar>"
+    clear:
+      does: "Empieza de cero. Lo de antes queda guardado"
+      asks: "<nombre>"
+    code-review:
+      does: "Busca fallos en lo que ha cambiado"
+      asks: "<cómo de a fondo: low, medium, high…>"
+    color:
+      does: "El color de su línea en el terminal"
+      asks: "<red, blue, green…>"
+    compact:
+      does: "Resume lo hablado para hacer sitio"
+      asks: "<instrucciones para resumir>"
+    computer-use:
+      does: "Maneja los programas de tu ordenador"
+    config:
+      does: "Cambia un ajuste"
+      asks: "<ajuste=valor>"
+    context:
+      does: "Cuánto sitio ocupa lo hablado"
+    dataviz:
+      does: "Cómo hacer gráficos y paneles que se entiendan"
+    debug:
+      does: "Apunta todo lo que hace y busca qué falla"
+      asks: "<qué falla>"
+    deep-research:
+      does: "Investiga en internet y entrega un informe con sus fuentes"
+    design-sync:
+      does: "Lleva tu sistema de diseño a Claude Design"
+      asks: "<de qué proyecto>"
+    docs:
+      does: "Documentos para escribir y compartir en claude.ai"
+    doctor:
+      does: "Revisa que Claude Code esté bien puesto y lo arregla"
+    docx:
+      does: "Lee, crea y cambia documentos de Word"
+    eval-builder:
+      does: "Mide lo bien que revisa el código de este proyecto"
+      asks: "<tu pregunta>"
+    fast:
+      does: "Pone o quita el modo rápido"
+      asks: "<on u off>"
+    fewer-permission-prompts:
+      does: "Da permiso de antemano a las órdenes que solo leen"
+    focus:
+      does: "Enseña solo tu mensaje, el resumen y la respuesta"
+      asks: "<on u off>"
+    goal:
+      does: "Le pones una meta y no para hasta cumplirla"
+    google-workspace:
+      does: "Crea y cambia documentos de tu Google Drive"
+    heapdump:
+      does: "Guarda en el escritorio lo que tiene en la memoria"
+    import:
+      does: "Trae los ajustes de otra IA de programar"
+    import-memory:
+      does: "Trae lo que otra IA recuerda de ti"
+    init:
+      does: "Escribe la guía de este proyecto, su CLAUDE.md"
+    insights:
+      does: "Un informe de cómo usas Claude Code"
+    iphone-widget-builder:
+      does: "Hace widgets de Claude para un iPhone"
+    list-agents:
+      does: "Con qué ayudantes y otras sesiones de Claude puede hablar"
+    loop:
+      does: "Repite un encargo cada cierto tiempo"
+      asks: "<cada cuánto y qué, como 5m mira las pruebas>"
+    mcp:
+      does: "Las conexiones con otros programas"
+      asks: "<reconnect, enable o disable, y cuál>"
+    morning:
+      does: "Tu resumen de la mañana"
+    output-style:
+      does: "Su manera de contestar"
+      asks: "<cuál>"
+    pdf:
+      does: "Lee, crea, une y rellena archivos PDF"
+    plugin-authoring:
+      does: "Cambia Claude Code por dentro: sus paneles y lo que hace"
+    pptx:
+      does: "Lee, crea y cambia presentaciones de PowerPoint"
+    recap:
+      does: "Resume la conversación en una línea"
+    reload-plugins:
+      does: "Pone en marcha los complementos que han cambiado"
+    reload-skills:
+      does: "Vuelve a leer las habilidades que han cambiado"
+    rename:
+      does: "Cambia el nombre de la conversación"
+      asks: "<nombre>"
+    run:
+      does: "Abre el programa de este proyecto para ver el cambio"
+    run-skill-generator:
+      does: "Le enseña a abrir el programa de este proyecto"
+    schedule:
+      does: "Encargos que se hacen solos en la nube, a su hora"
+    security-review:
+      does: "Revisa la seguridad de lo que ha cambiado"
+    simplify:
+      does: "Limpia lo que ha cambiado, y sigue haciendo lo mismo"
+      asks: "<qué parte>"
+    skill-creator:
+      does: "Crea habilidades nuevas y mejora las que hay"
+    skill-doctor:
+      does: "Qué habilidades ocupan sitio sin usarse"
+    team-onboarding:
+      does: "Una guía para que tu equipo empiece con Claude Code"
+    ultrareview:
+      does: "Una revisión a fondo en la nube. Cuesta de 5 a 25 dólares"
+    update-config:
+      does: "Cambia sus ajustes: permisos, órdenes automáticas y variables"
+    usage:
+      does: "Lo que llevas gastado y lo que te queda"
+    usage-credits:
+      does: "Créditos para seguir cuando llegas al límite"
+    verify:
+      does: "Prueba el cambio y te dice si funciona"
+    workflow-authoring:
+      does: "Cómo escribir un guion para varios ayudantes a la vez"
+    xlsx:
+      does: "Lee, crea y cambia hojas de cálculo"
+  helper:
+    claude: "Para lo que no encaja en ningún otro"
+    claude-code-guide: "Contesta dudas sobre Claude Code"
+    explore: "Busca por muchos archivos, sin tocar nada"
+    general-purpose: "Investiga y hace encargos de varios pasos"
+    plan: "Piensa cómo hacer algo antes de empezar"
+    statusline-setup: "Prepara la línea de abajo de Claude en el terminal"
+    web-fetch: "Lee páginas de internet"
+  skill:
+    apple-design: "Revisa pantallas con las normas de diseño de Apple"
+    brainstorming: "Piensa la idea contigo antes de hacer nada"
+    design-taste-frontend: "Diseña webs con criterio y las prueba en el navegador"
+    design-taste-frontend-v1: "La versión antigua de design-taste-frontend"
+    diagnosing-superpowers: "Busca por qué salió mal un trabajo hecho con estas habilidades"
+    dispatching-parallel-agents: "Reparte encargos sueltos entre varios ayudantes a la vez"
+    executing-plans: "Sigue un plan ya escrito, paso a paso"
+    finishing-a-development-branch: "Cierra un trabajo terminado y decide cómo se junta"
+    frontend-design: "Diseña webs con personalidad, que no parezcan de plantilla"
+    high-end-visual-design: "Un estilo tranquilo y cuidado, con mucho aire"
+    impeccable: "Diseña, critica y pule pantallas hasta el último detalle"
+    interface-design: "Diseña paneles y herramientas que se usan a diario"
+    logo-design: "Crea logos, del encargo a los archivos finales"
+    minimalist-ui: "Un estilo sobrio, de revista, en un solo tono cálido"
+    playwright-cli: "Maneja un navegador y prueba webs"
+    receiving-code-review: "Comprueba una crítica antes de hacerle caso"
+    requesting-code-review: "Pide a otro ayudante que revise lo hecho"
+    subagent-driven-development: "Sigue un plan dando cada paso a un ayudante"
+    systematic-debugging: "Busca la causa de un fallo antes de arreglarlo"
+    test-driven-development: "Escribe la prueba primero y luego lo que la pasa"
+    ui-ux-pro-max: "Estilos, colores y letras para elegir al diseñar una pantalla"
+    using-git-worktrees: "Trabaja en una copia aparte, sin tocar lo que hay"
+    using-superpowers: "Cómo se usan estas habilidades"
+    verification-before-completion: "Comprueba que funciona antes de darlo por hecho"
+    writing-plans: "Escribe el plan antes de empezar"
+    writing-skills: "Crea habilidades nuevas y las prueba"
+agent:
+  done: "Ha acabado"
+  failed: "Ha fallado"
+  stopped: "Parado"
+  behind: "Sigue de fondo"
+  reporting: "Cuenta lo que ha visto"
+  starting: "Se pone a ello"
+  asks_named: "Lo pide un agente: %{task}."
+  asks: "Lo pide un agente."
+  working_one: "un agente trabajando"
+  working: "%{count} agentes trabajando"
+  behind_one: "una orden de fondo"
+  behind_many: "%{count} órdenes de fondo"
+  done_one_agent: "un agente ha acabado"
+  done_agents: "%{count} agentes han acabado"
+  done_one_command: "una orden ha acabado"
+  done_commands: "%{count} órdenes han acabado"
+  and_done_one: "%{running}, %{count} ha acabado"
+  and_done: "%{running}, %{count} han acabado"
+  one_failed: "%{summary}, con un fallo"
+  some_failed: "%{summary}, %{count} con un fallo"
+chat:
+  left_out: "… %{count} letras en medio …"
+lines:
+  more_one: "Y 1 línea más."
+  more: "Y %{count} líneas más."
+fill:
+  start_over: "Conviene empezar de nuevo"
+  sums_up_soon: "Pronto resumirá sola lo anterior"
+  running_out: "Se está quedando sin sitio"
+  tokens: "Lleva %{used} de %{room} fichas"
+  no_warning: "No avisar"
+diagram:
+  kind:
+    research: "Investigar"
+    plan: "Planear"
+    code: "Programar"
+    draw: "Dibujar"
+    write: "Escribir"
+    test: "Probar"
+    review: "Revisar"
+  asks_you: "Te pide permiso: %{task}"
+  see_lead: "Ver lo hablado con quien manda"
+  rest: "Lo demás"
+  behind: "De fondo"
+  done_of: "%{done} de %{total} acabados"
+  show_beside: "Verlo al lado"
+  see_beside: "Ver el esquema al lado del chat"
+  answer: "Contestar"
+  alone: "Ahora trabaja sin ayuda."
+  will_show: "Cuando reparta el trabajo entre varios agentes, saldrán aquí."

@@ -1,5 +1,5 @@
 //! Los efectos de Lup. Las ideas vienen de React Bits, de David Haz (la licencia, en
-//! `LICENCIAS.md`): allí son piezas para páginas web, y aquí está cada una vuelta a dibujar con lo
+//! `THIRD-PARTY.md`): allí son piezas para páginas web, y aquí está cada una vuelta a dibujar con lo
 //! que tiene esta ventana.
 //!
 //! Todos cuentan lo mismo: la luz corre por la hebra. Lo que se mueve siempre va al paso de un solo reloj y se

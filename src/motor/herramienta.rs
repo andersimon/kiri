@@ -1,7 +1,9 @@
-//! Qué está haciendo una IA, dicho en una frase corta y en español, y todo lo que lleva.
+//! What an AI is doing, told in a short sentence, and everything that goes with it.
 
+use std::borrow::Cow;
 use std::path::Path;
 
+use rust_i18n::t;
 use serde_json::Value;
 
 use super::texto;
@@ -48,14 +50,14 @@ pub enum Como {
 
 impl Como {
     /// Lo que hay que saber además de las líneas.
-    pub fn dicho(self) -> Option<&'static str> {
+    pub fn dicho(self) -> Option<Cow<'static, str>> {
         match self {
             Como::Cambia => None,
-            Como::Nuevo => Some("Es nuevo"),
-            Como::Borra => Some("Lo borra"),
-            Como::Reescribe => Some("Lo reescribe entero"),
-            Como::Igual => Some("Lo deja igual que está"),
-            Como::SoloFinales => Some("Solo cambian los finales de línea"),
+            Como::Nuevo => Some(t!("tool.new")),
+            Como::Borra => Some(t!("tool.deletes")),
+            Como::Reescribe => Some(t!("tool.rewrites")),
+            Como::Igual => Some(t!("tool.unchanged")),
+            Como::SoloFinales => Some(t!("tool.line_endings")),
         }
     }
 }
@@ -91,38 +93,47 @@ pub fn describe(nombre: &str, entrada: &Value) -> Descripcion {
         let dicho = de("description");
         if dicho.is_empty() { primera_linea(&de("command")) } else { dicho }
     };
+    // In English, a command told by its own explanation ("Check the tests") needs a colon after the verb.
+    let explicada = |sola: Cow<'static, str>, con: Cow<'static, str>| if de("description").is_empty() { sola } else { con };
     let (clase, verbo, objeto) = match nombre {
-        "Bash" | "PowerShell" => (Clase::Orden, "Ejecuta", orden()),
-        "Monitor" => (Clase::Orden, "Vigila", orden()),
-        "Read" => (Clase::Lectura, "Lee", archivo("file_path")),
+        "Bash" | "PowerShell" => (Clase::Orden, explicada(t!("tool.run"), t!("tool.run_described")), orden()),
+        "Monitor" => (Clase::Orden, explicada(t!("tool.watch"), t!("tool.watch_described")), orden()),
+        "Read" => (Clase::Lectura, t!("tool.read"), archivo("file_path")),
         "Edit" | "MultiEdit" => {
             let cuantos = entrada["archivos"].as_array().map_or(1, Vec::len);
-            let mas = if cuantos > 1 { format!(" y {} más", cuantos - 1) } else { String::new() };
-            (Clase::Edicion, "Edita", archivo("file_path") + &mas)
+            let mas = if cuantos > 1 { t!("tool.and_more", count = cuantos - 1).into_owned() } else { String::new() };
+            (Clase::Edicion, t!("tool.edit"), archivo("file_path") + &mas)
         }
-        "Write" => (Clase::Edicion, "Escribe", archivo("file_path")),
-        "NotebookEdit" => (Clase::Edicion, "Edita", archivo("notebook_path")),
-        "Grep" | "Glob" => (Clase::Busqueda, "Busca", de("pattern")),
-        "WebSearch" => (Clase::Web, "Busca en internet", de("query")),
-        "WebFetch" => (Clase::Web, "Abre", de("url")),
-        "Task" | "Agent" => (Clase::Encargo, "Encarga", de("description")),
-        "Workflow" => (Clase::Encargo, "Reparte el trabajo", String::new()),
-        "Skill" => (Clase::Otra, "Usa la habilidad", de("skill")),
-        "TodoWrite" => (Clase::Lista, "Apunta los pasos", String::new()),
-        "TaskCreate" => (Clase::Lista, "Apunta un paso", de("subject")),
-        "TaskUpdate" => (Clase::Lista, "Pone al día un paso", String::new()),
-        "AskUserQuestion" => (Clase::Otra, "Te pregunta", String::new()),
-        "ExitPlanMode" => (Clase::Otra, "Te enseña su plan", String::new()),
-        "ToolSearch" => (Clase::Otra, "Prepara sus herramientas", String::new()),
-        _ => (Clase::Otra, "Usa", nombre_de_herramienta(nombre)),
+        "Write" => (Clase::Edicion, t!("tool.write"), archivo("file_path")),
+        "NotebookEdit" => (Clase::Edicion, t!("tool.edit"), archivo("notebook_path")),
+        "Grep" | "Glob" => (Clase::Busqueda, t!("tool.find"), de("pattern")),
+        "WebSearch" => (Clase::Web, t!("tool.web_search"), de("query")),
+        "WebFetch" => (Clase::Web, t!("tool.open"), de("url")),
+        "Task" | "Agent" => (Clase::Encargo, t!("tool.hand_off"), de("description")),
+        "Workflow" => (Clase::Encargo, t!("tool.split"), String::new()),
+        "Skill" => (Clase::Otra, t!("tool.skill"), de("skill")),
+        "TodoWrite" => (Clase::Lista, t!("tool.note_steps"), String::new()),
+        "TaskCreate" => (Clase::Lista, t!("tool.note_step"), de("subject")),
+        "TaskUpdate" => (Clase::Lista, t!("tool.update_step"), String::new()),
+        "AskUserQuestion" => (Clase::Otra, t!("tool.asks"), String::new()),
+        "ExitPlanMode" => (Clase::Otra, t!("tool.shows_plan"), String::new()),
+        "ToolSearch" => (Clase::Otra, t!("tool.gets_ready"), String::new()),
+        _ => (Clase::Otra, t!("tool.use"), nombre_de_herramienta(nombre)),
     };
     Descripcion { clase, verbo: verbo.into(), objeto }
 }
 
-/// `mcp__supabase__run_sql` → «run sql de supabase».
+/// `mcp__supabase__run_sql` → "run sql from supabase".
 pub fn nombre_de_herramienta(nombre: &str) -> String {
+    nombre_de_herramienta_en(nombre, &crate::i18n::current())
+}
+
+/// The same, in that language.
+pub fn nombre_de_herramienta_en(nombre: &str, locale: &str) -> String {
     match nombre.strip_prefix("mcp__").and_then(|n| n.split_once("__")) {
-        Some((sitio, que)) => format!("{} de {}", que.replace('_', " "), sitio.replace('_', " ")),
+        Some((sitio, que)) => {
+            t!("tool.from_site", locale = locale, what = que.replace('_', " "), site = sitio.replace('_', " ")).into_owned()
+        }
         None => nombre.to_string(),
     }
 }
@@ -346,11 +357,11 @@ pub fn ademas(entrada: &Value) -> Vec<String> {
         .filter(|(clave, valor)| !YA_SE_VE.contains(&clave.as_str()) && !valor.is_null())
         .filter_map(|(clave, valor)| {
             let sabida = match clave.as_str() {
-                "run_in_background" => "Se queda trabajando de fondo.",
-                "persistent" => "Sigue en marcha hasta que se pare.",
-                "dangerouslyDisableSandbox" => "Va sin la caja de protección.",
-                "replace_all" => "En todos los sitios donde aparece.",
-                _ => return Some(format!("{}: {}", en_claro(clave), en_texto(valor))),
+                "run_in_background" => t!("tool.stays_behind"),
+                "persistent" => t!("tool.keeps_running"),
+                "dangerouslyDisableSandbox" => t!("tool.no_sandbox"),
+                "replace_all" => t!("tool.everywhere"),
+                _ => return Some(format!("{}: {}", en_claro(clave).unwrap_or(clave.as_str().into()), en_texto(valor))),
             };
             (*valor != Value::Bool(false)).then(|| sabida.to_string())
         })
@@ -367,14 +378,14 @@ pub fn entera(entrada: &Value, ya_dicho: &[&str]) -> String {
         campos.iter().filter(|(clave, valor)| !valor.is_null() && !ya_dicho.contains(&clave.as_str())).collect();
     // Con un solo dato de los de siempre, el nombre del dato sobra.
     if let [(clave, valor)] = campos[..]
-        && en_claro(clave) != clave
+        && en_claro(clave).is_some()
     {
         return en_texto(valor);
     }
     campos
         .into_iter()
         .map(|(clave, valor)| {
-            let (clave, valor) = (en_claro(clave), en_texto(valor));
+            let (clave, valor) = (en_claro(clave).unwrap_or(clave.as_str().into()), en_texto(valor));
             let corte = if valor.contains('\n') { '\n' } else { ' ' };
             format!("{clave}:{corte}{valor}")
         })
@@ -382,26 +393,27 @@ pub fn entera(entrada: &Value, ya_dicho: &[&str]) -> String {
         .join("\n")
 }
 
-fn en_claro(clave: &str) -> &str {
-    match clave {
-        "file_path" | "notebook_path" => "archivo",
-        "path" => "dónde",
-        "url" => "dirección",
-        "pattern" | "query" => "busca",
-        "prompt" => "encargo",
-        "command" => "orden",
-        "content" => "contenido",
-        "description" => "descripción",
-        "razon" => "por qué",
-        "skill" => "habilidad",
-        otra => otra,
-    }
+/// The plain name of a field, if it is one of the usual ones.
+fn en_claro(clave: &str) -> Option<Cow<'static, str>> {
+    Some(match clave {
+        "file_path" | "notebook_path" => t!("tool.field.file"),
+        "path" => t!("tool.field.where"),
+        "url" => t!("tool.field.address"),
+        "pattern" | "query" => t!("tool.field.search"),
+        "prompt" => t!("tool.field.task"),
+        "command" => t!("tool.field.command"),
+        "content" => t!("tool.field.content"),
+        "description" => t!("tool.field.description"),
+        "razon" => t!("tool.field.why"),
+        "skill" => t!("tool.field.skill"),
+        _ => return None,
+    })
 }
 
 fn en_texto(valor: &Value) -> String {
     match valor {
         Value::String(texto) => texto.clone(),
-        Value::Bool(si) => if *si { "sí" } else { "no" }.into(),
+        Value::Bool(si) => if *si { t!("tool.yes") } else { t!("tool.no_value") }.into_owned(),
         Value::Array(_) | Value::Object(_) => serde_json::to_string_pretty(valor).unwrap_or_default(),
         otro => otro.to_string(),
     }
@@ -461,13 +473,13 @@ mod pruebas {
 
     #[test]
     fn dice_lo_que_hace_en_corto() {
-        assert_eq!(frase("Read", json!({"file_path":"C:\\a\\memoria\\estado.md"})), "Lee estado.md");
-        assert_eq!(frase("Bash", json!({"command":"git status\ngit log","description":""})), "Ejecuta git status");
-        assert_eq!(frase("Bash", json!({"command":"x","description":"Compila la app"})), "Ejecuta Compila la app");
-        assert_eq!(frase("Monitor", json!({"command":"tail -f x.log"})), "Vigila tail -f x.log");
-        assert_eq!(frase("mcp__supabase__run_sql", json!({})), "Usa run sql de supabase");
-        assert_eq!(frase("TodoWrite", json!({})), "Apunta los pasos");
-        assert_eq!(frase("Edit", json!({"file_path":"a/b.rs","archivos":[{},{},{}]})), "Edita b.rs y 2 más");
+        assert_eq!(frase("Read", json!({"file_path":"C:\\a\\memoria\\estado.md"})), "Reads estado.md");
+        assert_eq!(frase("Bash", json!({"command":"git status\ngit log","description":""})), "Runs git status");
+        assert_eq!(frase("Bash", json!({"command":"x","description":"Compila la app"})), "Runs: Compila la app");
+        assert_eq!(frase("Monitor", json!({"command":"tail -f x.log"})), "Watches tail -f x.log");
+        assert_eq!(frase("mcp__supabase__run_sql", json!({})), "Uses run sql from supabase");
+        assert_eq!(frase("TodoWrite", json!({})), "Notes down the steps");
+        assert_eq!(frase("Edit", json!({"file_path":"a/b.rs","archivos":[{},{},{}]})), "Edits b.rs and 2 more");
     }
 
     #[test]
@@ -589,7 +601,7 @@ mod pruebas {
     #[test]
     fn de_lo_que_no_se_conoce_se_ensena_todo() {
         let e = json!({"query":"drop table x","project":"casa","nota":null,"hondo":{"a":1},"varias":"uno\ndos"});
-        assert_eq!(entera(&e, &[]), "busca: drop table x\nproject: casa\nhondo:\n{\n  \"a\": 1\n}\nvarias:\nuno\ndos");
+        assert_eq!(entera(&e, &[]), "search: drop table x\nproject: casa\nhondo:\n{\n  \"a\": 1\n}\nvarias:\nuno\ndos");
         assert_eq!(entera(&json!({"file_path":"C:\\a.txt"}), &[]), "C:\\a.txt");
         assert_eq!(entera(&json!({"clave":"valor"}), &[]), "clave: valor");
         assert_eq!(entera(&json!({"description":"hola","path":"src"}), &["description"]), "src");
@@ -600,8 +612,8 @@ mod pruebas {
     fn avisa_de_lo_que_acompana_a_una_orden() {
         let e = json!({"command":"npm start","description":"Arranca","timeout":5000,"run_in_background":true,
             "dangerouslyDisableSandbox":false,"nueva":7});
-        assert_eq!(ademas(&e), ["Se queda trabajando de fondo.", "nueva: 7"]);
-        assert_eq!(ademas(&json!({"file_path":"a","old_string":"1","new_string":"2","replace_all":true})), ["En todos los sitios donde aparece."]);
+        assert_eq!(ademas(&e), ["It keeps working in the background.", "nueva: 7"]);
+        assert_eq!(ademas(&json!({"file_path":"a","old_string":"1","new_string":"2","replace_all":true})), ["Everywhere it appears."]);
     }
 
     #[test]

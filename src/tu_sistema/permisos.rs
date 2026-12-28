@@ -160,7 +160,7 @@ fn las_de(todo: &Nodo) -> Vec<(String, String, Clase)> {
     }
     for (lista, trato) in [("allow", Trato::Puede), ("ask", Trato::Pregunta), ("deny", Trato::Nunca)] {
         hay.extend(
-            en(lista).into_iter().map(|una| (una.clone(), permisos_claude::en_llano(&una), Clase::Regla(trato))),
+            en(lista).into_iter().map(|una| (una.clone(), permisos_claude::en_llano(&una, crate::i18n::SPANISH), Clase::Regla(trato))),
         );
     }
     let entra = |carpeta: String| (carpeta.clone(), format!("Entrar en «{carpeta}»"), Clase::Carpeta);

@@ -363,6 +363,7 @@ list:
   more: "%{count} more"
 units:
   decimal: "."
+  thousands: ","
 ago:
   now: "now"
   minutes: "%{count} min"
@@ -616,3 +617,363 @@ helper:
   claude_silent: "Claude didn't answer."
   claude_sign_in: "Sign in to Claude with your account first, in \"Your AIs\"."
   claude_failed: "Claude couldn't answer."
+tool:
+  new: "New file"
+  deletes: "Deletes it"
+  rewrites: "Rewrites all of it"
+  unchanged: "Leaves it as it is"
+  line_endings: "Only the line endings change"
+  run: "Runs"
+  watch: "Watches"
+  read: "Reads"
+  edit: "Edits"
+  and_more: " and %{count} more"
+  write: "Writes"
+  find: "Searches for"
+  web_search: "Searches the web for"
+  open: "Opens"
+  hand_off: "Hands off:"
+  split: "Splits up the work"
+  skill: "Uses the skill"
+  note_steps: "Notes down the steps"
+  note_step: "Notes down a step"
+  update_step: "Updates a step"
+  asks: "Asks you"
+  shows_plan: "Shows you its plan"
+  gets_ready: "Gets its tools ready"
+  use: "Uses"
+  from_site: "%{what} from %{site}"
+  stays_behind: "It keeps working in the background."
+  keeps_running: "It keeps running until it's stopped."
+  no_sandbox: "It runs outside the sandbox."
+  everywhere: "Everywhere it appears."
+  field:
+    file: "file"
+    where: "where"
+    address: "address"
+    search: "search"
+    task: "task"
+    command: "command"
+    content: "content"
+    description: "description"
+    why: "why"
+    skill: "skill"
+  yes: "yes"
+  no_value: "no"
+  image: "[image]"
+  still_running: "Still running in the background."
+  run_described: "Runs:"
+  watch_described: "Watches:"
+engine:
+  closed_silently: "It closed without saying why."
+  no_phone_link: "It didn't say where to follow along."
+  phone_disabled: "Your Claude account has this turned off."
+  phone_plan: "You need a paid Claude plan, and to be signed in with that account."
+  phone_org: "Your organization has this turned off."
+  background_failed: "Something it was doing in the background failed"
+  background_done: "Something it was doing in the background finished"
+  background_stopped: "Something it was doing in the background was stopped"
+  ended_with_error: "It ended with an error (%{kind})."
+  refused: "It didn't want to answer this."
+  max_tokens: "It reached the limit for one answer."
+  max_turns: "It reached the limit of steps in a row."
+  unknown_permission: "It asked for a permission Lup can't show yet, and it was told no."
+  connection:
+    closed: "It drops as soon as it connects."
+    no_program: "I can't find that program on this computer."
+    not_found: "I can't find that program or address."
+    slow: "It took too long to answer."
+    refused: "Nothing answers at that address."
+    no_address: "That address doesn't exist, or there's no internet."
+    needs_key: "It needs a key, or the one it has doesn't work."
+    off: "It's turned off."
+permission:
+  allow: "Allow"
+  deny: "No"
+  always: "Always allow"
+  never: "No, never"
+  always_this: "Always allow %{what}"
+  and_more: "%{first}, %{second} and %{count} more"
+  quoted: "“%{text}”"
+  in:
+    thread: "%{what} in this thread"
+    folder: "%{what} in this folder"
+    shared: "%{what} in this folder, also for whoever shares it"
+    everywhere: "%{what} in all your folders"
+  edits: "changing and deleting files"
+  edits_whole: "creating, changing and deleting files without asking"
+  everything: "everything"
+  everything_whole: "everything, including deleting and running any command"
+  enter: "getting into %{what}"
+  rule:
+    any_command: "any command"
+    starting_with: "anything starting with %{what}"
+    read: "reading %{what}"
+    read_any: "reading any file"
+    edit: "changing %{what}"
+    edit_any: "changing any file"
+    write: "writing %{what}"
+    write_any: "writing any file"
+    fetch: "opening %{what}"
+    fetch_any: "opening any page"
+    search: "searching the web for %{what}"
+    search_any: "searching the web"
+    skill: "using the skill %{what}"
+    skill_any: "using any skill"
+    hand_off: "handing work to %{what}"
+    hand_off_any: "handing work to any agent"
+    all_from: "using everything from %{site}"
+    use: "using %{what}"
+  inside: "what's in %{what}"
+  codex:
+    same_command: "Always allow this exact command in this thread"
+    connect: "Always allow connecting to %{site} in this thread"
+    files: "Always allow changing these files in this thread"
+  warn:
+    sensitive: "It's a sensitive file: it changes how your programs work."
+    claude_config: "It's a sensitive file: it changes how Claude Code works."
+    outside: "It's outside this project's folder."
+    link: "It's a link to somewhere else: it really touches %{target}"
+    nested: "There's another command inside that can't be checked before it runs."
+    claude_says: "Claude Code warns: %{what}"
+    connects: "It wants to connect to %{site}."
+    stdin: "It's for typing into a program that's already running."
+    runs_outside: "It runs outside this project's folder: %{folder}"
+    grant: "If you say yes, it can write to everything in %{folder} until this thread ends."
+claude:
+  kind:
+    explore: "Explores"
+    plan: "Plans"
+  command:
+    advisor:
+      does: "Lets it ask a better model at key moments"
+      asks: "<fable, opus, sonnet or off>"
+    android-widget-builder:
+      does: "Makes Claude widgets for an Android phone"
+    auto-mode-setup:
+      does: "Tells auto mode how you work"
+    autocompact:
+      does: "How full it gets before it sums up the conversation"
+      asks: "<auto or a number>"
+    batch:
+      does: "Splits a big change among several agents"
+      asks: "<the change>"
+    big-bets:
+      does: "Finds the big jobs that would earn or save you the most"
+      asks: "<about what>"
+    built-in-browser:
+      does: "Uses the browser inside the Claude app"
+    chrome-browser:
+      does: "Uses your Chrome, with the Claude extension"
+    claude-api:
+      does: "Helps build programs that use Claude"
+    claude-approvals:
+      does: "Writes or explains the rules of Claude Approvals"
+      asks: "<what to change or explain>"
+    clear:
+      does: "Starts from scratch. What you had stays saved"
+      asks: "<name>"
+    code-review:
+      does: "Looks for bugs in what has changed"
+      asks: "<how deep: low, medium, high…>"
+    color:
+      does: "The color of its line in the terminal"
+      asks: "<red, blue, green…>"
+    compact:
+      does: "Sums up the conversation to make room"
+      asks: "<how to sum it up>"
+    computer-use:
+      does: "Works the programs on your computer"
+    config:
+      does: "Changes a setting"
+      asks: "<setting=value>"
+    context:
+      does: "How much room the conversation takes"
+    dataviz:
+      does: "How to make charts and dashboards people understand"
+    debug:
+      does: "Notes everything it does and looks for what's wrong"
+      asks: "<what's wrong>"
+    deep-research:
+      does: "Researches the web and hands you a report with sources"
+    design-sync:
+      does: "Takes your design system to Claude Design"
+      asks: "<from which project>"
+    docs:
+      does: "Documents to write and share on claude.ai"
+    doctor:
+      does: "Checks that Claude Code is set up right and fixes it"
+    docx:
+      does: "Reads, creates and changes Word documents"
+    eval-builder:
+      does: "Measures how well it reviews this project's code"
+      asks: "<your question>"
+    fast:
+      does: "Turns fast mode on or off"
+      asks: "<on or off>"
+    fewer-permission-prompts:
+      does: "Allows ahead of time the commands that only read"
+    focus:
+      does: "Shows only your message, the summary and the answer"
+      asks: "<on or off>"
+    goal:
+      does: "You give it a goal and it keeps going until it's done"
+    google-workspace:
+      does: "Creates and changes documents in your Google Drive"
+    heapdump:
+      does: "Saves what it has in memory to the desktop"
+    import:
+      does: "Brings over the settings from another coding AI"
+    import-memory:
+      does: "Brings over what another AI remembers about you"
+    init:
+      does: "Writes this project's guide, its CLAUDE.md"
+    insights:
+      does: "A report on how you use Claude Code"
+    iphone-widget-builder:
+      does: "Makes Claude widgets for an iPhone"
+    list-agents:
+      does: "Which agents and other Claude sessions it can talk to"
+    loop:
+      does: "Repeats a task every so often"
+      asks: "<how often and what, like 5m check the tests>"
+    mcp:
+      does: "Connections to other programs"
+      asks: "<reconnect, enable or disable, and which>"
+    morning:
+      does: "Your morning summary"
+    output-style:
+      does: "The way it answers"
+      asks: "<which one>"
+    pdf:
+      does: "Reads, creates, joins and fills in PDF files"
+    plugin-authoring:
+      does: "Changes Claude Code itself: its panels and what it does"
+    pptx:
+      does: "Reads, creates and changes PowerPoint slides"
+    recap:
+      does: "Sums up the conversation in one line"
+    reload-plugins:
+      does: "Starts up the plugins that have changed"
+    reload-skills:
+      does: "Reads the skills that have changed again"
+    rename:
+      does: "Renames the conversation"
+      asks: "<name>"
+    run:
+      does: "Opens this project's program so you can see the change"
+    run-skill-generator:
+      does: "Teaches it how to open this project's program"
+    schedule:
+      does: "Tasks that run by themselves in the cloud, on time"
+    security-review:
+      does: "Checks the security of what has changed"
+    simplify:
+      does: "Tidies what has changed, and it still does the same"
+      asks: "<which part>"
+    skill-creator:
+      does: "Makes new skills and improves the ones you have"
+    skill-doctor:
+      does: "Which skills take up room without being used"
+    team-onboarding:
+      does: "A guide to get your team started with Claude Code"
+    ultrareview:
+      does: "A thorough review in the cloud. It costs 5 to 25 dollars"
+    update-config:
+      does: "Changes its settings: permissions, hooks and variables"
+    usage:
+      does: "What you've spent and what you have left"
+    usage-credits:
+      does: "Credits to keep going when you hit the limit"
+    verify:
+      does: "Tries the change and tells you if it works"
+    workflow-authoring:
+      does: "How to write a script for several agents at once"
+    xlsx:
+      does: "Reads, creates and changes spreadsheets"
+  helper:
+    claude: "For whatever doesn't fit any other"
+    claude-code-guide: "Answers questions about Claude Code"
+    explore: "Searches many files without touching anything"
+    general-purpose: "Researches and does tasks with several steps"
+    plan: "Works out how to do something before starting"
+    statusline-setup: "Sets up Claude's bottom line in the terminal"
+    web-fetch: "Reads web pages"
+  skill:
+    apple-design: "Checks screens against Apple's design rules"
+    brainstorming: "Thinks the idea through with you before doing anything"
+    design-taste-frontend: "Designs websites with good judgment and tries them in the browser"
+    design-taste-frontend-v1: "The old version of design-taste-frontend"
+    diagnosing-superpowers: "Finds why work done with these skills went wrong"
+    dispatching-parallel-agents: "Hands separate tasks to several agents at once"
+    executing-plans: "Follows a plan that's already written, step by step"
+    finishing-a-development-branch: "Wraps up finished work and decides how to merge it"
+    frontend-design: "Designs websites with character, not like a template"
+    high-end-visual-design: "A calm, careful style with lots of space"
+    impeccable: "Designs, critiques and polishes screens down to the last detail"
+    interface-design: "Designs dashboards and tools people use every day"
+    logo-design: "Makes logos, from the brief to the final files"
+    minimalist-ui: "A quiet, magazine-like style in one warm tone"
+    playwright-cli: "Drives a browser and tests websites"
+    receiving-code-review: "Checks a criticism before acting on it"
+    requesting-code-review: "Asks another agent to review the work"
+    subagent-driven-development: "Follows a plan, giving each step to an agent"
+    systematic-debugging: "Finds the cause of a bug before fixing it"
+    test-driven-development: "Writes the test first, then the code that passes it"
+    ui-ux-pro-max: "Styles, colors and fonts to choose from when designing a screen"
+    using-git-worktrees: "Works in a separate copy, without touching what's there"
+    using-superpowers: "How to use these skills"
+    verification-before-completion: "Checks that it works before calling it done"
+    writing-plans: "Writes the plan before starting"
+    writing-skills: "Makes new skills and tests them"
+agent:
+  done: "Finished"
+  failed: "Failed"
+  stopped: "Stopped"
+  behind: "Running in the background"
+  reporting: "Reporting what it found"
+  starting: "Getting started"
+  asks_named: "An agent is asking: %{task}."
+  asks: "An agent is asking."
+  working_one: "one agent working"
+  working: "%{count} agents working"
+  behind_one: "one command in the background"
+  behind_many: "%{count} commands in the background"
+  done_one_agent: "one agent finished"
+  done_agents: "%{count} agents finished"
+  done_one_command: "one command finished"
+  done_commands: "%{count} commands finished"
+  and_done_one: "%{running}, %{count} finished"
+  and_done: "%{running}, %{count} finished"
+  one_failed: "%{summary}, with an error"
+  some_failed: "%{summary}, %{count} with an error"
+chat:
+  left_out: "… %{count} characters left out …"
+lines:
+  more_one: "And 1 more line."
+  more: "And %{count} more lines."
+fill:
+  start_over: "Time to start fresh"
+  sums_up_soon: "It'll soon sum up the earlier part by itself"
+  running_out: "It's running out of room"
+  tokens: "%{used} of %{room} tokens used"
+  no_warning: "Don't warn"
+diagram:
+  kind:
+    research: "Research"
+    plan: "Planning"
+    code: "Coding"
+    draw: "Drawing"
+    write: "Writing"
+    test: "Testing"
+    review: "Review"
+  asks_you: "Needs your OK: %{task}"
+  see_lead: "See the chat with the one in charge"
+  rest: "The rest"
+  behind: "In the background"
+  done_of: "%{done} of %{total} finished"
+  show_beside: "Show alongside"
+  see_beside: "See the diagram next to the chat"
+  answer: "Answer"
+  alone: "Right now it's working on its own."
+  will_show: "When it splits the work among agents, they'll show up here."

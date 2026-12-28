@@ -2,9 +2,11 @@
 //!
 //! Comprobado con la versión 2.1.358: las pruebas de abajo usan líneas suyas, recortadas.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use super::{
@@ -172,7 +174,7 @@ impl Claude {
         }
         let enlace = texto(dicho, "session_url");
         if !enlace.starts_with("https://") {
-            return Movil::Falla("No ha dicho dónde se sigue.".into());
+            return Movil::Falla(t!("engine.no_phone_link").into_owned());
         }
         self.enlace = Some((enlace.into(), dicho["bridge_epoch"].as_u64().unwrap_or_default()));
         Movil::Puesto(enlace.into())
@@ -185,7 +187,7 @@ impl Claude {
             return None;
         }
         let queda = match texto(linea, "state") {
-            "policy_disabled" => Movil::Falla("Tu cuenta de Claude lo tiene desactivado.".into()),
+            "policy_disabled" => Movil::Falla(t!("engine.phone_disabled").into_owned()),
             "failed" if texto(linea, "failure_kind") == "ended_elsewhere" => Movil::Apagado,
             "failed" => return Some(Movil::Cortado),
             "connected" if linea["recovered"] == true => return Some(Movil::Puesto(enlace)),
@@ -320,7 +322,7 @@ impl Claude {
             "ExitPlanMode" => ClasePermiso::Plan(texto(&entrada, "plan").into()),
             _ => ClasePermiso::Accion,
         };
-        let mut opciones = vec![OpcionPermiso::nueva("si", "Permitir", ClaseOpcion::Permitir)];
+        let mut opciones = vec![OpcionPermiso::nueva("si", &t!("permission.allow"), ClaseOpcion::Permitir)];
         let delicado = clase == ClasePermiso::Accion && permisos_claude::es_delicado(pedido);
         // Lo delicado se decide cada vez.
         let vetado = delicado || pedido["suppress_always_allow_rule"] == true || pedido["managed_rules_only"] == true;
@@ -329,7 +331,7 @@ impl Claude {
         {
             opciones.push(OpcionPermiso { detalle, ..OpcionPermiso::nueva("siempre", &nombre, ClaseOpcion::PermitirSiempre) });
         }
-        opciones.push(OpcionPermiso::nueva("no", "No", ClaseOpcion::Negar));
+        opciones.push(OpcionPermiso::nueva("no", &t!("permission.deny"), ClaseOpcion::Negar));
         Suceso::Permiso(Permiso {
             paso: None,
             id: texto(linea, "request_id").into(),
@@ -351,10 +353,10 @@ impl Claude {
         let id = texto(linea, "task_id");
         let Some(DeFondo { frase, es_agente, .. }) = self.de_fondo.iter().find(|una| una.id == id) else { return vec![] };
         let como = match texto(linea, "status") {
-            "failed" => "Ha fallado lo que hacía de fondo",
+            "failed" => t!("engine.background_failed"),
             _ if *es_agente => return vec![],
-            "completed" => "Ha acabado lo que hacía de fondo",
-            _ => "Se ha parado lo que hacía de fondo",
+            "completed" => t!("engine.background_done"),
+            _ => t!("engine.background_stopped"),
         };
         vec![Suceso::Aviso(if frase.is_empty() { format!("{como}.") } else { format!("{como}: {frase}") })]
     }
@@ -464,7 +466,7 @@ fn en_claro(dicho: String, mas: &Value) -> String {
     if dicho.starts_with("Async agent launched") {
         String::new()
     } else if dicho.starts_with("Command running in background") {
-        "Sigue de fondo.".into()
+        t!("tool.still_running").into_owned()
     } else if mas["agentId"].is_string() && mas["content"].is_array() {
         texto_de_resultado(&mas["content"])
     } else {
@@ -684,9 +686,9 @@ impl Claude {
 /// Por qué no se puede seguir en el móvil, si es de lo que se sabe decir en claro.
 fn sin_movil_porque(dicho: &str) -> String {
     if dicho.contains("subscription") {
-        "Hace falta un plan de pago de Claude, y haber entrado con esa cuenta.".into()
+        t!("engine.phone_plan").into_owned()
     } else if dicho.contains("organization's policy") {
-        "Tu organización lo tiene desactivado.".into()
+        t!("engine.phone_org").into_owned()
     } else {
         dicho.into()
     }
@@ -708,7 +710,7 @@ fn motivo(linea: &Value, subtipo: &str) -> String {
     if errores.iter().any(|error| YA_NO.iter().any(|ya_no| error.starts_with(ya_no))) {
         YA_NO_ESTA.into()
     } else if errores.is_empty() {
-        format!("Ha acabado con un error ({subtipo}).")
+        t!("engine.ended_with_error", kind = subtipo).into_owned()
     } else {
         errores.join("\n")
     }
@@ -790,15 +792,16 @@ fn nombrado_en(texto: &str, arroba: usize) -> Option<&str> {
     (!pegada && !nombre.is_empty() && !es_archivo).then_some(nombre)
 }
 
-/// Primero los de la persona y los del proyecto. Los que trae Claude, detrás y contados en español.
+/// Primero los de la persona y los del proyecto. Los que trae Claude, detrás y contados en claro.
 fn agentes<'a>(todos: impl Iterator<Item = &'a Value>) -> Vec<Agente> {
     let (mut suyos, mut de_claude) = (vec![], vec![]);
+    let locale = crate::i18n::current();
     for agente in todos {
         let (nombre, detalle) = (texto(agente, "name"), texto(agente, "description"));
-        match en_llano::ayudante(nombre, detalle) {
+        match en_llano::ayudante(nombre, detalle, &locale) {
             // El que vale para todo se llama como él y hace lo que ya hace él.
             Some(_) if nombre == "claude" => {}
-            Some(detalle) => de_claude.push(Agente { nombre: nombre.into(), detalle: detalle.into() }),
+            Some(detalle) => de_claude.push(Agente { nombre: nombre.into(), detalle }),
             None => suyos.push(Agente { nombre: nombre.into(), detalle: detalle.into() }),
         }
     }
@@ -832,12 +835,13 @@ fn orden(c: &Value) -> OrdenDeIa {
         _ => DeQuien::Tuya,
     };
     let pide = texto(c, "argumentHint");
+    let locale = crate::i18n::current();
     let en_llano = match de {
-        DeQuien::Ia => en_llano::orden(nombre),
-        _ => en_llano::habilidad(nombre, entera).map(|detalle| (detalle, pide)),
+        DeQuien::Ia => en_llano::orden(nombre, &locale),
+        _ => en_llano::habilidad(nombre, entera, &locale).map(|detalle| (detalle, pide.to_string())),
     };
-    let (detalle, pide) = en_llano.unwrap_or((corta.unwrap_or(entera).trim(), pide));
-    OrdenDeIa { nombre: nombre.into(), detalle: detalle.into(), pide: pide.into(), otros, de }
+    let (detalle, pide) = en_llano.unwrap_or((corta.unwrap_or(entera).trim().into(), pide.into()));
+    OrdenDeIa { nombre: nombre.into(), detalle, pide, otros, de }
 }
 
 fn preguntas(entrada: &Value) -> Vec<Pregunta> {
@@ -884,9 +888,9 @@ pub fn texto_de_resultado(contenido: &Value) -> String {
         Value::Array(bloques) => bloques
             .iter()
             .map(|b| match texto(b, "type") {
-                "text" => texto(b, "text"),
-                "image" => "[imagen]",
-                _ => "",
+                "text" => Cow::from(texto(b, "text")),
+                "image" => t!("tool.image"),
+                _ => Cow::from(""),
             })
             .filter(|t| !t.is_empty())
             .collect::<Vec<_>>()
@@ -983,7 +987,7 @@ mod pruebas {
         assert_eq!(siempre[0]["response"]["response"]["updatedPermissions"][0]["mode"], "acceptEdits");
 
         let no = c.dice(Orden::Responder { permiso: permiso.clone(), respuesta: Respuesta::No("Mejor en otra carpeta".into()) });
-        assert_eq!(no[0]["response"]["response"], json!({"behavior":"deny","message":"La persona ha dicho que no. Mejor en otra carpeta"}));
+        assert_eq!(no[0]["response"]["response"], json!({"behavior":"deny","message":"The person said no. Mejor en otra carpeta"}));
     }
 
     #[test]
@@ -1017,7 +1021,7 @@ mod pruebas {
         // La de un ayudante de su ayudante no es suya.
         assert_eq!(oye(&mut c, json!({"type":"system","subtype":"task_notification","task_id":"otra","status":"completed","owned_by_subagent":true})), []);
         let s = oye(&mut c, json!({"type":"system","subtype":"task_notification","task_id":"b2my1yzs5","status":"completed","summary":"Background command completed (exit code 0)"}));
-        assert_eq!(s, [Suceso::Aviso("Ha acabado lo que hacía de fondo: Sleep 12 seconds then print hecho".into())]);
+        assert_eq!(s, [Suceso::Aviso("Something it was doing in the background finished: Sleep 12 seconds then print hecho".into())]);
         assert_eq!(oye(&mut c, json!({"type":"system","subtype":"background_tasks_changed","tasks":[]})), [Suceso::DeFondo(vec![])]);
         // Y sigue ella sola, sin que nadie le escriba. Lo de sus ayudantes no cuenta como empezar.
         let empieza = |padre: Value| json!({"type":"stream_event","parent_tool_use_id":padre,"event":{"type":"message_start","message":{"id":"m9"}}});
@@ -1142,8 +1146,8 @@ mod pruebas {
         let mut c = Claude::default();
         let numero = c.dice(Orden::Movil(Some(String::new())))[0]["request_id"].clone();
         for (dice, sale) in [
-            ("Remote Control is only available with claude.ai subscriptions. Run /login", "Hace falta un plan de pago"),
-            ("Remote Control is disabled by your organization's policy.", "Tu organización lo tiene desactivado."),
+            ("Remote Control is only available with claude.ai subscriptions. Run /login", "You need a paid Claude plan"),
+            ("Remote Control is disabled by your organization's policy.", "Your organization has this turned off."),
             ("Remote Control cannot start", "Remote Control cannot start"),
         ] {
             let no = json!({"type":"control_response","response":{"subtype":"error","request_id":numero,"error":dice}});
@@ -1330,7 +1334,7 @@ mod pruebas {
         let s = oye(&mut c, json!({"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t8","content":"Command running in background with ID: b3. Output is being written to: C:\\T\\b3.output. You will be notified when it completes."}]}}));
         assert_eq!(s, [
             Suceso::Aparte { id: "t8".into(), que: Aparte::Escribe("C:\\T\\b3.output".into()) },
-            Suceso::Resultado { id: "t8".into(), texto: "Sigue de fondo.".into(), error: false },
+            Suceso::Resultado { id: "t8".into(), texto: "Still running in the background.".into(), error: false },
         ]);
     }
 
@@ -1388,22 +1392,22 @@ mod pruebas {
             ("marketing-hoy", "La ronda de cada día", DeQuien::Proyecto),
             ("taste-skill", "Webs con gusto", DeQuien::Tuya),
             // Y las habilidades de otros que se conocen, también.
-            ("writing-plans", "Escribe el plan antes de empezar", DeQuien::Tuya),
+            ("writing-plans", "Writes the plan before starting", DeQuien::Tuya),
             ("ronda", "Tres pasos", DeQuien::Tuya),
             // Las suyas se cuentan en español; de las que aún no se conocen, lo que diga él.
-            ("deep-research", "Investiga en internet y entrega un informe con sus fuentes", DeQuien::Ia),
+            ("deep-research", "Researches the web and hands you a report with sources", DeQuien::Ia),
             ("recien-salida", "Something new", DeQuien::Ia),
-            ("docx", "Lee, crea y cambia documentos de Word", DeQuien::Ia),
-            ("compact", "Resume lo hablado para hacer sitio", DeQuien::Ia),
-            ("code-review", "Busca fallos en lo que ha cambiado", DeQuien::Ia),
+            ("docx", "Reads, creates and changes Word documents", DeQuien::Ia),
+            ("compact", "Sums up the conversation to make room", DeQuien::Ia),
+            ("code-review", "Looks for bugs in what has changed", DeQuien::Ia),
             ("effort", "De la persona, que se llama igual", DeQuien::Tuya),
         ]);
         let pide = |ix: usize| sabe.ordenes[ix].pide.as_str();
-        assert_eq!([pide(2), pide(5), pide(7)], ["[spec]", "[name]", "<instrucciones para resumir>"]);
+        assert_eq!([pide(2), pide(5), pide(7)], ["[spec]", "[name]", "<how to sum it up>"]);
         assert_eq!(sabe.ordenes[8].otros, ["review"]);
         // Los de la persona, delante. El que se llama como él no sale: sería nombrarle dos veces.
         let agentes: Vec<_> = sabe.agentes.iter().map(|a| (a.nombre.as_str(), a.detalle.as_str())).collect();
-        assert_eq!(agentes, [("panadero", "Sabe de pan"), ("Plan", "Piensa cómo hacer algo antes de empezar")]);
+        assert_eq!(agentes, [("panadero", "Sabe de pan"), ("Plan", "Works out how to do something before starting")]);
         let modelos: Vec<_> = sabe.modelos.iter().map(|m| (m.valor.as_str(), m.esfuerzos.len(), m.antiguo)).collect();
         assert_eq!(modelos, [("opus", 3, false), ("claude-haiku-4-5-20251001", 0, true)]);
     }

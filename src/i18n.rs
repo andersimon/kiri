@@ -86,6 +86,19 @@ mod tests {
                     }
                 }
                 '\'' if letters.get(at + 2) == Some(&'\'') => at += 2,
+                // A raw text, where a backslash is one more letter.
+                'r' if matches!(letters.get(at + 1), Some('"' | '#'))
+                    && !(at > 0 && (letters[at - 1].is_alphanumeric() || letters[at - 1] == '_')) =>
+                {
+                    let marks = letters[at + 1..].iter().take_while(|letter| **letter == '#').count();
+                    if letters.get(at + 1 + marks) == Some(&'"') {
+                        let start = at + 2 + marks;
+                        let closes = |end: usize| letters[end] == '"' && (1..=marks).all(|n| letters.get(end + n) == Some(&'#'));
+                        let end = (start..letters.len()).find(|end| closes(*end)).unwrap_or(letters.len());
+                        found.push((letters[start..end].iter().collect(), false));
+                        at = end + marks;
+                    }
+                }
                 '"' => {
                     let mut end = at;
                     while end > 0 && letters[end - 1].is_whitespace() {
@@ -142,8 +155,8 @@ mod tests {
         assert!(asked > 100);
     }
 
-    /// The files of the start screen, its lists, the top bar and the sidebar.
-    const START_SCREEN: [&str; 15] = [
+    /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar and the chat.
+    const MOVED: [&str; 21] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -159,10 +172,20 @@ mod tests {
         "ayuda/preparador.rs",
         "ayuda/tarjeta.rs",
         "ayuda/recado.rs",
+        "motor",
+        "esquema",
+        "agentes.rs",
+        "charla.rs",
+        "lleno.rs",
+        "piezas.rs",
     ];
 
+    /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
+    /// skills, and the words that sort agents. There, a text in lowercase with no Spanish letter is one of those.
+    const WORD_LISTS: [&str; 2] = ["motor/en_llano.rs", "esquema/clases.rs"];
+
     /// Texts in those files that are not translated, and why.
-    const ALLOWED: [&str; 25] = [
+    const ALLOWED: &[&str] = &[
         // What Claude says of its models: it is matched, not shown.
         "For complex work and everyday tasks",
         "For your toughest challenges",
@@ -193,6 +216,98 @@ mod tests {
         "Semana",
         "Mes",
         ", en tu ordenador",
+        "5 horas",
+        // Two errors the chat tells apart by their words, saved in chats with them: translated when shown.
+        "Falta entrar con tu cuenta.",
+        "Esta conversación ya no está en el ordenador. Lo que mandes ahora empieza otra, sin lo de antes.",
+        // What an AI is told when permission is refused, and what older Lups told it, which saved chats carry.
+        "The person said no.",
+        "La persona ha dicho que no.",
+        // Answers to a request of an AI's program that Lup doesn't serve: they go to the program.
+        "Lup no hace esto",
+        "Lup no sabe hacer «{otro}»",
+        // The name and version Lup gives those programs.
+        "Lup",
+        "CARGO_PKG_VERSION",
+        // The words for an unnamed answer of an AI, translated when shown.
+        "always allow",
+        "reject always",
+        // Names of tools and helpers in the AIs' own protocols.
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "ExitPlanMode",
+        "Explore",
+        "Glob",
+        "Grep",
+        "Monitor",
+        "MultiEdit",
+        "NotebookEdit",
+        "Plan",
+        "Read",
+        "Skill",
+        "Task",
+        "TaskCreate",
+        "TaskUpdate",
+        "TodoWrite",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Workflow",
+        "Write",
+        // What the programs say in English, which is matched.
+        "2+ independent tasks",
+        "[Request interrupted",
+        "Async agent launched",
+        "Command running in background",
+        "organization's policy",
+        "No conversation found with session ID",
+        "No message found with message.uuid of",
+        "Renamed to ",
+        "A nested command in this command can't be checked before it runs",
+        "Path is outside allowed working directories",
+        "This command requires approval",
+        "Claude requested permissions to ",
+        "Connection closed",
+        "ENOENT",
+        "ENOTFOUND",
+        "ECONNREFUSED",
+        "not found",
+        "timed out",
+        "Output is being written to: ",
+        // The headers of a patch.
+        "*** Update File: ",
+        "*** Move to: ",
+        "nnMoved to: ",
+        "new file mode ",
+        "deleted file mode ",
+        "old mode ",
+        "new mode ",
+        "similarity index ",
+        "dissimilarity index ",
+        "rename from ",
+        "rename to ",
+        "copy from ",
+        "copy to ",
+        "GIT binary patch",
+        // Variables of the environment.
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDECODE",
+        "CLAUDE_CODE_",
+        "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS",
+        "CLAUDE_PID",
+        // Said only if Lup itself breaks while starting a program.
+        "entrada pedida",
+        "salida pedida",
+        "errores pedidos",
+        // Names for the code: where the keyboard is.
+        "Esquema",
+        // Units, the same in every language.
+        "GB",
+        "MB",
+        "KB",
     ];
 
     /// Whether it reads like something written for a person: several words, a capital first or a Spanish letter. One word
@@ -216,10 +331,10 @@ mod tests {
     }
 
     #[test]
-    fn the_start_screen_has_no_text_left_in_the_code() {
+    fn the_moved_files_have_no_text_left_in_the_code() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![];
-        for name in START_SCREEN {
+        for name in MOVED {
             let path = src.join(name);
             if path.is_dir() {
                 sources(&path, &mut files);
@@ -229,8 +344,12 @@ mod tests {
         }
         let mut left = vec![];
         for file in &files {
+            let words = WORD_LISTS.iter().any(|name| file.ends_with(name));
             for (text, is_key) in literals(&read(file)) {
-                if !is_key && looks_visible(&text) && !ALLOWED.contains(&text.as_str()) {
+                let matched = words
+                    && text.starts_with(|letter: char| letter.is_ascii_lowercase())
+                    && !text.chars().any(|letter| "áéíóúñ¿¡«»".contains(letter));
+                if !is_key && !matched && looks_visible(&text) && !ALLOWED.contains(&text.as_str()) {
                     left.push(format!("{}: {text}", file.strip_prefix(&src).unwrap().display()));
                 }
             }

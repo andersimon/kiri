@@ -178,7 +178,7 @@ mod pruebas {
         assert_eq!(que_hace(&charla, Estado::Trabaja, 0), "Piensa");
         let hace = |nombre: &str, entrada| Suceso::Herramienta { id: nombre.into(), nombre: nombre.into(), entrada };
         charla.aplica(&hace("Read", json!({"file_path": "C:/horno/pan.md"})));
-        assert_eq!(que_hace(&charla, Estado::Trabaja, 2), "Lee pan.md");
+        assert_eq!(que_hace(&charla, Estado::Trabaja, 2), "Reads pan.md");
         charla.aplica(&hace("Agent", json!({"description": "Contar los panes", "prompt": "Todo"})));
         assert_eq!(que_hace(&charla, Estado::Trabaja, 2), "Espera a que acaben");
         // Aunque ya haya dicho lo suyo, sigue pendiente de ellos.

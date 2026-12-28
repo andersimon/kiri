@@ -552,7 +552,7 @@ fn cabecera(archivo: &Archivo, ruta: Texto, cx: &App) -> Div {
         .text_sm()
         .text_color(t.lana_media())
         .child(div().min_w_0().text_color(t.lana()).child(ruta))
-        .children(archivo.dicho.map(|dicho| div().flex_none().child(dicho)))
+        .children(archivo.dicho.clone().map(|dicho| div().flex_none().child(dicho)))
         .child(cuantas(archivo.cuenta, cx))
 }
 

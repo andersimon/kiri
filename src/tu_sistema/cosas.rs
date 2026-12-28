@@ -230,11 +230,11 @@ fn lo_que_dice(clase: Clase, nombre: &str, ruta: &Path) -> String {
     };
     // De las que vienen en inglés y se conocen, su frase en español.
     let conocida = match clase {
-        Clase::Habilidad => en_llano::habilidad(nombre, &suya),
-        Clase::Agente => en_llano::ayudante(nombre, &suya),
+        Clase::Habilidad => en_llano::habilidad(nombre, &suya, crate::i18n::SPANISH),
+        Clase::Agente => en_llano::ayudante(nombre, &suya, crate::i18n::SPANISH),
         _ => None,
     };
-    conocida.map_or(suya, String::from)
+    conocida.unwrap_or(suya)
 }
 
 fn principio(ruta: &Path) -> Option<String> {

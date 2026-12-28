@@ -121,7 +121,7 @@ impl Conversacion {
         let (luz, letra) =
             if nivel == Nivel::Bien { (t.lana_tenue(), t.lana_tenue()) } else { (t.azul(), t.azul_letra()) };
         let tanto = format!("{} %", lleno.tanto());
-        let explica: Vec<String> = aviso.map(String::from).into_iter().chain([lleno.en_fichas()]).collect();
+        let explica: Vec<String> = aviso.as_ref().map(|aviso| aviso.to_string()).into_iter().chain([lleno.en_fichas()]).collect();
         let explica = explica.join(". ");
         let a_la_vista = aviso.filter(|_| self.medidor.enterada.falta_decirle(nivel));
         let percha = self.medidor.globo.as_ref().map(|(globo, _)| globo.read(cx).percha());

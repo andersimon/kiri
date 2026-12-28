@@ -470,7 +470,7 @@ impl Conversacion {
         let tipo = agente.tipo.as_deref().map(en_llano::clase_de_ayudante).filter(|tipo| !tipo.is_empty());
         let tocados = agente.tocados();
         let datos: Vec<String> = [
-            tipo.map(str::to_string),
+            tipo.map(|tipo| tipo.into_owned()),
             self.modelo_de(agente, cx),
             Some(duracion(agente.lleva().as_secs())),
             (ancha && agente.gastado > 0).then(|| format!("{} fichas", con_puntos(agente.gastado))),

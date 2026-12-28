@@ -104,7 +104,7 @@ fn para_ver(ia: &str, permiso: &Permiso, vista: Option<&Vista>, quedan: usize, o
             sale.titulo = vista.titulo.clone();
             sale.explica = vista.explica.iter().map(|dicho| secretos::tapa(dicho)).collect();
             sale.avisos = vista.avisos.iter().map(|dicho| secretos::tapa(dicho)).collect();
-            sale.archivo = vista.archivo.as_ref().map(|archivo| match archivo.dicho {
+            sale.archivo = vista.archivo.as_ref().map(|archivo| match &archivo.dicho {
                 Some(dicho) => format!("{} · {dicho}", archivo.ruta),
                 None => archivo.ruta.clone(),
             });

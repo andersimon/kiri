@@ -2,7 +2,7 @@
 // bajo MIT + Commons Clause. No va bajo la licencia Apache-2.0 del resto: ver `src/efectos/LICENCIA-REACT-BITS.md`.
 
 //! Cuánto piensa: una hebra que se lleva con el ratón. Cuanto más piensa, más hebras se le juntan y más se agitan; en los
-//! extremos cede como una goma. La idea del tacto es de «Elastic Slider», de React Bits (`LICENCIAS.md`).
+//! extremos cede como una goma. La idea del tacto es de «Elastic Slider», de React Bits (`THIRD-PARTY.md`).
 
 use std::cell::Cell;
 use std::f32::consts::{PI, TAU};
