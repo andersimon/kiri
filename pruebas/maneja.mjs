@@ -122,6 +122,8 @@ const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
 const esperan = []
 let lup, vivo
 
+const [ancho, alto] = (process.env.TAM ?? '1600x1000').split('x').map(Number)
+
 async function abre() {
   lup = spawn(programa, carpetas.map(carpeta => resolve(carpeta)), {
     cwd: sitio,
@@ -130,7 +132,8 @@ async function abre() {
       ...entorno,
       GPUI_KIT_DRIVER: 'stdin',
       LUP_DATOS: datos,
-      LUP_VENTANA: `-4000,100,${(process.env.TAM ?? '1600x1000').replace('x', ',')}`,
+      // However wide it is, all of it stays far to the left of any screen: a real click must not land on it.
+      LUP_VENTANA: `${-(ancho + 2000)},100,${ancho},${alto}`,
     },
   })
   vivo = true
