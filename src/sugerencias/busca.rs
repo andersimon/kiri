@@ -1,10 +1,12 @@
 //! Qué sale en la lista: lo que hay para elegir, lo que casa con lo escrito y en qué orden.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::ops::Range;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
+use rust_i18n::t;
 
 use super::archivos::{self, Indice};
 use super::escrito::{AMedias, Que, nombrado, por_dentro};
@@ -296,24 +298,24 @@ impl<'a> Hay<'a> {
     }
 
     /// Todo lo que se encuentra con «/», con su nombre y los otros que tenga. A igualdad, gana lo de delante.
-    fn de_la_barra(&self) -> Vec<(Candidata<'a>, &'a str, Vec<&'a str>)> {
+    fn de_la_barra(&self) -> Vec<(Candidata<'a>, Cow<'a, str>, Vec<&'a str>)> {
         let Contexto { ias, otras, modos, modelo, .. } = self.contexto;
         let de_lup = self.de_lup().map(|una| {
             let ficha = una.ficha();
-            (Candidata::DeLup(una), ficha.nombre, ficha.otros.to_vec())
+            (Candidata::DeLup(una), ficha.nombre.into(), ficha.otros.to_vec())
         });
-        let modos = modos.iter().map(|modo| (Candidata::Modo(modo), modo.1, vec![]));
+        let modos = modos.iter().map(|modo| (Candidata::Modo(modo), t!(modo.1, locale = crate::i18n::SPANISH), vec![]));
         // Los de antes están en su lista, y «default» es el de siempre con otro nombre.
         let va_con = |cual: &Modelo| modelo.as_ref().is_some_and(|(_, nombre)| *nombre == cual.nombre);
         let modelos = self.modelos.iter().filter(|uno| uno.valor != "default" && (!uno.antiguo || va_con(uno)));
-        let modelos = modelos.map(|uno| (Candidata::Modelo(uno), uno.nombre.as_str(), vec![]));
+        let modelos = modelos.map(|uno| (Candidata::Modelo(uno), Cow::from(uno.nombre.as_str()), vec![]));
         // La que ya está no sale: un Intro la quitaría.
         let nuevas = ias.iter().filter(|(_, elegida)| !elegida).map(|(ia, _)| (Candidata::Ia(*ia, false), *ia));
         let otras = otras.iter().flatten().map(|ia| (Candidata::Otra(*ia), *ia));
-        let ias = nuevas.chain(otras).map(|(una, ia)| (una, ia.nombre(), vec![]));
+        let ias = nuevas.chain(otras).map(|(una, ia)| (una, Cow::from(ia.nombre()), vec![]));
         let ordenes = [DeQuien::Proyecto, DeQuien::Ia, DeQuien::Tuya].into_iter().flat_map(|de| self.ordenes_de(de));
         let ordenes = ordenes.map(|una| {
-            (Candidata::Orden(una), una.nombre.as_str(), una.otros.iter().map(String::as_str).collect())
+            (Candidata::Orden(una), Cow::from(una.nombre.as_str()), una.otros.iter().map(String::as_str).collect())
         });
         de_lup.chain(modos).chain(modelos).chain(ias).chain(ordenes).collect()
     }
@@ -408,7 +410,10 @@ impl<'a> Hay<'a> {
         const NOMBRE: &str = "Cuánta mano le das";
         let con = |modo, encaje: Encaje| (encaje.puntos, self.cosa(&Candidata::Modo(modo), encaje));
         let modos = self.contexto.modos.iter();
-        let casan = modos.clone().filter(|_| !pide.is_empty()).filter_map(|modo| Some(con(modo, encaja(pide, modo.1)?)));
+        let casan = modos.clone().filter(|_| !pide.is_empty()).filter_map(|modo| {
+            let nombre = t!(modo.1, locale = crate::i18n::SPANISH);
+            Some(con(modo, encaja(pide, &nombre)?))
+        });
         let casan = junto(NOMBRE, casan.collect());
         if !casan.is_empty() {
             return casan;
@@ -480,13 +485,15 @@ impl<'a> Hay<'a> {
             }
             Candidata::Modelo(modelo) => {
                 let puesto = self.contexto.modelo.as_ref().is_some_and(|(_, nombre)| *nombre == modelo.nombre);
-                let (icono, para_que) = para_que(&modelo.detalle);
-                let ve = Renglon { marcado: Some(puesto), ..renglon(icono, &modelo.nombre, para_que) };
+                let (icono, para_que) = para_que(&modelo.detalle, crate::i18n::SPANISH);
+                let ve = Renglon { marcado: Some(puesto), ..renglon(icono, &modelo.nombre, &para_que) };
                 (ve, Hace::Elige(Elegido::Modelo(modelo.valor.clone())))
             }
             Candidata::Modo((valor, nombre, detalle, icono)) => {
                 let puesto = self.contexto.modo == *valor;
-                let ve = Renglon { marcado: Some(puesto), ..renglon(*icono, nombre, detalle) };
+                // This list is still in Spanish.
+                let said = |key: &'static str| t!(key, locale = crate::i18n::SPANISH);
+                let ve = Renglon { marcado: Some(puesto), ..renglon(*icono, &said(nombre), &said(detalle)) };
                 (ve, Hace::Elige(Elegido::Modo(valor)))
             }
             Candidata::Orden(orden) => {
@@ -540,7 +547,7 @@ impl<'a> Hay<'a> {
     }
 
     fn modo_puesto(&self) -> String {
-        modo_con(&self.contexto.modo).1.into()
+        t!(modo_con(&self.contexto.modo).1, locale = crate::i18n::SPANISH).into_owned()
     }
 }
 

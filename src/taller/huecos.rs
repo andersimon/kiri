@@ -1,5 +1,7 @@
 //! La mesa por dentro: las columnas, la cabecera de cada hueco y lo que lleva.
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -7,6 +9,7 @@ use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_pane
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::pestanas::boton_de_guardar;
 use super::{Puesto, Taller, Vivo};
@@ -284,21 +287,21 @@ impl Taller {
     pub(super) fn menu_de_un_hilo(menu: PopupMenu, este: WeakEntity<Self>, id: u64, cx: &App) -> PopupMenu {
         let Some(taller) = este.upgrade() else { return menu };
         let en_la_mesa = taller.read(cx).hueco_de(id).is_some();
-        let haz = move |nombre: &'static str, icono: IconName, que: fn(&mut Self, u64, &mut Window, &mut Context<Self>)| {
+        let haz = move |nombre: Cow<'static, str>, icono: IconName, que: fn(&mut Self, u64, &mut Window, &mut Context<Self>)| {
             let este = este.clone();
             PopupMenuItem::new(nombre).icon(Icon::new(icono)).on_click(move |_, window, cx| {
                 este.update(cx, |este, cx| que(este, id, window, cx)).ok();
             })
         };
         let menu = if en_la_mesa {
-            menu.item(haz("Mover a la izquierda", IconName::ArrowLeft, |este, id, window, cx| este.mueve_hilo(id, false, window, cx)))
-                .item(haz("Mover a la derecha", IconName::ArrowRight, |este, id, window, cx| este.mueve_hilo(id, true, window, cx)))
+            menu.item(haz(t!("sidebar.move_left"), IconName::ArrowLeft, |este, id, window, cx| este.mueve_hilo(id, false, window, cx)))
+                .item(haz(t!("sidebar.move_right"), IconName::ArrowRight, |este, id, window, cx| este.mueve_hilo(id, true, window, cx)))
         } else {
-            menu.item(haz("Abrir al lado", IconName::Columns2, |este, id, window, cx| este.abre_hilo(id, true, window, cx)))
+            menu.item(haz(t!("sidebar.open_beside"), IconName::Columns2, |este, id, window, cx| este.abre_hilo(id, true, window, cx)))
         };
-        menu.item(haz("Cambiar el nombre", IconName::PencilLine, |este, id, window, cx| este.empieza_a_renombrar(id, window, cx)))
+        menu.item(haz(t!("sidebar.rename"), IconName::PencilLine, |este, id, window, cx| este.empieza_a_renombrar(id, window, cx)))
             .separator()
-            .item(haz("Quitar de la lista", IconName::Trash, |este, id, window, cx| este.quita_hilo(id, window, cx)).danger())
+            .item(haz(t!("sidebar.remove"), IconName::Trash, |este, id, window, cx| este.quita_hilo(id, window, cx)).danger())
     }
 
     fn mueve_hilo(&mut self, id: u64, a_la_derecha: bool, window: &mut Window, cx: &mut Context<Self>) {

@@ -22,7 +22,7 @@ pausa 700
 screenshot 06-su-lista.png
 key escape
 pausa 300
-click label:"Empezar"
+click label:"Start"
 pausa 3000
 type /
 pausa 900

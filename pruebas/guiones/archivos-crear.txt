@@ -2,10 +2,10 @@
 # su sitio: el primero está a 94 y van de 28 en 28.
 # TAM=1500x950 …/maneja.mjs pruebas/guiones/archivos-crear.txt <una carpeta que se pueda tocar>
 memoria {"mesa":[[1]]}
-click label:"Archivos"
+click label:"Files"
 pausa 900
 screenshot 01-la-lista.png
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 500
 screenshot 02-sin-nombre.png
 type LEEME.md
@@ -58,7 +58,7 @@ pausa 500
 click label:"Borrar"
 pausa 900
 screenshot 11-antes-de-borrar.png
-click label:"Seguir como estaba"
+click label:"Leave it as it was"
 pausa 600
 click 60 178 right
 pausa 500

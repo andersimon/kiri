@@ -3,10 +3,10 @@
 # DATOS=pruebas/memorias/copias-claude
 pausa 3000
 type Crea nota.txt con una sola palabra que te inventes. No hagas nada más y contesta solo «hecho».
-click label:"En una copia del proyecto"
+click label:"In a copy of the project"
 pausa 400
 screenshot 1-antes.png
-click label:"Empezar"
+click label:"Start"
 pausa 35000
 screenshot 2-en-su-copia.png
 click label:"Ver su copia"

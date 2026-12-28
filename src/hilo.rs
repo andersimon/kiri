@@ -3,9 +3,11 @@
 //! Trabajando ondula, si te espera se hace un nudo, al acabar queda el cabo cortado. Siempre va
 //! con su palabra al lado: la forma sola no basta para nadie que no la conozca.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::efectos::{self, SeMueve};
 use crate::tema::Tintes;
@@ -26,13 +28,13 @@ pub enum Estado {
 }
 
 impl Estado {
-    pub fn palabra(self) -> &'static str {
+    pub fn palabra(self) -> Cow<'static, str> {
         match self {
-            Estado::Duerme | Estado::Quieta => "",
-            Estado::Trabaja => "Trabajando",
-            Estado::Espera => "Te espera",
-            Estado::Lista => "Ha terminado",
-            Estado::Fallo => "Ha fallado",
+            Estado::Duerme | Estado::Quieta => "".into(),
+            Estado::Trabaja => t!("status.working"),
+            Estado::Espera => t!("status.waiting"),
+            Estado::Lista => t!("status.done"),
+            Estado::Fallo => t!("status.failed"),
         }
     }
 

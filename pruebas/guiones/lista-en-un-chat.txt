@@ -1,6 +1,6 @@
 # La lista de «/» y «@» en una conversación: sale por encima. Despierta a Claude, pero no le manda nada.
 pausa 3500
-click label:"Empezar"
+click label:"Start"
 pausa 2500
 type /
 pausa 5000

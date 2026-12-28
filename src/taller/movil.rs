@@ -10,6 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Taller, Vivo};
 use crate::conversacion::{Conversacion, SIN_PREGUNTAR, nombre_del_estado};
@@ -411,10 +412,11 @@ impl Taller {
         self.movil.servidor.as_ref()?;
         let (t, dentro) = (cx.t(), self.movil.dentro);
         let dicho = match dentro {
-            0 => "Lup en el móvil: encendido, y no hay ninguno dentro".to_string(),
-            1 => "Lup en el móvil: hay uno dentro".into(),
-            n => format!("Lup en el móvil: hay {n} dentro"),
-        };
+            0 => t!("phone.on_empty"),
+            1 => t!("phone.one_inside"),
+            n => t!("phone.inside", count = n),
+        }
+        .into_owned();
         let icono = Icon::new(IconName::Smartphone).text_color(if dentro > 0 { t.azul_letra() } else { t.lana_media() });
         let abre = Button::new("movil-encendido")
             .ghost()
@@ -424,7 +426,7 @@ impl Taller {
             .accessibility_label(dicho.clone())
             .tooltip(dicho)
             .on_click(cx.listener(|este, _, window, cx| este.abre_el_movil(window, cx)));
-        let apaga = boton("movil-fuera", IconName::Power, "Apagar Lup en el móvil")
+        let apaga = boton("movil-fuera", IconName::Power, t!("phone.turn_off"))
             .on_click(cx.listener(|este, _, _, cx| este.apaga_el_movil(None, cx)));
         Some(div().h_flex().flex_none().child(abre).child(apaga))
     }

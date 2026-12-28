@@ -1,8 +1,8 @@
 # La primera vez, sin ninguna IA: se conecta Antigravity y se empieza a hablar con ella, sin salir de Lup.
 cuentas {}
-hasta label:"Conectar una IA"
+hasta label:"Connect an AI"
 screenshot 01-sin-ninguna.png
-click label:"Conectar una IA"
+click label:"Connect an AI"
 pausa 600
 screenshot 02-tus-ia.png
 key down

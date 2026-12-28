@@ -1,6 +1,8 @@
 //! The table: the six tasks, the steps of each one, who does them and where each way of working stops.
 
+use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 /// What is being made. These names are what gets saved, so they do not change when the visible ones do.
@@ -17,27 +19,25 @@ pub enum Task {
 impl Task {
     pub const ALL: [Self; 6] = [Self::App, Self::Web, Self::Graphics, Self::Video, Self::Research, Self::Fix];
 
-    pub fn name(self) -> &'static str {
+    /// What its texts are filed under in `locales/`.
+    fn text_key(self) -> &'static str {
         match self {
-            Self::App => "App",
-            Self::Web => "Website",
-            Self::Graphics => "Graphics",
-            Self::Video => "Video",
-            Self::Research => "Research",
-            Self::Fix => "Fix",
+            Self::App => "app",
+            Self::Web => "web",
+            Self::Graphics => "graphics",
+            Self::Video => "video",
+            Self::Research => "research",
+            Self::Fix => "fix",
         }
     }
 
+    pub fn name(self) -> SharedString {
+        t!(format!("flows.task.{}.name", self.text_key())).into_owned().into()
+    }
+
     /// The line that sells it, under the name.
-    pub fn tagline(self) -> &'static str {
-        match self {
-            Self::App => "From idea to working app",
-            Self::Web => "Pages people remember",
-            Self::Graphics => "Logos, posters and posts",
-            Self::Video => "Clips people finish",
-            Self::Research => "Answers with proof",
-            Self::Fix => "Bugs, gone for good",
-        }
+    pub fn tagline(self) -> SharedString {
+        t!(format!("flows.task.{}.tagline", self.text_key())).into_owned().into()
     }
 
     pub fn icon(self) -> IconName {
@@ -89,18 +89,24 @@ pub enum Halt {
 
 #[derive(Debug, PartialEq)]
 pub struct Step {
-    /// What it is saved by: it does not change when the name does.
+    /// What it is saved by, and its texts are filed under: it does not change when the name does.
     pub key: &'static str,
-    /// One word that says what happens. It means the same in every task, and so it keeps its icon.
-    pub name: &'static str,
     pub icon: IconName,
-    /// What happens in it, in one plain line.
-    pub does: &'static str,
     pub maker: Maker,
     pub halt: Halt,
 }
 
 impl Step {
+    /// Two words at most that say what happens, in the world of its task.
+    pub fn name(&self) -> SharedString {
+        t!(format!("flows.step.{}.name", self.key)).into_owned().into()
+    }
+
+    /// What happens in it, in one plain line.
+    pub fn does(&self) -> SharedString {
+        t!(format!("flows.step.{}.does", self.key)).into_owned().into()
+    }
+
     pub fn stops(&self, way: Way) -> bool {
         match way {
             Way::Everything => true,
@@ -122,119 +128,110 @@ pub enum Way {
 impl Way {
     pub const ALL: [Self; 3] = [Self::Everything, Self::KeyPoints, Self::YouDoIt];
 
-    pub fn name(self) -> &'static str {
+    /// What its texts are filed under in `locales/`.
+    fn text_key(self) -> &'static str {
         match self {
-            Self::Everything => "Show me everything",
-            Self::KeyPoints => "Only what matters",
-            Self::YouDoIt => "You do it",
+            Self::Everything => "everything",
+            Self::KeyPoints => "key_points",
+            Self::YouDoIt => "you_do_it",
         }
     }
 
+    pub fn name(self) -> SharedString {
+        t!(format!("flows.way.{}", self.text_key())).into_owned().into()
+    }
+
     /// Where it stops, in the words of that task.
-    pub fn checks(self, task: Task) -> &'static str {
-        match (self, task) {
-            (Self::Everything, Task::App | Task::Fix) => "every change",
-            (Self::Everything, Task::Web) => "every section",
-            (Self::Everything, Task::Graphics) => "every version",
-            (Self::Everything, Task::Video) => "every scene",
-            (Self::Everything, Task::Research) => "every source",
-            (Self::KeyPoints, Task::App) => "the plan, the look and the finish",
-            (Self::KeyPoints, Task::Web) => "the idea, the look and the finished page",
-            (Self::KeyPoints, Task::Graphics) => "the idea, the sketch you pick and the files",
-            (Self::KeyPoints, Task::Video) => "the idea, the storyboard and the final cut",
-            (Self::KeyPoints, Task::Research) => "the question, the doubts and the answer",
-            (Self::KeyPoints, Task::Fix) => "the cause, the fix and the proof",
-            (Self::YouDoIt, Task::App) => "the plan and the finish",
-            (Self::YouDoIt, Task::Web | Task::Graphics | Task::Video) => "the idea and the finish",
-            (Self::YouDoIt, Task::Research) => "the question and the answer",
-            (Self::YouDoIt, Task::Fix) => "the cause and the proof",
-        }
+    pub fn checks(self, task: Task) -> SharedString {
+        t!(format!("flows.checks.{}.{}", self.text_key(), task.text_key())).into_owned().into()
     }
 
     /// What is read under the question: what gets checked, and how many times it stops.
     pub fn summary(self, task: Task) -> String {
-        let times = task.stops(self).count();
-        let times = if times == 1 { "once".to_string() } else { format!("{times} times") };
-        format!("You check {}. It stops for you {times}.", self.checks(task))
+        let (what, times) = (self.checks(task), task.stops(self).count());
+        match times {
+            1 => t!("flows.summary_once", what = what).into_owned(),
+            _ => t!("flows.summary_times", what = what, count = times).into_owned(),
+        }
     }
 }
 
-const fn step(
-    key: &'static str,
-    name: &'static str,
-    icon: IconName,
-    does: &'static str,
-    maker: Maker,
-    halt: Halt,
-) -> Step {
-    Step { key, name, icon, does, maker, halt }
+const fn step(key: &'static str, icon: IconName, maker: Maker, halt: Halt) -> Step {
+    Step { key, icon, maker, halt }
 }
 
 use Halt::{Always, Everything, KeyPoints};
 use IconName::{
-    AudioLines, BadgeCheck, Bug, FileText, Film, Footprints, Hammer, Image, LayoutGrid, Lightbulb, Map,
-    MessageCircleQuestionMark, Minimize2, MousePointerClick, Package, Pencil, Play, Scale, ScrollText, Scissors, Search,
-    ShieldCheck, Sparkles, SwatchBook, Target, Zap,
+    AudioLines, AudioWaveform, Briefcase, BookOpen, CarFront, CheckCheck, DraftingCompass, Dumbbell, Eye,
+    FingerprintPattern, Footprints, Gavel, Gem, Glasses, Heart, HeartPulse, Images, LayoutGrid, Magnet, Megaphone,
+    Package, Pencil, ScanFace, Scissors, ScrollText, Shirt, SlidersHorizontal, Snowflake, Sparkles, Stethoscope,
+    Syringe, Thermometer, Volume2, Zap,
 };
 use Maker::{Hands, Head};
 
 static APP: [Step; 6] = [
-    step("app.aim", "big idea", Target, "Who it's for, what it does, what to avoid", Head, Everything),
-    step("app.plan", "game plan", Map, "Every screen, its words, and what gets built first", Head, Always),
-    step("app.style", "three looks", SwatchBook, "Three versions of the main screen. You pick", Head, KeyPoints),
-    step("app.build", "build it", Hammer, "One working piece at a time, empty screens included", Hands, Everything),
-    step("app.break", "break it", Zap, "Wrong clicks, no data, errors: it tries them all", Head, Everything),
-    step("app.try", "try it", Play, "You use it for real, it fixes what feels off", Hands, Always),
+    step("app.aim", Sparkles, Head, Everything),
+    step("app.plan", DraftingCompass, Head, Always),
+    step("app.style", Eye, Head, KeyPoints),
+    step("app.build", Dumbbell, Hands, Everything),
+    step("app.break", Zap, Head, Everything),
+    step("app.try", CarFront, Hands, Always),
 ];
 
 static WEB: [Step; 6] = [
-    step("web.aim", "big idea", Target, "Who it's for, what it must do, what to avoid", Head, Always),
-    step("web.inspire", "get inspired", Lightbulb, "Finds great pages and says why they work", Head, Everything),
-    step("web.style", "three looks", SwatchBook, "Three real looks. You pick", Head, KeyPoints),
-    step("web.hook", "the hook", MousePointerClick, "The first screen, where people stay or leave", Hands, Everything),
-    step("web.build", "build it", Hammer, "The rest of the page, in that style", Hands, Everything),
-    step("web.polish", "polish it", Sparkles, "On phone and computer, until nothing feels off", Head, Always),
+    step("web.aim", Megaphone, Head, Always),
+    step("web.inspire", Gem, Head, Everything),
+    step("web.style", Shirt, Head, KeyPoints),
+    step("web.hook", Magnet, Hands, Everything),
+    step("web.build", BookOpen, Hands, Everything),
+    step("web.polish", ScanFace, Head, Always),
 ];
 
 static GRAPHICS: [Step; 6] = [
-    step("graphics.aim", "big idea", Target, "What it says, who sees it, what to avoid", Head, Always),
-    step("graphics.inspire", "get inspired", Lightbulb, "References, colors and type that fit you", Head, Everything),
-    step("graphics.sketch", "three sketches", Pencil, "Three different ideas. You pick", Hands, KeyPoints),
-    step("graphics.polish", "polish it", Sparkles, "Spacing, type and balance, one change at a time", Hands, Everything),
-    step("graphics.shrink", "shrink test", Minimize2, "Does it still read at icon size?", Head, Everything),
-    step("graphics.export", "export", Package, "Every file, ready to use", Hands, Always),
+    step("graphics.aim", AudioWaveform, Head, Always),
+    step("graphics.inspire", Images, Head, Everything),
+    step("graphics.sketch", Pencil, Hands, KeyPoints),
+    step("graphics.polish", SlidersHorizontal, Hands, Everything),
+    step("graphics.shrink", Glasses, Head, Everything),
+    step("graphics.export", Package, Hands, Always),
 ];
 
 static VIDEO: [Step; 7] = [
-    step("video.aim", "big idea", Target, "What people should feel, what to avoid", Head, Always),
-    step("video.script", "script", ScrollText, "One sentence per scene", Head, Everything),
-    step("video.storyboard", "storyboard", LayoutGrid, "Every scene sketched before you spend", Head, KeyPoints),
-    step("video.frames", "still frames", Image, "One still per scene, before anything moves", Hands, Everything),
-    step("video.sound", "add sound", AudioLines, "Music and voice set the pace", Hands, Everything),
-    step("video.edit", "edit", Film, "Everything together, on the beat", Hands, Everything),
-    step("video.trim", "final cut", Scissors, "Cuts every frame that drags", Head, Always),
+    step("video.aim", Heart, Head, Always),
+    step("video.script", ScrollText, Head, Everything),
+    step("video.storyboard", LayoutGrid, Head, KeyPoints),
+    step("video.frames", Snowflake, Hands, Everything),
+    step("video.sound", Volume2, Hands, Everything),
+    step("video.edit", AudioLines, Hands, Everything),
+    step("video.trim", Scissors, Head, Always),
 ];
 
 static RESEARCH: [Step; 5] = [
-    step("research.ask", "real question", MessageCircleQuestionMark, "What you really need to know", Head, Always),
-    step("research.hunt", "go hunting", Search, "Searches wide, in many places", Hands, Everything),
-    step("research.verify", "check sources", BadgeCheck, "Opens every link. No source, no claim", Hands, Everything),
-    step("research.compare", "face off", Scale, "Where sources disagree, and why", Head, KeyPoints),
-    step("research.report", "the verdict", FileText, "The answer, the proof and what's still unknown", Head, Always),
+    step("research.ask", Briefcase, Head, Always),
+    step("research.hunt", Footprints, Hands, Everything),
+    step("research.verify", FingerprintPattern, Hands, Everything),
+    step("research.compare", CheckCheck, Head, KeyPoints),
+    step("research.report", Gavel, Head, Always),
 ];
 
 static FIX: [Step; 4] = [
-    step("fix.catch", "catch it", Bug, "Makes the bug happen, with a failing test", Hands, Everything),
-    step("fix.trace", "find why", Footprints, "Finds the cause, not the symptom", Head, Always),
-    step("fix.fix", "fix it", IconName::Wrench, "Changes that and nothing else", Hands, KeyPoints),
-    step("fix.prove", "prove it", ShieldCheck, "The test passes and nothing else broke", Head, Always),
+    step("fix.catch", Thermometer, Hands, Everything),
+    step("fix.trace", Stethoscope, Head, Always),
+    step("fix.fix", Syringe, Hands, KeyPoints),
+    step("fix.prove", HeartPulse, Head, Always),
 ];
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     use super::*;
+    use crate::i18n::{DEFAULT, SPANISH};
+
+    /// The text in that language, whatever the one in use is.
+    fn said(key: &str, field: &str, locale: &str) -> String {
+        t!(format!("flows.step.{key}.{field}"), locale = locale).into_owned()
+    }
 
     #[test]
     fn every_task_has_steps_with_text_and_a_unique_key() {
@@ -243,7 +240,9 @@ mod tests {
             assert!(!task.name().is_empty() && !task.tagline().is_empty());
             assert!(!task.steps().is_empty(), "{task:?}");
             for step in task.steps() {
-                assert!(!step.name.is_empty() && !step.does.is_empty(), "{step:?}");
+                let (name, does) = (step.name(), step.does());
+                // A missing text comes back as its key.
+                assert!(!name.is_empty() && !does.is_empty() && !name.contains("flows.") && !does.contains("flows."), "{step:?}");
                 assert!(keys.insert(step.key), "repeated: {}", step.key);
             }
         }
@@ -251,22 +250,34 @@ mod tests {
     }
 
     #[test]
-    fn names_are_lowercase_with_two_words_at_most_and_lines_are_short() {
+    fn names_are_lowercase_and_short_and_lines_are_short() {
         for step in Task::ALL.into_iter().flat_map(Task::steps) {
-            assert!(step.name.chars().all(|c| c.is_lowercase() || c == ' '), "lowercase: {}", step.name);
-            assert!(step.name.split(' ').count() <= 2, "two words at most: {}", step.name);
-            assert!(step.does.chars().count() <= 60, "too long: {}", step.does);
+            for (locale, words) in [(DEFAULT, 2), (SPANISH, 3)] {
+                let (name, does) = (said(step.key, "name", locale), said(step.key, "does", locale));
+                assert!(name.chars().all(|c| c.is_lowercase() || c == ' '), "lowercase: {name}");
+                assert!(name.split(' ').count() <= words, "{words} words at most: {name}");
+                assert!(does.chars().count() <= 60, "too long: {does}");
+            }
         }
     }
 
     #[test]
-    fn a_repeated_name_keeps_its_icon() {
-        let mut icons = HashMap::new();
-        for step in Task::ALL.into_iter().flat_map(Task::steps) {
-            assert_eq!(*icons.entry(step.name).or_insert(step.icon), step.icon, "{}", step.key);
+    fn no_step_name_repeats_in_any_workflow_in_either_language() {
+        for locale in [DEFAULT, SPANISH] {
+            let mut names = HashSet::new();
+            for step in Task::ALL.into_iter().flat_map(Task::steps) {
+                let name = said(step.key, "name", locale);
+                assert!(names.insert(name.clone()), "repeated in {locale}: {name}");
+            }
         }
-        // And two different words never share one.
-        assert_eq!(icons.values().map(|icon| format!("{icon:?}")).collect::<HashSet<_>>().len(), icons.len());
+    }
+
+    #[test]
+    fn no_icon_repeats_inside_a_workflow() {
+        for task in Task::ALL {
+            let icons: HashSet<String> = task.steps().iter().map(|step| format!("{:?}", step.icon)).collect();
+            assert_eq!(icons.len(), task.steps().len(), "{task:?}");
+        }
     }
 
     #[test]

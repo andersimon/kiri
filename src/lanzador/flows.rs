@@ -9,6 +9,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{TestSupportExt as _, *};
+use rust_i18n::t;
 
 use super::{AvisoLanzador, Lanzador, cobro_de};
 use crate::claves::Claves;
@@ -162,7 +163,7 @@ impl Lanzador {
         // How much bigger than usual the font is.
         let scale = (f32::from(window.rem_size()) / 15.).clamp(0.8, 1.4);
         let entered = efectos::frena((self.hebras.read(cx).entrado() - 0.6) / 0.4);
-        let question = div().font_weight(FontWeight::SEMIBOLD).child("What are you making?");
+        let question = div().font_weight(FontWeight::SEMIBOLD).child(t!("flows.question").into_owned());
         let all = div().v_flex().gap_3().pt_2().opacity(entered).child(question);
         let Some(task) = self.task() else {
             let columns = task_columns(width - 2. * out, scale);
@@ -183,12 +184,7 @@ impl Lanzador {
             .opacity(so_far)
             .child(self.ways(task, cx))
             .child(div().flex_none().w(px(width)).ml(px(-out)).pt_1().child(diagram))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(t.lana_tenue())
-                    .child("Just a preview for now: when you start, the model above does it all."),
-            );
+            .child(div().text_sm().text_color(t.lana_tenue()).child(t!("flows.preview").into_owned()));
         Some(all.child(self.task_chips(task, cx)).child(opened).into_any_element())
     }
 
@@ -230,7 +226,7 @@ impl Lanzador {
         let chip = |(n, task): (usize, Task)| {
             let on = task == chosen;
             let name = task.name();
-            let said = if on { format!("Remove {name} and work without steps") } else { name.to_string() };
+            let said = if on { t!("flows.remove_task", name = name).into_owned() } else { name.to_string() };
             // The same id as its card: whoever came here with the keyboard stays on it.
             pressable(("task", n), said)
                 .h_flex()
@@ -251,9 +247,8 @@ impl Lanzador {
                 .child(Icon::new(task.icon()).size(px(14.)))
                 .child(name)
                 .when(on, |chip| {
-                    let tip = "Press again to remove it: Lup works as usual, without steps";
                     chip.child(Icon::new(IconName::X).size(px(12.)).text_color(t.lana_tenue()))
-                        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                        .tooltip(|window, cx| Tooltip::new(t!("flows.remove_tip").into_owned()).build(window, cx))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_task(task, cx)))
                 .test_support()
@@ -308,7 +303,7 @@ impl Lanzador {
                     .items_center()
                     .gap_x_3()
                     .gap_y_1p5()
-                    .child(div().text_sm().text_color(t.lana_media()).child("How do you want to work?"))
+                    .child(div().text_sm().text_color(t.lana_media()).child(t!("flows.how").into_owned()))
                     .child(choices),
             )
             .child(div().text_sm().text_color(t.lana_tenue()).child(chosen.summary(task)))

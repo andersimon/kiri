@@ -5,9 +5,9 @@ memoria {"mesa":[[1]],"tema":"Blanco"}
 key alt-home
 pausa 3000
 type cambia la carta y la web para el otoño
-click label:"En una copia del proyecto"
+click label:"In a copy of the project"
 pausa 500
-click label:"Empezar"
+click label:"Start"
 pausa 14000
 key ctrl-shift-g
 pausa 3000

@@ -1,6 +1,6 @@
 # Escribir mientras trabaja, con el Claude de verdad y con Haiku: gasta muy poco. Al reabrir, lo escrito a mitad sigue ahí.
 pausa 5000
-click label:"Pregunta antes"
+click label:"Ask first"
 pausa 500
 key up
 key enter

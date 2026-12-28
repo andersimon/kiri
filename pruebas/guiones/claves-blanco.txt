@@ -6,7 +6,7 @@ proveedores {"puestos":["openrouter","nearai","ollama"],"ayuda":{"con":{"proveed
 pausa 900
 key secondary-k
 pausa 400
-type claves y prov
+type keys and prov
 pausa 400
 key enter
 pausa 700
@@ -23,7 +23,7 @@ key escape
 pausa 400
 key secondary-k
 pausa 400
-type El lobo te ayuda
+type The wolf helps
 pausa 400
 key enter
 pausa 900

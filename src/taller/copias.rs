@@ -7,6 +7,7 @@ use anyhow::Context as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Puesto, Taller, Vivo, enumera, pregunta, que_se_corta};
 use crate::cambios::archivos;
@@ -627,16 +628,17 @@ async fn hazlas(
     });
     while let Ok(cual) = oye.recv().await {
         let va = match para.len() {
-            1 => "Haciendo la copia".to_string(),
-            todas => format!("Haciendo la copia {} de {todas}", cual + 1),
-        };
+            1 => t!("start.making_copy"),
+            todas => t!("start.making_copy_of", number = cual + 1, total = todas),
+        }
+        .into_owned();
         lanzador.update(cx, |lanzador, cx| lanzador.va_por(va, cx));
     }
     let es_una = |copia: &Copia| nuevas.iter().any(|nueva| nueva.raiz == copia.raiz);
     let hecho = match haz.await {
         Ok(()) => {
             let apunta = cx.update(|_, cx| Copias::cambia(cx, |copia| copia.a_medias &= !es_una(copia)))?;
-            apunta.context("No se han podido apuntar las copias")
+            apunta.context(t!("copy_error.not_noted"))
         }
         Err(error) => Err(error),
     };

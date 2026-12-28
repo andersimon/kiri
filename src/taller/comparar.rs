@@ -1,6 +1,7 @@
 //! Las copias de un encargo, juntas: qué ha hecho cada IA y con cuál se queda la persona. Va encima de la mesa, como
 //! la pantalla del principio: debajo sigue todo como estaba.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -284,7 +285,7 @@ impl Taller {
     }
 
     /// Una sola palabra para la copia, con lo que hagan todos sus hilos.
-    fn como_va(&self, copia: &Copia, cx: &App) -> (Estado, &'static str) {
+    fn como_va(&self, copia: &Copia, cx: &App) -> (Estado, Cow<'static, str>) {
         let suyos = self.hilos_de(copia);
         let que_hablan = suyos.iter().filter(|hilo| hilo.ia.conversa());
         let estados: Vec<Estado> = que_hablan.map(|hilo| self.estado(hilo.id, cx)).collect();
@@ -294,10 +295,10 @@ impl Taller {
             }
         }
         if suyos.is_empty() {
-            return (Estado::Duerme, "Su chat ya no está");
+            return (Estado::Duerme, "Su chat ya no está".into());
         }
         let ha_hablado = suyos.iter().any(|hilo| hilo.sesion.is_some() || !hilo.titulo.is_empty());
-        if ha_hablado { (Estado::Lista, "Ha terminado") } else { (Estado::Quieta, "Sin empezar") }
+        if ha_hablado { (Estado::Lista, "Ha terminado".into()) } else { (Estado::Quieta, "Sin empezar".into()) }
     }
 
     fn una_copia(

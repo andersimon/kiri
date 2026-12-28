@@ -4,7 +4,7 @@ hasta label:"Opus 5.6"
 pausa 800
 key secondary-k
 pausa 400
-type Tema Blanco
+type White theme
 pausa 300
 key enter
 pausa 600
@@ -17,7 +17,7 @@ screenshot 01-la-regla.png
 key escape
 key secondary-k
 pausa 400
-type Tus IA
+type Your AIs
 pausa 300
 key enter
 pausa 700

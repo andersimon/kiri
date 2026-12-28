@@ -55,7 +55,7 @@ use crate::historial;
 use crate::ias::{Habla, Ia, Instaladas};
 use crate::listas::Listas;
 use crate::marcar::{Marcado, Zona};
-use crate::modelos::EL_DE_SIEMPRE;
+use crate::modelos::default_label;
 use crate::motor::acp::Acp;
 use crate::motor::claude::{self, Claude};
 use crate::motor::codex::Codex;
@@ -642,7 +642,7 @@ impl Conversacion {
             otras: Some(Instaladas::cuales(cx).into_iter().filter(|otra| *otra != ia).collect()),
             modo: self.hilo.modo.clone(),
             modos: modos(ia),
-            modelo: Some((ia, self.uso().nombre(&self.sabe(cx)).unwrap_or_else(|| EL_DE_SIEMPRE.into()))),
+            modelo: Some((ia, self.uso().nombre(&self.sabe(cx)).unwrap_or_else(|| default_label(crate::i18n::SPANISH).into_owned()))),
         }
     }
 

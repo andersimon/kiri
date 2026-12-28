@@ -1,93 +1,93 @@
 # Quince archivos en un panel estrecho: la fila corre, y el que se ve no se queda fuera.
 # TAM=1000x760
 memoria {"tema":"Blanco","mesa":[[1]]}
-click label:"Archivos"
+click label:"Files"
 pausa 900
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type harina.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type levadura.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type sal.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type agua.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type centeno.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type espelta.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type masa-madre.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type hogaza.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type barra.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type molde.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type calabaza.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type nueces.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type pasas.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type horno.md
 key enter
 pausa 700
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 250
 key ctrl-a
 type reparto.md
@@ -108,7 +108,7 @@ key ctrl-w
 key ctrl-w
 pausa 700
 screenshot 05-dos-menos.png
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 300
 type con.txt
 pausa 300

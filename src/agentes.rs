@@ -6,6 +6,7 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use rust_i18n::t;
 use serde_json::Value;
 
 use crate::charla::{Charla, Pieza, Toque};
@@ -299,7 +300,11 @@ impl Agentes {
     /// Cuántos agentes siguen, para donde no cabe más: «3 agentes». Una orden de fondo no es alguien trabajando.
     pub fn en_corto(&self) -> Option<String> {
         let siguen = self.todos.iter().filter(|uno| uno.en_marcha() && uno.tipo.is_some()).count();
-        (siguen > 0).then(|| con_mayuscula(&cuenta(siguen, "un agente", "agentes")))
+        let dicho = match siguen {
+            1 => t!("status.one_agent"),
+            _ => t!("status.agents", count = siguen),
+        };
+        (siguen > 0).then(|| dicho.into_owned())
     }
 
     /// «2 agentes trabajando», «Un agente y una orden de fondo», «3 agentes han acabado».
@@ -540,8 +545,8 @@ mod pruebas {
     fn en_la_lista_de_chats_solo_se_dice_cuantos_agentes_siguen() {
         let uno = |id: &str| empieza(id, id, Some("x"), true);
         let dice = |sucesos: &[Suceso]| con(sucesos).en_corto();
-        assert_eq!(dice(&[uno("a"), uno("b"), empieza("c", "c", None, true)]).as_deref(), Some("2 agentes"));
-        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Mal)]).as_deref(), Some("Un agente"));
+        assert_eq!(dice(&[uno("a"), uno("b"), empieza("c", "c", None, true)]).as_deref(), Some("2 agents"));
+        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Mal)]).as_deref(), Some("One agent"));
         assert_eq!(dice(&[uno("a"), acaba("a", Final::Bien), empieza("c", "c", None, true)]), None);
     }
 

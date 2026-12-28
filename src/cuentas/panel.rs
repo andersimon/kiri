@@ -145,7 +145,7 @@ impl Panel {
                             .text_xs()
                             .line_height(rems(1.1))
                             .text_color(t.lana_tenue())
-                            .child(format!("De {}. {}", ia.ficha().de, ia.ficha().cuenta)),
+                            .child(format!("{}. {}", ia.made_by(crate::i18n::SPANISH), ia.account(crate::i18n::SPANISH))),
                     ),
             )
             .children(dice)

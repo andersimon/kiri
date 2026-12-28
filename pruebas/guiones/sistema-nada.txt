@@ -4,7 +4,7 @@ cuentas {"puestas":["claude"],"dentro":["claude"]}
 pausa 1500
 key secondary-k
 pausa 400
-type tu sistema
+type your setup
 pausa 400
 key enter
 pausa 1000
@@ -32,7 +32,7 @@ key escape
 pausa 300
 key secondary-k
 pausa 400
-type tu sistema
+type your setup
 pausa 300
 key enter
 pausa 900

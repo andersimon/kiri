@@ -5,7 +5,7 @@ claude de mentira
 pausa 5000
 key secondary-k
 pausa 500
-type tema blanco
+type white theme
 pausa 300
 key enter
 pausa 900
@@ -19,7 +19,7 @@ screenshot 03-web.png
 scroll 1000 600 0 -2000
 pausa 600
 screenshot 04-web-bottom.png
-click label:"get inspired: Opus 5.6, High. Change the model"
+click label:"good taste: Opus 5.6, High. Change the model"
 pausa 2500
 screenshot 05-step-list.png
 key escape

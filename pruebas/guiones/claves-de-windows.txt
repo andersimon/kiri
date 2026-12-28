@@ -2,7 +2,7 @@
 cuentas {"puestas":["claude"]}
 claude de mentira
 entorno {"ANTHROPIC_API_KEY":"sk-buena-de-mentira-WIND"}
-hasta label:"Usar mi clave, por uso"
+hasta label:"Use my key, pay per use"
 pausa 600
 screenshot 01-se-ofrece.png
 type hola

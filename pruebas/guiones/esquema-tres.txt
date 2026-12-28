@@ -9,7 +9,7 @@ hasta label:"Esquema"
 pausa 1500
 key secondary-k
 pausa 400
-type esquema
+type diagram
 pausa 400
 screenshot 01-ctrl-k.png
 key enter

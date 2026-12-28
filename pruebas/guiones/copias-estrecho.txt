@@ -4,13 +4,13 @@ memoria {"mesa":[[1]],"nuevos":[1]}
 key alt-home
 pausa 3000
 type cambia la carta y la web para el otoño
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type copilot
 pausa 300
 key enter
 pausa 300
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type gemini
 pausa 300
@@ -18,7 +18,7 @@ key enter
 pausa 300
 pausa 700
 screenshot 1-con-tres.png
-click label:"Empezar con 3"
+click label:"Start with 3"
 pausa 17000
 screenshot 2-los-chats.png
 click label:"Comparar" nth=0
@@ -35,6 +35,6 @@ pausa 1200
 click label:"Más cosas de este hilo" nth=2
 pausa 600
 screenshot 6-el-menu.png
-click label:"Quitar de la lista"
+click label:"Remove from list"
 pausa 900
 screenshot 7-quitar-el-chat.png

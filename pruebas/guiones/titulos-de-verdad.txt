@@ -2,7 +2,7 @@
 pausa 2500
 key secondary-k
 pausa 400
-type El lobo te ayuda
+type The wolf helps
 pausa 300
 key enter
 pausa 900

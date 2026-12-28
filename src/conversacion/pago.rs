@@ -39,7 +39,8 @@ impl Conversacion {
         let modelo = uso.modelo.clone().or_else(|| uso.va(&sabe).map(|(modelo, _)| modelo));
         // Lo de sus ajustes lo dice ella, y no la lista de un proveedor.
         let propias = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
-        Claves::por_uso(self.hilo.ia, self.hilo.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
+        let spanish = crate::i18n::SPANISH;
+        Claves::por_uso(spanish, self.hilo.ia, self.hilo.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
     }
 
     /// Lo que cuenta de sí misma al abrirse. Si resulta que cobra por uso y no se sabía, se dice en el chat.

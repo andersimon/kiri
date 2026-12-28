@@ -218,14 +218,14 @@ fn si_la_carpeta_es_un_trozo_de_un_proyecto_mas_grande() {
     // Una que no se sigue no se puede copiar.
     pon(&base, ".gitignore", "aparte/\n");
     pon(&base, "aparte/uno.txt", "uno\n");
-    assert_eq!(mira_si_se_puede(&base.join("aparte"), &sitio).unwrap_err(), "git no sigue nada de lo que hay en esta");
+    assert_eq!(mira_si_se_puede(&base.join("aparte"), &sitio).unwrap_err(), "git doesn't track anything in this one");
 }
 
 #[test]
 fn dice_por_que_no_se_puede() {
     let sitio = otro_sitio("no");
     let suelta = Carpeta::nueva("copias-suelta");
-    assert_eq!(mira_si_se_puede(&suelta, &sitio).unwrap_err(), "esta carpeta no usa git");
+    assert_eq!(mira_si_se_puede(&suelta, &sitio).unwrap_err(), "this folder doesn't use git");
 
     // Un proyecto de git dentro de otro, apuntado en el de fuera: en la copia iría vacío.
     let (dentro, fuera) = (repo_de_usar_y_tirar("copias-dentro"), repo_de_usar_y_tirar("copias-fuera"));
@@ -234,7 +234,7 @@ fn dice_por_que_no_se_puede() {
     let de_dentro = dentro.to_string_lossy().replace('\\', "/");
     git(&fuera, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", &de_dentro, "piezas/motor"]);
     let dicho = mira_si_se_puede(&fuera, &sitio).unwrap_err();
-    assert!(dicho.contains("«piezas/motor»"), "{dicho}");
+    assert!(dicho.contains("\"piezas/motor\""), "{dicho}");
 
     // A medias de juntar dos ramas.
     let choque = repo_de_usar_y_tirar("copias-choque");
@@ -247,7 +247,7 @@ fn dice_por_que_no_se_puede() {
     pon(&choque, "a.txt", "tres\n");
     guarda_todo(&choque, "esta");
     Git::en(&choque).texto(&["merge", "otra"]).unwrap_err();
-    assert_eq!(mira_si_se_puede(&choque, &sitio).unwrap_err(), "en esta git se ha quedado a medias de juntar cambios");
+    assert_eq!(mira_si_se_puede(&choque, &sitio).unwrap_err(), "this git was left halfway through merging changes");
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn una_ruta_demasiado_larga_se_dice_antes_de_empezar() {
     pon(&base, &largo, "hola\n");
     let hondo = Carpeta(sitio.join("c".repeat(90)));
     let error = prepara_en(&hondo, &base, &["Claude"], "", 1, false).unwrap_err().to_string();
-    assert!(error.contains("demasiado larga") && error.contains(&largo), "{error}");
+    assert!(error.contains("too long") && error.contains(&largo), "{error}");
     assert_eq!(git(&base, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);
     // Si en ese git están permitidas, adelante.
     git(&base, &["config", "core.longpaths", "true"]);
@@ -319,7 +319,7 @@ fn si_una_falla_no_queda_ninguna() {
     git(&base, &["branch", "lup/pi-1"]);
     let antes = huella(&base);
     let error = haz(&dos, |_| {}).unwrap_err().to_string();
-    assert!(error.starts_with("No se ha podido hacer la copia para Pi"), "{error}");
+    assert!(error.starts_with("Couldn't make the copy for Pi"), "{error}");
     assert_eq!(huella(&base), antes);
     assert!(dos.iter().all(|copia| !copia.raiz.exists()));
     assert_eq!(git(&base, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);

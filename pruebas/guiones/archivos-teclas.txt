@@ -1,6 +1,6 @@
 # Todo con el teclado: pasearse, abrir, cambiar el nombre, crear una carpeta y borrar.
 memoria {"mesa":[[1]]}
-click label:"Archivos"
+click label:"Files"
 pausa 900
 # Un clic donde no hay nada: la primera flecha va al primer renglón.
 click 120 700
@@ -35,7 +35,7 @@ screenshot 05-supr.png
 key escape
 pausa 600
 click 120 700
-click label:"Carpeta nueva"
+click label:"New folder"
 pausa 400
 type Año nuevo
 key enter

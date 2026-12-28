@@ -13,6 +13,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::piezas::ANCHO;
 use super::{Conversacion, Hoja, Recado};
@@ -27,21 +28,19 @@ use crate::piezas::{boton, duracion};
 use crate::sugerencias::nombrado;
 use crate::tema::ConTintes as _;
 
-/// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo.
+/// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
 pub type Modo = (&'static str, &'static str, &'static str, IconName);
 
 pub use crate::motor::SIN_PREGUNTAR;
 
-const PREGUNTA_ANTES: Modo =
-    ("default", "Pregunta antes", "Pide permiso para cambiar archivos y ejecutar órdenes", IconName::Hand);
-const NO_PREGUNTA: Modo =
-    (SIN_PREGUNTAR, "No pregunta nada", "Hace lo que crea, también borrar. Solo si te fías", IconName::ShieldOff);
+const PREGUNTA_ANTES: Modo = ("default", "mode.ask.name", "mode.ask.detail", IconName::Hand);
+const NO_PREGUNTA: Modo = (SIN_PREGUNTAR, "mode.never.name", "mode.never.detail", IconName::ShieldOff);
 
 /// Cuánta mano se le da. Las palabras son las de Claude Code; Codex las traduce a las suyas.
 const MODOS: [Modo; 4] = [
     PREGUNTA_ANTES,
-    ("acceptEdits", "Edita sin preguntar", "Cambia, mueve y borra archivos de la carpeta. Pregunta lo demás", IconName::PencilLine),
-    ("plan", "Solo planea", "Lee y propone, sin tocar nada", IconName::Map),
+    ("acceptEdits", "mode.edits.name", "mode.edits.detail", IconName::PencilLine),
+    ("plan", "mode.plan.name", "mode.plan.detail", IconName::Map),
     NO_PREGUNTA,
 ];
 /// De las demás no se sabe si entienden esas palabras. Lo que sí se puede es contestarles que sí a todo.
@@ -84,9 +83,9 @@ pub fn boton_de_modo(valor: &str, abierta: bool) -> Button {
         .ghost()
         .small()
         .icon(Icon::new(icono))
-        .label(nombre)
+        .label(t!(nombre))
         .aria_expanded(abierta)
-        .when(!abierta, |boton| boton.tooltip("Cuánta mano le das"))
+        .when(!abierta, |boton| boton.tooltip(t!("mode.how_much")))
 }
 
 /// Donde van los botones de la izquierda de un cuadro de escribir. En una columna estrecha se recortan estos, y no los
@@ -368,7 +367,7 @@ impl Conversacion {
         let ancho = self.hueco.map_or(ANCHO, |hueco| hueco.size.width).min(ANCHO + LADOS) - LADOS;
         let con_agentes = !self.sabe(cx).agentes.is_empty();
         let dice = format!("Escribe a {}", self.hilo.ia.nombre());
-        invita(&dice, con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
+        invita(&dice, crate::i18n::SPANISH, con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
     }
 
     fn pon_la_invitacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -548,9 +547,15 @@ impl Conversacion {
 }
 
 /// Lo de «@» y «/» se explica si cabe en una línea: cortado por la mitad no explica nada.
-pub fn invita(dice: &str, con_agentes: bool, cabe: Pixels, mide: impl Fn(&SharedString) -> Pixels) -> SharedString {
-    let con = |que| format!("{dice}. Con @ nombras {que} y con / ves las órdenes").into();
-    let entera = con_agentes.then(|| con("un archivo o un agente")).into_iter().chain([con("un archivo")]);
+pub fn invita(
+    dice: &str,
+    locale: &str,
+    con_agentes: bool,
+    cabe: Pixels,
+    mide: impl Fn(&SharedString) -> Pixels,
+) -> SharedString {
+    let con = |key: &'static str| SharedString::from(t!(key, locale = locale, lead = dice).into_owned());
+    let entera = con_agentes.then(|| con("start.hint_agent")).into_iter().chain([con("start.hint_file")]);
     entera.into_iter().find(|entera| mide(entera) <= cabe).unwrap_or_else(|| dice.to_string().into())
 }
 
@@ -599,7 +604,7 @@ mod pruebas {
     #[test]
     fn en_una_columna_estrecha_el_cuadro_vacio_no_deja_la_frase_a_medias() {
         let mide = |texto: &SharedString| px(texto.chars().count() as f32 * 7.);
-        let dice = |con_agentes, cabe| invita("Escribe a Claude", con_agentes, px(cabe), mide);
+        let dice = |con_agentes, cabe| invita("Escribe a Claude", "es", con_agentes, px(cabe), mide);
         assert_eq!(dice(false, 800.), "Escribe a Claude. Con @ nombras un archivo y con / ves las órdenes");
         assert_eq!(dice(true, 800.), "Escribe a Claude. Con @ nombras un archivo o un agente y con / ves las órdenes");
         // Si con los agentes no cabe, sin ellos puede que sí.

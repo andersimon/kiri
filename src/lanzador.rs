@@ -18,6 +18,7 @@ use gpui_kit::component::input::{
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::ayuda::{Ayuda, Preparador};
 use crate::claves::{Claves, Cobro};
@@ -33,9 +34,9 @@ use crate::historial::{self, Vieja};
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
 use crate::logos::Casa;
-use crate::modelos::{EL_DE_SIEMPRE, Uso, el_de_siempre_de, quien_y_cual};
+use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
 use crate::motor::Capacidades;
-use crate::piezas::{Pulsable as _, hace, nombre_de};
+use crate::piezas::{Pulsable as _, hace_en, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
 use crate::sugerencias::{Contexto, Elegido, Sugerencias, nombra, nombrado, pon_aparte};
 use crate::tema::ConTintes as _;
@@ -388,7 +389,8 @@ impl Lanzador {
         let ias = self.quienes(cx).into_iter().map(|ia| Gusto::de(ia, &self.gustos)).collect();
         let en_copias = self.copias.van(cuantas, self.proyecto.as_deref());
         if en_copias {
-            self.va_por(if cuantas > 1 { "Preparando las copias" } else { "Preparando la copia" }.into(), cx);
+            let preparing = if cuantas > 1 { t!("start.preparing_copies") } else { t!("start.preparing_copy") };
+            self.va_por(preparing.into_owned(), cx);
         } else {
             self.vacia(window, cx);
         }
@@ -438,9 +440,9 @@ impl Lanzador {
         Claves::sabe(ia, Gusto::de(ia, &self.gustos).clave_de.as_deref(), propias, cx)
     }
 
-    /// El nombre del modelo con el que va.
+    /// El nombre del modelo con el que va, para la lista de «/», que aún está en español.
     fn modelo_de(&self, ia: Ia, cx: &App) -> String {
-        self.uso(ia).nombre(&self.sabe(ia, cx)).unwrap_or_else(|| EL_DE_SIEMPRE.into())
+        self.uso(ia).nombre(&self.sabe(ia, cx)).unwrap_or_else(|| default_label(crate::i18n::SPANISH).into_owned())
     }
 
     /// El mismo, para su botón: ahí no se ve de qué IA es, y si no se sabe cuál es, se dice.
@@ -626,11 +628,11 @@ impl Lanzador {
         const ESQUINA: Pixels = px(7.);
         let (percha, sabe) = (self.percha(Some(ia), cx), self.sabe(ia, cx));
         let (por_uso, cobro) = (self.por_uso(ia, cx), self.cobro(ia, cx));
-        let puede = || (cobro == Cobro::PuedeCobrar).then(|| "Puede que se pague por uso: va con algo que se puso fuera de Lup".to_string());
+        let puede = || (cobro == Cobro::PuedeCobrar).then(|| t!("start.may_charge").into_owned());
         let uso = self.uso(ia);
         let letrero = self.letrero_de(ia, cx);
         let casa = Casa::de(ia, uso.va(&sabe).map(|(modelo, _)| modelo).or(uso.gusto.modelo.clone()).as_deref());
-        let explica = por_uso.or_else(puede).unwrap_or_else(|| format!("Va con {}. Cambiar el modelo y cuánto piensa", ia.nombre()));
+        let explica = por_uso.or_else(puede).unwrap_or_else(|| t!("start.goes_with", ai = ia.nombre()).into_owned());
         let modelo = Button::new(("modelo-de", n))
             .primary()
             .rounded(ButtonRounded::None)
@@ -654,8 +656,8 @@ impl Lanzador {
                 .rounded(ButtonRounded::None)
                 .rounded_r(ESQUINA)
                 .child(Icon::new(IconName::X).size(px(13.)))
-                .accessibility_label(format!("Quitar {letrero}"))
-                .tooltip(format!("Quitar {letrero}"))
+                .accessibility_label(t!("start.remove", name = letrero).into_owned())
+                .tooltip(t!("start.remove", name = letrero).into_owned())
                 .tooltip_placement(Placement::Bottom)
                 .on_click(cx.listener(move |este, _, window, cx| este.elige(ia, window, cx)))
         });
@@ -669,7 +671,7 @@ impl Lanzador {
         let otro = Button::new("mas-ia")
             .map(|boton| if quienes.is_empty() { boton.outline() } else { boton.ghost() })
             .icon(Icon::new(IconName::Plus))
-            .label(if quienes.is_empty() { "Elige un modelo" } else { "Comparar con otro" })
+            .label(if quienes.is_empty() { t!("start.choose_model") } else { t!("start.compare") })
             .aria_expanded(percha.is_some())
             .on_click(cx.listener(|este, _, window, cx| este.abre(None, "", window, cx)));
         div()
@@ -687,7 +689,8 @@ impl Lanzador {
         const LADOS: Pixels = px(34.);
         let cabe = self.borde.sitio().map_or(Pixels::MAX, |cuadro| cuadro.size.width - LADOS);
         let con_agentes = self.quienes(cx).iter().any(|ia| !self.sabe(*ia, cx).agentes.is_empty());
-        let dice = invita("Cuéntalo con tus palabras", con_agentes, cabe, |texto| ancho_en_un_cuadro(texto, window));
+        let measure = |texto: &SharedString| ancho_en_un_cuadro(texto, window);
+        let dice = invita(&t!("start.describe"), &crate::i18n::current(), con_agentes, cabe, measure);
         if self.dice != dice {
             self.dice = dice.clone();
             self.entrada.update(cx, |entrada, cx| entrada.set_placeholder(dice, window, cx));
@@ -699,9 +702,9 @@ impl Lanzador {
         let enfocado = self.entrada.focus_handle(cx).is_focused(window);
         let quienes = self.quienes(cx);
         let letrero = match self.copias.en_ello() {
-            Some(en_ello) => en_ello.to_string(),
-            None if quienes.len() > 1 => format!("Empezar con {}", quienes.len()),
-            None => "Empezar".into(),
+            Some(en_ello) => en_ello,
+            None if quienes.len() > 1 => t!("start.begin_many", count = quienes.len()).into_owned(),
+            None => t!("start.begin").into_owned(),
         };
         let modo = self.tiene_boton(Cual::Modo, cx).then(|| {
             let percha = self.percha(Cual::Modo, cx);
@@ -760,9 +763,9 @@ impl Lanzador {
     }
 
     fn donde(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        const EXPLICA: &str = "En qué carpeta trabaja";
+        let explica = SharedString::from(t!("start.folder_hint"));
         let percha = self.percha(Cual::Carpeta, cx);
-        let nombre = self.proyecto.as_deref().map_or("Elige una carpeta".into(), nombre_de);
+        let nombre = self.proyecto.as_deref().map_or_else(|| t!("start.choose_a_folder").into_owned(), nombre_de);
         // En una columna estrecha cede el nombre de la carpeta, y no cuánta mano se le da.
         let boton = Button::new("donde")
             .ghost()
@@ -771,9 +774,9 @@ impl Lanzador {
             .min_w_0()
             .icon(Icon::new(IconName::Folder))
             .child(div().max_w(px(220.)).truncate().child(nombre))
-            .accessibility_label(EXPLICA)
+            .accessibility_label(explica.clone())
             .aria_expanded(percha.is_some())
-            .when(percha.is_none(), |boton| boton.tooltip(EXPLICA))
+            .when(percha.is_none(), |boton| boton.tooltip(explica))
             .on_click(cx.listener(|este, _, window, cx| este.abre(Cual::Carpeta, "", window, cx)));
         colgador(percha, boton).flex().min_w_0()
     }
@@ -790,11 +793,11 @@ impl Lanzador {
         }
         if self.proyecto.is_none() {
             return Some(
-                fila.child("Lo primero es decir en qué carpeta se trabaja.")
+                fila.child(t!("start.folder_first").into_owned())
                     .child(
                         Button::new("primera").primary()
                             .small()
-                            .label("Elegir carpeta")
+                            .label(t!("start.choose_folder"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoLanzador::OtraCarpeta))),
                     )
                     .into_any_element(),
@@ -802,22 +805,22 @@ impl Lanzador {
         }
         if quienes.is_empty() {
             if !self.elegidas.is_empty() || Instaladas::cuales(cx).is_empty() {
-                let falta = "Conecta una IA para empezar. Vale con la cuenta que ya tengas.";
-                let boton = Button::new("conecta").primary().small().label("Conectar una IA");
+                let falta = t!("start.connect_first");
+                let boton = Button::new("conecta").primary().small().label(t!("start.connect"));
                 let boton = boton.on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoLanzador::Conecta(None, None))));
                 return Some(fila.child(boton).child(frase(falta.into())).into_any_element());
             }
-            return Some(fila.child(frase("Elige un modelo para empezar.".into())).into_any_element());
+            return Some(fila.child(frase(t!("start.choose_model_first").into())).into_any_element());
         }
         // Se sabe antes de mandar nada: mejor entrar ahora que después de haberlo escrito todo.
         let con_cuenta = |ia: &Ia| Gusto::de(*ia, &self.gustos).clave_de.is_none();
         let falta = |ia: &Ia| con_cuenta(ia) && Cuentas::como_esta(*ia, cx) == Situacion::FaltaEntrar;
         if let Some(ia) = quienes.iter().copied().find(falta) {
-            let boton = Button::new("entra").small().outline().label("Entrar");
+            let boton = Button::new("entra").small().outline().label(t!("start.sign_in"));
             let boton = boton.on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(AvisoLanzador::Conecta(Some(ia), Some(Paso::Entra)));
             }));
-            let falta = format!("Falta entrar en {} con tu cuenta.", ia.nombre());
+            let falta = t!("start.sign_in_needed", ai = ia.nombre());
             let con_clave = self.o_con_la_de_windows(ia, cx);
             return Some(fila.child(frase(falta.into())).child(boton).children(con_clave).into_any_element());
         }
@@ -826,12 +829,12 @@ impl Lanzador {
         }
         let prestada = quienes.contains(&Ia::Claude) && Instaladas::de(Ia::Claude, cx).is_some_and(|e| e.prestada);
         prestada.then(|| {
-            fila.child(frase("Claude usa ahora el programa que trae VS Code. Si quitas VS Code, se va con él.".into()))
+            fila.child(frase(t!("start.borrowed_claude").into()))
                 .child(
                     Button::new("aparte")
                         .small()
                         .outline()
-                        .label("Instalarlo aparte")
+                        .label(t!("start.install_apart"))
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(AvisoLanzador::Conecta(Some(Ia::Claude), Some(Paso::Instala)));
                         })),
@@ -858,7 +861,7 @@ impl Lanzador {
                         .text_sm()
                         .text_color(t.lana_tenue())
                         .opacity(se_ve(0))
-                        .child("O sigue una conversación de Claude"),
+                        .child(t!("start.resume").into_owned()),
                 )
                 .children(self.viejas.iter().enumerate().map(|(ix, vieja)| {
                     let cuando = vieja.cuando.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -876,7 +879,7 @@ impl Lanzador {
                         .cursor_pointer()
                         .hover(|fila| fila.bg(t.roce()))
                         .child(div().flex_1().min_w_0().truncate().child(vieja.titulo.clone()))
-                        .child(div().flex_none().text_sm().text_color(t.lana_tenue()).child(hace(cuando)))
+                        .child(div().flex_none().text_sm().text_color(t.lana_tenue()).child(hace_en(cuando, &crate::i18n::current())))
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(AvisoLanzador::Sigue(vieja.clone()))))
                 }))
                 .into_any_element()
@@ -896,15 +899,17 @@ fn pon_en_su_sitio(elegidas: &mut Vec<Ia>, cambia: Option<Ia>, nueva: Ia) {
 
 /// Lo elegido no lo siguen todas: que nadie crea que sí.
 fn no_lo_siguen(modo: &str, quienes: &[Ia]) -> Option<String> {
-    let que = modo_con(modo).1;
+    let que = t!(modo_con(modo).1);
     let preguntan: Vec<&str> =
         quienes.iter().filter(|ia| modo_para(**ia, modo) != modo).map(|ia| ia.nombre()).collect();
-    let hacen = match preguntan.len() {
+    let ais: Vec<String> = preguntan.iter().map(|name| name.to_string()).collect();
+    let ais = crate::i18n::and(&ais, &crate::i18n::current());
+    let dicho = match preguntan.len() {
         0 => return None,
-        1 => "no sabe hacer eso: pregunta antes",
-        _ => "no saben hacer eso: preguntan antes",
+        1 => t!("start.cannot_follow_one", mode = que, ais = ais),
+        _ => t!("start.cannot_follow_many", mode = que, ais = ais),
     };
-    Some(format!("Has elegido «{que}», y {} {hacen}.", preguntan.join(" y ")))
+    Some(dicho.into_owned())
 }
 
 impl Render for Lanzador {
@@ -923,7 +928,7 @@ impl Render for Lanzador {
         if self.llegaron.is_some() {
             window.request_animation_frame();
         }
-        let titulo = efectos::se_enciende("¿Qué hacemos?", (self.hebras.read(cx).entrado() - 0.08) / 0.55, cx);
+        let titulo = efectos::se_enciende(t!("start.title").into_owned(), (self.hebras.read(cx).entrado() - 0.08) / 0.55, cx);
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);
         let borde = Some(self.borde.clone());
@@ -992,11 +997,11 @@ mod pruebas {
     fn se_dice_quien_no_sigue_lo_que_se_ha_elegido() {
         let dice = |modo, quienes: &[Ia]| no_lo_siguen(modo, quienes).unwrap_or_default();
         let (claude, copilot, antigravity) = (Ia::Claude, Ia::Copilot, Ia::Antigravity);
-        assert_eq!(dice("plan", &[claude, copilot]), "Has elegido «Solo planea», y Copilot no sabe hacer eso: pregunta antes.");
-        assert_eq!(dice("plan", &[copilot]), "Has elegido «Solo planea», y Copilot no sabe hacer eso: pregunta antes.");
+        assert_eq!(dice("plan", &[claude, copilot]), "You chose \"Plan only\", and Copilot can't do that: it asks first.");
+        assert_eq!(dice("plan", &[copilot]), "You chose \"Plan only\", and Copilot can't do that: it asks first.");
         assert_eq!(
             dice("acceptEdits", &[copilot, Ia::Grok, antigravity]),
-            "Has elegido «Edita sin preguntar», y Copilot y Grok no saben hacer eso: preguntan antes."
+            "You chose \"Edit without asking\", and Copilot and Grok can't do that: they ask first."
         );
         // Que no pregunten nada vale para todas: contesta Lup.
         assert_eq!(dice("bypassPermissions", &[claude, copilot, antigravity]), "");

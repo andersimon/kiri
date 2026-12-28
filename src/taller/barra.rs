@@ -7,6 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AlPrincipio, AlQueEspera, Taller, VeCambios};
 use crate::flotante::Junto;
@@ -35,14 +36,14 @@ impl Taller {
                     Button::new("busca")
                         .ghost()
                         .small()
-                        .accessibility_label("Buscar o hacer algo")
+                        .accessibility_label(t!("top_bar.search"))
                         .icon(Icon::new(IconName::Search))
                         .child(
                             div()
                                 .h_flex()
                                 .gap_3()
                                 .text_color(t.lana_tenue())
-                                .child("Buscar o hacer algo")
+                                .child(t!("top_bar.search").into_owned())
                                 .child(div().text_xs().child("Ctrl K")),
                         )
                         .on_click(cx.listener(|este, _, window, cx| este.abre_paleta(false, window, cx))),
@@ -50,9 +51,13 @@ impl Taller {
                 .child(div().flex_1())
                 .when(!esperan.is_empty(), |fila| {
                     let letrero = match esperan.as_slice() {
-                        [uno] => format!("{} te espera", crate::motor::herramienta::recorta(&self.titulo(*uno, cx), 28)),
-                        varios => format!("Te esperan {}", varios.len()),
-                    };
+                        [uno] => {
+                            let name = crate::motor::herramienta::recorta(&self.titulo(*uno, cx), 28);
+                            t!("top_bar.one_waiting", name = name)
+                        }
+                        varios => t!("top_bar.many_waiting", count = varios.len()),
+                    }
+                    .into_owned();
                     fila.child(
                         de_azul(Button::new("espera"))
                             .small()
@@ -63,7 +68,7 @@ impl Taller {
                                     .child(glifo(Estado::Espera, t.sobre_azul(), cx))
                                     .child(letrero),
                             )
-                            .tooltip("Ir a quien lleva más tiempo esperando (Ctrl J)")
+                            .tooltip(t!("top_bar.go_to_waiting"))
                             .on_click(cx.listener(|este, _, window, cx| este.al_que_espera(&AlQueEspera, window, cx))),
                     )
                 })
@@ -75,14 +80,13 @@ impl Taller {
                             .small()
                             .icon(Icon::new(IconName::GitCompareArrows))
                             .label(match tocados {
-                                0 => "Sin cambios".to_string(),
-                                1 => "1 cambio".to_string(),
-                                n => format!("{n} cambios"),
+                                0 => t!("top_bar.no_changes"),
+                                1 => t!("top_bar.one_change"),
+                                n => t!("top_bar.changes", count = n),
                             })
-                            .tooltip(if self.en_copia.is_some() {
-                                "Lo que ha cambiado en su copia del proyecto (Ctrl Mayús G)"
-                            } else {
-                                "Lo que ha cambiado desde lo último guardado en git (Ctrl Mayús G)"
+                            .tooltip(match self.en_copia {
+                                Some(_) => t!("top_bar.changes_in_copy"),
+                                None => t!("top_bar.changes_since"),
                             })
                             .on_click(cx.listener(|este, _, window, cx| este.al_ver_cambios(&VeCambios, window, cx))),
                     )
@@ -92,7 +96,7 @@ impl Taller {
 
     /// Lleva al principio, y abre el ojo cuando se le va a dar. Ocupa la esquina entera: ahí se acierta sin apuntar.
     fn el_lobo(window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        const NOMBRE: &str = "Volver al principio (Alt+Inicio)";
+        let name = SharedString::from(t!("top_bar.home"));
         let foco = window.use_keyed_state("foco-del-lobo", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let con_teclado = foco.is_focused(window) && window.last_input_was_keyboard();
         let en_reposo = if con_teclado { Cara::Atenta } else { Cara::Tranquila };
@@ -102,8 +106,8 @@ impl Taller {
             .track_focus(&foco)
             .focus_ring(false)
             .size_full()
-            .accessibility_label(NOMBRE)
-            .tooltip(NOMBRE)
+            .accessibility_label(name.clone())
+            .tooltip(name)
             .child(
                 div()
                     .relative()
@@ -134,9 +138,9 @@ impl Taller {
     }
 
     fn carpeta_actual(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        const EXPLICA: &str = "Cambiar de carpeta";
+        let explica = SharedString::from(t!("top_bar.change_folder"));
         let percha = self.carpetas.as_ref().and_then(|(lista, _)| lista.read(cx).percha(Cual::Carpeta));
-        let nombre = self.memoria.proyecto.as_deref().map_or("Elige una carpeta".into(), nombre_de);
+        let nombre = self.memoria.proyecto.as_deref().map_or_else(|| t!("start.choose_a_folder").into_owned(), nombre_de);
         let boton = Button::new("carpeta")
             .ghost()
             .small()
@@ -148,9 +152,9 @@ impl Taller {
                     .child(div().max_w(px(260.)).truncate().child(nombre))
                     .child(Icon::new(IconName::ChevronDown).xsmall().text_color(cx.t().lana_tenue())),
             )
-            .accessibility_label(EXPLICA)
+            .accessibility_label(explica.clone())
             .aria_expanded(percha.is_some())
-            .when(percha.is_none(), |boton| boton.tooltip(EXPLICA))
+            .when(percha.is_none(), |boton| boton.tooltip(explica))
             .on_click(cx.listener(|este, _, window, cx| este.abre_las_carpetas(window, cx)));
         colgador(percha, boton).flex_none()
     }

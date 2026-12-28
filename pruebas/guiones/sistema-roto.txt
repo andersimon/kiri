@@ -4,7 +4,7 @@ cuentas {"puestas":["claude"],"dentro":["claude"]}
 pausa 1500
 key secondary-k
 pausa 400
-type permisos
+type permissions
 pausa 400
 key enter
 pausa 1000

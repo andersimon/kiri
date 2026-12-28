@@ -2,6 +2,7 @@
 
 mod lo_dicho;
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandSt
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::archivo::{Punto, separa_punto};
 use crate::dicho::Hallazgo;
@@ -66,20 +68,20 @@ pub struct Cosa {
     pub nombre: String,
     pub detalle: String,
     /// Otras palabras con las que alguien lo buscaría.
-    pub palabras: &'static str,
-    pub tecla: &'static str,
+    pub palabras: Cow<'static, str>,
+    pub tecla: Cow<'static, str>,
     pub eleccion: Eleccion,
 }
 
 impl Cosa {
     pub fn se_busca_con(&self, pide: &str) -> bool {
-        casa(pide, &self.nombre, &self.detalle, self.palabras)
+        casa(pide, &self.nombre, &self.detalle, &self.palabras)
     }
 }
 
 #[derive(Clone)]
 pub struct Grupo {
-    pub nombre: &'static str,
+    pub nombre: Cow<'static, str>,
     pub cosas: Vec<Cosa>,
 }
 
@@ -141,7 +143,7 @@ impl Paleta {
             self.grupos
                 .iter()
                 .map(|grupo| Grupo {
-                    nombre: grupo.nombre,
+                    nombre: grupo.nombre.clone(),
                     cosas: grupo.cosas.iter().filter(|cosa| cosa.se_busca_con(pide)).cloned().collect(),
                 })
                 .filter(|grupo| !grupo.cosas.is_empty())
@@ -150,7 +152,7 @@ impl Paleta {
         if self.solo_archivos || !pide.trim().is_empty() {
             let cosas = archivos_con(&self.archivos, pide, if self.solo_archivos { 40 } else { ARCHIVOS });
             if !cosas.is_empty() {
-                self.vistos.push(Grupo { nombre: "Archivos", cosas });
+                self.vistos.push(Grupo { nombre: t!("palette.files"), cosas });
             }
         }
     }
@@ -194,12 +196,12 @@ fn archivos_con(archivos: &[String], pide: &str, cuantos: usize) -> Vec<Cosa> {
                 dibujo: Dibujo::Icono(IconName::FileText),
                 nombre: nombre.to_string(),
                 detalle: match punto {
-                    Some(punto) if carpeta.is_empty() => format!("línea {}", punto.linea),
-                    Some(punto) => format!("{carpeta}, línea {}", punto.linea),
+                    Some(punto) if carpeta.is_empty() => t!("palette.line", line = punto.linea).into_owned(),
+                    Some(punto) => t!("palette.folder_line", folder = carpeta, line = punto.linea).into_owned(),
                     None => carpeta.to_string(),
                 },
-                palabras: "",
-                tecla: "",
+                palabras: "".into(),
+                tecla: "".into(),
                 eleccion: Eleccion::Archivo(ruta.clone(), punto),
             }
         })
@@ -220,7 +222,7 @@ fn renglon(cosa: &Cosa) -> CommandItem {
             }))
             .child(div().flex_none().max_w(relative(0.7)).truncate().child(cosa.nombre.clone()))
             .child(div().flex_1().min_w_0().truncate().text_sm().text_color(t.lana_media()).child(cosa.detalle.clone()))
-            .child(div().flex_none().text_sm().text_color(t.lana_media()).child(cosa.tecla))
+            .child(div().flex_none().text_sm().text_color(t.lana_media()).child(SharedString::from(cosa.tecla.clone())))
     })
 }
 
@@ -230,17 +232,14 @@ impl Render for Paleta {
         let este = cx.entity().downgrade();
         let (al_buscar, al_elegir, al_cerrar) = (este.clone(), este.clone(), este);
         let (que, nada) = if self.solo_archivos {
-            ("Nombre del archivo", "No hay nada que se llame así.")
+            (t!("palette.file_name"), t!("palette.nothing"))
         } else {
-            (
-                "Busca un hilo, un archivo, algo que hacer o algo que se dijo",
-                "No hay nada que se llame así, ni sale en lo que se dijo.",
-            )
+            (t!("palette.search_hint"), t!("palette.nothing_said"))
         };
         // Mientras se mira en lo que se dijo, aún no se sabe.
-        let nada = if self.dicho.sigue_mirando() { "" } else { nada };
+        let nada = if self.dicho.sigue_mirando() { "".into() } else { nada };
         let orden = self.vistos.iter().fold(Command::new(&self.estado), |orden, grupo| {
-            orden.group(CommandGroup::new().label(grupo.nombre).items(grupo.cosas.iter().map(renglon)))
+            orden.group(CommandGroup::new().label(grupo.nombre.clone()).items(grupo.cosas.iter().map(renglon)))
         });
         // Va el último: lo de siempre sale al momento, y esto cuando llega.
         let orden = self.dicho.grupo().into_iter().fold(orden, Command::group);
@@ -274,7 +273,7 @@ impl Render for Paleta {
                             .max_h(px(440.))
                             .empty(move |_, _, cx| {
                                 let hueco = div().px_4().text_center().text_color(cx.t().lana_tenue());
-                                hueco.when(!nada.is_empty(), |hueco| hueco.py_6().child(nada))
+                                hueco.when(!nada.is_empty(), |hueco| hueco.py_6().child(SharedString::from(nada.clone())))
                             })
                             .on_query(move |pide, _, cx| {
                                 al_buscar
@@ -330,7 +329,7 @@ mod pruebas {
         let sale = |busca: &str| -> Vec<(String, String)> {
             archivos_con(&archivos, busca, 9).into_iter().map(|c| (c.nombre, c.detalle)).collect()
         };
-        assert_eq!(sale("tema.rs:42"), [("tema.rs".to_string(), "src, línea 42".to_string())]);
+        assert_eq!(sale("tema.rs:42"), [("tema.rs".to_string(), "src, line 42".to_string())]);
         assert_eq!(sale("tema.rs:"), sale("tema.rs"));
         assert_eq!(sale("tema.rs:42:"), sale("tema.rs:42"));
     }

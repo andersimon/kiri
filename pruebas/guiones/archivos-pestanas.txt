@@ -1,7 +1,7 @@
 # Las pestañas: de paso, sin guardar, y lo que queda al volver a abrir. Las de la lista y las pestañas se pulsan por su
 # sitio: el primer renglón está a 94 y van de 28 en 28.
 memoria {"mesa":[[1]]}
-click label:"Archivos"
+click label:"Files"
 pausa 900
 # «LEEME.md»
 click 80 318
@@ -57,7 +57,7 @@ pausa 500
 reabre
 pausa 800
 screenshot 10-al-cerrar.png
-click label:"Cerrar de todas formas"
+click label:"Close anyway"
 reabre
 pausa 1500
 screenshot 11-al-volver.png

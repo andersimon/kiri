@@ -5,13 +5,13 @@ claude de mentira
 hasta label:"Ponme al día"
 pausa 700
 type ponlo todo igual que en la tienda, y mira tambien el horario de la puerta
-click label:"Ordenar lo escrito con el lobo. No se manda nada"
+click label:"Tidy up what you wrote, with the wolf. Nothing gets sent"
 pausa 2400
 screenshot 01-las-dos.png
 key escape
 pausa 400
 screenshot 02-una-menos.png
-click label:"Ordenar lo escrito con el lobo. No se manda nada"
+click label:"Tidy up what you wrote, with the wolf. Nothing gets sent"
 pausa 2400
 click id:"usa-la-del-lobo"
 pausa 500

@@ -6,10 +6,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{TestSupportExt as _, *};
+use rust_i18n::t;
 
 use super::flows::pressable;
 use super::{Lanzador, cobro_de};
-use crate::claves::Cobro;
 use crate::efectos::{Curva, Trazo};
 use crate::flows::{Step, TAIL, THREAD, Task, fits_arrow, layout};
 use crate::logos::Casa;
@@ -65,31 +65,30 @@ impl Lanzador {
     /// What that step does and with what. Pressing it changes the model.
     fn step_card(&self, step: &'static Step, width: f32, arrow: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
+        let name = step.name();
         let pick = self.step_pick(step, cx);
         let open = self.open_step == Some(step.key);
         let anchor = self.selector.as_ref().filter(|_| open).and_then(|(selector, _)| {
             let selector = selector.read(cx);
             selector.percha(selector.cual())
         });
-        let mut model = "Choose a model".to_string();
+        let mut model = t!("start.choose_model").into_owned();
         let (mut level, mut maker, mut charge) = (None, None, None);
         if let Some(pick) = &pick {
             let knows = self.knows_for(pick, cx);
             let used = Uso::sin_empezar(pick.clone());
-            model = used
-                .nombre(&knows)
-                .map_or_else(|| format!("{}'s default", pick.ia.nombre()), |name| quien_y_cual(pick.ia, &name).1.to_string());
+            model = used.nombre(&knows).map_or_else(
+                || t!("flows.default_of", ai = pick.ia.nombre()).into_owned(),
+                |name| quien_y_cual(pick.ia, &name).1.to_string(),
+            );
             level = used.nivel(&knows);
             let goes_with = used.va(&knows).map(|(model, _)| model).or(pick.modelo.clone());
             maker = Some(Casa::de(pick.ia, goes_with.as_deref()));
-            charge = match cobro_de(pick, self.proyecto.as_deref(), cx) {
-                Cobro::PorUso => Some("Pay per use"),
-                Cobro::PuedeCobrar => Some("May cost money"),
-                _ => None,
-            };
+            let paid = cobro_de(pick, self.proyecto.as_deref(), cx);
+            charge = paid.puede_costar().then(|| paid.dicho());
         }
-        let with = [Some(model.as_str()), level, charge].into_iter().flatten().collect::<Vec<_>>().join(", ");
-        let said = format!("{}: {with}. Change the model", step.name);
+        let with = [Some(model.as_str()), level, charge.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let said = t!("flows.change_model", step = name, with = with).into_owned();
         let foot = div()
             .flex()
             .flex_row()
@@ -118,7 +117,7 @@ impl Lanzador {
                 .border_color(t.hebra_fuerte())
                 .text_xs()
                 .text_color(t.lana_media())
-                .child(charge)
+                .child(charge.into_owned())
         });
         let card = pressable(SharedString::from(step.key), said)
             .aria_expanded(open)
@@ -133,8 +132,8 @@ impl Lanzador {
             .hover(|card| card.bg(t.roce()).border_color(t.hebra_fuerte()))
             .focus_visible(|card| card.border_color(t.lana()))
             .child(Icon::new(step.icon).size(px(18.)).text_color(t.lana_media()))
-            .child(div().pt_1().text_size(rems(1.3)).line_height(rems(1.6)).font_weight(FontWeight::SEMIBOLD).child(step.name))
-            .child(div().text_sm().line_height(rems(1.2)).text_color(t.lana_tenue()).child(step.does))
+            .child(div().pt_1().text_size(rems(1.3)).line_height(rems(1.6)).font_weight(FontWeight::SEMIBOLD).child(name))
+            .child(div().text_sm().line_height(rems(1.2)).text_color(t.lana_tenue()).child(step.does()))
             .child(div().v_flex().items_start().gap_1().mt_auto().pt_2().children(tag).child(foot.w_full()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_step(step.key, window, cx)))
             .test_support();
@@ -148,7 +147,7 @@ fn mark(n: usize, t: Tintes) -> impl IntoElement {
     div()
         .id(("stop", n))
         .role(Role::Image)
-        .aria_label("Your turn")
+        .aria_label(t!("flows.your_turn").into_owned())
         .flex()
         .flex_none()
         .items_center()
@@ -159,7 +158,7 @@ fn mark(n: usize, t: Tintes) -> impl IntoElement {
         .border_1()
         .border_color(t.azul())
         .child(Icon::new(IconName::Hand).size(px(13.)).text_color(t.azul_letra()))
-        .tooltip(|window, cx| Tooltip::new("Your turn").build(window, cx))
+        .tooltip(|window, cx| Tooltip::new(t!("flows.your_turn").into_owned()).build(window, cx))
         .test_support()
 }
 

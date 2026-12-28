@@ -1,15 +1,21 @@
 //! Con qué modelo va una IA y cuánto piensa, dicho como se habla.
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
+
 use crate::guardado::Gusto;
 use crate::ias::Ia;
 use crate::motor::{Capacidades, Modelo};
 
 /// No haber elegido ninguno: el que ella use.
-pub const EL_DE_SIEMPRE: &str = "El de siempre";
+pub fn default_label(locale: &str) -> Cow<'static, str> {
+    t!("model.default", locale = locale)
+}
 
 /// Lo mismo donde no se ve de qué IA es. Ella va delante: en una columna estrecha, lo de detrás se corta.
 pub fn el_de_siempre_de(ia: Ia) -> String {
-    format!("{}, el de siempre", ia.nombre())
+    t!("model.default_of", ai = ia.nombre()).into_owned()
 }
 
 /// Cuánto piensa antes de contestar: como se le pide, con el nombre que le dan ellas y dentro de una frase.
@@ -19,18 +25,19 @@ pub struct Nivel {
     pub nombre: &'static str,
     /// El mismo, para donde hay poco sitio.
     pub corto: &'static str,
+    /// The key in `locales/` of the sentence that says it: "Opus 5.6, thinks a lot".
     frase: &'static str,
-    /// Para qué es, en una línea.
+    /// Para qué es, en una línea: su clave en `locales/`.
     pub explica: &'static str,
 }
 
 /// De menos a más.
 static NIVELES: [Nivel; 5] = [
-    nivel("low", "Low", "Low", "poco", "Piensa poco y contesta enseguida. Para lo sencillo"),
-    nivel("medium", "Medium", "Medium", "lo normal", "Piensa lo normal, sin gastar de más"),
-    nivel("high", "High", "High", "bastante", "Piensa bastante. Bien para casi todo"),
-    nivel("xhigh", "Extra high", "Extra", "mucho", "Piensa mucho. Para trabajos largos o difíciles"),
-    nivel("max", "Max", "Max", "todo lo que puede", "Piensa todo lo que puede. Es el que más tarda y más gasta"),
+    nivel("low", "Low", "Low", "model.thinks.low", "effort.explain.low"),
+    nivel("medium", "Medium", "Medium", "model.thinks.medium", "effort.explain.medium"),
+    nivel("high", "High", "High", "model.thinks.high", "effort.explain.high"),
+    nivel("xhigh", "Extra high", "Extra", "model.thinks.xhigh", "effort.explain.xhigh"),
+    nivel("max", "Max", "Max", "model.thinks.max", "effort.explain.max"),
 ];
 
 const fn nivel(
@@ -160,15 +167,15 @@ impl Uso {
         self.cuanto(sabe).map(|nivel| nivel.nombre)
     }
 
-    /// «Opus 5.6, y piensa mucho», hasta donde se sepa.
+    /// «Opus 5.6, y piensa mucho», hasta donde se sepa. For the chat, which is still in Spanish.
     pub fn dicho(&self, sabe: &Capacidades) -> Option<String> {
-        Some(y_piensa(self.nombre(sabe)?, self.cuanto(sabe)))
+        Some(y_piensa(self.nombre(sabe)?, self.cuanto(sabe), crate::i18n::SPANISH))
     }
 }
 
-fn y_piensa(modelo: String, nivel: Option<&Nivel>) -> String {
+fn y_piensa(modelo: String, nivel: Option<&Nivel>, locale: &str) -> String {
     let Some(nivel) = nivel else { return modelo };
-    format!("{modelo}, y piensa {}", nivel.frase)
+    t!(nivel.frase, locale = locale, model = modelo).into_owned()
 }
 
 /// El modelo que usa si no se le elige ninguno, si está en la lista.
@@ -186,7 +193,7 @@ pub fn cual_es_el_de_siempre(sabe: &Capacidades) -> Option<String> {
 pub fn lo_de_siempre(sabe: &Capacidades) -> Option<String> {
     let suyo = sabe.de_siempre.as_ref()?;
     let nivel = suyo.esfuerzo.as_deref().and_then(puesto).map(|nivel| &NIVELES[nivel]);
-    Some(y_piensa(nombre(&suyo.modelo, sabe), nivel))
+    Some(y_piensa(nombre(&suyo.modelo, sabe), nivel, &crate::i18n::current()))
 }
 
 /// El modelo y lo que piensa, como hay que pedírselos a una IA que ya está en marcha. «El de siempre» no es un nombre
@@ -428,7 +435,7 @@ mod pruebas {
 
     #[test]
     fn el_de_siempre_se_cuenta_en_una_frase() {
-        assert_eq!(lo_de_siempre(&sabe()).as_deref(), Some("Opus 5.6, y piensa mucho"));
+        assert_eq!(lo_de_siempre(&sabe()).as_deref(), Some("Opus 5.6, thinks a lot"));
         let sin_nivel = Some(DeSiempre { modelo: "gpt-6".into(), esfuerzo: None });
         assert_eq!(lo_de_siempre(&Capacidades { de_siempre: sin_nivel, ..sabe() }).as_deref(), Some("gpt-6"));
         assert_eq!(lo_de_siempre(&Capacidades::default()), None);

@@ -8,16 +8,16 @@ screenshot 00-nada-mas-llegar.png
 pausa 3000
 screenshot 01-con-una.png
 type cambia la carta y la web para el otoño
-click label:"En una copia del proyecto"
+click label:"In a copy of the project"
 pausa 400
 screenshot 02-con-una-en-copia.png
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type copilot
 pausa 300
 key enter
 pausa 300
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type gemini
 pausa 300
@@ -25,7 +25,7 @@ key enter
 pausa 300
 pausa 900
 screenshot 03-con-tres.png
-click label:"Empezar con 3"
+click label:"Start with 3"
 tira 6 250 04-haciendo
 pausa 4000
 screenshot 05-trabajando.png
@@ -46,7 +46,7 @@ key escape
 pausa 1200
 screenshot 11-los-chats.png
 key ctrl-k
-type comparar
+type compare
 pausa 700
 screenshot 12-la-paleta.png
 key enter

@@ -4,14 +4,14 @@ memoria {"mesa":[[1]],"tema":"Blanco"}
 key alt-home
 pausa 9000
 type cambia la carta y la web para el otoño
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type copilot
 pausa 300
 key enter
 pausa 300
 pausa 700
-click label:"Empezar con 2"
+click label:"Start with 2"
 pausa 45000
 click label:"Comparar" nth=0
 pausa 25000
@@ -20,6 +20,6 @@ pausa 1500
 cierra
 pausa 500
 screenshot 1-pregunta.png
-click label:"Seguir como estaba"
+click label:"Leave it as it was"
 pausa 40000
 screenshot 2-me-quedo.png

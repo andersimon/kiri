@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::App;
+use rust_i18n::t;
 
 use super::{Ayuda, LOS_DE_SIEMPRE, recado};
 use crate::claves::{self, Claves, Contestado, Elegido, con_coma};
@@ -36,12 +37,12 @@ impl Ayuda {
     pub fn quien(cx: &App) -> Result<Quien, String> {
         let ayuda = Self::puesta(cx);
         let Some(elegido) = ayuda.con else {
-            let claude = Instaladas::de(Ia::Claude, cx).ok_or("Hace falta Claude para esto, y no está instalado.")?;
+            let claude = Instaladas::de(Ia::Claude, cx).ok_or_else(|| t!("helper.needs_claude").into_owned())?;
             return Ok(Quien::Claude { programa: claude.programa, modelo: ayuda.modelo });
         };
         let nombre = &elegido.proveedor.nombre;
         let puesto = Claves::de(&elegido.proveedor.id, cx).filter(|puesto| puesto.listo());
-        let puesto = puesto.ok_or_else(|| format!("Tu clave de {nombre} ya no está. Ponla otra vez, o elige otro modelo en «El lobo te ayuda»."))?;
+        let puesto = puesto.ok_or_else(|| t!("helper.key_gone", name = nombre).into_owned())?;
         // Si ha cambiado de precio desde que se eligió, vale el de ahora.
         let modelo = puesto.modelos.iter().find(|uno| uno.id == elegido.modelo.id).cloned().unwrap_or(elegido.modelo);
         Ok(Quien::Otro(Box::new(Elegido { proveedor: puesto.proveedor.clone(), modelo })))
@@ -71,11 +72,13 @@ impl Ayuda {
     }
 
     /// Quién va a leer lo que se le mande: «Haiku, de tu Claude».
-    pub fn de_quien(&self) -> String {
+    pub fn de_quien(&self, locale: &str) -> String {
+        let model = self.su_modelo();
         match &self.con {
-            None => format!("{}, de tu Claude", self.su_modelo()),
-            Some(elegido) => format!("{}, de {}", self.su_modelo(), elegido.proveedor.nombre),
+            None => t!("helper.from_your_claude", locale = locale, model = model),
+            Some(elegido) => t!("helper.from", locale = locale, model = model, provider = elegido.proveedor.nombre),
         }
+        .into_owned()
     }
 
     /// Lo que costaría algo de esas fichas, si va por uso y se sabe su precio. Casi todo es leer.
@@ -105,9 +108,9 @@ mod pruebas {
 
     #[test]
     fn se_dice_quien_lo_va_a_leer() {
-        assert_eq!(Ayuda::default().de_quien(), "Haiku, de tu Claude");
+        assert_eq!(Ayuda::default().de_quien("es"), "Haiku, de tu Claude");
         assert_eq!(Ayuda { modelo: "claude-opus-5-6".into(), ..Ayuda::default() }.su_modelo(), "Opus 5.6");
-        assert_eq!(con(None).de_quien(), "GPT-6 Luna, de OpenAI");
+        assert_eq!(con(None).de_quien("es"), "GPT-6 Luna, de OpenAI");
     }
 
     #[test]

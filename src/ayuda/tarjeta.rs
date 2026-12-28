@@ -3,6 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::marca::{self, Cara};
 use crate::piezas::boton;
@@ -16,7 +17,12 @@ fn caja(cx: &App) -> Div {
 }
 
 /// Una sola línea: lo que ofrece, lo que está haciendo o por qué no ha podido. A la derecha, sus botones.
-pub fn linea(dicho: impl Into<SharedString>, botones: Vec<AnyElement>, cierra: (&'static str, AlPulsar), cx: &App) -> AnyElement {
+pub fn linea(
+    dicho: impl Into<SharedString>,
+    botones: Vec<AnyElement>,
+    cierra: (impl Into<SharedString>, AlPulsar),
+    cx: &App,
+) -> AnyElement {
     let (nombre, al_cerrar) = cierra;
     caja(cx)
         .child(
@@ -36,7 +42,13 @@ pub fn linea(dicho: impl Into<SharedString>, botones: Vec<AnyElement>, cierra: (
 }
 
 /// Con más que decir: un título, lo que sea y sus botones debajo.
-pub fn hoja(titulo: &'static str, dentro: impl IntoElement, botones: Option<Div>, al_cerrar: AlPulsar, cx: &App) -> AnyElement {
+pub fn hoja(
+    titulo: impl Into<SharedString>,
+    dentro: impl IntoElement,
+    botones: Option<Div>,
+    al_cerrar: AlPulsar,
+    cx: &App,
+) -> AnyElement {
     caja(cx)
         .child(
             div()
@@ -47,8 +59,8 @@ pub fn hoja(titulo: &'static str, dentro: impl IntoElement, botones: Option<Div>
                 .pt(px(6.))
                 .pb(px(2.))
                 .child(marca::lobo(20., Cara::Atenta, cx))
-                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(titulo))
-                .child(boton("cierra-lo-del-lobo", IconName::X, "Cerrar (Esc)").xsmall().on_click(al_cerrar)),
+                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(titulo.into()))
+                .child(boton("cierra-lo-del-lobo", IconName::X, t!("tidy.close")).xsmall().on_click(al_cerrar)),
         )
         .child(
             div().id("lo-del-lobo").max_h(px(260.)).overflow_y_scroll().pt(px(2.)).pl(px(40.)).pr_4().pb_3().line_height(rems(1.4)).child(dentro),

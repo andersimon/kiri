@@ -5,7 +5,7 @@ hasta label:"Opus 5.6"
 pausa 800
 key secondary-k
 pausa 400
-type Tema Blanco
+type White theme
 pausa 300
 key enter
 pausa 600

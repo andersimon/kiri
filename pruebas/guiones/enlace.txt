@@ -3,10 +3,10 @@
 memoria {"mesa":[[1]],"piezas":{"1":9,"2":70,"3":"de todo"},"guardados":2,"modos":{"2":"bypassPermissions"}}
 cuentas {"puestas":["claude","opencode","copilot"],"dentro":["claude","copilot"]}
 claude de mentira
-hasta label:"Ajustes"
+hasta label:"Settings"
 key secondary-k
 pausa 400
-type lup en el móvil
+type lup on your phone
 pausa 500
 screenshot 01-se-busca.png
 key enter

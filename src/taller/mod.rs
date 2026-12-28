@@ -35,6 +35,7 @@ use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_pane
 use gpui_kit::component::{StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::arbol::{Arbol, Renglon};
 use crate::archivo::{Archivo, AvisoArchivo, Punto};
@@ -766,24 +767,19 @@ impl Taller {
     fn quita_hilo(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let (titulo, detalle, hazlo) = if self.ocupado(id, cx) {
             (
-                format!("«{}» está a medias", self.titulo(id, cx)),
-                "Si lo quitas, se para donde esté. Lo que ya haya cambiado en los archivos se queda.",
-                "Pararlo y quitarlo",
+                t!("dialog.thread_busy_title", name = self.titulo(id, cx)),
+                t!("dialog.thread_busy"),
+                t!("dialog.thread_busy_ok"),
             )
         } else if let Some(programa) = self.en_marcha(id, cx) {
-            (format!("En la terminal sigue «{programa}»"), "Si la quitas de la lista, se corta.", "Pararlo y quitarla")
+            (t!("dialog.terminal_busy_title", name = programa), t!("dialog.terminal_busy"), t!("dialog.terminal_busy_ok"))
         } else if self.guardado(id).is_some_and(|hilo| hilo.ia.conversa() && Copias::de(&hilo.proyecto, cx).is_some()) {
-            (
-                format!("«{}» trabaja en una copia del proyecto", self.titulo(id, cx)),
-                "Si quitas el chat de la lista, su copia y sus cambios se quedan en el disco. Para verla o quitarla, \
-                 búscala con Ctrl K.",
-                "Quitar el chat",
-            )
+            (t!("dialog.in_copy_title", name = self.titulo(id, cx)), t!("dialog.in_copy"), t!("dialog.in_copy_ok"))
         } else {
             return self.quita_de_verdad(id, window, cx);
         };
         let este = cx.entity().downgrade();
-        pregunta(titulo, detalle, hazlo, window, cx, move |window, cx| {
+        pregunta(titulo.into(), detalle, hazlo, window, cx, move |window, cx| {
             este.update(cx, |este, cx| este.quita_de_verdad(id, window, cx)).ok();
         });
     }
@@ -1423,7 +1419,7 @@ impl Taller {
             return !self.se_despide(cx);
         };
         let este = cx.entity().downgrade();
-        pregunta("¿Cerrar Lup?".into(), detalle, "Cerrar de todas formas", window, cx, move |window, cx| {
+        pregunta(t!("dialog.close_title").into(), detalle, t!("dialog.close_ok"), window, cx, move |window, cx| {
             let cierra = este.update(cx, |este, cx| {
                 este.se_puede_cerrar = !este.se_despide(cx);
                 este.se_puede_cerrar
@@ -1630,68 +1626,70 @@ const ANCHO_COMODO: f32 = 440.;
 
 /// Lo que se corta si se cierra Lup, con su nombre y cada cosa en su línea. `None`: no se corta nada.
 fn que_se_corta(hilos: &[String], archivos: &[String], imagenes: usize, terminales: &[String]) -> Option<String> {
+    let locale = crate::i18n::current();
+    let names = |varios: &[String]| enumera_en(varios, &locale);
     let mut frases = vec![];
     match hilos {
         [] => {}
-        [uno] => frases.push(format!("«{uno}» está a medias: se para donde esté.")),
-        varios => {
-            frases.push(format!("{} hilos están a medias ({}): se paran donde estén.", varios.len(), enumera(varios)));
-        }
+        [uno] => frases.push(t!("dialog.cut.one_thread", name = uno)),
+        varios => frases.push(t!("dialog.cut.threads", count = varios.len(), names = names(varios))),
     }
     match archivos {
         [] => {}
-        [uno] => frases.push(format!("«{uno}» tiene cambios sin guardar: se pierden.")),
-        varios => {
-            frases.push(format!("{} archivos tienen cambios sin guardar ({}): se pierden.", varios.len(), enumera(varios)));
-        }
+        [uno] => frases.push(t!("dialog.cut.one_file", name = uno)),
+        varios => frases.push(t!("dialog.cut.files", count = varios.len(), names = names(varios))),
     }
     match imagenes {
         0 => {}
-        1 => frases.push("Hay una imagen sin mandar: se pierde.".into()),
-        varias => frases.push(format!("Hay {varias} imágenes sin mandar: se pierden.")),
+        1 => frases.push(t!("dialog.cut.one_image")),
+        varias => frases.push(t!("dialog.cut.images", count = varias)),
     }
     match terminales {
         [] => {}
-        [uno] => frases.push(format!("En la terminal sigue «{uno}»: se corta.")),
-        varios => {
-            frases.push(format!("En {} terminales sigue algo en marcha ({}): se corta.", varios.len(), enumera(varios)));
-        }
+        [uno] => frases.push(t!("dialog.cut.one_terminal", name = uno)),
+        varios => frases.push(t!("dialog.cut.terminals", count = varios.len(), names = names(varios))),
     }
     (!frases.is_empty()).then(|| frases.join("\n"))
 }
 
-/// «uno», «dos» y «tres». Cada nombre una vez, y de una lista larga solo los primeros.
+/// «uno», «dos» y «tres». Cada nombre una vez, y de una lista larga solo los primeros. For the screens in Spanish.
 pub fn enumera(nombres: &[String]) -> String {
+    enumera_en(nombres, crate::i18n::SPANISH)
+}
+
+/// The same, with the quotes and the words of that language.
+pub fn enumera_en(nombres: &[String], locale: &str) -> String {
     let mut distintos: Vec<String> = vec![];
-    for nombre in nombres.iter().map(|nombre| format!("«{nombre}»")) {
+    for nombre in nombres.iter().map(|nombre| t!("list.quoted", locale = locale, name = nombre).into_owned()) {
         if !distintos.contains(&nombre) {
             distintos.push(nombre);
         }
     }
     if distintos.len() > 4 {
         let sobran = distintos.split_off(3).len();
-        distintos.push(format!("{sobran} más"));
+        distintos.push(t!("list.more", locale = locale, count = sobran).into_owned());
     }
-    let ultimo = distintos.pop().unwrap_or_default();
-    if distintos.is_empty() { ultimo } else { format!("{} y {ultimo}", distintos.join(", ")) }
+    crate::i18n::and(&distintos, locale).into_owned()
 }
 
 /// Una pregunta antes de algo que no tiene vuelta atrás.
 fn pregunta(
     titulo: String,
     detalle: impl Into<SharedString>,
-    hazlo: &'static str,
+    hazlo: impl Into<SharedString>,
     window: &mut Window,
     cx: &mut App,
     al_aceptar: impl Fn(&mut Window, &mut App) + 'static,
 ) {
-    let (detalle, al_aceptar) = (detalle.into(), Rc::new(al_aceptar));
+    let (detalle, hazlo, al_aceptar) = (detalle.into(), hazlo.into(), Rc::new(al_aceptar));
     window.open_alert_dialog(cx, move |dialogo, _, _| {
         let al_aceptar = al_aceptar.clone();
         dialogo
             .title(titulo.clone())
             .description(detalle.clone())
-            .button_props(DialogButtonProps::default().ok_text(hazlo).cancel_text("Seguir como estaba").show_cancel(true))
+            .button_props(
+                DialogButtonProps::default().ok_text(hazlo.clone()).cancel_text(t!("dialog.keep")).show_cancel(true),
+            )
             .on_ok(move |_, window, cx| {
                 al_aceptar(window, cx);
                 true
@@ -1779,8 +1777,8 @@ mod pruebas {
     fn las_imagenes_sin_mandar_no_se_guardan_y_se_dice() {
         let corta = |imagenes| que_se_corta(&[], &[], imagenes, &[]);
         assert_eq!(corta(0), None);
-        assert_eq!(corta(1).as_deref(), Some("Hay una imagen sin mandar: se pierde."));
-        assert_eq!(corta(3).as_deref(), Some("Hay 3 imágenes sin mandar: se pierden."));
+        assert_eq!(corta(1).as_deref(), Some("There's an image you haven't sent: it gets lost."));
+        assert_eq!(corta(3).as_deref(), Some("There are 3 images you haven't sent: they get lost."));
     }
 
     #[test]
@@ -1791,15 +1789,15 @@ mod pruebas {
     #[test]
     fn la_pregunta_nombra_lo_que_se_corta() {
         for (que, frase) in [
-            (corta(&["Menú"], &[], &[]), "«Menú» está a medias: se para donde esté."),
-            (corta(&["Menú", "Pie"], &[], &[]), "2 hilos están a medias («Menú» y «Pie»): se paran donde estén."),
-            (corta(&[], &["a.md"], &[]), "«a.md» tiene cambios sin guardar: se pierden."),
+            (corta(&["Menú"], &[], &[]), "\"Menú\" is halfway through: it stops where it is."),
+            (corta(&["Menú", "Pie"], &[], &[]), "2 threads are halfway through (\"Menú\" and \"Pie\"): they stop where they are."),
+            (corta(&[], &["a.md"], &[]), "\"a.md\" has unsaved changes: they get lost."),
             (
                 corta(&[], &["a.md", "b.md", "c.md"], &[]),
-                "3 archivos tienen cambios sin guardar («a.md», «b.md» y «c.md»): se pierden.",
+                "3 files have unsaved changes (\"a.md\", \"b.md\" and \"c.md\"): they get lost.",
             ),
-            (corta(&[], &[], &["npm"]), "En la terminal sigue «npm»: se corta."),
-            (corta(&[], &[], &["npm", "node"]), "En 2 terminales sigue algo en marcha («npm» y «node»): se corta."),
+            (corta(&[], &[], &["npm"]), "\"npm\" is still running in the terminal: it gets cut off."),
+            (corta(&[], &[], &["npm", "node"]), "Something is still running in 2 terminals (\"npm\" and \"node\"): it gets cut off."),
         ] {
             assert_eq!(que.as_deref(), Some(frase));
         }
@@ -1810,9 +1808,9 @@ mod pruebas {
         assert_eq!(
             corta(&["Menú"], &["a.md"], &["npm"]).unwrap().lines().collect::<Vec<_>>(),
             [
-                "«Menú» está a medias: se para donde esté.",
-                "«a.md» tiene cambios sin guardar: se pierden.",
-                "En la terminal sigue «npm»: se corta.",
+                "\"Menú\" is halfway through: it stops where it is.",
+                "\"a.md\" has unsaved changes: they get lost.",
+                "\"npm\" is still running in the terminal: it gets cut off.",
             ]
         );
     }
@@ -1822,11 +1820,11 @@ mod pruebas {
         // Lo mismo encargado a dos IA a la vez: dos hilos con el mismo nombre.
         assert_eq!(
             corta(&["Menú", "Menú"], &[], &[]).as_deref(),
-            Some("2 hilos están a medias («Menú»): se paran donde estén.")
+            Some("2 threads are halfway through (\"Menú\"): they stop where they are.")
         );
         let muchos = corta(&[], &["a", "b", "c", "d", "e", "f"], &[]).unwrap();
-        assert_eq!(muchos, "6 archivos tienen cambios sin guardar («a», «b», «c» y 3 más): se pierden.");
+        assert_eq!(muchos, "6 files have unsaved changes (\"a\", \"b\", \"c\" and 3 more): they get lost.");
         let justos = corta(&[], &["a", "b", "c", "d"], &[]).unwrap();
-        assert_eq!(justos, "4 archivos tienen cambios sin guardar («a», «b», «c» y «d»): se pierden.");
+        assert_eq!(justos, "4 files have unsaved changes (\"a\", \"b\", \"c\" and \"d\"): they get lost.");
     }
 }

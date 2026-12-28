@@ -7,7 +7,7 @@ pausa 300
 type precio
 pausa 1200
 screenshot 01-lo-encontrado.png
-click label:"Archivos"
+click label:"Files"
 pausa 1000
 click 60 206
 pausa 1100
@@ -28,7 +28,7 @@ key tab
 key enter
 pausa 1500
 screenshot 02-uno-con-otro-nombre-y-otro-borrado.png
-click label:"Buscar"
+click label:"Search"
 pausa 800
 screenshot 03-lo-encontrado-los-sigue.png
 click label:"Cambiar lo encontrado"
@@ -38,7 +38,7 @@ pausa 600
 click label:"Cambiar 20 en 7 archivos"
 pausa 1800
 screenshot 04-cambiado.png
-click label:"Archivos"
+click label:"Files"
 pausa 600
 click 90 290
 pausa 900
@@ -48,7 +48,7 @@ key ctrl-a
 type precios.ts
 key enter
 pausa 1500
-click label:"Buscar"
+click label:"Search"
 pausa 500
 click label:"Deshacer"
 pausa 1800

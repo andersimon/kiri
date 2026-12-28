@@ -38,12 +38,12 @@ pub struct Propuesta {
     pub falta: Vec<String>,
 }
 
-/// Por qué no se puede preparar, si no se puede.
+/// Por qué no se puede preparar, si no se puede: its key in `locales/`.
 pub fn no_se_puede(escrito: &str) -> Option<&'static str> {
     match escrito.trim().chars().count() {
-        0..POCO => Some("Escribe un poco más y el lobo te lo ordena."),
+        0..POCO => Some("tidy.too_short"),
         POCO..=MUCHO => None,
-        _ => Some("Es demasiado largo para ordenarlo sin perder nada. Mándalo como está."),
+        _ => Some("tidy.too_long"),
     }
 }
 

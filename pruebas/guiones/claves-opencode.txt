@@ -1,14 +1,14 @@
 # OpenCode, con tres proveedores puestos: sus modelos salen con el nombre de cada uno, y se ve cuándo se paga.
 cuentas {"puestas":["opencode"]}
 proveedores {"puestos":["openrouter","deepseek","ollama"]}
-hasta label:"Elige un modelo"
+hasta label:"Choose a model"
 pausa 600
 key alt-1
 pausa 600
-move label:"OpenCode, el de siempre"
+move label:"OpenCode, default"
 pausa 1200
 screenshot 00-aun-no-se-sabe.png
-click label:"OpenCode, el de siempre"
+click label:"OpenCode, default"
 pausa 3000
 screenshot 01-sus-modelos.png
 type flash

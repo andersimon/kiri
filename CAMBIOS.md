@@ -10,12 +10,18 @@ Al cambiarlo se toca en `Cargo.toml`, en `Cargo.lock` y en `recursos/lup.rc`.
 
 ## Unreleased
 
+**The start screen is in English.** Also the model list, the top bar and the sidebar, whatever language Windows is in.
+
+- The texts live in `locales/`, one file per language. Spanish is kept as it was; choosing a language comes later.
+- Every workflow step has a new name, in the world of its kind of work, and its own icon.
+- The other screens, and the "/" and "@" list, are still in Spanish.
+
 **"What are you making?", on the start screen.** For now it is only shown: it does not run yet.
 
 - With a folder chosen, pick one of six kinds of work: App, Website, Graphics, Video, Research or Fix. Its steps appear as a diagram, each with a short name, what happens in it, the model that would do it and how much it thinks.
 - Say how you want to work ("Show me everything", "Only what matters" or "You do it") and a hand marks where it would stop for you.
 - Press a step to change its model. The task, the way of working and the changed models are remembered for each project.
-- "Empezar" does what it always did: the model above does everything.
+- "Start" does what it always did: the model above does everything.
 
 ## 0.3.0
 

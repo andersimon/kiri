@@ -7,6 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::peticion::{Propuesta, con_cual, no_se_puede};
 use super::{Ayuda, prepara, tarjeta};
@@ -93,7 +94,7 @@ impl Preparador {
         (self.sabe, self.ya_va_con, self.van_otras) = (sabe, ya_va_con, None);
         cx.notify();
         if let Some(porque) = no_se_puede(&escrito) {
-            self.como = Como::NoPuede(porque.into());
+            self.como = Como::NoPuede(t!(porque).into_owned());
             return;
         }
         let quien = match Ayuda::quien(cx) {
@@ -111,7 +112,7 @@ impl Preparador {
                 if este.vez == vez {
                     este.como = match traido {
                         Ok(traido) => traido.que.map_or_else(
-                            || Como::NoPuede("No le ha salido una petición que valga. Lo tuyo sigue en el cuadro.".into()),
+                            || Como::NoPuede(t!("tidy.nothing_useful").into_owned()),
                             Como::Propone,
                         ),
                         Err(porque) => Como::NoPuede(porque),
@@ -152,21 +153,21 @@ impl Preparador {
 
     /// El botón, si la persona lo ha encendido.
     pub fn boton(cx: &App) -> Option<Button> {
-        const DICE: &str = "Ordenar lo escrito con el lobo. No se manda nada";
+        let said = SharedString::from(t!("tidy.button"));
         Ayuda::puesta(cx).peticion.then(|| {
             Button::new("ordena-la-peticion")
                 .ghost()
                 .small()
                 .child(marca::lobo(18., Cara::Tranquila, cx))
-                .tooltip(DICE)
-                .accessibility_label(DICE)
+                .tooltip(said.clone())
+                .accessibility_label(said)
         })
     }
 
     /// Lo que se enseña encima del cuadro, con `letras` ya escritas en él.
     pub fn tarjeta(este: &Entity<Self>, letras: usize, cx: &mut App) -> Option<AnyElement> {
         let ayuda = Ayuda::puesta(cx);
-        let cierra = |nombre| {
+        let cierra = |nombre: SharedString| {
             let este = este.clone();
             let al_cerrar = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 este.update(cx, |este, cx| {
@@ -184,29 +185,30 @@ impl Preparador {
                 if !se_ofrece(&ayuda, letras, Ayuda::se_puede(cx)) {
                     return None;
                 }
-                let dicho = format!(
-                    "¿Te la ordeno antes de mandarla? La lee {}, y no se manda hasta que tú quieras.",
-                    ayuda.de_quien()
-                );
-                let prueba = avisa(Button::new("prueba-a-ordenar").xsmall().outline().label("Ordénala"), |_, cx| {
+                let dicho = t!("tidy.offer", who = ayuda.de_quien(&crate::i18n::current())).into_owned();
+                let prueba = avisa(Button::new("prueba-a-ordenar").xsmall().outline().label(t!("tidy.do_it")), |_, cx| {
                     Ayuda::cambia(cx, |ayuda| (ayuda.peticion, ayuda.peticion_ofrecida) = (true, true));
                     cx.emit(AvisoPreparador::Pide);
                 });
                 let no = Box::new(|_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     Ayuda::cambia(cx, |ayuda| ayuda.peticion_ofrecida = true);
                 });
-                tarjeta::linea(dicho, vec![prueba], ("No, gracias", no), cx)
+                tarjeta::linea(dicho, vec![prueba], (SharedString::from(t!("tidy.no_thanks")), no), cx)
             }
-            Como::EnElLo => tarjeta::linea("El lobo la está ordenando…", vec![], cierra("Dejarlo (Esc)"), cx),
-            Como::NoPuede(porque) => tarjeta::linea(porque.clone(), vec![], cierra("Cerrar (Esc)"), cx),
+            Como::EnElLo => {
+                tarjeta::linea(t!("tidy.working").into_owned(), vec![], cierra(t!("tidy.stop").into()), cx)
+            }
+            Como::NoPuede(porque) => tarjeta::linea(porque.clone(), vec![], cierra(t!("tidy.close").into()), cx),
             Como::Puesta { .. } => {
-                let vuelve = avisa(Button::new("vuelve-a-lo-mio").xsmall().outline().label("Volver a lo mío"), |este, cx| {
+                let back = Button::new("vuelve-a-lo-mio").xsmall().outline().label(t!("tidy.back_to_mine"));
+                let vuelve = avisa(back, |este, cx| {
                     if let Como::Puesta { texto, gusto } = std::mem::take(&mut este.como) {
                         cx.emit(AvisoPreparador::Vuelve { texto, gusto });
                     }
                     cx.notify();
                 });
-                tarjeta::linea("Es la del lobo. Cámbiala o mándala con Intro.", vec![vuelve], cierra("Cerrar (Esc)"), cx)
+                let placed = t!("tidy.placed").into_owned();
+                tarjeta::linea(placed, vec![vuelve], cierra(t!("tidy.close").into()), cx)
             }
             Como::Propone(propuesta) => {
                 let (propuesta, suyo) = (propuesta.clone(), este.read(cx));
@@ -214,7 +216,7 @@ impl Preparador {
                 let otro = otro.map(|modelo| con_cual(modelo, &suyo.sabe));
                 let dentro = lo_que_propone(&propuesta, otro.as_deref(), cx);
                 let botones = los_botones(este, otro);
-                tarjeta::hoja("Así la pediría el lobo", dentro, Some(botones), cierra("").1, cx)
+                tarjeta::hoja(t!("tidy.proposal"), dentro, Some(botones), cierra("".into()).1, cx)
             }
         })
     }
@@ -230,10 +232,11 @@ impl Preparador {
 fn lo_que_propone(propuesta: &Propuesta, otro: Option<&str>, cx: &App) -> Div {
     let t = cx.t();
     let porque = otro.map(|otro| match propuesta.porque.trim_end_matches('.') {
-        "" => format!("La haría con {otro}."),
-        porque => format!("La haría con {otro}: {porque}."),
+        "" => t!("tidy.would_use", model = otro).into_owned(),
+        porque => t!("tidy.would_use_why", model = otro, why = porque).into_owned(),
     });
-    let falta = (!propuesta.falta.is_empty()).then(|| format!("Ojo: ya no nombra {}.", propuesta.falta.join(", ")));
+    let names = || t!("tidy.no_longer_names", names = propuesta.falta.join(", ")).into_owned();
+    let falta = (!propuesta.falta.is_empty()).then(names);
     div()
         .v_flex()
         .gap_2()
@@ -251,13 +254,13 @@ fn los_botones(este: &Entity<Preparador>, otro: Option<String>) -> Div {
         boton.small().on_click(move |_, _, cx| este.update(cx, |este, cx| este.usa(con_modelo, cx)))
     };
     let con_otro = otro.is_some();
-    let entera = otro.map_or("Usarla".into(), |otro| format!("Usarla con {otro}"));
+    let entera = otro.map_or_else(|| t!("tidy.use"), |otro| t!("tidy.use_with", model = otro)).into_owned();
     div()
         .h_flex()
         .flex_wrap()
         .gap_2()
         .child(usa(Button::new("usa-la-del-lobo").primary().label(entera), con_otro))
-        .when(con_otro, |fila| fila.child(usa(Button::new("solo-el-texto").ghost().label("Solo el texto"), false)))
+        .when(con_otro, |fila| fila.child(usa(Button::new("solo-el-texto").ghost().label(t!("tidy.text_only")), false)))
 }
 
 #[cfg(test)]

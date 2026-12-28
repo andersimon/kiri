@@ -5,6 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Fila, Selector};
 use crate::logos::Casa;
@@ -83,9 +84,9 @@ pub(super) fn renglon(fila: &Fila, elegida: bool, cx: &App) -> Div {
 }
 
 /// El nombre de un grupo, con su logo si es el de alguien.
-pub(super) fn titulo(nombre: &str, cx: &App) -> Div {
+pub(super) fn titulo(nombre: &str, brand: Option<&str>, cx: &App) -> Div {
     let t = cx.t();
-    let casa = Casa::de_nombre(nombre.strip_prefix("Modelos de ").unwrap_or(nombre));
+    let casa = brand.and_then(Casa::de_nombre);
     div()
         .h_flex()
         .flex_none()
@@ -138,16 +139,19 @@ impl Selector {
     fn pinta_marca(&self, casa: Option<Casa>, cuantos: usize, puesta: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let tinta = if puesta { t.lana() } else { t.lana_media() };
-        let nombre = casa.map_or("Todos", |casa| casa.nombre().unwrap_or("Otros"));
+        let nombre: SharedString = match casa {
+            None => t!("selector.all_brands").into(),
+            Some(casa) => casa.nombre().map_or_else(|| t!("selector.other_brands").into(), SharedString::from),
+        };
         let dibujo = match casa {
             Some(casa) => casa.logo(15., t.de_marca(casa, tinta)).into_any_element(),
             None => Icon::new(IconName::LayoutGrid).size(px(15.)).text_color(tinta).into_any_element(),
         };
         div()
-            .id(SharedString::from(format!("marca-{nombre}")))
+            .id(SharedString::from(format!("marca-{casa:?}")))
             .pulsable(match casa {
-                Some(_) => format!("Solo {nombre}"),
-                None => nombre.to_string(),
+                Some(_) => SharedString::from(t!("selector.only_brand", name = nombre).into_owned()),
+                None => nombre.clone(),
             })
             .h_flex()
             .flex_none()

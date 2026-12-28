@@ -1,9 +1,9 @@
 # Lo mismo que archivos-crear, en Blanco.
 memoria {"tema":"Blanco","mesa":[[1]]}
-click label:"Archivos"
+click label:"Files"
 pausa 900
 screenshot 01-la-lista.png
-click label:"Archivo nuevo"
+click label:"New file"
 pausa 500
 screenshot 02-sin-nombre.png
 type LEEME.md
@@ -56,7 +56,7 @@ pausa 500
 click label:"Borrar"
 pausa 900
 screenshot 11-antes-de-borrar.png
-click label:"Seguir como estaba"
+click label:"Leave it as it was"
 pausa 600
 click 60 178 right
 pausa 500

@@ -120,7 +120,7 @@ impl Conversacion {
                 if ayuda.al_dia {
                     tarjeta::linea(dicho.clone(), vec![pon], cierra("Ahora no (Esc)"), cx)
                 } else {
-                    let dicho = format!("{dicho} ¿Te cuento cómo ha quedado? Lo lee {}.", ayuda.de_quien());
+                    let dicho = format!("{dicho} ¿Te cuento cómo ha quedado? Lo lee {}.", ayuda.de_quien(crate::i18n::SPANISH));
                     let no = cx.listener(|este, _: &ClickEvent, _, cx| {
                         Ayuda::cambia(cx, |ayuda| ayuda.al_dia_ofrecido = true);
                         este.olvida_lo_contado(cx);

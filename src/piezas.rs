@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::marcar::Marcado;
 use crate::motor::herramienta::{Cambio, Signo};
@@ -15,20 +16,26 @@ pub fn ahora() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// «ahora», «hace 5 min», «ayer», «hace 3 días».
+/// «ahora», «hace 5 min», «ayer», «hace 3 días». For the screens that are still in Spanish.
 pub fn hace(cuando: u64) -> String {
-    hace_desde(cuando, ahora())
+    hace_en(cuando, crate::i18n::SPANISH)
 }
 
-fn hace_desde(cuando: u64, ahora: u64) -> String {
+/// The same, in that language: "now", "5 min", "yesterday", "3 days".
+pub fn hace_en(cuando: u64, locale: &str) -> String {
+    hace_desde(cuando, ahora(), locale)
+}
+
+fn hace_desde(cuando: u64, ahora: u64, locale: &str) -> String {
     let segundos = ahora.saturating_sub(cuando);
     match segundos {
-        0..=59 => "ahora".into(),
-        60..=3_599 => format!("{} min", segundos / 60),
-        3_600..=86_399 => format!("{} h", segundos / 3_600),
-        86_400..=172_799 => "ayer".into(),
-        _ => format!("{} días", segundos / 86_400),
+        0..=59 => t!("ago.now", locale = locale),
+        60..=3_599 => t!("ago.minutes", locale = locale, count = segundos / 60),
+        3_600..=86_399 => t!("ago.hours", locale = locale, count = segundos / 3_600),
+        86_400..=172_799 => t!("ago.yesterday", locale = locale),
+        _ => t!("ago.days", locale = locale, count = segundos / 86_400),
     }
+    .into_owned()
 }
 
 pub fn duracion(segundos: u64) -> String {
@@ -155,15 +162,20 @@ pub fn con_puntos(numero: u64) -> String {
     dicho
 }
 
-/// «3,5 GB».
+/// «3,5 GB». For the screens that are still in Spanish.
 pub fn peso(ocupa: u64) -> String {
+    peso_en(ocupa, crate::i18n::SPANISH)
+}
+
+/// The same, with the decimal mark of that language.
+pub fn peso_en(ocupa: u64, locale: &str) -> String {
     let (cuanto, de) = match ocupa as f64 {
         muchos if muchos >= 1e9 => (muchos / 1e9, "GB"),
         otros if otros >= 1e6 => (otros / 1e6, "MB"),
         pocos => (pocos / 1e3, "KB"),
     };
     let decimales = usize::from(cuanto < 9.95);
-    format!("{cuanto:.decimales$} {de}").replace('.', ",")
+    format!("{cuanto:.decimales$} {de}").replace('.', &t!("units.decimal", locale = locale))
 }
 
 pub fn nombre_de(proyecto: &std::path::Path) -> String {
@@ -174,12 +186,13 @@ pub fn nombre_de(proyecto: &std::path::Path) -> String {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{duracion, hace_desde, peso, ruta_corta};
+    use super::{duracion, hace_desde, peso, peso_en, ruta_corta};
 
     #[test]
     fn lo_que_ocupa_se_dice_corto() {
         let dichos = [3_500_000_000, 12_400_000_000, 48_000_000, 1_240_000, 900].map(peso);
         assert_eq!(dichos, ["3,5 GB", "12 GB", "48 MB", "1,2 MB", "0,9 KB"]);
+        assert_eq!(peso_en(3_500_000_000, "en"), "3.5 GB");
     }
 
     #[test]
@@ -193,9 +206,12 @@ mod pruebas {
     fn el_tiempo_se_dice_como_se_habla() {
         let ahora = 1_000_000;
         for (antes, dicho) in [(5, "ahora"), (300, "5 min"), (7_200, "2 h"), (90_000, "ayer"), (300_000, "3 días")] {
-            assert_eq!(hace_desde(ahora - antes, ahora), dicho);
+            assert_eq!(hace_desde(ahora - antes, ahora, "es"), dicho);
         }
-        assert_eq!(hace_desde(ahora + 50, ahora), "ahora");
+        for (antes, said) in [(5, "now"), (300, "5 min"), (7_200, "2 h"), (90_000, "yesterday"), (300_000, "3 days")] {
+            assert_eq!(hace_desde(ahora - antes, ahora, "en"), said);
+        }
+        assert_eq!(hace_desde(ahora + 50, ahora, "es"), "ahora");
         assert_eq!(duracion(75), "1 min 15 s");
     }
 }

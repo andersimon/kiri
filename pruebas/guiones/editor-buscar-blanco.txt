@@ -4,7 +4,7 @@ memoria {"mesa":[[1]],"tema":"Blanco"}
 pausa 1200
 key ctrl-k
 pausa 300
-type todos los archivos
+type all files
 pausa 400
 screenshot 01-desde-el-buscador.png
 aprieta 13 100 28

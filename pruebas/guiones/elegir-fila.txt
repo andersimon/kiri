@@ -17,10 +17,10 @@ pausa 1200
 screenshot 04-raton-en-el-modelo.png
 key alt-2
 pausa 300
-move label:"Quitar Opus 5.6"
+move label:"Remove Opus 5.6"
 pausa 1200
 screenshot 05-raton-en-quitar.png
-click label:"Quitar Opus 5.6"
+click label:"Remove Opus 5.6"
 pausa 500
 screenshot 06-quitado.png
 move 5 5
@@ -37,7 +37,7 @@ pausa 300
 screenshot 09-teclado-tres.png
 key secondary-k
 pausa 500
-type tema blanco
+type white theme
 pausa 300
 key enter
 pausa 800

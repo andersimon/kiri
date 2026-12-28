@@ -28,11 +28,13 @@ pub use pide::{Contestado, Elegido, pregunta};
 pub use proveedor::Proveedor;
 pub use surtido::{para_el_lobo, unos_cuantos};
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, BorrowAppContext as _, Global, TaskExt as _};
+use rust_i18n::t;
 
 use crate::guardado::{self, Lectura};
 use crate::ias::Ia;
@@ -81,6 +83,8 @@ pub struct Forma {
     /// `None` es la cuenta de la persona.
     pub clave_de: Option<String>,
     pub nombre: String,
+    /// Whose key it is, alone: "OpenRouter". Empty for the account and for the key in Windows.
+    pub who: String,
     pub detalle: String,
     pub cobra: bool,
 }
@@ -112,13 +116,13 @@ impl Cobro {
     }
 
     /// Lo que se lee a la derecha. De lo que corre en casa no hay nada que decir.
-    pub fn dicho(self) -> &'static str {
+    pub fn dicho(self) -> Cow<'static, str> {
         match self {
-            Self::Cuenta => "Tu cuenta",
-            Self::PorUso => "Por uso",
-            Self::Gratis => "Gratis",
-            Self::EnCasa | Self::NoSeSabe => "",
-            Self::PuedeCobrar => "Puede cobrar",
+            Self::Cuenta => t!("payment.account"),
+            Self::PorUso => t!("payment.per_use"),
+            Self::Gratis => t!("payment.free"),
+            Self::EnCasa | Self::NoSeSabe => "".into(),
+            Self::PuedeCobrar => t!("payment.may_cost"),
         }
     }
 }
@@ -308,8 +312,15 @@ impl Claves {
     }
 
     /// Si un hilo se paga por uso, con qué: para que se vea. `modelo` es el que lleva, como lo llama ella.
-    pub fn por_uso(ia: Ia, clave_de: Option<&str>, modelo: Option<&str>, sabe: &Capacidades, cx: &App) -> Option<String> {
-        por_uso(ia, clave_de, modelo, sabe.cobra == Some(true), Self::puestos(cx), en_windows)
+    pub fn por_uso(
+        locale: &str,
+        ia: Ia,
+        clave_de: Option<&str>,
+        modelo: Option<&str>,
+        sabe: &Capacidades,
+        cx: &App,
+    ) -> Option<String> {
+        por_uso(locale, ia, clave_de, modelo, sabe.cobra == Some(true), Self::puestos(cx), en_windows)
     }
 
     /// Lo mismo en una palabra, y también cuando no se paga por uso. `sabe` es lo que ha dicho ella.
@@ -353,6 +364,15 @@ impl Claves {
     }
 }
 
+/// A provider's name as it is read. The name itself is saved and handed to OpenCode, so it stays as it is: only the
+/// words about where it runs are said in the language in use.
+fn shown_name(name: &str) -> String {
+    match name.strip_suffix(", en tu ordenador") {
+        Some(alone) => t!("payment.on_your_computer", name = alone).into_owned(),
+        None => name.to_string(),
+    }
+}
+
 /// Dos que buscan su clave en la misma variable. No pueden ir los dos con una distinta.
 fn es_la_misma(uno: &Proveedor, otro: &Proveedor) -> bool {
     uno.id != otro.id && uno.variable().is_some() && uno.variable() == otro.variable()
@@ -374,17 +394,19 @@ fn formas(ia: Ia, cobra: bool, puestos: &[Puesto], de_windows: Option<&str>) -> 
         .map(|puesto| Forma {
             clave_de: Some(puesto.proveedor.id.clone()),
             nombre: match puesto.cobra() {
-                true => format!("Tu clave de {}", puesto.proveedor.nombre),
-                false => puesto.proveedor.nombre.clone(),
+                true => t!("payment.your_key", name = puesto.proveedor.nombre).into_owned(),
+                false => shown_name(&puesto.proveedor.nombre),
             },
-            detalle: puesto.tapada.clone().unwrap_or_else(|| "Sin clave".into()),
+            who: shown_name(&puesto.proveedor.nombre),
+            detalle: puesto.tapada.clone().unwrap_or_else(|| t!("payment.no_key").into_owned()),
             cobra: puesto.cobra(),
         })
         .collect();
     if let (Ia::Claude, Some(variable)) = (ia, de_windows) {
         hay.push(Forma {
             clave_de: Some(LA_DE_WINDOWS.into()),
-            nombre: "La clave que tienes en Windows".into(),
+            nombre: t!("payment.windows_key").into_owned(),
+            who: String::new(),
             detalle: variable.into(),
             cobra: true,
         });
@@ -393,12 +415,13 @@ fn formas(ia: Ia, cobra: bool, puestos: &[Puesto], de_windows: Option<&str>) -> 
         return hay;
     }
     let detalle = match (cobra, ia) {
-        (true, _) => format!("En sus ajustes, {} lleva una clave puesta", ia.nombre()),
-        (false, Ia::Codex) => "Tu cuenta de ChatGPT".into(),
-        (false, _) => format!("Tu cuenta de {}", ia.nombre()),
-    };
-    let nombre = if cobra { format!("Lo que diga {}", ia.nombre()) } else { "Tu suscripción".into() };
-    hay.insert(0, Forma { clave_de: None, nombre, detalle, cobra });
+        (true, _) => t!("payment.key_in_settings", ai = ia.nombre()),
+        (false, Ia::Codex) => t!("payment.chatgpt_account"),
+        (false, _) => t!("payment.ai_account", ai = ia.nombre()),
+    }
+    .into_owned();
+    let nombre = if cobra { t!("payment.whatever", ai = ia.nombre()) } else { t!("payment.subscription") }.into_owned();
+    hay.insert(0, Forma { clave_de: None, nombre, who: String::new(), detalle, cobra });
     hay
 }
 
@@ -431,7 +454,7 @@ fn cobro(
     };
     // Sin saber con qué modelo va OpenCode, solo se sabe que puede.
     let se_sabe = ia != Ia::OpenCode || modelo.is_some();
-    if se_sabe && por_uso(ia, clave_de, modelo, cobra == Some(true), puestos, &en_windows).is_some() {
+    if se_sabe && por_uso(crate::i18n::DEFAULT, ia, clave_de, modelo, cobra == Some(true), puestos, &en_windows).is_some() {
         return Cobro::PorUso;
     }
     let suyo = |id: &str| match en_casa(id) && !modelo.is_some_and(corre_fuera) {
@@ -460,6 +483,7 @@ fn cobro(
 }
 
 fn por_uso(
+    locale: &str,
     ia: Ia,
     clave_de: Option<&str>,
     modelo: Option<&str>,
@@ -470,17 +494,17 @@ fn por_uso(
     let con = |id: &str| puestos.iter().find(|puesto| puesto.proveedor.id == id);
     let con_la_suya = |puesto: &Puesto| {
         let tapada = puesto.tapada.as_ref()?;
-        Some(format!("Con tu clave de {} ({tapada}): se paga por uso", puesto.proveedor.nombre))
+        Some(t!("payment.with_key", locale = locale, name = puesto.proveedor.nombre, key = tapada).into_owned())
     };
     match clave_de {
-        Some(LA_DE_WINDOWS) => Some("Con la clave que tienes en las variables de Windows: se paga por uso".into()),
+        Some(LA_DE_WINDOWS) => Some(t!("payment.with_windows", locale = locale).into_owned()),
         // Si se ha quitado, no se sabe: al mandar se dirá que falta.
         Some(id) => con(id).and_then(con_la_suya),
-        None if cobra => Some(format!("{} lleva una clave en sus ajustes: se paga por uso, no con tu plan", ia.nombre())),
+        None if cobra => Some(t!("payment.settings_key", locale = locale, ai = ia.nombre()).into_owned()),
         None if ia == Ia::OpenCode => {
             let Some(modelo) = modelo else {
                 let puede = puestos.iter().any(Puesto::cobra) || CONOCIDOS.iter().any(|uno| !uno.variable.is_empty() && en_windows(uno.variable));
-                return puede.then(|| "Si el suyo es de los que van con tu clave, se paga por uso".into());
+                return puede.then(|| t!("payment.maybe_yours", locale = locale).into_owned());
             };
             let id = modelo.split_once('/')?.0;
             if es_gratis(modelo) {
@@ -491,7 +515,7 @@ fn por_uso(
             }
             let suyo = conocido(id)?;
             (!suyo.variable.is_empty() && en_windows(suyo.variable))
-                .then(|| format!("Con la clave de {} que tienes en las variables de Windows: se paga por uso", suyo.nombre))
+                .then(|| t!("payment.with_windows_of", locale = locale, name = suyo.nombre).into_owned())
         }
         None => None,
     }
@@ -514,10 +538,10 @@ mod pruebas {
         let puestos = [puesto("openrouter", Some("••••1234")), puesto("ollama", None), puesto("groq", Some("••••9999")), puesto("zai", None)];
         // Groq no sabe hablar como Claude Code, y a Z.ai le falta la clave.
         let hay = formas(Ia::Claude, false, &puestos, None);
-        assert_eq!(se_ve(&hay), ["Tu suscripción", "Tu clave de OpenRouter (por uso)", "Ollama, en tu ordenador"]);
+        assert_eq!(se_ve(&hay), ["Your subscription", "Your OpenRouter key (por uso)", "Ollama, on your computer"]);
         assert_eq!(hay[0].clave_de, None);
         let hay = formas(Ia::Claude, false, &[], Some("ANTHROPIC_API_KEY"));
-        assert_eq!(se_ve(&hay), ["Tu suscripción", "La clave que tienes en Windows (por uso)"]);
+        assert_eq!(se_ve(&hay), ["Your subscription", "The key you have in Windows (por uso)"]);
         // La de Windows es de Claude: con Codex no pinta nada.
         assert_eq!(formas(Ia::Codex, false, &[], Some("ANTHROPIC_API_KEY")), []);
         assert_eq!(formas(Ia::Claude, false, &[], None), []);
@@ -526,16 +550,16 @@ mod pruebas {
     #[test]
     fn si_claude_ya_lleva_una_clave_no_se_le_llama_suscripcion() {
         let hay = formas(Ia::Claude, true, &[puesto("openrouter", Some("••••1234"))], None);
-        assert_eq!(se_ve(&hay)[0], "Lo que diga Claude (por uso)");
-        assert!(por_uso(Ia::Claude, None, None, true, &[], |_| false).unwrap().contains("en sus ajustes"));
+        assert_eq!(se_ve(&hay)[0], "Whatever Claude uses (por uso)");
+        assert!(por_uso("en", Ia::Claude, None, None, true, &[], |_| false).unwrap().contains("in its settings"));
     }
 
     #[test]
     fn se_dice_cuando_se_paga_por_uso_y_cuando_no() {
         let puestos = [puesto("openrouter", Some("••••1234")), puesto("ollama", None)];
-        let con = |ia, clave_de, modelo| por_uso(ia, clave_de, modelo, false, &puestos, |una| una == "GROQ_API_KEY");
+        let con = |ia, clave_de, modelo| por_uso("en", ia, clave_de, modelo, false, &puestos, |una| una == "GROQ_API_KEY");
         assert_eq!(con(Ia::Claude, None, Some("opus")), None);
-        assert_eq!(con(Ia::Claude, Some("openrouter"), None).unwrap(), "Con tu clave de OpenRouter (••••1234): se paga por uso");
+        assert_eq!(con(Ia::Claude, Some("openrouter"), None).unwrap(), "With your OpenRouter key (••••1234): pay per use");
         assert_eq!(con(Ia::Claude, Some("ollama"), None), None, "lo que corre aquí no lo cobra nadie");
         assert!(con(Ia::Claude, Some(LA_DE_WINDOWS), None).unwrap().contains("Windows"));
         // En OpenCode depende del modelo.
@@ -545,12 +569,12 @@ mod pruebas {
         // Con una clave de ellos puesta, los gratis siguen siéndolo.
         let zen = Proveedor::del_catalogo("opencode", "OpenCode Zen", None, Some("OPENCODE_API_KEY".into()), None);
         let zen = [Puesto { proveedor: zen, tapada: Some("••••1111".into()), modelos: Arc::default() }];
-        let con_zen = |modelo| por_uso(Ia::OpenCode, None, Some(modelo), false, &zen, |_| false).is_some();
+        let con_zen = |modelo| por_uso("en", Ia::OpenCode, None, Some(modelo), false, &zen, |_| false).is_some();
         assert_eq!((con_zen("opencode/gpt-6"), con_zen("opencode/big-pickle")), (true, false));
         assert_eq!(con(Ia::OpenCode, None, Some("mistral/pan")), None);
         // Mientras no diga cuál es, mejor avisar de más.
-        assert!(con(Ia::OpenCode, None, None).unwrap().contains("Si el suyo"));
-        assert_eq!(por_uso(Ia::OpenCode, None, None, false, &puestos[1..], |_| false), None);
+        assert!(con(Ia::OpenCode, None, None).unwrap().contains("If its model"));
+        assert_eq!(por_uso("en", Ia::OpenCode, None, None, false, &puestos[1..], |_| false), None);
     }
 
     #[test]
@@ -603,8 +627,8 @@ mod pruebas {
 
     #[test]
     fn donde_no_se_ve_el_modelo_se_dice_si_se_paga_por_uso() {
-        assert_eq!(Cobro::PorUso.con_quien(Ia::OpenCode), "OpenCode · Por uso");
-        assert_eq!(Cobro::PuedeCobrar.con_quien(Ia::OpenCode), "OpenCode · Puede cobrar");
+        assert_eq!(Cobro::PorUso.con_quien(Ia::OpenCode), "OpenCode · Pay per use");
+        assert_eq!(Cobro::PuedeCobrar.con_quien(Ia::OpenCode), "OpenCode · May cost money");
         for cobro in [Cobro::Cuenta, Cobro::Gratis, Cobro::EnCasa, Cobro::NoSeSabe] {
             assert_eq!(cobro.con_quien(Ia::Claude), "Claude");
         }

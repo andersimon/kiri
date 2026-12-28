@@ -1,7 +1,7 @@
 # En qué carpeta trabaja, con unas rutas que no caben. «Otra carpeta» no se pulsa: abre una ventana de Windows.
 # DATOS=pruebas/memorias/carpetas TAM=1500x950 …/maneja.mjs pruebas/guiones/elegir-carpeta.txt <carpeta>
 pausa 9000
-click label:"En qué carpeta trabaja"
+click label:"Which folder it works in"
 pausa 700
 screenshot 01-abierta.png
 key up
@@ -13,7 +13,7 @@ screenshot 03-por-su-ruta.png
 key enter
 pausa 1500
 screenshot 04-elegida.png
-click label:"En qué carpeta trabaja"
+click label:"Which folder it works in"
 pausa 500
 type xyz
 pausa 400
@@ -21,11 +21,11 @@ screenshot 05-no-esta.png
 key escape
 key secondary-k
 pausa 500
-type tema blanco
+type white theme
 pausa 300
 key enter
 pausa 800
-click label:"En qué carpeta trabaja"
+click label:"Which folder it works in"
 pausa 700
 screenshot 06-blanco.png
 click 640 453

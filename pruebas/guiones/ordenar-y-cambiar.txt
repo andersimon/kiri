@@ -7,7 +7,7 @@ hasta label:"Opus 5.6"
 pausa 900
 key secondary-k
 pausa 400
-type El lobo te ayuda
+type The wolf helps
 pausa 300
 key enter
 pausa 900
@@ -17,7 +17,7 @@ key escape
 pausa 500
 type a ver la carta de la web hay que ponerla igual que la de la tienda o sea quita el helado que ya no se vende y el pan de calabaza arriba en carta.md
 pausa 500
-click label:"Ordenar lo escrito con el lobo. No se manda nada"
+click label:"Tidy up what you wrote, with the wolf. Nothing gets sent"
 pausa 2700
 screenshot 01-propone.png
 # Antes de usarlo.
@@ -39,7 +39,7 @@ pausa 500
 key enter
 hasta label:"Opus 5.6"
 # Después de usarlo: va con el que propuso, y al quitarla y volver a ponerla, con el suyo.
-click label:"Ordenar lo escrito con el lobo. No se manda nada"
+click label:"Tidy up what you wrote, with the wolf. Nothing gets sent"
 pausa 2700
 click id:"usa-la-del-lobo"
 hasta label:"Sonnet 5.6"

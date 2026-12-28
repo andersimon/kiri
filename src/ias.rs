@@ -3,9 +3,11 @@
 //! Las órdenes salen de la página oficial de cada una y de «winget show» (2026-12-27). Lup no instala nada por su
 //! cuenta: lo pide la persona, y mientras se hace se ve la orden (`cuentas/`).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
@@ -48,7 +50,7 @@ pub struct Ficha {
     pub habla: Habla,
     pub instala: Option<&'static str>,
     pub entra: Entra,
-    /// Qué cuenta hace falta, si se sabe.
+    /// Qué cuenta hace falta, si se sabe: its key in `locales/`. Read it with `account`.
     pub cuenta: &'static str,
 }
 
@@ -73,7 +75,7 @@ impl Ia {
                 habla: Habla::Claude,
                 instala: Some("winget install --id Anthropic.ClaudeCode -e"),
                 entra: Entra::Con { orden: &["auth", "login"], codigo: None },
-                cuenta: "Plan Pro o superior",
+                cuenta: "ai.account.claude",
             },
             Ia::Codex => Ficha {
                 nombre: "Codex",
@@ -82,7 +84,7 @@ impl Ia {
                 habla: Habla::Codex,
                 instala: Some("winget install --id OpenAI.Codex -e"),
                 entra: Entra::Con { orden: &["login"], codigo: Some(&["login", "--device-auth"]) },
-                cuenta: "Cuenta de ChatGPT",
+                cuenta: "ai.account.codex",
             },
             Ia::Antigravity => Ficha {
                 nombre: "Antigravity",
@@ -91,7 +93,7 @@ impl Ia {
                 habla: Habla::Comun(&["acp"]),
                 instala: Some("winget install --id Google.AntigravityCLI -e"),
                 entra: Entra::Con { orden: &["login"], codigo: None },
-                cuenta: "Cuenta de Google",
+                cuenta: "ai.account.antigravity",
             },
             Ia::Copilot => Ficha {
                 nombre: "Copilot",
@@ -100,16 +102,16 @@ impl Ia {
                 habla: Habla::Comun(&["--acp"]),
                 instala: Some("winget install --id GitHub.Copilot -e"),
                 entra: Entra::Con { orden: &["login"], codigo: Some(&["login", "--device-code"]) },
-                cuenta: "Plan de GitHub Copilot",
+                cuenta: "ai.account.copilot",
             },
             Ia::OpenCode => Ficha {
                 nombre: "OpenCode",
-                de: "código abierto",
+                de: "open source",
                 programa: "opencode",
                 habla: Habla::Comun(&["acp"]),
                 instala: Some("npm install -g @opencode/cli"),
                 entra: Entra::SinCuenta,
-                cuenta: "Sin cuenta: trae modelos gratis",
+                cuenta: "ai.account.opencode",
             },
             Ia::Grok => Ficha {
                 nombre: "Grok",
@@ -118,7 +120,7 @@ impl Ia {
                 habla: Habla::Comun(&["--no-auto-update", "agent", "stdio"]),
                 instala: Some("winget install --id xAI.GrokBuild -e"),
                 entra: Entra::Con { orden: &["login"], codigo: Some(&["login", "--device-auth"]) },
-                cuenta: "Cuenta de xAI",
+                cuenta: "ai.account.grok",
             },
             Ia::Gemini => Ficha {
                 nombre: "Gemini",
@@ -127,7 +129,7 @@ impl Ia {
                 habla: Habla::Comun(&["--acp"]),
                 instala: Some("npm install -g @google/gemini-cli"),
                 entra: Entra::PorSuLengua { argumentos: &["--acp"], con: "oauth-personal" },
-                cuenta: "Solo con cuenta de pago",
+                cuenta: "ai.account.gemini",
             },
             Ia::Terminal => Ficha {
                 nombre: "Terminal",
@@ -143,6 +145,22 @@ impl Ia {
 
     pub fn nombre(self) -> &'static str {
         self.ficha().nombre
+    }
+
+    /// Who makes it, to read: "By Google", or "Open source".
+    pub fn made_by(self, locale: &str) -> Cow<'static, str> {
+        match self {
+            Ia::OpenCode => t!("ai.open_source", locale = locale),
+            _ => t!("selector.by", locale = locale, maker = self.ficha().de),
+        }
+    }
+
+    /// Which account it needs. The terminal needs none.
+    pub fn account(self, locale: &str) -> Cow<'static, str> {
+        match self.ficha().cuenta {
+            "" => "".into(),
+            key => t!(key, locale = locale),
+        }
     }
 
     /// Si se habla con ella en un chat: todas, menos el terminal.

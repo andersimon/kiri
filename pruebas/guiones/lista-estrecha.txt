@@ -1,6 +1,6 @@
 # En una columna estrecha, con los cambios al lado. Mejor con TAM=1000x800.
 pausa 3500
-click label:"Empezar"
+click label:"Start"
 pausa 2500
 type /camb
 pausa 1500

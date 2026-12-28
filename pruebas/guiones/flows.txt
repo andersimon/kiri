@@ -15,7 +15,7 @@ screenshot 03-everything.png
 click label:"You do it"
 pausa 500
 screenshot 04-you-do-it.png
-click label:"game plan: Opus 5.6, High. Change the model"
+click label:"blueprint: Opus 5.6, High. Change the model"
 pausa 2500
 screenshot 05-step-list.png
 type sonnet
@@ -23,7 +23,7 @@ pausa 500
 key enter
 pausa 900
 screenshot 06-step-changed.png
-find label:"game plan: Sonnet 5.6, High. Change the model"
+find label:"blueprint: Sonnet 5.6, High. Change the model"
 # The model above the text box has not moved.
 find label:"Opus 5.6"
 # Web and Video in each of the three ways of working: the hands move.
@@ -65,7 +65,7 @@ screenshot 16-remembered.png
 click label:"App"
 pausa 900
 screenshot 17-app-remembered.png
-find label:"game plan: Sonnet 5.6, High. Change the model"
+find label:"blueprint: Sonnet 5.6, High. Change the model"
 # Pressing the chosen one again removes it.
 click label:"Remove App and work without steps"
 pausa 700

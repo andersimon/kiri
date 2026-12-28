@@ -13,7 +13,7 @@ key tab
 key tab
 key tab
 pausa 900
-find label:"Volver al principio (Alt+Inicio)"
+find label:"Back to the start (Alt+Home)"
 screenshot 01-en-el-lobo.png
 aprieta 13 100 28
 pausa 1800
@@ -27,7 +27,7 @@ key tab
 key tab
 key tab
 pausa 400
-find label:"Volver a lo que tenías"
+find label:"Back to what you had"
 screenshot 03-en-el-boton-de-volver.png
 aprieta 32 100 57
 pausa 600
@@ -37,7 +37,7 @@ screenshot 04-con-el-espacio.png
 # Y en Blanco. Aquí hay una parada más: con «hola» escrito, el botón de mandar también cuenta.
 key ctrl-k
 pausa 400
-type blanco
+type white
 pausa 400
 aprieta 13 100 28
 pausa 600
@@ -54,5 +54,5 @@ key tab
 key tab
 key tab
 pausa 900
-find label:"Volver al principio (Alt+Inicio)"
+find label:"Back to the start (Alt+Home)"
 screenshot 05-en-el-lobo-en-blanco.png

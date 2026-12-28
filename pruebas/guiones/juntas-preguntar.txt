@@ -2,7 +2,7 @@
 # TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-preguntar.txt <copia de una carpeta con git y código>
 memoria {"mesa":[[1]],"tema":"Blanco"}
 pausa 1200
-click label:"Archivos"
+click label:"Files"
 pausa 1000
 click 60 206
 pausa 1100

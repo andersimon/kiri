@@ -7,7 +7,7 @@ hasta label:"Opus 5.6"
 pausa 600
 key secondary-k
 pausa 400
-type claves y prov
+type keys and prov
 pausa 400
 key enter
 pausa 700
@@ -42,7 +42,7 @@ screenshot 04-hablando.png
 ha pedido
 key secondary-k
 pausa 400
-type claves y prov
+type keys and prov
 pausa 400
 key enter
 pausa 700

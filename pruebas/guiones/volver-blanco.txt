@@ -8,7 +8,7 @@ escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 â‚¬\n- Helado de higo, 2,50 â‚
 escribe notas.md # Notas\n\n- Llamar al molino\n- Pedir sal
 key secondary-k
 pausa 400
-type Tema Blanco
+type White theme
 pausa 300
 key enter
 pausa 600

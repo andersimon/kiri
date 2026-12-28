@@ -26,6 +26,7 @@ mod gasto;
 mod guardado;
 mod hilo;
 mod historial;
+mod i18n;
 mod ias;
 mod lanzador;
 mod listas;
@@ -65,6 +66,8 @@ use crate::taller::Taller;
 use crate::tema::Tintes;
 use crate::ventana::Ventana;
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 const NOMBRE: &str = "Lup";
 
 fn main() {
@@ -98,7 +101,8 @@ fn main() {
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
-        gpui_kit::component::set_locale("es");
+        // The same language for Lup's texts and for gpui-kit's own ones.
+        gpui_kit::component::set_locale(i18n::DEFAULT);
         cx.set_app_identity("Lup", NOMBRE);
         cx.set_reduce_motion(sistema::sin_animaciones());
         cx.bind_keys(taller::teclas());

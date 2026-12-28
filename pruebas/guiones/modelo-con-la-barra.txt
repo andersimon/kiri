@@ -24,7 +24,7 @@ pausa 600
 screenshot 07-sin-ninguno-lista.png
 key escape
 pausa 400
-click label:"Empezar"
+click label:"Start"
 pausa 2500
 type /modelo
 pausa 400

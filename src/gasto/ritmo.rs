@@ -1,6 +1,10 @@
 //! Si lo que queda del plan llega hasta que se reinicie, al ritmo que se lleva. Es una cuenta sencilla y a la vista: lo
 //! gastado desde que empezó esa ventana, repartido por igual en lo que falta.
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
+
 use crate::motor::Limite;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,61 +46,95 @@ pub fn llega(limite: &Limite, ahora: u64) -> Option<Llega> {
 
 impl Llega {
     /// Para el lateral, en dos palabras.
-    pub fn corto(self) -> &'static str {
+    pub fn corto(self) -> Cow<'static, str> {
         match self {
-            Self::Pronto => "",
-            Self::Si(JUSTO..) => "Te llega justo",
-            Self::Si(_) => "Te llega",
-            Self::No { .. } => "No te llega",
-            Self::Acabado => "Se ha acabado",
+            Self::Pronto => "".into(),
+            Self::Si(JUSTO..) => t!("usage.only_just"),
+            Self::Si(_) => t!("usage.enough"),
+            Self::No { .. } => t!("usage.not_enough"),
+            Self::Acabado => t!("usage.used_up"),
         }
     }
 
     /// `de_aqui` pasa unos segundos a la hora de este ordenador.
     pub fn largo(self, reinicia: u64, de_aqui: impl Fn(u64) -> u64, ahora: u64) -> String {
         match self {
-            Self::Pronto => "Aún es pronto para saber si te llega.".into(),
+            Self::Pronto => t!("usage.too_early"),
             Self::Si(al_final) => {
-                let justo = if al_final >= JUSTO { " justo" } else { "" };
-                format!("A este ritmo te llega{justo}: acabarías en el {} %.", (al_final * 100.).round())
+                let percent = (al_final * 100.).round();
+                match al_final >= JUSTO {
+                    true => t!("usage.barely_lasts", percent = percent),
+                    false => t!("usage.lasts", percent = percent),
+                }
             }
-            Self::No { se_acaba } => format!(
-                "A este ritmo no te llega: se acaba {}, {} antes.",
-                momento(de_aqui(se_acaba), de_aqui(ahora)),
-                rato(reinicia.saturating_sub(se_acaba)),
+            Self::No { se_acaba } => t!(
+                "usage.runs_out",
+                when = momento(de_aqui(se_acaba), de_aqui(ahora)),
+                early = rato(reinicia.saturating_sub(se_acaba))
             ),
-            Self::Acabado => "Se ha acabado.".into(),
+            Self::Acabado => t!("usage.ran_out"),
         }
+        .into_owned()
     }
 }
 
 /// «hoy a las 23:40», «el jueves a las 9:00». Los dos, con la hora de aquí.
 pub fn momento(cuando: u64, ahora: u64) -> String {
     // El 1 de enero de 1970 fue jueves.
-    const DIAS: [&str; 7] = ["jueves", "viernes", "sábado", "domingo", "lunes", "martes", "miércoles"];
+    const DAYS: [&str; 7] = [
+        "weekday.thursday",
+        "weekday.friday",
+        "weekday.saturday",
+        "weekday.sunday",
+        "weekday.monday",
+        "weekday.tuesday",
+        "weekday.wednesday",
+    ];
     let (dia, hoy) = (cuando / DIA, ahora / DIA);
     let (hora, minuto) = (cuando % DIA / HORA, cuando % HORA / 60);
-    let a_las = format!("a {} {hora}:{minuto:02}", if hora == 1 { "la" } else { "las" });
+    let time = format!("{hora}:{minuto:02}");
+    // Spanish says one o'clock in the singular.
+    let one = hora == 1;
     match dia.saturating_sub(hoy) {
-        0 => format!("hoy {a_las}"),
-        1 => format!("mañana {a_las}"),
-        2..=6 => format!("el {} {a_las}", DIAS[(dia % 7) as usize]),
-        _ => fecha(dia),
+        0 if one => t!("usage.today_one", time = time),
+        0 => t!("usage.today", time = time),
+        1 if one => t!("usage.tomorrow_one", time = time),
+        1 => t!("usage.tomorrow", time = time),
+        2..=6 => {
+            let day = t!(DAYS[(dia % 7) as usize]);
+            match one {
+                true => t!("usage.on_day_one", day = day, time = time),
+                false => t!("usage.on_day", day = day, time = time),
+            }
+        }
+        _ => return fecha(dia),
     }
+    .into_owned()
 }
 
 /// «el 3 de enero», de los días que han pasado desde 1970.
 fn fecha(dia: u64) -> String {
-    const MESES: [&str; 12] = [
-        "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
-        "diciembre",
+    const MONTHS: [&str; 12] = [
+        "month.january",
+        "month.february",
+        "month.march",
+        "month.april",
+        "month.may",
+        "month.june",
+        "month.july",
+        "month.august",
+        "month.september",
+        "month.october",
+        "month.november",
+        "month.december",
     ];
     // Los años se cuentan desde marzo: así el día de más de los bisiestos cae al final. Son 146.097 días cada 400 años.
     let resto = (dia + 719_468) % 146_097;
     let anyo = (resto - resto / 1_460 + resto / 36_524 - resto / 146_096) / 365;
     let del_anyo = resto - (365 * anyo + anyo / 4 - anyo / 100);
     let mes = (5 * del_anyo + 2) / 153;
-    format!("el {} de {}", del_anyo - (153 * mes + 2) / 5 + 1, MESES[((mes + 2) % 12) as usize])
+    let month = t!(MONTHS[((mes + 2) % 12) as usize]);
+    t!("usage.on_date", day = del_anyo - (153 * mes + 2) / 5 + 1, month = month).into_owned()
 }
 
 /// «2 h 10 min», «4 días».
@@ -106,7 +144,7 @@ pub fn rato(falta: u64) -> String {
         0..HORA => format!("{} min", minutos + 1),
         _ if horas < 10 && minutos > 0 => format!("{horas} h {minutos} min"),
         _ if horas < 48 => format!("{horas} h"),
-        _ => format!("{} días", falta / DIA),
+        _ => t!("usage.days", count = falta / DIA).into_owned(),
     }
 }
 
@@ -147,32 +185,32 @@ mod pruebas {
     #[test]
     fn lo_cuenta_como_se_habla() {
         let dice = |cual: Llega, falta: u64| cual.largo(AHORA + falta, |hora| hora, AHORA);
-        assert_eq!(dice(Llega::Si(0.72), DIA), "A este ritmo te llega: acabarías en el 72 %.");
-        assert_eq!(dice(Llega::Si(0.95), DIA), "A este ritmo te llega justo: acabarías en el 95 %.");
+        assert_eq!(dice(Llega::Si(0.72), DIA), "At this pace it lasts: you'd end at 72%.");
+        assert_eq!(dice(Llega::Si(0.95), DIA), "At this pace it only just lasts: you'd end at 95%.");
         assert_eq!(
             dice(Llega::No { se_acaba: AHORA + 2_400 }, 2 * H),
-            "A este ritmo no te llega: se acaba hoy a las 21:40, 1 h 20 min antes."
+            "At this pace it won't last: it runs out today at 21:40, 1 h 20 min early."
         );
-        assert_eq!(dice(Llega::Pronto, H), "Aún es pronto para saber si te llega.");
-        assert_eq!(dice(Llega::Acabado, H), "Se ha acabado.");
+        assert_eq!(dice(Llega::Pronto, H), "Too early to tell if it will last.");
+        assert_eq!(dice(Llega::Acabado, H), "It's used up.");
         let cortos = [Llega::Si(0.5), Llega::Si(0.95), Llega::No { se_acaba: 1 }, Llega::Acabado, Llega::Pronto];
-        assert_eq!(cortos.map(Llega::corto), ["Te llega", "Te llega justo", "No te llega", "Se ha acabado", ""]);
+        assert_eq!(cortos.map(Llega::corto), ["Enough", "Just enough", "Not enough", "Used up", ""]);
     }
 
     #[test]
     fn el_dia_y_la_hora_como_los_diria_alguien() {
         let en = |falta: u64| momento(AHORA + falta, AHORA);
-        assert_eq!(en(40 * 60), "hoy a las 21:40");
-        assert_eq!(en(4 * H + 300), "mañana a la 1:05");
-        assert_eq!(en(12 * H), "mañana a las 9:00");
-        assert_eq!(en(DIA + 12 * H), "el martes a las 9:00");
-        assert_eq!(en(6 * DIA), "el sábado a las 21:00");
-        assert_eq!(en(7 * DIA), "el 3 de enero");
+        assert_eq!(en(40 * 60), "today at 21:40");
+        assert_eq!(en(4 * H + 300), "tomorrow at 1:05");
+        assert_eq!(en(12 * H), "tomorrow at 9:00");
+        assert_eq!(en(DIA + 12 * H), "on Tuesday at 9:00");
+        assert_eq!(en(6 * DIA), "on Saturday at 21:00");
+        assert_eq!(en(7 * DIA), "on January 3");
     }
 
     #[test]
     fn lo_que_falta_con_los_minutos_cuando_importan() {
         let dichos = [30, 12 * 60, H, 2 * H + 600, 12 * H, 47 * H, 4 * DIA + 5].map(rato);
-        assert_eq!(dichos, ["1 min", "13 min", "1 h", "2 h 10 min", "12 h", "47 h", "4 días"]);
+        assert_eq!(dichos, ["1 min", "13 min", "1 h", "2 h 10 min", "12 h", "47 h", "4 days"]);
     }
 }

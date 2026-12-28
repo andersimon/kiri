@@ -2,10 +2,10 @@
 memoria {"mesa":[[1]],"piezas":4,"guardados":9,"tema":"Blanco"}
 cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
 claude de mentira
-hasta label:"Ver cómo"
+hasta label:"See how"
 pausa 600
 screenshot 01-se-ofrece.png
-click label:"Ver cómo"
+click label:"See how"
 pausa 900
 click 681 260
 pausa 500

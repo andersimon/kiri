@@ -11,7 +11,7 @@ type Con Bash, ejecuta exactamente: echo uno > uno.txt && date. Después di «he
 key enter
 pausa 12000
 screenshot 01-pide-permiso.png
-click label:"Pregunta antes"
+click label:"Ask first"
 pausa 500
 key down
 key down

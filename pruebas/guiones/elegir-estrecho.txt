@@ -27,7 +27,7 @@ screenshot 05-las-flechas-son-del-texto.png
 key escape
 key secondary-k
 pausa 500
-type tema blanco
+type white theme
 pausa 300
 key enter
 pausa 800

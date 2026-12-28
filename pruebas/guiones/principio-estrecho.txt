@@ -2,7 +2,7 @@
 # DATOS=pruebas/memorias/panaderia TAM=900x950 …/maneja.mjs pruebas/guiones/principio-estrecho.txt <carpeta>
 pausa 800
 screenshot 01-la-mesa.png
-click label:"Volver al principio (Alt+Inicio)"
+click label:"Back to the start (Alt+Home)"
 pausa 1800
 screenshot 02-el-principio.png
 key escape
@@ -10,15 +10,15 @@ pausa 1500
 screenshot 03-de-vuelta.png
 key ctrl-k
 pausa 400
-type blanco
+type white
 pausa 400
 aprieta 13 100 28
 pausa 600
 screenshot 04-en-blanco.png
-move label:"Volver al principio (Alt+Inicio)"
+move label:"Back to the start (Alt+Home)"
 pausa 900
 screenshot 05-el-ojo-en-blanco.png
-click label:"Volver al principio (Alt+Inicio)"
+click label:"Back to the start (Alt+Home)"
 pausa 500
 screenshot 06-entrando-en-blanco.png
 move 600 800

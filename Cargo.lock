@@ -4267,6 +4267,7 @@ dependencies = [
  "image",
  "qrcodegen",
  "raw-window-handle",
+ "rust-i18n",
  "serde",
  "serde_json",
  "smol",

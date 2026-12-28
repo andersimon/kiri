@@ -6,6 +6,7 @@ use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::input::{Enter, Escape, IndentInline, OutdentInline};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::efectos::tendida;
 use crate::flotante::{Junto, hoja};
@@ -53,7 +54,7 @@ fn color(lleva: f32, t: &Tintes) -> (Hsla, Hsla) {
 fn tanto(lleva: f32) -> String {
     // Con lo último sin gastar no se dice «100 %».
     let tanto = if lleva < 1. { (lleva * 100.).round().min(99.) } else { 100. };
-    format!("{tanto} %")
+    t!("usage.percent", value = tanto).into_owned()
 }
 
 /// Lo que falta para que se reinicie, en segundos.
@@ -63,14 +64,14 @@ fn falta(limite: &Limite, ahora: u64) -> Option<u64> {
 
 /// «Se reinicia en 2 h 10 min», para el lateral.
 fn cuando_vuelve(limite: &Limite, ahora: u64) -> Option<String> {
-    Some(format!("Se reinicia en {}", rato(falta(limite, ahora)?)))
+    Some(t!("usage.resets_in", time = rato(falta(limite, ahora)?)).into_owned())
 }
 
 /// «Se reinicia el jueves a las 9:00, en 4 días», para el detalle.
 fn cuando_exacto(limite: &Limite, ahora: u64) -> Option<String> {
     let falta = falta(limite, ahora)?;
     let dia = momento(sistema::de_aqui(ahora + falta), sistema::de_aqui(ahora));
-    Some(format!("Se reinicia {dia}, en {}", rato(falta)))
+    Some(t!("usage.resets_at", when = dia, time = rato(falta)).into_owned())
 }
 
 /// Lo que se dice de si llega, con su color: solo se señala cuando no.
@@ -82,12 +83,13 @@ fn color_de(llega: Llega, t: &Tintes) -> Hsla {
     }
 }
 
-fn nombre_de(limite: &Limite) -> &'static str {
+/// The limit's own name is what it is known by (see `motor`): what is read comes from `locales/`.
+fn nombre_de(limite: &Limite) -> SharedString {
     match limite.nombre {
-        "Semana" => "Esta semana",
-        "Mes" => "Este mes",
-        "5 horas" => "Estas 5 horas",
-        otro => otro,
+        "Semana" => t!("usage.this_week").into(),
+        "Mes" => t!("usage.this_month").into(),
+        "5 horas" => t!("usage.five_hours").into(),
+        otro => otro.into(),
     }
 }
 
@@ -169,7 +171,7 @@ impl Detalle {
                 .gap(px(12.))
                 .child(div().min_w_0().truncate().child(nombre_de(limite)))
                 .child(div().flex_none().text_color(if lleva < CASI { t.lana() } else { letra }).child(tanto(lleva)));
-            let vuelve = cuando_exacto(limite, ahora).unwrap_or_else(|| "Recién puesto a cero".into());
+            let vuelve = cuando_exacto(limite, ahora).unwrap_or_else(|| t!("usage.just_reset").into_owned());
             let llega = llega(limite, ahora);
             // Un nudo flojo donde acabaría a este ritmo.
             let al_final = llega.and_then(|llega| match llega {
@@ -228,7 +230,7 @@ impl Render for Detalle {
                     .v_flex()
                     .px(px(12.))
                     .py(px(9.))
-                    .child(div().pb(px(12.)).text_sm().text_color(t.lana_tenue()).child("Lo que llevas gastado de tu plan"))
+                    .child(div().pb(px(12.)).text_sm().text_color(t.lana_tenue()).child(t!("usage.title").into_owned()))
                     .children(suyos),
             )
     }
@@ -247,7 +249,7 @@ mod pruebas {
     fn en_el_lateral_sale_el_limite_que_antes_la_va_a_parar() {
         let limites = [limite("5 horas", 0.24, 9_000), limite("Semana", 0.61, 90_000)];
         let (cual, cuanto) = el_que_aprieta(&limites, 1_000).unwrap();
-        assert_eq!((cual.nombre, tanto(cuanto).as_str()), ("Semana", "61 %"));
+        assert_eq!((cual.nombre, tanto(cuanto).as_str()), ("Semana", "61%"));
         assert!(el_que_aprieta(&[], 1_000).is_none());
         // Las 5 horas llevan menos, pero a este ritmo se acaban antes de reiniciarse. La semana llega.
         let deprisa = Limite { dura: 18_000, ..limite("5 horas", 0.5, 15_000) };
@@ -268,14 +270,14 @@ mod pruebas {
 
     #[test]
     fn solo_dice_que_se_ha_acabado_cuando_se_ha_acabado() {
-        assert_eq!([0., 0.244, 0.996, 1.].map(tanto), ["0 %", "24 %", "99 %", "100 %"]);
+        assert_eq!([0., 0.244, 0.996, 1.].map(tanto), ["0%", "24%", "99%", "100%"]);
     }
 
     #[test]
     fn dice_cuanto_falta_como_se_habla() {
         let en = |falta: i64| cuando_vuelve(&limite("5 horas", 0.5, 1_000 + falta), 1_000).unwrap();
-        assert_eq!(en(30), "Se reinicia en 1 min");
-        assert_eq!(en(7_800), "Se reinicia en 2 h 10 min");
-        assert_eq!(en(4 * 86_400 + 5), "Se reinicia en 4 días");
+        assert_eq!(en(30), "Resets in 1 min");
+        assert_eq!(en(7_800), "Resets in 2 h 10 min");
+        assert_eq!(en(4 * 86_400 + 5), "Resets in 4 days");
     }
 }

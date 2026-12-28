@@ -8,7 +8,7 @@ key enter
 pausa 3000
 key secondary-k
 pausa 500
-type tu sistema
+type your setup
 pausa 400
 screenshot 01-se-encuentra.png
 key enter

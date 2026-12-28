@@ -6,11 +6,11 @@ hasta label:"Opus 5.6"
 pausa 900
 type a ver la carta de la web hay que ponerla igual que la de la tienda o sea quita el helado que ya no se vende y el pan de calabaza arriba en carta.md
 pausa 500
-find label:"Ordenar lo escrito con el lobo. No se manda nada"
+find label:"Tidy up what you wrote, with the wolf. Nothing gets sent"
 screenshot 01-apagado.png
 key secondary-k
 pausa 400
-type El lobo te ayuda
+type The wolf helps
 pausa 300
 key enter
 pausa 900
@@ -19,7 +19,7 @@ pausa 500
 screenshot 02-se-enciende.png
 key escape
 pausa 500
-click label:"Ordenar lo escrito con el lobo. No se manda nada"
+click label:"Tidy up what you wrote, with the wolf. Nothing gets sent"
 pausa 500
 screenshot 03-en-ello.png
 pausa 2200
@@ -30,7 +30,7 @@ screenshot 05-puesta.png
 click id:"vuelve-a-lo-mio"
 pausa 700
 screenshot 06-lo-mio.png
-click label:"Ordenar lo escrito con el lobo. No se manda nada"
+click label:"Tidy up what you wrote, with the wolf. Nothing gets sent"
 pausa 2700
 click id:"usa-la-del-lobo"
 pausa 500

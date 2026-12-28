@@ -3,7 +3,7 @@ sistema {}
 memoria {"mesa":[[]],"tema":"Blanco"}
 cuentas {"puestas":["claude","codex","opencode","gemini"],"dentro":["claude"]}
 pausa 1500
-click label:"Ajustes"
+click label:"Settings"
 pausa 500
 screenshot 01-en-ajustes.png
 key escape
@@ -53,7 +53,7 @@ pausa 1800
 screenshot 11-abierto-en-lup.png
 key secondary-k
 pausa 400
-type tu sistema
+type your setup
 pausa 300
 key enter
 pausa 1000

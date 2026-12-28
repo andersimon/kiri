@@ -5,6 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AlPrincipio, Escapa, Puesto, Taller};
 use crate::lanzador::Lanzador;
@@ -65,13 +66,13 @@ impl Taller {
                     .top(px(8.))
                     .left(px(8.))
                     .icon(Icon::new(IconName::ArrowLeft))
-                    .accessibility_label("Volver a lo que tenías")
+                    .accessibility_label(t!("start.back"))
                     .child(
                         div()
                             .h_flex()
                             .gap_3()
                             .text_color(t.lana_media())
-                            .child("Volver a lo que tenías")
+                            .child(t!("start.back").into_owned())
                             .child(div().text_xs().text_color(t.lana_tenue()).child("Esc")),
                     )
                     .on_click(cx.listener(|este, _, window, cx| este.deja_el_principio(window, cx))),

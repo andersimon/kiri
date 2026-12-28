@@ -6,7 +6,7 @@ type /com
 pausa 900
 screenshot 01-barra-com.png
 key secondary-a backspace
-click label:"Empezar"
+click label:"Start"
 pausa 2500
 type /
 pausa 3000
