@@ -401,7 +401,7 @@ mod pruebas {
         hecho.fuera.push("d".into());
         assert_eq!(lo_que_no_se_deshace(&hecho), "2 console commands, 1 agent and 1 thing in other programs");
         let hecho = Hecho { archivos: vec!["a.md".into()], ..Hecho::default() };
-        assert_eq!(lo_que_no_se_deshace(&hecho), "1 file there's no telling how it was");
+        assert_eq!(lo_que_no_se_deshace(&hecho), "1 file, because it isn't known how it was");
     }
 
     #[test]

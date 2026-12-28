@@ -858,7 +858,7 @@ claude:
     reload-plugins:
       does: "Starts up the plugins that have changed"
     reload-skills:
-      does: "Reads the skills that have changed again"
+      does: "Reloads the skills that have changed"
     rename:
       does: "Renames the conversation"
       asks: "<name>"
@@ -867,7 +867,7 @@ claude:
     run-skill-generator:
       does: "Teaches it how to open this project's program"
     schedule:
-      does: "Tasks that run by themselves in the cloud, on time"
+      does: "Tasks that run by themselves in the cloud, when you say"
     security-review:
       does: "Checks the security of what has changed"
     simplify:
@@ -980,7 +980,7 @@ chat:
     loading: "Bringing in the earlier part"
     see: "See the earlier part"
   summary:
-    mark: "It summed up here: of what's above, it remembers little more than that"
+    mark: "It summed up here. Of what's above, it remembers little more than the summary"
     fold: "Hide the summary"
     see: "See the summary"
   connect:
@@ -1006,8 +1006,8 @@ chat:
     change: "Change the model or the AI"
     per_use: "%{said}, pay per use"
   agents:
-    see_finished_one: "See the one that already finished"
-    see_finished: "See the %{count} that already finished"
+    see_finished_one: "See the one that finished"
+    see_finished: "See the %{count} that finished"
     show: "Show the agents"
     hide: "Hide the agents"
     diagram: "Diagram"
@@ -1019,8 +1019,8 @@ chat:
     needs_ok: "Needs your OK"
     stop_only: "Stop only this: %{task}"
     see_what: "See what it does: %{task}"
-    previous: "The one before (Alt ↑)"
-    next: "The next one (Alt ↓)"
+    previous: "Previous (Alt ↑)"
+    next: "Next (Alt ↓)"
     tokens: "%{count} tokens"
     changed_file: "Changed %{file}"
     changed_files: "Changed %{count} files"
@@ -1032,7 +1032,7 @@ chat:
     open_elsewhere: "That chat is open in another program. Close it there and send them again."
     see: "See what has changed: %{summary}"
     no_chat: "That chat isn't there anymore. Pick another."
-  gap: "A part is missing here: this conversation is very long and isn't brought in whole. What's below is the end."
+  gap: "A part is missing here: this conversation is too long to show whole. What's below is the end."
   pay:
     from_next_start: "From your next message,"
     local_model: "with your computer's model, which nobody charges for"
@@ -1056,7 +1056,7 @@ chat:
     remove_image: "Remove this image"
     open_in: "It's open in %{program}. Close it there to carry on here."
     go_anyway: "Carry on anyway"
-    go_anyway_tip: "What gets written in the two places will get mixed up"
+    go_anyway_tip: "What's written in both places will get mixed up"
     loading: "Bringing in what you'd already talked about"
     stop_background: "Stop what's still running in the background"
     working_time: "How long it's been working"
@@ -1272,7 +1272,7 @@ back:
     no_copies: "The files stay as they are: Claude didn't keep how they were at that message."
     not_noted: "The files stay as they are: Lup didn't note how they were at that message."
     already: "The files are already as they were then."
-    unknown: "The files stay as they are: there's no telling how they were at that message."
+    unknown: "The files stay as they are: it isn't known how they were at that message."
     unchanged: "It hasn't changed any file with its tools since that message."
     cannot: "The files stay as they are: %{ai} can't bring them back."
     not_looked: "The files stay as they are: they couldn't be checked. %{why}"
@@ -1288,8 +1288,8 @@ back:
   agents: "%{count} agents"
   outside_one: "1 thing in other programs"
   outside: "%{count} things in other programs"
-  unknown_one: "1 file there's no telling how it was"
-  unknown: "%{count} files there's no telling how they were"
+  unknown_one: "1 file, because it isn't known how it was"
+  unknown: "%{count} files, because it isn't known how they were"
   went_unchanged: "You went back to %{message}. The files haven't changed."
   went_one: "You went back to %{message}. One file is as it was then."
   went_many: "You went back to %{message}. %{count} files are as they were then."

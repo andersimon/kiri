@@ -330,7 +330,7 @@ mod pruebas {
         assert_eq!(sin_nada.sin_archivos.as_deref(), Some("The files stay as they are: Lup didn't note how they were at that message."));
         // Hay algo apuntado de ese mensaje, pero no ese archivo.
         let coja = con(Some(Punto::default()));
-        assert_eq!((coja.hecho.archivos.as_slice(), coja.sin_archivos.as_deref()), (&[proyecto.join("a.md")][..], Some("The files stay as they are: there's no telling how they were at that message.")));
+        assert_eq!((coja.hecho.archivos.as_slice(), coja.sin_archivos.as_deref()), (&[proyecto.join("a.md")][..], Some("The files stay as they are: it isn't known how they were at that message.")));
         assert!(coja.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap().contains("siguen como quedaron después: a.md."));
         let nada = plan().con_lo_apuntado(Some(Punto::default()), Path::new("no está"), &[], proyecto);
         assert_eq!(nada.sin_archivos.as_deref(), Some("It hasn't changed any file with its tools since that message."));
