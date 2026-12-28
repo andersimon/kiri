@@ -413,7 +413,7 @@ fn de_modelos(uso: &Uso, sabe: &Capacidades, todos: bool) -> Vec<Fila> {
     };
     let (escondidos, a_la_vista): (Vec<_>, Vec<_>) = otros.partition(escondido);
     filas.extend(a_la_vista.into_iter().map(|modelo| {
-        let (icono, para) = para_que(&modelo.detalle, &crate::i18n::current());
+        let (icono, para) = para_que(&modelo.detalle);
         una(icono, &modelo.nombre, &para, Some(modelo.valor.clone()))
     }));
     if !escondidos.is_empty() {
@@ -430,20 +430,18 @@ fn con_que_nombre(suyo: Option<&Modelo>, ia: Ia, sabe: &Capacidades) -> (String,
     let Some(modelo) = suyo else {
         let detalle = modelos::lo_de_siempre(sabe);
         let sin_saber = || t!("model.default_unknown", ai = ia.nombre()).into_owned();
-        let locale = crate::i18n::current();
-        return (default_label(&locale).into_owned(), detalle.unwrap_or_else(sin_saber));
+        return (default_label().into_owned(), detalle.unwrap_or_else(sin_saber));
     };
-    let locale = crate::i18n::current();
-    let para = para_que(&modelo.detalle, &locale).1;
+    let para = para_que(&modelo.detalle).1;
     let detalle = match para.is_empty() {
-        true => default_label(&locale).into_owned(),
+        true => default_label().into_owned(),
         false => t!("model.default_purpose", purpose = para).into_owned(),
     };
     (modelo.nombre.clone(), detalle)
 }
 
 /// Para qué es un modelo, con su dibujo. Claude lo cuenta en inglés; lo que no se conoce se deja como viene.
-pub fn para_que<'a>(detalle: &'a str, locale: &str) -> (IconName, Cow<'a, str>) {
+pub fn para_que(detalle: &str) -> (IconName, Cow<'_, str>) {
     let (icon, key) = match detalle {
         "For complex work and everyday tasks" => (IconName::Hammer, "model.purpose.complex"),
         "For your toughest challenges" => (IconName::Mountain, "model.purpose.hardest"),
@@ -451,7 +449,7 @@ pub fn para_que<'a>(detalle: &'a str, locale: &str) -> (IconName, Cow<'a, str>) 
         "Fastest for quick answers" => (IconName::Zap, "model.purpose.quick"),
         other => return (IconName::Box, other.into()),
     };
-    (icon, t!(key, locale = locale))
+    (icon, t!(key))
 }
 
 /// Las demás de este ordenador, para seguir con ellas en otro hilo.

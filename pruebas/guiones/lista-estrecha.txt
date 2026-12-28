@@ -2,7 +2,7 @@
 pausa 3500
 click label:"Start"
 pausa 2500
-type /camb
+type /chan
 pausa 1500
 screenshot 01-cambios.png
 key enter

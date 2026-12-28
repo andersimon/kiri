@@ -19,7 +19,7 @@ screenshot 03-arroba.png
 key secondary-a backspace
 click label:"Start"
 pausa 2500
-type /modo
+type /mode
 key space
 pausa 1500
 screenshot 04-modo.png

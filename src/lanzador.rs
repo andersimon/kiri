@@ -440,9 +440,9 @@ impl Lanzador {
         Claves::sabe(ia, Gusto::de(ia, &self.gustos).clave_de.as_deref(), propias, cx)
     }
 
-    /// El nombre del modelo con el que va, para la lista de «/», que aún está en español.
+    /// The name of the model it runs with, for the "/" list.
     fn modelo_de(&self, ia: Ia, cx: &App) -> String {
-        self.uso(ia).nombre(&self.sabe(ia, cx)).unwrap_or_else(|| default_label(crate::i18n::SPANISH).into_owned())
+        self.uso(ia).nombre(&self.sabe(ia, cx)).unwrap_or_else(|| default_label().into_owned())
     }
 
     /// El mismo, para su botón: ahí no se ve de qué IA es, y si no se sabe cuál es, se dice.

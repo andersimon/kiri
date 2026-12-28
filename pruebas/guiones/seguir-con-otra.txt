@@ -1,7 +1,7 @@
-# En un chat, «/ia» enseña solo las demás. Y el botón del modelo, si no se sabe cuál es, dice la IA a secas.
+# In a chat, "/ai" shows only the other AIs. And the model button, if it is not known which one, says just the AI.
 memoria {"mesa":[[1]]}
 pausa 1200
-type /ia
+type /ai
 pausa 500
 screenshot 1-la-orden.png
 key enter

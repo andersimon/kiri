@@ -14,7 +14,7 @@ screenshot 03-sonnet.png
 key enter
 pausa 600
 screenshot 04-sonnet-puesto.png
-type /ia
+type /ai
 pausa 400
 screenshot 05-ia.png
 key enter
@@ -31,7 +31,7 @@ type cod
 pausa 500
 screenshot 08-otra-ia.png
 key secondary-a backspace
-type /ia
+type /ai
 key enter
 pausa 700
 screenshot 09-ia-en-un-chat.png
@@ -41,11 +41,11 @@ type @
 pausa 900
 screenshot 10-arroba.png
 key secondary-a backspace
-type /dise
+type /desig
 pausa 500
 screenshot 11-por-lo-que-explican.png
 key secondary-a backspace
-type /planea
+type /plan
 key enter
 pausa 500
 screenshot 12-modo-puesto.png

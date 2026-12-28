@@ -189,7 +189,7 @@ fn pon_los_de(fuente: &Fuente, mira: &Mira, cobro: &impl Fn(&Fuente, Option<&str
             (Ia::OpenCode, None) => de_opencode(modelo),
             _ => (suya.to_string(), modelo.nombre.clone()),
         };
-        let (icono, para) = para_que(&modelo.detalle, &crate::i18n::current());
+        let (icono, para) = para_que(&modelo.detalle);
         let va = if es_el_de_siempre { t!("model.default_with", ai = nombre) } else { t!("model.with", ai = nombre) };
         let detalle = match para.is_empty() {
             true => va.into_owned(),

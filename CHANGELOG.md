@@ -14,7 +14,10 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 - The texts live in `locales/`, one file per language. Spanish is kept as it was; choosing a language comes later.
 - Every workflow step has a new name, in the world of its kind of work, and its own icon.
-- The other screens, and the "/" and "@" list, are still in Spanish.
+- The chat, the "/" and "@" lists and `Ctrl K` are in English too.
+- Lup's own commands are now `/ai`, `/model`, `/mode`, `/thread`, `/terminal` and `/changes`. The Spanish ones (`/ia`, `/modelo`, `/modo`, `/hilo`, `/cambios` and the rest) still work when typed, but are not shown. A mode is also found by its Spanish name. As before, if the AI or you have a command with the same name, that one wins.
+- When you name some lines of a file to an AI other than Claude, it is now written "(lines 26 to 29)".
+- The other screens are still in Spanish.
 
 **"What are you making?", on the start screen.** For now it is only shown: it does not run yet.
 

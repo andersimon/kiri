@@ -13,6 +13,7 @@ use std::sync::Arc;
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::flotante::{CABECERA, Junto, RENGLON, cabecera, hoja};
 use crate::ias::Ia;
@@ -308,7 +309,11 @@ impl Sugerencias {
                 ix += 1;
             }
             if grupo.sobran > 0 {
-                hijos.push(cabecera(format!("Y {} más, escribiendo su nombre", grupo.sobran), cx).into_any_element());
+                let more = match grupo.sobran {
+                    1 => t!("suggest.left_one"),
+                    count => t!("suggest.left", count = count),
+                };
+                hijos.push(cabecera(more.into_owned(), cx).into_any_element());
             }
         }
         let renglones = div()
@@ -409,7 +414,7 @@ mod pruebas {
             valor: "".into(),
             marcado: None,
         };
-        let cosa = Cosa { ve, hace: Hace::Abre(Clase::Archivos) };
+        let cosa = Cosa { ve, hace: Hace::Abre(Clase::Archivos), by_hidden_name: false };
         Grupo { nombre: nombre.into(), cosas: vec![cosa; cuantas], sobran }
     }
 

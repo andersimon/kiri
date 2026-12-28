@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rust_i18n::t;
+
 use crate::guardado::{self, HiloGuardado};
 use crate::hilo::Estado;
 use crate::historial::{self, Vieja};
@@ -312,7 +314,7 @@ fn lee(fuente: &Fuente, libro: &mut Libro, trozo: u64) -> io::Result<u64> {
 fn hallazgo(fuente: &Fuente, libro: &mut Libro, cual: usize, palabras: &[String]) -> Hallazgo {
     let mut fuente = fuente.clone();
     if let De::Suelta { vieja, .. } = &mut fuente.de {
-        let mira = || historial::titulo_de(&fuente.ruta).unwrap_or_else(|| "Una conversación sin nombre".into());
+        let mira = || historial::titulo_de(&fuente.ruta).unwrap_or_else(|| t!("palette.unnamed").into_owned());
         fuente.titulo = libro.titulo.get_or_insert_with(mira).clone();
         vieja.titulo = fuente.titulo.clone();
     }

@@ -642,7 +642,7 @@ impl Conversacion {
             otras: Some(Instaladas::cuales(cx).into_iter().filter(|otra| *otra != ia).collect()),
             modo: self.hilo.modo.clone(),
             modos: modos(ia),
-            modelo: Some((ia, self.uso().nombre(&self.sabe(cx)).unwrap_or_else(|| default_label(crate::i18n::SPANISH).into_owned()))),
+            modelo: Some((ia, self.uso().nombre(&self.sabe(cx)).unwrap_or_else(|| default_label().into_owned()))),
         }
     }
 

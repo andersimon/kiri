@@ -8,7 +8,8 @@ use rust_i18n::t;
 /// What Lup speaks for now, whatever Windows' language is.
 pub const DEFAULT: &str = "en";
 
-/// For the screens that have not moved yet: they put their own Spanish sentences around these words.
+/// For the screens that have not moved yet: they put their own Spanish sentences around these words. The "/" list
+/// also finds the modes by their Spanish names.
 pub const SPANISH: &str = "es";
 
 /// The language in use.
@@ -155,8 +156,9 @@ mod tests {
         assert!(asked > 100);
     }
 
-    /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar and the chat.
-    const MOVED: [&str; 24] = [
+    /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar, the chat, the "/" and
+    /// "@" lists and Ctrl K.
+    const MOVED: [&str; 27] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -181,6 +183,9 @@ mod tests {
         "conversacion",
         "marcar",
         "taller/esquema.rs",
+        "sugerencias",
+        "paleta.rs",
+        "paleta",
     ];
 
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
@@ -381,6 +386,8 @@ mod tests {
         "deny always",
         // The frame a drawing is put in.
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {ancho_suyo} {alto_suyo}\">{dentro}</svg>",
+        // Written in the message box and sent to the AI as it is: in English in every language.
+        "{} (lines {desde} to {hasta})",
         // Units, the same in every language.
         "GB",
         "MB",

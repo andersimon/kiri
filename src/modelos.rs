@@ -9,8 +9,8 @@ use crate::ias::Ia;
 use crate::motor::{Capacidades, Modelo};
 
 /// No haber elegido ninguno: el que ella use.
-pub fn default_label(locale: &str) -> Cow<'static, str> {
-    t!("model.default", locale = locale)
+pub fn default_label() -> Cow<'static, str> {
+    t!("model.default")
 }
 
 /// Lo mismo donde no se ve de qué IA es. Ella va delante: en una columna estrecha, lo de detrás se corta.
