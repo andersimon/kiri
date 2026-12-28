@@ -378,6 +378,6 @@ mod pruebas {
 
     #[test]
     fn encendido_dice_como_se_llama_en_la_lista_del_movil() {
-        assert!(explica(&Movil::Puesto("https://x".into()), "La carta").0.contains("“La carta”"));
+        assert!(explica(&Movil::Puesto("https://x".into()), "La carta").0.contains("\"La carta\""));
     }
 }

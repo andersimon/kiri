@@ -58,7 +58,7 @@ pausa 500
 click label:"Delete"
 pausa 900
 screenshot 11-antes-de-borrar.png
-click label:"Leave it as it was"
+click label:"Cancel"
 pausa 600
 click 60 178 right
 pausa 500

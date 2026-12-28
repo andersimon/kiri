@@ -210,7 +210,7 @@ mod pruebas {
         assert_eq!(de(&[lee("x/a.rs"), lee("b.rs"), lee("x/a.rs")]), ("Reads 2 files".into(), "a.rs, b.rs".into(), 0));
         assert_eq!(de(&[lee("a.rs"), busca("pan"), busca("sal")]).0, "Reads one file and searches 2 times");
         let red = [paso("WebSearch", json!({"query": "pan"})), paso("WebFetch", json!({"url": "https://a.es/x"})), paso("WebFetch", json!({"url": "https://b.es"}))];
-        assert_eq!(de(&red), ("Searches the web once and opens 2 pages".into(), "“pan”, a.es, b.es".into(), 0));
+        assert_eq!(de(&red), ("Searches the web once and opens 2 pages".into(), "\"pan\", a.es, b.es".into(), 0));
         let mut ordenes = [orden("uno"), orden("dos"), orden("tres")];
         if let Pieza::Paso(paso) = &mut ordenes[1] {
             paso.resultado = Some(Fin { texto: "Exit code 1".into(), error: true });

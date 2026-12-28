@@ -22,7 +22,7 @@ escribe notas.md # Notas\n\n- Llamar al molino (hecho)\n- Pedir sal\n- Comprar n
 move 600 330
 pausa 500
 screenshot 01-al-pasar.png
-click label:"Go back here: “arregla los precios de la carta y publícala”"
+click label:"Go back here: \"arregla los precios de la carta y publícala\""
 hasta label:"Conversation and files"
 pausa 400
 screenshot 02-la-tarjeta.png
@@ -39,7 +39,7 @@ click label:"Undo"
 pausa 1500
 enseña carta.md
 enseña notas.md
-click label:"Go back here: “arregla los precios de la carta y publícala”"
+click label:"Go back here: \"arregla los precios de la carta y publícala\""
 hasta label:"Only the conversation"
 pausa 500
 click label:"Only the conversation"

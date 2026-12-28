@@ -19,10 +19,10 @@ pausa 3000
 escribe notas.md # Notas\n\n- Llamar al molino (hecho)\n- Pedir sal\n- Comprar nueces
 scroll 900 400 0 400
 pausa 400
-move label:"Go back here: “cambia el helado por el pan de calabaza y…”"
+move label:"Go back here: \"cambia el helado por el pan de calabaza y…\""
 pausa 500
 screenshot 01-al-pasar.png
-click label:"Go back here: “cambia el helado por el pan de calabaza y…”"
+click label:"Go back here: \"cambia el helado por el pan de calabaza y…\""
 hasta label:"Conversation and files"
 move 900 700
 pausa 400
@@ -44,7 +44,7 @@ pausa 1500
 screenshot 05-deshecho.png
 enseña carta.md
 enseña horario.md
-click label:"Carry on in another thread: “arregla los precios de la carta y publícala”"
+click label:"Carry on in another thread: \"arregla los precios de la carta y publícala\""
 pausa 2000
 screenshot 06-en-otro-hilo.png
 key enter

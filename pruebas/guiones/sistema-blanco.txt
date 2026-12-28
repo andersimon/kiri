@@ -30,7 +30,7 @@ pausa 1000
 screenshot 06-variables.png
 click label:"Permissions"
 pausa 700
-click label:"Remove: Anything starting with “npx serve”"
+click label:"Remove: Anything starting with \"npx serve\""
 pausa 400
 screenshot 07-quitar-un-permiso.png
 click label:"Connections"

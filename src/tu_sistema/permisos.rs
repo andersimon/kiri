@@ -236,14 +236,14 @@ mod pruebas {
             dichas(&reglas, Trato::Puede),
             [
                 "Create and change files, from the start",
-                "Anything starting with “npm test”",
+                "Anything starting with \"npm test\"",
                 "Opening example.com",
                 "Using everything from supabase",
                 "Go into \"../otra\"",
             ]
         );
-        assert_eq!(dichas(&reglas, Trato::Pregunta), ["Anything starting with “git push”"]);
-        assert_eq!(dichas(&reglas, Trato::Nunca), ["Reading “./.env”"]);
+        assert_eq!(dichas(&reglas, Trato::Pregunta), ["Anything starting with \"git push\""]);
+        assert_eq!(dichas(&reglas, Trato::Nunca), ["Reading \"./.env\""]);
         assert!(reglas[0].privada && !reglas.last().unwrap().privada);
         assert_eq!(dichas(&mira(Donde::ParaTodo, &sitios).0, Trato::Puede), ["Searching the web"]);
     }
@@ -261,7 +261,7 @@ mod pruebas {
         assert_eq!(quita("Opening example.com"), sin_una);
         let sin_modo = sin_una.replace(",\n    \"defaultMode\": \"acceptEdits\"", "");
         assert_eq!(quita("Create and change files, from the start"), sin_modo);
-        assert_eq!(quita("Reading “./.env”"), sin_modo.replace("[\"Read(./.env)\"]", "[]"));
+        assert_eq!(quita("Reading \"./.env\""), sin_modo.replace("[\"Read(./.env)\"]", "[]"));
     }
 
     #[test]

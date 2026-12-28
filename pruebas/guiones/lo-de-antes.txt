@@ -31,7 +31,7 @@ reabre
 hasta label:"See the summary"
 pausa 500
 screenshot 03-al-volver-a-abrir.png
-click label:"Go back here: “¿Y qué queda por hacer?”"
+click label:"Go back here: \"¿Y qué queda por hacer?\""
 hasta label:"Go back"
 pausa 500
 screenshot 04-de-antes-solo-lo-hablado.png
@@ -42,7 +42,7 @@ screenshot 05-ha-vuelto.png
 click label:"Undo"
 pausa 1500
 screenshot 06-deshecho.png
-click label:"Go back here: “¿Y qué queda por hacer?”"
+click label:"Go back here: \"¿Y qué queda por hacer?\""
 hasta label:"Go back"
 pausa 500
 click label:"Go back"

@@ -1,5 +1,5 @@
 //! The texts people see come from `locales/`, one file per language. English is the default and what shows when a text is
-//! missing. Screens that have not moved there yet still have their Spanish in the code.
+//! missing. A test reads all the code and fails if a text for a person is written there.
 
 use std::borrow::Cow;
 
@@ -8,7 +8,8 @@ use rust_i18n::t;
 /// What Lup speaks for now, whatever Windows' language is.
 pub const DEFAULT: &str = "en";
 
-/// The "/" list also finds the modes by their Spanish names.
+/// The other language there is a file for. Outside the tests, only the "/" list asks for it, to find a mode by its
+/// Spanish name too.
 pub const SPANISH: &str = "es";
 
 /// The language in use.
@@ -52,6 +53,7 @@ mod tests {
         for (key, text) in &english {
             assert!(!text.trim().is_empty() && !spanish[key].trim().is_empty(), "empty: {key}");
             assert_eq!(placeholders(text), placeholders(&spanish[key]), "{key}");
+            assert!(!text.contains(['“', '”', '‘', '’', '«', '»']), "English has straight quotes: {key}");
         }
     }
 
@@ -71,10 +73,19 @@ mod tests {
         }
     }
 
+    /// The code up to its tests. Only a test module written there ends it: `mod pruebas;` can be declared at the top, and
+    /// what follows is not a test.
+    fn without_tests(code: &str) -> &str {
+        let inline = |at: &usize| {
+            let module = code[*at..].lines().nth(1).unwrap_or_default();
+            (module.starts_with("mod ") || module.starts_with("pub mod ")) && module.ends_with('{')
+        };
+        code.match_indices("#[cfg(test)]\n").map(|(at, _)| at).find(inline).map_or(code, |at| &code[..at])
+    }
+
     /// Every text between quotes in the code, without comments or tests, and whether it is the key of a `t!`.
     fn literals(code: &str) -> Vec<(String, bool)> {
-        let code = ["#[cfg(test)]\nmod ", "#[cfg(test)]\npub mod "].iter().fold(code, |code, tests| code.split(tests).next().unwrap_or(code));
-        let letters: Vec<char> = code.chars().collect();
+        let letters: Vec<char> = without_tests(code).chars().collect();
         let (mut found, mut at) = (vec![], 0);
         while at < letters.len() {
             match letters[at] {
@@ -160,98 +171,6 @@ mod tests {
         assert!(asked > 100);
     }
 
-    /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar, the chat, the "/" and
-    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back; keys and accounts; "Your setup", but for the requests it writes for an AI; the wolf, what Discord shows and what is left around them; Lup on your
-    /// phone, whose page has its own check in `enlace/pagina.rs`.
-    const MOVED: [&str; 86] = [
-        "lanzador.rs",
-        "lanzador",
-        "selector.rs",
-        "selector",
-        "flows",
-        "taller/barra.rs",
-        "taller/lateral.rs",
-        "taller/principio.rs",
-        "taller/ayuda.rs",
-        "gasto.rs",
-        "gasto",
-        "esfuerzo.rs",
-        "ayuda/preparador.rs",
-        "ayuda/tarjeta.rs",
-        "ayuda/recado.rs",
-        "motor",
-        "esquema",
-        "agentes.rs",
-        "charla.rs",
-        "lleno.rs",
-        "piezas.rs",
-        "conversacion",
-        "marcar",
-        "taller/esquema.rs",
-        "sugerencias",
-        "paleta.rs",
-        "paleta",
-        "copias.rs",
-        "copias",
-        "volver",
-        "rastreo",
-        "papelera.rs",
-        "disco.rs",
-        "repo.rs",
-        "cambios.rs",
-        "cambios",
-        "archivo.rs",
-        "archivo",
-        "arbol.rs",
-        "terminal.rs",
-        "taller/archivos.rs",
-        "taller/comparar.rs",
-        "taller/copias.rs",
-        "taller/huecos.rs",
-        "taller/lo_dicho.rs",
-        "taller/mod.rs",
-        "taller/pestanas.rs",
-        "taller/preguntar.rs",
-        "taller/rastreo.rs",
-        "taller/repetidas.rs",
-        "taller/revisar.rs",
-        "main.rs",
-        "claves",
-        "cuentas",
-        "ias.rs",
-        "logos.rs",
-        "taller/claves.rs",
-        "taller/cuentas.rs",
-        "tu_sistema/conexiones.rs",
-        "tu_sistema/cosas.rs",
-        "tu_sistema/escribe.rs",
-        "tu_sistema/instrucciones.rs",
-        "tu_sistema/json.rs",
-        "tu_sistema/mod.rs",
-        "tu_sistema/panel",
-        "tu_sistema/permisos.rs",
-        "tu_sistema/portapapeles.rs",
-        "tu_sistema/toml.rs",
-        "tu_sistema/variables.rs",
-        "taller/tu_sistema.rs",
-        "ayuda/mod.rs",
-        "ayuda/panel.rs",
-        "ayuda/elige.rs",
-        "ayuda/quien.rs",
-        "ayuda/claves.rs",
-        "discord.rs",
-        "taller/discord.rs",
-        "guardado.rs",
-        "historial.rs",
-        "marca.rs",
-        "modelos.rs",
-        "sistema.rs",
-        "tema.rs",
-        "dicho",
-        "enlace",
-        "taller/movil.rs",
-    ];
-
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
     /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
     /// Spanish letter is one of those.
@@ -272,7 +191,35 @@ mod tests {
         "@[My instructions](",
     ];
 
-    /// Texts in those files that are not translated, and why.
+    /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
+    const FOR_AN_AI: [&str; 4] = ["ayuda/al_dia.rs", "ayuda/peticion.rs", "ayuda/titulos.rs", "tu_sistema/peticion.rs"];
+
+    /// The Spanish those files still understand in an answer, which a person's own prompt may ask for. Excused only there.
+    const OLD_SPANISH: &[&str] = &[
+        // The labels of a catch-up, asked for in Spanish until now.
+        "Pediste",
+        "Hecho",
+        "Falta",
+        "Te toca",
+        // Ways of saying there is nothing under one of them: that line is left out.
+        "nada",
+        "ninguno",
+        "ninguna",
+        "no hay nada",
+        // The labels of a tidied request, asked for in Spanish until now.
+        "Modelo",
+        "Piensa",
+        "Porque",
+        "Petición",
+        "Peticion",
+        // What may come in front of a title, which is taken off.
+        "Título:",
+    ];
+
+    /// English words that Spanish writes the same and only `es.yml` happens to use.
+    const ENGLISH_TOO: [&str; 1] = ["decide"];
+
+    /// Texts in the code that are not translated, and why.
     const ALLOWED: &[&str] = &[
         // What Claude says of its models: it is matched, not shown.
         "For complex work and everyday tasks",
@@ -304,7 +251,6 @@ mod tests {
         "Semana",
         "Mes",
         ", en tu ordenador",
-        "5 horas",
         // Two errors the chat tells apart by their words, saved in chats with them: translated when shown.
         "Falta entrar con tu cuenta.",
         "Esta conversación ya no está en el ordenador. Lo que mandes ahora empieza otra, sin lo de antes.",
@@ -421,7 +367,6 @@ mod tests {
         "This conversation carries on from another one from this point, and that one has carried \
          on its own way in the same folder. The files may not be as you remember them: check them before changing them.",
         "{} and {} more",
-        "{} and {}",
         // What an AI that can't take up a conversation halfway is handed.
         " This is only the end: the beginning does not fit.",
         "This conversation carries on from another one the person already had with you. This is what you both said, \
@@ -835,9 +780,7 @@ mod tests {
         "PRIVATE KEY",
     ];
 
-    /// Whether it reads like something written for a person: several words, a capital first or a Spanish letter. One word
-    /// in lowercase with no accent would slip through.
-    fn looks_visible(text: &str) -> bool {
+    fn outside_braces(text: &str) -> String {
         let mut plain = String::new();
         let mut braces = 0;
         for letter in text.chars() {
@@ -848,39 +791,96 @@ mod tests {
                 _ => {}
             }
         }
+        plain
+    }
+
+    /// Whether it reads like something written for a person: several words, a capital first or a Spanish letter. One word
+    /// in lowercase with no accent would slip through.
+    fn looks_visible(text: &str) -> bool {
+        let plain = outside_braces(text);
         let words = plain.split_whitespace().filter(|word| word.chars().filter(|c| c.is_alphabetic()).count() > 1).count();
         words > 1
             // A capital first, but not a lone letter: that is a key on the keyboard.
             || plain.trim_start().chars().next().is_some_and(char::is_uppercase) && plain.trim().chars().count() > 1
-            || plain.chars().any(|letter| "áéíóúñ¿¡«»".contains(letter))
+            || has_spanish_letters(&plain)
     }
 
-    #[test]
-    fn the_moved_files_have_no_text_left_in_the_code() {
+    fn has_spanish_letters(text: &str) -> bool {
+        text.chars().any(|letter| "áéíóúñ¿¡«»".contains(letter))
+    }
+
+    /// The words of a text, in lowercase and without accents. What goes between braces is names of the code.
+    fn words(text: &str) -> Vec<String> {
+        let plain = |letter: char| match letter {
+            'á' => 'a',
+            'é' => 'e',
+            'í' => 'i',
+            'ó' => 'o',
+            'ú' | 'ü' => 'u',
+            'ñ' => 'n',
+            other => other,
+        };
+        let outside = outside_braces(text).to_lowercase().chars().map(plain).collect::<String>();
+        outside.split(|letter: char| !letter.is_alphabetic()).filter(|word| word.len() > 1).map(String::from).collect()
+    }
+
+    /// The words `es.yml` uses and `en.yml` never does: what tells a text is in Spanish when it has no accent.
+    fn spanish_words() -> BTreeSet<String> {
+        let all = |locale: &str| texts(locale).values().flat_map(|text| words(text)).collect::<BTreeSet<String>>();
+        let mut only = &all(SPANISH) - &all(DEFAULT);
+        only.retain(|word| !ENGLISH_TOO.contains(&word.as_str()));
+        only
+    }
+
+    /// Spanish with or without accents. A set of punctuation marks has no words, and an address is not prose.
+    fn in_spanish(text: &str, spanish: &BTreeSet<String>) -> bool {
+        !text.starts_with("https://")
+            && (has_spanish_letters(text) && text.chars().any(char::is_alphabetic) || words(text).iter().any(|word| spanish.contains(word)))
+    }
+
+    /// The texts left in the code that should be in `locales/`, and the entries of the lists above that excuse nothing.
+    fn check_the_code() -> (Vec<String>, Vec<&'static str>) {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![];
-        for name in MOVED {
-            let path = src.join(name);
-            if path.is_dir() {
-                sources(&path, &mut files);
-            } else {
-                files.push(path);
-            }
-        }
-        let mut left = vec![];
+        sources(&src, &mut files);
+        let spanish = spanish_words();
+        let (mut left, mut used) = (vec![], BTreeSet::new());
         for file in &files {
-            let words = WORD_LISTS.iter().any(|name| file.ends_with(name));
+            let listed = |list: &[&'static str]| list.iter().copied().find(|name| file.ends_with(name));
+            let (word_list, for_an_ai) = (listed(&WORD_LISTS), listed(&FOR_AN_AI));
+            used.extend(for_an_ai);
+            let writes_files = file.parent().is_some_and(|folder| folder.ends_with("tu_sistema"));
             for (text, is_key) in literals(&read(file)) {
-                let matched = words
-                    && text.starts_with(|letter: char| letter.is_ascii_lowercase())
-                    && !text.chars().any(|letter| "áéíóúñ¿¡«»".contains(letter));
-                let written = file.parent().is_some_and(|folder| folder.ends_with("tu_sistema"))
-                    && TEMPLATES.iter().any(|start| text.starts_with(start));
-                if !is_key && !matched && !written && looks_visible(&text) && !ALLOWED.contains(&text.as_str()) {
-                    left.push(format!("{}: {text}", file.strip_prefix(&src).unwrap().display()));
+                let fails = if for_an_ai.is_some() { in_spanish(&text, &spanish) } else { looks_visible(&text) };
+                if is_key || !fails {
+                    continue;
+                }
+                let exact = |list: &[&'static str]| list.iter().copied().find(|entry| *entry == text);
+                let excuse = word_list
+                    .filter(|_| !has_spanish_letters(&text) && text.starts_with(|letter: char| letter.is_ascii_lowercase()))
+                    .or_else(|| TEMPLATES.iter().copied().find(|start| writes_files && text.starts_with(start)))
+                    .or_else(|| for_an_ai.and_then(|_| exact(OLD_SPANISH)))
+                    .or_else(|| exact(ALLOWED));
+                match excuse {
+                    Some(entry) => _ = used.insert(entry),
+                    None => left.push(format!("{}: {text}", file.strip_prefix(&src).unwrap().display())),
                 }
             }
         }
+        let lists = [&FOR_AN_AI[..], &WORD_LISTS[..], TEMPLATES, OLD_SPANISH, ALLOWED];
+        let unused = lists.into_iter().flatten().copied().filter(|entry| !used.contains(entry)).collect();
+        (left, unused)
+    }
+
+    #[test]
+    fn no_text_for_a_person_is_left_in_the_code() {
+        let (left, _) = check_the_code();
         assert!(left.is_empty(), "move these to locales/:\n{}", left.join("\n"));
+    }
+
+    #[test]
+    fn every_exception_still_excuses_something() {
+        let (_, unused) = check_the_code();
+        assert!(unused.is_empty(), "take these out of the lists:\n{}", unused.join("\n"));
     }
 }

@@ -1,4 +1,5 @@
 # Un título que diga de qué va: con lo del lobo apagado no se pide nada; encendido, al acabar el turno. El puesto a mano no se toca.
+# The click is by position, with TAM=3200x2000 and the screen at 200%: the titles options can't be found by label.
 cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira
 hasta label:"Opus 5.6"
@@ -13,16 +14,15 @@ type The wolf helps
 pausa 300
 key enter
 pausa 900
-click 944 260
-pausa 400
-click 1066 440
+click 926 300
 pausa 500
 screenshot 02-encendido.png
 key escape
 pausa 400
 type otra cosa sobre el buscador de archivos
 key enter
-pausa 4000
+sigue titulado.mjs
+pausa 500
 screenshot 03-con-su-titulo.png
 type falla esto
 key enter

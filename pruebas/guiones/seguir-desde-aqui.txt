@@ -6,7 +6,7 @@ move 700 415
 pausa 500
 screenshot 01-al-pasar.png
 find label:"Go back here"
-click label:"Carry on in another thread: “Vale. Escríbelo con las mismas palabras…”"
+click label:"Carry on in another thread: \"Vale. Escríbelo con las mismas palabras…\""
 pausa 1500
 screenshot 02-al-lado.png
 key secondary-a

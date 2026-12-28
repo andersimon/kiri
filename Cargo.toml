@@ -2,7 +2,7 @@
 name = "lup"
 version = "0.3.0"
 edition = "2024"
-description = "Lup: un sitio para trabajar con muchas IA a la vez"
+description = "Lup: one place to work with many AIs at once"
 publish = false
 license = "Apache-2.0"
 

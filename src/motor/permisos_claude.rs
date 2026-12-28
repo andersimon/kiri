@@ -256,40 +256,40 @@ mod pruebas {
         assert_eq!(boton(json!([editar])).unwrap(), "Always allow changing and deleting files in this thread");
         let fuera = json!([editar, {"type":"addDirectories","directories":["C:\\Users\\x\\Temp"],"destination":"session"}]);
         let (nombre, entero) = siempre(&fuera).unwrap();
-        assert_eq!(nombre, "Always allow changing and deleting files and getting into “Temp” in this thread");
-        assert!(entero.contains("getting into “C:\\Users\\x\\Temp” in this thread"), "{entero}");
+        assert_eq!(nombre, "Always allow changing and deleting files and getting into \"Temp\" in this thread");
+        assert!(entero.contains("getting into \"C:\\Users\\x\\Temp\" in this thread"), "{entero}");
 
         let una = |h, c| boton(reglas("localSettings", &[(h, c)])).unwrap();
-        assert_eq!(una("Bash", "npm test:*"), "Always allow anything starting with “npm test” in this folder");
-        assert_eq!(una("Bash", "npm run build"), "Always allow “npm run build” in this folder");
+        assert_eq!(una("Bash", "npm test:*"), "Always allow anything starting with \"npm test\" in this folder");
+        assert_eq!(una("Bash", "npm run build"), "Always allow \"npm run build\" in this folder");
         assert_eq!(una("Bash", ""), "Always allow any command in this folder");
         assert_eq!(una("WebFetch", "domain:example.com"), "Always allow opening example.com in this folder");
         assert_eq!(una("mcp__supabase__run_sql", ""), "Always allow using run sql from supabase in this folder");
         assert_eq!(una("mcp__supabase", ""), "Always allow using everything from supabase in this folder");
-        assert_eq!(una("Read", "src/**"), "Always allow reading “src/**” in this folder");
+        assert_eq!(una("Read", "src/**"), "Always allow reading \"src/**\" in this folder");
     }
 
     #[test]
     fn dice_hasta_donde_llega() {
         let una = |donde| boton(reglas(donde, &[("Bash", "ls")])).unwrap();
-        assert_eq!(una("projectSettings"), "Always allow “ls” in this folder, also for whoever shares it");
-        assert_eq!(una("userSettings"), "Always allow “ls” in all your folders");
+        assert_eq!(una("projectSettings"), "Always allow \"ls\" in this folder, also for whoever shares it");
+        assert_eq!(una("userSettings"), "Always allow \"ls\" in all your folders");
         let dos = json!([
             {"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls"}],"behavior":"allow","destination":"localSettings"},
             {"type":"setMode","mode":"acceptEdits","destination":"session"},
         ]);
-        assert_eq!(boton(dos).unwrap(), "Always allow “ls” in this folder and changing and deleting files in this thread");
+        assert_eq!(boton(dos).unwrap(), "Always allow \"ls\" in this folder and changing and deleting files in this thread");
     }
 
     #[test]
     fn lo_largo_se_recorta_y_entero_va_aparte() {
         let larga = "curl -s https://example.com/hola.txt -o hola.txt";
         let (nombre, entero) = siempre(&reglas("localSettings", &[("Bash", larga)])).unwrap();
-        assert_eq!(nombre, "Always allow “curl -s https://example.com/hola…” in this folder");
-        assert_eq!(entero, format!("· “{larga}” in this folder"));
-        assert_eq!(boton(reglas("session", &[("Bash", "python -\nborra()")])).unwrap(), "Always allow “python -…” in this thread");
+        assert_eq!(nombre, "Always allow \"curl -s https://example.com/hola…\" in this folder");
+        assert_eq!(entero, format!("· \"{larga}\" in this folder"));
+        assert_eq!(boton(reglas("session", &[("Bash", "python -\nborra()")])).unwrap(), "Always allow \"python -…\" in this thread");
         let cuatro = reglas("session", &[("Bash", "a"), ("Bash", "b"), ("Bash", "c"), ("Bash", "d")]);
-        assert_eq!(boton(cuatro).unwrap(), "Always allow “a”, “b” and 2 more in this thread");
+        assert_eq!(boton(cuatro).unwrap(), "Always allow \"a\", \"b\" and 2 more in this thread");
     }
 
     #[test]
@@ -340,11 +340,11 @@ mod pruebas {
                 .map(|una| en_llano(una, locale))
         };
         assert_eq!(dichas("en"), [
-            "anything starting with “npm test”",
+            "anything starting with \"npm test\"",
             "any command",
-            "changing what's in “web”",
-            "reading what's in “//c/fotos”",
-            "reading “./.env”",
+            "changing what's in \"web\"",
+            "reading what's in \"//c/fotos\"",
+            "reading \"./.env\"",
             "using Una (cosa rara)",
         ]);
         // Your setup is still in Spanish.

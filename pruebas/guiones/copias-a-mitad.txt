@@ -20,6 +20,6 @@ pausa 1500
 cierra
 pausa 500
 screenshot 1-pregunta.png
-click label:"Leave it as it was"
+click label:"Cancel"
 pausa 40000
 screenshot 2-me-quedo.png

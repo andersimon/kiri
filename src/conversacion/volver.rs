@@ -775,9 +775,9 @@ mod pruebas {
         assert_eq!(otra_via(&otra_via("La carta")), "Another way: La carta");
         // One an older Lup named.
         assert_eq!(otra_via("Otra vía: La carta"), "Another way: La carta");
-        assert_eq!((en_corto("Haz pan\ny más"), en_corto("  ")), ("“Haz pan”".into(), "your message".into()));
+        assert_eq!((en_corto("Haz pan\ny más"), en_corto("  ")), ("\"Haz pan\"".into(), "your message".into()));
         let largo = "cambia el helado por el pan de calabaza y pon el horario";
-        assert_eq!(en_corto(largo), "“cambia el helado por el pan de calabaza y…”");
+        assert_eq!(en_corto(largo), "\"cambia el helado por el pan de calabaza y…\"");
     }
 
     #[test]

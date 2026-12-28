@@ -1416,6 +1416,7 @@ back:
   commands_one: "1 orden de consola"
   commands: "%{count} órdenes de consola"
   agents_one: "1 agente"
+  a_task: "Un encargo"
   agents: "%{count} agentes"
   outside_one: "1 cosa en otros programas"
   outside: "%{count} cosas en otros programas"

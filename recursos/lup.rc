@@ -7,7 +7,7 @@ PRODUCTVERSION 0,3,0,0
 {
     BLOCK "StringFileInfo"
     {
-        BLOCK "0C0A04B0"
+        BLOCK "040904B0"
         {
             VALUE "FileDescription", "Lup"
             VALUE "FileVersion", "0.3.0"
@@ -19,6 +19,6 @@ PRODUCTVERSION 0,3,0,0
     }
     BLOCK "VarFileInfo"
     {
-        VALUE "Translation", 0x0C0A, 1200
+        VALUE "Translation", 0x0409, 1200
     }
 }

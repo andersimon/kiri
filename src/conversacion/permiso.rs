@@ -747,7 +747,7 @@ mod pruebas {
         let opcion = |nombre: &str| OpcionPermiso::nueva("x", nombre, ClaseOpcion::PermitirSiempre);
         assert_eq!(en_el_boton(&opcion("Allow all edits"), false, "Gemini").0, "Allow all edits");
         let (nombre, detalle) = en_el_boton(&opcion("Always allow"), false, "Gemini");
-        assert_eq!((nombre.as_str(), detalle.as_str()), ("Always allow", "Gemini doesn't say how far that “always” goes."));
+        assert_eq!((nombre.as_str(), detalle.as_str()), ("Always allow", "Gemini doesn't say how far that \"always\" goes."));
     }
 
     #[test]

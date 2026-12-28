@@ -30,7 +30,7 @@ pausa 300
 screenshot 04-cerrada-y-en-el-cuadro.png
 key secondary-a
 key backspace
-click label:"Go back here: “cambia el helado por el pan de calabaza y…”"
+click label:"Go back here: \"cambia el helado por el pan de calabaza y…\""
 hasta label:"Only the files"
 pausa 500
 click label:"Only the files"
