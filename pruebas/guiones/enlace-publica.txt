@@ -12,15 +12,15 @@ pausa 400
 type lup on your phone
 pausa 500
 key enter
-hasta label:"Encender"
+hasta label:"Turn on"
 screenshot 02-apagado.png
 key tab
 key tab
 key enter
 pausa 1200
 screenshot 03-red-publica.png
-click label:"Encenderlo de todas formas"
-hasta label:"Apagar"
+click label:"Turn it on anyway"
+hasta label:"Turn off"
 screenshot 04-encendido.png
 key escape
 pausa 400

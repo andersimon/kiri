@@ -1,5 +1,6 @@
 // Lo que se ve de un chat: cada pieza, la tarjeta de lo que te espera, y las hebras de cada estado.
 import { crea, escrito } from './escrito.js';
+import { t } from './texts.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -56,11 +57,11 @@ export function boton(clase, texto, hace) {
 
 export function hace(cuando) {
   const minutos = Math.floor((Date.now() / 1000 - cuando) / 60);
-  if (minutos < 1) return 'ahora';
-  if (minutos < 60) return `hace ${minutos} min`;
-  if (minutos < 24 * 60) return `hace ${Math.floor(minutos / 60)} h`;
+  if (minutos < 1) return t('ago.now');
+  if (minutos < 60) return t('phone_page.minutes_ago', { count: minutos });
+  if (minutos < 24 * 60) return t('phone_page.hours_ago', { count: Math.floor(minutos / 60) });
   const dias = Math.floor(minutos / (24 * 60));
-  return dias === 1 ? 'ayer' : `hace ${dias} días`;
+  return dias === 1 ? t('ago.yesterday') : t('phone_page.days_ago', { count: dias });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -91,7 +92,10 @@ export function pinta_bloque(bloque, { abiertos, detalles, al_abrir }) {
   if (guarda.length) {
     const mal = guarda.filter(({ una }) => una.como === 'mal').length;
     const abierto = abiertos.has(junto);
-    const dicho = mal ? `${guarda.length} pasos, ${mal === 1 ? 'uno ha' : `${mal} han`} fallado` : `${guarda.length} pasos`;
+    const count = guarda.length;
+    let dicho = t('phone_page.steps', { count });
+    if (mal === 1) dicho = t('phone_page.steps_one_failed', { count });
+    else if (mal) dicho = t('phone_page.steps_failed', { count, failed: mal });
     const fila = boton('paso', '', () => al_abrir(junto));
     fila.setAttribute('aria-expanded', abierto);
     fila.append(icono('abre', 'abre'), crea('span', '', dicho));
@@ -106,9 +110,14 @@ function pinta_paso({ n, una }, abiertos, detalles, al_abrir) {
   const abierto = abiertos.has(n);
   const fila = crea(una.dentro ? 'button' : 'div', `paso ${una.como}`);
   const dibujos = { en_marcha: () => glifo('trabaja'), bien: () => icono('bien'), mal: () => icono('mal'), no: () => icono('no') };
-  const dicho = { en_marcha: 'En marcha: ', mal: 'Ha fallado: ', no: 'No se le ha dejado: ' }[una.como];
-  const frase = crea('span', '', una.como === 'no' ? `${una.frase} · No` : una.frase);
-  if (dicho) fila.setAttribute('aria-label', dicho + una.frase);
+  const step = una.frase;
+  const dichos = {
+    en_marcha: () => t('phone_page.step_running', { step }),
+    mal: () => t('phone_page.step_failed', { step }),
+    no: () => t('phone_page.step_denied', { step }),
+  };
+  const frase = crea('span', '', una.como === 'no' ? `${step} · ${t('permission.deny')}` : step);
+  if (dichos[una.como]) fila.setAttribute('aria-label', dichos[una.como]());
   fila.append(dibujos[una.como](), frase);
   if (!una.dentro) return [fila];
   fila.type = 'button';
@@ -119,8 +128,8 @@ function pinta_paso({ n, una }, abiertos, detalles, al_abrir) {
 }
 
 function pinta_detalle(partes) {
-  if (!partes) return crea('div', 'detalle', 'Trayéndolo');
-  if (!partes.length) return crea('div', 'detalle', 'No hay nada más que ver.');
+  if (!partes) return crea('div', 'detalle', t('phone_page.bringing'));
+  if (!partes.length) return crea('div', 'detalle', t('phone_page.nothing_more'));
   return crea('div', 'detalle', ...partes.flatMap(({ titulo, texto, lineas }) => [
     titulo && crea('h3', '', titulo),
     texto && crea(titulo ? 'pre' : 'p', titulo ? 'codigo dobla' : '', texto),
@@ -139,20 +148,20 @@ export function pinta_lineas(lineas) {
   // Se puede mover con el teclado, porque se sale por los lados.
   caja.tabIndex = 0;
   caja.setAttribute('role', 'group');
-  caja.setAttribute('aria-label', 'Lo que cambia');
+  caja.setAttribute('aria-label', t('phone_page.what_changes'));
   return caja;
 }
 
 function pinta_pieza(una) {
   switch (una.es) {
     case 'persona': {
-      const fotos = una.imagenes === 1 ? '1 imagen' : `${una.imagenes} imágenes`;
+      const fotos = una.imagenes === 1 ? t('phone_page.one_image') : t('phone_page.images', { count: una.imagenes });
       return crea('div', 'persona', una.texto, una.imagenes > 0 && crea('small', '', fotos));
     }
     case 'respuesta':
       return escrito(una.texto);
     case 'pensado':
-      return crea('p', 'pensado', una.acabado ? 'Lo ha pensado' : 'Pensando');
+      return crea('p', 'pensado', una.acabado ? t('chat.thought') : t('chat.thinking'));
     case 'lista':
       return crea('ul', 'cosas', ...una.cosas.map(({ texto, hecho }) => crea('li', hecho, texto)));
     case 'aviso':
@@ -160,9 +169,9 @@ function pinta_pieza(una) {
     case 'error':
       return crea('p', 'error', una.texto);
     case 'resumido':
-      return crea('p', 'de-nuevo', 'Aquí hizo un resumen');
+      return crea('p', 'de-nuevo', t('phone_page.summed_up'));
     default:
-      return crea('p', 'de-nuevo', 'Empieza de nuevo');
+      return crea('p', 'de-nuevo', t('phone_page.starts_again'));
   }
 }
 
@@ -174,7 +183,7 @@ const MANTENER = 650;
 
 /** Un botón que hay que mantener. Con el teclado o un lector de pantalla son dos toques: el segundo confirma. */
 function mantener(nombre, acaba) {
-  const pista = crea('small', '', 'Mantén pulsado');
+  const pista = crea('small', '', t('phone_page.hold'));
   const uno = crea('button', 'mantener', nombre, pista);
   uno.type = 'button';
   let reloj = null;
@@ -207,10 +216,10 @@ function mantener(nombre, acaba) {
     if (uno.disabled || Date.now() - ultimo < 1_500) return;
     if (armado) return void acaba();
     armado = true;
-    pista.textContent = 'Púlsalo otra vez para confirmar';
+    pista.textContent = t('phone_page.tap_again');
     setTimeout(() => {
       armado = false;
-      pista.textContent = 'Mantén pulsado';
+      pista.textContent = t('phone_page.hold');
     }, 5_000);
   });
   return uno;
@@ -235,14 +244,14 @@ export function pinta_tarjeta(permiso, manda) {
   };
   if (permiso.preguntas?.length) {
     const cuales = permiso.preguntas.map((pregunta, n) => pinta_pregunta(pregunta, `${permiso.id}-${n}`));
-    const va = boton('lleno', 'Contestar', () => contesta({ hace: 'responde', permiso: permiso.id, respuestas: cuales.map((una) => una.lee()) }));
+    const va = boton('lleno', t('card.answer'), () => contesta({ hace: 'responde', permiso: permiso.id, respuestas: cuales.map((una) => una.lee()) }));
     const mira = () => {
       va.disabled = contestado || !cuales.every((una) => una.lista());
     };
     dentro.append(...cuales.map((una) => una.caja));
     dentro.addEventListener('input', mira);
     mira();
-    botones.append(no('Saltar'), va);
+    botones.append(no(t('phone_page.skip')), va);
   } else {
     dentro.append(
       ...permiso.explica.map((dicho) => crea('p', 'explica', dicho)),
@@ -251,7 +260,7 @@ export function pinta_tarjeta(permiso, manda) {
       ...(permiso.texto ? [crea('pre', 'codigo dobla', permiso.texto)] : []),
       ...(permiso.lineas.length ? [pinta_lineas(permiso.lineas)] : []),
       ...(permiso.plan ? [escrito(permiso.plan)] : []),
-      ...(permiso.mirando ? [crea('p', 'explica', 'Mirando qué cambia')] : []),
+      ...(permiso.mirando ? [crea('p', 'explica', t('card.looking'))] : []),
     );
     botones.append(no(permiso.no));
     if (!permiso.solo_en_el_ordenador) {
@@ -268,19 +277,22 @@ export function pinta_tarjeta(permiso, manda) {
     cosas.push(...con_porque(cuadro, () => contesta({ hace: 'niega', permiso: permiso.id, porque: porque() })));
   }
   cosas.push(botones);
-  if (permiso.quedan) cosas.push(crea('p', 'quedan', permiso.quedan === 1 ? 'Después, otra más' : `Después, ${permiso.quedan} más`));
+  if (permiso.quedan) {
+    const dicho = permiso.quedan === 1 ? t('phone_page.one_more') : t('card.more', { count: permiso.quedan });
+    cosas.push(crea('p', 'quedan', dicho));
+  }
   return { cosas };
 }
 
 function con_porque(cuadro, manda) {
   cuadro.type = 'text';
   cuadro.maxLength = 2_000;
-  cuadro.placeholder = 'Por qué no, o qué hacer en su lugar';
+  cuadro.placeholder = t('phone_page.why_not');
   cuadro.setAttribute('aria-label', cuadro.placeholder);
   cuadro.enterKeyHint = 'send';
   const caja = crea('div', 'porque', cuadro);
   caja.hidden = true;
-  const abre = boton('decir', 'Decirle que no y por qué', () => {
+  const abre = boton('decir', t('phone_page.say_why'), () => {
     caja.hidden = false;
     abre.hidden = true;
     cuadro.focus();
@@ -306,7 +318,7 @@ function pinta_pregunta({ texto, varias, opciones }, nombre) {
   const a_mano = crea('input');
   a_mano.type = 'text';
   a_mano.maxLength = 2_000;
-  a_mano.placeholder = opciones.length ? 'Otra cosa' : 'Tu respuesta';
+  a_mano.placeholder = opciones.length ? t('phone_page.something_else') : t('phone_page.your_answer');
   a_mano.setAttribute('aria-label', a_mano.placeholder);
   caja.append(a_mano);
   // O una de las que da, o lo que se escriba: las dos a la vez no se sabría cuál vale.

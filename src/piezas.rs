@@ -16,12 +16,7 @@ pub fn ahora() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// «ahora», «hace 5 min», «ayer», «hace 3 días». For the screens that are still in Spanish.
-pub fn hace(cuando: u64) -> String {
-    hace_en(cuando, crate::i18n::SPANISH)
-}
-
-/// The same, in that language: "now", "5 min", "yesterday", "3 days".
+/// How long ago, in that language: "now", "5 min", "yesterday", "3 days".
 pub fn hace_en(cuando: u64, locale: &str) -> String {
     hace_desde(cuando, ahora(), locale)
 }

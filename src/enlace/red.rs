@@ -71,7 +71,7 @@ fn de_mentira(que: Option<&str>) -> Option<Red> {
         Some("publica") => Clase::Publica,
         _ => Clase::DeCasa,
     };
-    Some(Red { casa: Casa { ip: Ipv4Addr::LOCALHOST, largo: 8 }, clase, nombre: "Casa".into(), cual: String::new() })
+    Some(Red { casa: Casa { ip: Ipv4Addr::LOCALHOST, largo: 8 }, clase, nombre: "home-wifi".into(), cual: String::new() })
 }
 
 struct Tarjeta {

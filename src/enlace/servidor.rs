@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use rust_i18n::t;
 use smol::channel::{Receiver, Sender, TrySendError};
 
 use super::apreton::{Claves, Saludo, VERSION, en_letras};
@@ -149,7 +150,7 @@ pub struct Apunte {
 impl Servidor {
     pub fn enciende(casa: Casa, ordenador: String, mut moviles: Moviles) -> io::Result<(Self, Receiver<Aviso>)> {
         if !casa.vale() {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "No es una dirección de una red de casa."));
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, t!("phone.not_home_address")));
         }
         let puertos = moviles.puerto.into_iter().chain(PUERTO..PUERTO + 10).chain([0]);
         let mut fallo = None;
@@ -355,7 +356,7 @@ impl Comun {
         let cabecera = http::escucha(&mut toma, Instant::now() + PRESENTARSE)?;
         match http::entiende(&cabecera, &self.sitio) {
             Ok(Pide::Archivo(ruta)) => match pagina::de(&ruta) {
-                Some((tipo, datos)) => http::manda_archivo(&mut toma, &self.sitio, tipo, datos),
+                Some((tipo, datos)) => http::manda_archivo(&mut toma, &self.sitio, tipo, &datos),
                 None => http::manda_un_no(&mut toma, &self.sitio, No::NoEsta),
             },
             Ok(Pide::Canal(llave)) => {
@@ -540,7 +541,7 @@ impl Comun {
                     Ok(()) => {
                         let va = self.avisa.try_send(Aviso::Orden { movil: movil.into(), sena: sena.clone(), orden });
                         if let Err(TrySendError::Full(_) | TrySendError::Closed(_)) = va {
-                            let dicho = "Lup está ocupado. Prueba otra vez.".into();
+                            let dicho = t!("phone.busy").into_owned();
                             self.acusa(movil, Acuse { sena, bien: false, dicho, hilo: None });
                         }
                     }

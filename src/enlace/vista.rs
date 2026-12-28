@@ -3,6 +3,8 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::Arc;
 
+use rust_i18n::t;
+
 use super::habla::{Chat, Como, Cosa, Detalle, Linea, Parte, Pieza};
 use super::secretos::{tapa, toca_un_env};
 use super::habla::Cabecera;
@@ -14,8 +16,6 @@ pub const UN_RATO: usize = 60;
 /// Lo que se enseña de un resultado larguísimo.
 const LETRAS_DE_UN_DETALLE: usize = 16_000;
 const LINEAS_DE_UN_DETALLE: usize = 600;
-
-const DE_UN_ENV: &str = "Toca un archivo de claves (.env): lo que hay dentro solo se ve en el ordenador.";
 
 fn pieza(de: &charla::Pieza) -> Pieza {
     match de {
@@ -148,24 +148,24 @@ pub fn detalle(hilo: u64, numero: usize, de: Option<&charla::Pieza>) -> Detalle 
     };
     if let Some(charla::Pieza::Paso(paso)) = de {
         if toca_un_env(&paso.entrada) {
-            pon("", DE_UN_ENV.into(), vec![]);
+            pon("", t!("phone.env_file").into_owned(), vec![]);
             return Detalle { hilo: hilo.to_string(), pieza: numero, partes };
         }
         let cambios = herramienta::cambios(&paso.nombre, &paso.entrada);
         match herramienta::orden_entera(&paso.nombre, &paso.entrada) {
-            Some(orden) => pon("Orden", corta(&orden), vec![]),
-            None if cambios.is_empty() => pon("Qué pide", corta(&herramienta::entera(&paso.entrada, &[])), vec![]),
+            Some(orden) => pon(&t!("phone.command"), corta(&orden), vec![]),
+            None if cambios.is_empty() => pon(&t!("phone.asks"), corta(&herramienta::entera(&paso.entrada, &[])), vec![]),
             None => {}
         }
         for cambio in cambios {
             let mut lineas: Vec<Linea> = cambio.lineas.iter().take(LINEAS_DE_UN_DETALLE).map(|(s, texto)| linea(*s, texto)).collect();
             if cambio.lineas.len() > LINEAS_DE_UN_DETALLE {
-                lineas.push(linea(Signo::Salto, "Sigue en el ordenador"));
+                lineas.push(linea(Signo::Salto, &t!("phone.rest_on_computer")));
             }
             pon(&a_la_vista(&cambio.ruta), String::new(), lineas);
         }
         if let Some(fin) = &paso.resultado {
-            pon(if fin.error { "Ha fallado" } else { "Resultado" }, corta(&fin.texto), vec![]);
+            pon(&if fin.error { t!("status.failed") } else { t!("phone.result") }, corta(&fin.texto), vec![]);
         }
     }
     Detalle { hilo: hilo.to_string(), pieza: numero, partes }
@@ -198,7 +198,7 @@ mod pruebas {
     fn un_env_no_se_ve_ni_por_dentro_ni_de_resultado() {
         let lee = paso("Read", json!({"file_path": "C:/pan/.env"}), Some("CLAVE=horno"));
         let sale = serde_json::to_string(&detalle(7, 0, Some(&lee))).unwrap();
-        assert!(!sale.contains("horno") && sale.contains("solo se ve en el ordenador"), "{sale}");
+        assert!(!sale.contains("horno") && sale.contains("shows only on the computer"), "{sale}");
         let otra = paso("Bash", json!({"command": "npm test"}), Some("API_TOKEN=abcdef123456\n12 bien"));
         let sale = serde_json::to_string(&detalle(7, 0, Some(&otra))).unwrap();
         assert!(!sale.contains("abcdef123456") && sale.contains("12 bien") && sale.contains("npm test"), "{sale}");

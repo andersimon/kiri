@@ -12,7 +12,7 @@ pausa 400
 type lup on your phone
 pausa 500
 key enter
-hasta label:"Encender"
+hasta label:"Turn on"
 screenshot 02-apagado.png
 key tab
 key tab

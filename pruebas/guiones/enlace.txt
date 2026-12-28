@@ -10,11 +10,11 @@ type lup on your phone
 pausa 500
 screenshot 01-se-busca.png
 key enter
-hasta label:"Encender"
+hasta label:"Turn on"
 pausa 300
 screenshot 02-apagado.png
-click label:"Encender"
-hasta label:"Apagar"
+click label:"Turn on"
+hasta label:"Turn off"
 pausa 400
 screenshot 03-con-codigo.png
 sigue movil/pagina.mjs

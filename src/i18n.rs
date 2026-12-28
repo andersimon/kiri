@@ -162,8 +162,9 @@ mod tests {
     }
 
     /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar, the chat, the "/" and
-    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back; keys and accounts; "Your setup", but for the requests it writes for an AI; the wolf, what Discord shows and what is left around them.
-    const MOVED: [&str; 84] = [
+    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back; keys and accounts; "Your setup", but for the requests it writes for an AI; the wolf, what Discord shows and what is left around them; Lup on your
+    /// phone, whose page has its own check in `enlace/pagina.rs`.
+    const MOVED: [&str; 86] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -248,6 +249,8 @@ mod tests {
         "sistema.rs",
         "tema.rs",
         "dicho",
+        "enlace",
+        "taller/movil.rs",
     ];
 
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
@@ -786,6 +789,46 @@ mod tests {
         "GB",
         "MB",
         "KB",
+        // The words that derive the keys of a paired phone: changing one letter unpairs every phone.
+        "hacia el móvil",
+        "hacia Lup",
+        "Lup en el móvil {VERSION} · {quien} · {hacia}",
+        // Said only if Windows or Lup itself breaks while encrypting.
+        "Windows gives no random numbers",
+        "Windows does not do the sum",
+        "nobody asks for that many keys",
+        "Windows does not set up the key",
+        "Windows does not seal the message",
+        // What a browser reads: the lines and headers of an answer, and the types of what is served.
+        "400 Bad Request",
+        "405 Method Not Allowed",
+        "404 Not Found",
+        "503 Service Unavailable",
+        "HTTP/1.1",
+        "HTTP/1.1 101 Switching ProtocolsrnUpgrade: websocketrnConnection: UpgradernSec-WebSocket-Accept: {llave}rnrn",
+        "text/plain; charset=utf-8",
+        "HTTP/1.1 {linea}rnContent-Type: {tipo}rnContent-Length: {}rnConnection: closernCache-Control: no-storern\
+         Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; \
+         connect-src ws://{sitio}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'rn\
+         X-Content-Type-Options: nosniffrnX-Frame-Options: DENYrnReferrer-Policy: no-referrerrn\
+         Cross-Origin-Resource-Policy: same-originrnrn",
+        "text/javascript; charset=utf-8",
+        // The line of the page's `texts.js` where its texts are written.
+        "const TEXTS = {};",
+        "const TEXTS = {json};",
+        // Errors of a broken connection, which nobody reads.
+        "odd frame",
+        "no mask",
+        "frame out of place",
+        // Variables of the environment.
+        "LUP_RED",
+        "COMPUTERNAME",
+        // How the name of a variable or a block tells that it holds a key.
+        "PASS",
+        "PWD",
+        "CLAVE",
+        "CREDENTIAL",
+        "PRIVATE KEY",
     ];
 
     /// Whether it reads like something written for a person: several words, a capital first or a Spanish letter. One word

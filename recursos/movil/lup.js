@@ -2,18 +2,19 @@
 // solo se copia para enseñarlo.
 import { Canal } from './canal.js';
 import { crea } from './escrito.js';
+import { t } from './texts.js';
 import { bloques, boton, glifo, hace, icono, pinta_bloque, pinta_tarjeta } from './pinta.js';
 
 const el = Object.fromEntries([...document.querySelectorAll('[id]')].map((uno) => [uno.id, uno]));
 const ESTANTE = 'donde-estaba';
 
 const SIN_ENTRAR = {
-  sin_codigo: ['Falta el código', 'En Lup, en el ordenador: Ctrl K, «Lup en el móvil». Enfoca con la cámara el código que sale.'],
-  codigo: ['Ese código ya no vale', 'Cada uno vale para un móvil y cinco minutos. Saca otro en Lup, en «Lup en el móvil».'],
-  quitado: ['Este móvil ya no puede entrar', 'Se ha quitado en Lup, o lleva un mes sin usarse. Para volver, enfoca un código nuevo.'],
-  version: ['Lup ha cambiado', 'Cierra esta página y vuelve a abrirla.'],
-  apagado: ['Se ha apagado en el ordenador', 'Cuando lo enciendas allí otra vez, prueba de nuevo.'],
-  repetido: ['Lo tienes abierto en otra pestaña', 'Sigue allí, o vuelve a entrar aquí.'],
+  sin_codigo: [t('phone_page.no_code'), t('phone_page.no_code_how')],
+  codigo: [t('phone_page.old_code'), t('phone_page.old_code_how')],
+  quitado: [t('phone_page.removed'), t('phone_page.removed_how')],
+  version: [t('phone_page.new_version'), t('phone_page.new_version_how')],
+  apagado: [t('phone_page.turned_off'), t('phone_page.turned_off_how')],
+  repetido: [t('phone_page.other_tab'), t('phone_page.other_tab_how')],
 };
 const CON_REINTENTO = ['apagado', 'repetido', 'version'];
 
@@ -46,12 +47,12 @@ function cambia(como, dicho) {
     if (hay.hilo) canal.dice({ que: 'mira', hilo: hay.hilo, desde: hay.chat?.desde ?? null });
   }
   if (como === 'cortado') {
-    el.corte.textContent = dicho === 'espera' ? 'Demasiados intentos. Lup pide esperar un poco.' : 'Se ha cortado. Volviendo';
+    el.corte.textContent = dicho === 'espera' ? t('phone_page.too_many') : t('phone_page.reconnecting');
     // Un parpadeo de la wifi no merece un letrero.
     setTimeout(() => (el.corte.hidden = canal.como !== 'cortado'), dicho ? 0 : 1_200);
     if (!el.entrada.hidden) {
-      el['entrada-titulo'].textContent = 'Entrando';
-      el['entrada-dicho'].textContent = 'Si no entra, mira que el móvil esté en la misma wifi y que Lup siga encendido en el ordenador.';
+      el['entrada-titulo'].textContent = t('phone_page.entering');
+      el['entrada-dicho'].textContent = t('phone_page.check_wifi');
     }
   }
   pinta_abajo();
@@ -68,7 +69,7 @@ function llega(mensaje) {
       break;
     case 'no_esta':
       if (hay.hilo) {
-        dice('Ese chat ya no está en Lup.');
+        dice(t('phone.chat_gone'));
         vuelve_a_la_lista();
       }
       break;
@@ -87,7 +88,7 @@ function llega(mensaje) {
 function acusa({ sena, bien, dicho, hilo }) {
   if (tarjeta?.sena === sena && !bien) tarjeta.suelta();
   if (!bien) {
-    dice(dicho || 'No se ha podido.');
+    dice(dicho || t('phone_page.did_not_work'));
     const devuelto = mandados.get(sena);
     // Lo escrito vuelve al cuadro: no se pierde porque no haya podido ser.
     if (devuelto?.hace === 'escribe' && devuelto.hilo === hay.hilo && !el.texto.value) pon_en_el_cuadro(devuelto.texto);
@@ -144,15 +145,15 @@ function pinta_la_lista() {
   el.nuevo.hidden = !carpetas.length || !ias.length;
   const en = (...estados) => hilos.filter((hilo) => estados.includes(hilo.estado));
   const grupos = [
-    ['Te esperan', en('espera')],
-    ['Trabajando', en('trabaja')],
-    ['Han acabado', en('lista', 'fallo')],
-    [hilos.every(({ estado }) => ['quieta', 'duerme'].includes(estado)) ? 'Tus hilos' : 'Los demás', en('quieta', 'duerme')],
+    [t('phone_page.group_waiting'), en('espera')],
+    [t('status.working'), en('trabaja')],
+    [t('phone_page.group_finished'), en('lista', 'fallo')],
+    [hilos.every(({ estado }) => ['quieta', 'duerme'].includes(estado)) ? t('phone_page.group_yours') : t('phone_page.group_others'), en('quieta', 'duerme')],
   ].filter(([, suyos]) => suyos.length);
   const foco = document.activeElement?.dataset?.hilo;
   el.hilos.replaceChildren(
     ...grupos.flatMap(([nombre, suyos]) => [crea('h2', '', nombre), ...suyos.map(pinta_un_hilo)]),
-    ...(hilos.length ? [] : [crea('p', 'vacio', 'Aún no hay ningún chat. Empieza uno con el botón de arriba.')]),
+    ...(hilos.length ? [] : [crea('p', 'vacio', t('phone_page.no_chats'))]),
   );
   if (foco) el.hilos.querySelector(`[data-hilo="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
 }
@@ -191,13 +192,13 @@ function pinta_el_chat() {
   const { chat } = hay;
   el.mas.hidden = !chat?.desde;
   if (!chat) {
-    el.piezas.replaceChildren(crea('p', 'aviso', 'Trayéndolo'));
+    el.piezas.replaceChildren(crea('p', 'aviso', t('phone_page.bringing')));
     return;
   }
   const { titulo, ia, carpeta, dicho, estado, cargando, por_uso } = chat.cabecera;
   el['chat-titulo'].textContent = titulo;
-  el['chat-dicho'].replaceChildren(`${ia} · ${carpeta}${por_uso ? ' · Por uso' : ''}`, ...(dicho ? [' · ', estado === 'espera' ? crea('b', '', dicho) : dicho] : []));
-  document.title = estado === 'espera' ? `Te espera · ${titulo}` : titulo;
+  el['chat-dicho'].replaceChildren(`${ia} · ${carpeta}${por_uso ? ` · ${t('payment.per_use')}` : ''}`, ...(dicho ? [' · ', estado === 'espera' ? crea('b', '', dicho) : dicho] : []));
+  document.title = estado === 'espera' ? `${t('status.waiting')} · ${titulo}` : titulo;
 
   // Cada bloque se queda como está mientras no cambien sus piezas: si no, se perdería lo que se esté seleccionando.
   const nuevos = new Map();
@@ -212,7 +213,7 @@ function pinta_el_chat() {
     return caja;
   });
   pintados = nuevos;
-  if (!cajas.length) cajas.push(crea('p', 'aviso', cargando ? 'Trayendo lo que ya se habló' : `Escribe a ${ia} para empezar.`));
+  if (!cajas.length) cajas.push(crea('p', 'aviso', cargando ? t('phone_page.bringing_talk') : t('phone_page.write_to_start', { ai: ia })));
   coloca(el.piezas, cajas);
   pinta_abajo();
 }
@@ -252,7 +253,7 @@ function pinta_abajo() {
   el['no-se-puede'].hidden = !cabecera?.no_se_puede;
   el['no-se-puede'].textContent = cabecera?.no_se_puede ?? '';
   el.escribe.hidden = Boolean(cabecera?.no_se_puede);
-  el.texto.placeholder = cabecera ? `Escribe a ${cabecera.ia}` : '';
+  el.texto.placeholder = cabecera ? t('chat.box.write_to', { ai: cabecera.ia }) : '';
   el.manda.disabled = !escrito || !cabecera;
   el.para.hidden = !cabecera?.trabaja;
   el.para.disabled = !dentro;
@@ -269,7 +270,7 @@ function pinta_la_tarjeta(permiso, dentro) {
       const hilo = hay.hilo;
       const { cosas } = pinta_tarjeta(permiso, (orden) => {
         if (canal.como !== 'dentro') {
-          dice('Ahora no hay conexión con Lup.');
+          dice(t('phone_page.no_connection'));
           return false;
         }
         tarjeta.sena = ordena({ ...orden, hilo });
@@ -291,16 +292,16 @@ function pinta_la_tarjeta(permiso, dentro) {
 }
 
 function pinta_la_cola(cabecera, dentro) {
-  const filas = (cabecera?.cola ?? []).map((texto) => crea('p', '', `Aún no lo ha leído: ${texto}`));
+  const filas = (cabecera?.cola ?? []).map((texto) => crea('p', '', t('phone_page.unread', { text: texto })));
   for (const [sena, { orden, duda }] of canal.van) {
     if (orden.hace !== 'escribe' || orden.hilo !== hay.hilo) continue;
     if (!duda) {
-      filas.push(crea('p', '', `${dentro ? 'Mandando' : 'Sale al volver'}: ${orden.texto}`));
+      filas.push(crea('p', '', dentro ? t('phone_page.sending', { text: orden.texto }) : t('phone_page.sends_later', { text: orden.texto })));
       continue;
     }
-    filas.push(crea('div', 'duda', `No sé si esto llegó: «${orden.texto.slice(0, 120)}»`, crea('div', '',
-      boton('hueco', 'Dejarlo', () => { canal.olvida(sena); pinta_abajo(); }),
-      boton('lleno', 'Mandarlo otra vez', () => { canal.otra_vez(sena); pinta_abajo(); }))));
+    filas.push(crea('div', 'duda', t('phone_page.unsure', { text: orden.texto.slice(0, 120) }), crea('div', '',
+      boton('hueco', t('phone_page.drop_it'), () => { canal.olvida(sena); pinta_abajo(); }),
+      boton('lleno', t('phone_page.send_again'), () => { canal.otra_vez(sena); pinta_abajo(); }))));
   }
   el.cola.replaceChildren(...filas);
 }
@@ -422,13 +423,13 @@ el['empieza-con'].addEventListener('submit', (envio) => {
   envio.preventDefault();
   const con = new FormData(el['empieza-con']);
   const texto = el['empieza-texto'].value.trim();
-  if (canal.como !== 'dentro') return dice('Ahora no hay conexión con Lup.');
+  if (canal.como !== 'dentro') return dice(t('phone_page.no_connection'));
   if (!texto) return;
   el['empieza-ya'].disabled = true;
   ordena({ hace: 'empieza', carpeta: con.get('carpeta'), ia: con.get('ia'), texto });
 });
 el['entrada-otra'].addEventListener('click', () => {
-  el['entrada-titulo'].textContent = 'Entrando';
+  el['entrada-titulo'].textContent = t('phone_page.entering');
   el['entrada-dicho'].textContent = '';
   canal.conecta();
 });
