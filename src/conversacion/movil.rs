@@ -55,7 +55,7 @@ impl Conversacion {
         if self.motor.is_some() {
             self.pide_el_movil();
         } else if !self.arranca(cx) {
-            let porque = match self.abierta_en {
+            let porque = match &self.abierta_en {
                 Some(programa) => t!("mobile.open_elsewhere", program = programa).into_owned(),
                 None => t!("mobile.claude_wont_open").into_owned(),
             };

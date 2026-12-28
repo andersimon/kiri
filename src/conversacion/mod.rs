@@ -28,6 +28,7 @@ mod titulo;
 mod vista;
 mod volver;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -210,7 +211,7 @@ pub struct Conversacion {
     preparador: Entity<Preparador>,
     /// El programa que tiene abierta esta misma conversación. Mientras la tenga, aquí no se escribe:
     /// se mezclarían las dos.
-    abierta_en: Option<&'static str>,
+    abierta_en: Option<Cow<'static, str>>,
     de_todos_modos: bool,
     /// Se están llevando sus cambios de una carpeta a otra: hasta que acabe no se manda nada.
     de_mudanza: bool,
@@ -340,7 +341,7 @@ impl Conversacion {
         if self.motor.is_some() || self.hilo.ia != Ia::Claude || self.de_todos_modos {
             return false;
         }
-        let antes = self.abierta_en;
+        let antes = self.abierta_en.clone();
         // Si va a seguir en otra que sale de esta, no se mezcla nada.
         let suya = self.hilo.sesion.as_deref().filter(|_| self.hilo.corte.is_none());
         self.abierta_en = suya.and_then(historial::abierta_en);

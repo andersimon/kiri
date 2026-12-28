@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -278,18 +279,11 @@ impl Cuaderno {
             Lectura::Bien(memoria) => (memoria, None, false),
             Lectura::NoHay => (Memoria::default(), None, false),
             Lectura::Rota(apartada) => {
-                let aviso = format!(
-                    "Lo que Lup recordaba de otras veces estaba estropeado y se empieza de cero. No se ha borrado: \
-                     está en {}",
-                    apartada.display(),
-                );
+                let aviso = t!("memory.broken", path = apartada.display()).into_owned();
                 (Memoria::default(), Some(aviso), false)
             }
             Lectura::Cogida(error) => {
-                let aviso = format!(
-                    "Windows no deja leer lo que Lup recuerda de otras veces. Para no pisarlo, esta vez se abre vacío \
-                     y no se guarda nada: cierra Lup y vuelve a abrirlo en un rato. El motivo: {error}"
-                );
+                let aviso = t!("memory.locked", error = error).into_owned();
                 (Memoria::default(), Some(aviso), true)
             }
         };
@@ -302,10 +296,7 @@ impl Cuaderno {
             Ok(()) => self.avisado = false,
             Err(error) if !self.avisado => {
                 self.avisado = true;
-                self.aviso = Some(format!(
-                    "No se han podido guardar los hilos, las carpetas y los gustos. Se vuelve a intentar con cada \
-                     cambio. El motivo: {error}"
-                ));
+                self.aviso = Some(t!("memory.not_saved", error = error).into_owned());
             }
             Err(_) => {}
         }
@@ -344,14 +335,8 @@ pub fn lee_charla(sitio: &Path, hilo: u64) -> Vec<Pieza> {
     match lee_json(&ruta_charla(sitio, hilo)) {
         Lectura::Bien(piezas) => conocidos(piezas),
         Lectura::NoHay => vec![],
-        Lectura::Rota(apartada) => vec![Pieza::Aviso(format!(
-            "Lo que se habló aquí estaba estropeado y no se puede enseñar. No se ha borrado: está en {}",
-            apartada.display(),
-        ))],
-        Lectura::Cogida(error) => vec![Pieza::Aviso(format!(
-            "Windows no deja leer lo que se habló aquí. Para no pisarlo, lo que se hable ahora no se guarda: cierra \
-             Lup y vuelve a abrirlo en un rato. El motivo: {error}"
-        ))],
+        Lectura::Rota(apartada) => vec![Pieza::Aviso(t!("memory.chat_broken", path = apartada.display()).into_owned())],
+        Lectura::Cogida(error) => vec![Pieza::Aviso(t!("memory.chat_locked", error = error).into_owned())],
     }
 }
 
@@ -429,7 +414,7 @@ pub fn escribe_json(ruta: &Path, valor: &impl Serialize) -> anyhow::Result<()> {
     static TURNO: Mutex<()> = Mutex::new(());
     let _turno = TURNO.lock().unwrap();
     if INTOCABLES.lock().unwrap().contains(ruta) {
-        anyhow::bail!("No se escribe encima de {}: no se ha podido leer.", ruta.display());
+        anyhow::bail!("{}", t!("memory.not_overwritten", path = ruta.display()));
     }
     if let Some(carpeta) = ruta.parent() {
         fs::create_dir_all(carpeta)?;

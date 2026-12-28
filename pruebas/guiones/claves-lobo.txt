@@ -26,10 +26,10 @@ type luna
 pausa 300
 key enter
 pausa 400
-click 1041 330
+click 1024 344
 pausa 500
 screenshot 04-en-todos.png
-click label:"Ponérselo a los 4 que ya hay"
+click label:"Title the 4 already there"
 pausa 5500
 screenshot 05-lo-que-ha-costado.png
 ha pedido

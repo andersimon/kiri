@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
 use gpui_kit::*;
+use rust_i18n::t;
 use serde_json::json;
 
 use crate::guardado::Tema;
@@ -250,7 +251,7 @@ pub fn letras(cx: &App) {
     .map(Cow::Borrowed)
     .collect();
     if let Err(error) = cx.text_system().add_fonts(archivos) {
-        eprintln!("No se han podido cargar las letras: {error}");
+        eprintln!("{}", t!("look.fonts_failed", error = error));
     }
 }
 
@@ -270,7 +271,7 @@ pub fn pon(tintes: Tintes, letra: f32, cx: &mut App) {
             });
             Theme::change(modo, None, cx);
         }
-        Err(error) => eprintln!("El tema no se entiende: {error}"),
+        Err(error) => eprintln!("{}", t!("look.theme_broken", error = error)),
     }
     cx.refresh_windows();
 }

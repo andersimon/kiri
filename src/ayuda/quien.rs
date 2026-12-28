@@ -6,7 +6,7 @@ use gpui_kit::App;
 use rust_i18n::t;
 
 use super::{Ayuda, LOS_DE_SIEMPRE, recado};
-use crate::claves::{self, Claves, Contestado, Elegido, dollars};
+use crate::claves::{self, Claves, Contestado, Elegido, dollars, shown_name};
 use crate::cuentas::{Cuentas, Situacion};
 use crate::guardado;
 use crate::ias::{Ia, Instaladas};
@@ -40,7 +40,7 @@ impl Ayuda {
             let claude = Instaladas::de(Ia::Claude, cx).ok_or_else(|| t!("helper.needs_claude").into_owned())?;
             return Ok(Quien::Claude { programa: claude.programa, modelo: ayuda.modelo });
         };
-        let nombre = &elegido.proveedor.nombre;
+        let nombre = shown_name(&elegido.proveedor.nombre);
         let puesto = Claves::de(&elegido.proveedor.id, cx).filter(|puesto| puesto.listo());
         let puesto = puesto.ok_or_else(|| t!("helper.key_gone", name = nombre).into_owned())?;
         // Si ha cambiado de precio desde que se eligió, vale el de ahora.
@@ -90,9 +90,9 @@ impl Ayuda {
     }
 }
 
-/// «0,02 $». Nunca parece gratis si no lo es.
+/// "$0.02". It never looks free if it isn't.
 pub(super) fn dinero(dolares: f64) -> String {
-    if dolares == 0. { "gratis".into() } else { dollars(dolares) }
+    if dolares == 0. { t!("wolf.free").into_owned() } else { dollars(dolares) }
 }
 
 #[cfg(test)]
@@ -119,7 +119,7 @@ mod pruebas {
         assert_eq!(con(None).costaria(2_000), None);
         assert_eq!(con(Some((0.1, 0.5))).costaria(2_000).unwrap(), "less than $0.001");
         assert_eq!(con(Some((5., 25.))).costaria(2_000).unwrap(), "$0.014");
-        assert_eq!(con(Some((0., 0.))).costaria(2_000).unwrap(), "gratis");
+        assert_eq!(con(Some((0., 0.))).costaria(2_000).unwrap(), "free");
         assert_eq!(dinero(1.5), "$1.50");
     }
 

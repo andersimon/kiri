@@ -8,15 +8,15 @@ screenshot 01-se-ofrece.png
 click label:"See how"
 pausa 900
 screenshot 02-apagado.png
-click 1041 260
+click 1024 300
 pausa 500
 screenshot 03-en-todos.png
-click label:"Ponérselo a los 9 que ya hay"
+click label:"Title the 9 already there"
 pausa 5000
 screenshot 04-van-saliendo.png
 pausa 9000
 screenshot 05-ya-estan.png
-click 550 387
+click 545 423
 pausa 600
 screenshot 06-lo-que-se-le-dice.png
 key escape

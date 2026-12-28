@@ -461,7 +461,7 @@ impl Conversacion {
     fn hay_que_decir(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = cx.t();
         let fila = div().h_flex().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().text_sm().text_color(t.lana_tenue());
-        if let Some(programa) = self.abierta_en {
+        if let Some(programa) = &self.abierta_en {
             let dicho = t!("chat.box.open_in", program = programa);
             let sigue = Button::new("de-todos-modos")
                 .outline()

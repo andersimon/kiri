@@ -162,8 +162,8 @@ mod tests {
     }
 
     /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar, the chat, the "/" and
-    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back; keys and accounts; "Your setup", but for the requests it writes for an AI.
-    const MOVED: [&str; 70] = [
+    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back; keys and accounts; "Your setup", but for the requests it writes for an AI; the wolf, what Discord shows and what is left around them.
+    const MOVED: [&str; 84] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -234,6 +234,20 @@ mod tests {
         "tu_sistema/toml.rs",
         "tu_sistema/variables.rs",
         "taller/tu_sistema.rs",
+        "ayuda/mod.rs",
+        "ayuda/panel.rs",
+        "ayuda/elige.rs",
+        "ayuda/quien.rs",
+        "ayuda/claves.rs",
+        "discord.rs",
+        "taller/discord.rs",
+        "guardado.rs",
+        "historial.rs",
+        "marca.rs",
+        "modelos.rs",
+        "sistema.rs",
+        "tema.rs",
+        "dicho",
     ];
 
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
@@ -744,6 +758,30 @@ mod tests {
         "CanIncludeInClipboardHistory",
         "CanUploadToCloudClipboard",
         "TuSistema",
+        // Names of Claude's models, of the thinking levels as the AIs call them, of programs, fonts and windows.
+        "Haiku",
+        "Sonnet",
+        "Opus",
+        "Low",
+        "Medium",
+        "High",
+        "Extra high",
+        "Extra",
+        "Max",
+        "VS Code",
+        "Wix Madefor Text",
+        "Cascadia Mono",
+        "Zed::Window",
+        // For the code: the theme's name inside the toolkit, what is said to Discord, an error nobody reads and the frame
+        // around the wolf turned the other way.
+        "Negro",
+        "Blanco",
+        "SET_ACTIVITY",
+        "ERROR",
+        "too long",
+        "String::is_empty",
+        ">n<g transform=\"translate(64 0) scale(-1 1)\">n",
+        "<svg width=\"{doble}\" height=\"{doble}\" ",
         // Units, the same in every language.
         "GB",
         "MB",

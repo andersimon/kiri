@@ -367,7 +367,7 @@ impl Claves {
 
 /// A provider's name as it is read. The name itself is saved and handed to OpenCode, so it stays as it is: only the
 /// words about where it runs are said in the language in use.
-fn shown_name(name: &str) -> String {
+pub fn shown_name(name: &str) -> String {
     match name.strip_suffix(", en tu ordenador") {
         Some(alone) => t!("payment.on_your_computer", name = alone).into_owned(),
         None => name.to_string(),

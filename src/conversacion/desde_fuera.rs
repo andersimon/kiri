@@ -209,7 +209,7 @@ impl Conversacion {
         if self.de_mudanza {
             return Some(t!("phone_chat.changing_folder").into_owned());
         }
-        self.abierta_en.map(|programa| t!("mobile.open_elsewhere", program = programa).into_owned())
+        self.abierta_en.as_ref().map(|programa| t!("mobile.open_elsewhere", program = programa).into_owned())
     }
 
     /// Lo mismo que mandarlo desde el cuadro, que se queda como estaba: puede haber algo a medio escribir.

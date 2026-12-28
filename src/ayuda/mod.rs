@@ -16,9 +16,11 @@ pub use panel::{AvisoAyuda, PanelAyuda};
 pub use preparador::{AvisoPreparador, Borrador, Preparador};
 pub use quien::Quien;
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use gpui_kit::{App, BorrowAppContext as _, Global};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use crate::charla::Pieza;
@@ -46,11 +48,11 @@ pub enum Titulos {
 impl Titulos {
     pub const TODOS: [Self; 3] = [Self::No, Self::DeClaude, Self::Todos];
 
-    pub fn nombre(self) -> &'static str {
+    pub fn nombre(self) -> Cow<'static, str> {
         match self {
-            Self::No => "Apagado",
-            Self::DeClaude => "En los de Claude",
-            Self::Todos => "En todos",
+            Self::No => t!("wolf.off"),
+            Self::DeClaude => t!("wolf.claude_ones"),
+            Self::Todos => t!("wolf.all_of_them"),
         }
     }
 }
