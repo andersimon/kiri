@@ -23,6 +23,6 @@ pausa 2500
 screenshot 04-la-rama.png
 key escape
 pausa 300
-click label:"Quitar este trozo" nth=0
+click label:"Remove this part" nth=0
 pausa 2500
 screenshot 05-quitado.png

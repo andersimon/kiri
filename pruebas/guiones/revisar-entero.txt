@@ -33,6 +33,6 @@ click 1100 238
 pausa 1500
 screenshot 07-abierto.png
 escribe src/precios.js // La IA lo ha vuelto a escribir mientras se miraba
-click label:"Quitar este trozo" nth=0
+click label:"Remove this part" nth=0
 pausa 2500
 screenshot 08-ha-cambiado.png

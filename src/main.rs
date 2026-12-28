@@ -57,6 +57,7 @@ use std::path::PathBuf;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::cambios::{Revision, Turnos};
 use crate::capas::Capas;
@@ -169,14 +170,8 @@ fn trae_lo_de_antes(sitio: &std::path::Path) -> bool {
     loop {
         let dice = match guardado::trae_lo_de_antes(&antes, sitio) {
             Ok(DeAntes::Traido | DeAntes::NoHaceFalta) => return true,
-            Ok(DeAntes::SigueAbierto) => "Llop ahora se llama Lup, y el de antes sigue abierto.\n\n\
-                 Ciérralo y pulsa «Reintentar»: tus hilos, tus carpetas y tus gustos pasan solos."
-                .to_string(),
-            Err(error) => format!(
-                "Llop ahora se llama Lup, y no se ha podido traer lo que recordaba. No se ha perdido nada: sigue en \
-                 {}\n\nEl motivo: {error}",
-                antes.display()
-            ),
+            Ok(DeAntes::SigueAbierto) => t!("upgrade.still_open").into_owned(),
+            Err(error) => t!("upgrade.not_brought", folder = antes.display(), error = error).into_owned(),
         };
         if !sistema::avisa_y_reintenta(NOMBRE, &dice) {
             return false;

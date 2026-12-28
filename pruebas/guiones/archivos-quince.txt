@@ -118,6 +118,6 @@ pausa 300
 click 80 402 right
 pausa 500
 screenshot 07-el-menu.png
-click label:"Borrar"
+click label:"Delete"
 pausa 900
 screenshot 08-borrar.png

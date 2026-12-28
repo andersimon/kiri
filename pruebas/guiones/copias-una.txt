@@ -28,8 +28,8 @@ screenshot 4-su-terminal.png
 key ctrl-shift-g
 pausa 3000
 screenshot 5-ver-su-copia.png
-click label:"Quedarme con sus cambios"
+click label:"Keep its changes"
 pausa 14000
-click label:"Verlo en tu carpeta"
+click label:"See it in your folder"
 pausa 3000
 screenshot 6-en-tu-carpeta.png

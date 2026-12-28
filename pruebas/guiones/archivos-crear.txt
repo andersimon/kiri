@@ -33,7 +33,7 @@ screenshot 06-dos-pestanas.png
 click 100 374 right
 pausa 600
 screenshot 07-el-menu.png
-click label:"Cambiar el nombre"
+click label:"Rename"
 pausa 500
 screenshot 08-el-nombre-de-ahora.png
 type hogaza
@@ -43,7 +43,7 @@ screenshot 09-con-otro-nombre.png
 # «web», con todo lo que lleva dentro.
 click 60 206 right
 pausa 500
-click label:"Cambiar el nombre"
+click label:"Rename"
 pausa 400
 type tienda
 key enter
@@ -51,19 +51,19 @@ pausa 1500
 screenshot 10-la-carpeta-con-otro-nombre.png
 click 60 178 right
 pausa 500
-click label:"Copiar la ruta"
+click label:"Copy path"
 copiado
 click 60 178 right
 pausa 500
-click label:"Borrar"
+click label:"Delete"
 pausa 900
 screenshot 11-antes-de-borrar.png
 click label:"Leave it as it was"
 pausa 600
 click 60 178 right
 pausa 500
-click label:"Borrar"
+click label:"Delete"
 pausa 900
-click label:"Mover a la papelera"
+click label:"Move to Recycle Bin"
 pausa 1800
 screenshot 12-borrada.png

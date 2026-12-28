@@ -31,15 +31,15 @@ pausa 4000
 screenshot 05-trabajando.png
 pausa 9000
 screenshot 06-han-terminado.png
-click label:"Comparar" nth=0
+click label:"Compare" nth=0
 pausa 6000
 screenshot 07-comparar.png
-click label:"Quedarme con esta" nth=1
+click label:"Keep this one" nth=1
 pausa 300
 screenshot 08-llevando.png
 pausa 15000
 screenshot 09-me-quedo.png
-click label:"Cambiarla por esta" nth=0
+click label:"Swap to this one" nth=0
 pausa 16000
 screenshot 10-cambiada.png
 key escape
@@ -51,12 +51,12 @@ pausa 700
 screenshot 12-la-paleta.png
 key enter
 pausa 2000
-click label:"Deshacerlo"
+click label:"Undo"
 pausa 15000
 screenshot 13-deshecho.png
-click label:"Quitar las copias"
+click label:"Remove the copies"
 pausa 10000
 screenshot 14-pregunta.png
-click label:"Quitarlas"
+click label:"Remove them"
 pausa 15000
 screenshot 15-quitadas.png

@@ -13,9 +13,9 @@ pausa 300
 pausa 700
 click label:"Start with 2"
 pausa 45000
-click label:"Comparar" nth=0
+click label:"Compare" nth=0
 pausa 25000
-click label:"Quedarme con esta" nth=0
+click label:"Keep this one" nth=0
 pausa 1500
 cierra
 pausa 500

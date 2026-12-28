@@ -5,6 +5,7 @@ use std::path::Path;
 
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AlPrincipio, Puesto, Taller, Vivo};
 use crate::archivo::Archivo;
@@ -37,7 +38,7 @@ impl Taller {
         }
         if guardado {
             let nombre = nombre_de(&ruta);
-            let dicho = format!("«{nombre}» tenía cambios sin guardar y se ha guardado: la IA lo lee del disco.");
+            let dicho = t!("panel.saved_for_ai", name = nombre);
             self.avisa(Notification::info(dicho), cx);
         }
     }

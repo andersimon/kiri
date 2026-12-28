@@ -18,7 +18,7 @@ use crate::historial;
 use crate::ias::Ia;
 use crate::lanzador::Lanzador;
 use crate::motor::herramienta::{primera_linea, recorta};
-use crate::piezas::{nombre_de, peso};
+use crate::piezas::{nombre_de, peso_en};
 
 /// Un hilo que cambia de carpeta.
 #[derive(Clone)]
@@ -35,8 +35,7 @@ impl Viaje {
         let muda = |sesion: &String| historial::muda(sesion, &self.de, &self.a).err();
         // Se intenta con todas, aunque falle una.
         let error = self.sesiones.iter().filter_map(muda).last()?;
-        let dicho = "Una conversación de Claude no ha podido cambiar de carpeta: al volver puede salir vacía.";
-        Some(format!("{dicho} {error}"))
+        Some(t!("copy_work.chat_not_moved", error = error).into_owned())
     }
 }
 
@@ -58,14 +57,16 @@ pub(super) struct EnMarcha {
 impl EnMarcha {
     fn mueve(copia: &Copia, los_quita: bool) -> Self {
         let (de, donde) = (&copia.de, nombre_de(&copia.proyecto));
-        let hace = if los_quita { "sacando de" } else { "llevando a" };
-        let si_se_corta = "Si se corta a mitad, al volver a abrir Lup esa carpeta queda como estaba.";
-        let si_se_cierra = format!("Se están {hace} «{donde}» los cambios de {de}. {si_se_corta}");
+        let si_se_cierra = match los_quita {
+            true => t!("copy_work.taking_out", folder = donde, ai = de),
+            false => t!("copy_work.bringing_in", folder = donde, ai = de),
+        }
+        .into_owned();
         Self { mueve: Some(copia.raiz.clone()), si_se_cierra }
     }
 
     fn quita() -> Self {
-        Self { mueve: None, si_se_cierra: "Se están quitando copias. Lo que falte se puede quitar después.".into() }
+        Self { mueve: None, si_se_cierra: t!("copy_work.removing").into_owned() }
     }
 }
 
@@ -97,15 +98,11 @@ impl Taller {
                 match copias::recupera(proyecto) {
                     Ok(repaso) => {
                         cortado.extend(repaso.a_un_lado.iter().map(|aqui| {
-                            format!(
-                                "Lup se cerró mientras llevaba los cambios de una copia a «{nombre}». La carpeta \
-                                 vuelve a estar como estaba. Si entre medias tocaste algo ahí, búscalo en {}",
-                                aqui.display()
-                            )
+                            t!("copy_work.cut_off", folder = nombre, path = aqui.display()).into_owned()
                         }));
                         sin_apuntar.extend(repaso.sin_apuntar.into_iter().map(|hecho| (proyecto.clone(), hecho)));
                     }
-                    Err(error) => cortado.push(format!("Lup no ha podido repasar las copias de «{nombre}». {error}")),
+                    Err(error) => cortado.push(t!("copy_work.not_checked", folder = nombre, error = error).into_owned()),
                 }
             }
             let deshecha = |copia: &&Copia| copia.a_medias && copias::deshaz(copia).is_ok();
@@ -160,7 +157,7 @@ impl Taller {
                     // Todas salen de lo mismo.
                     let faltan = copias.first().map_or(&[][..], |copia| &copia.sin_leer);
                     if !faltan.is_empty() {
-                        let dicho = no_se_lee(faltan, "lo que tenga ahora no va en la copia");
+                        let dicho = no_se_lee(faltan, Unread::NotInCopy);
                         este.avisa(Notification::info(dicho).autohide(false), cx);
                     }
                 }
@@ -183,10 +180,10 @@ impl Taller {
     fn pega_en(&self, copias: &[Copia], cx: &App) -> Option<String> {
         let ocupado = copias.iter().flat_map(|copia| self.hilos_de(copia)).find(|hilo| self.ocupado(hilo.id, cx));
         if let Some(hilo) = ocupado {
-            return Some(format!("{} aún está en ello. Espera a que acabe, o páralo en su chat.", hilo.ia.nombre()));
+            return Some(t!("copy_work.still_on_it", ai = hilo.ia.nombre()).into_owned());
         }
         let nombre = self.sin_guardar_en(copias, cx).into_iter().next()?;
-        Some(format!("«{nombre}» tiene cambios sin guardar en esta copia. Guárdalo antes."))
+        Some(t!("copy_work.unsaved_in_copy", name = nombre).into_owned())
     }
 
     /// Los archivos de esas copias que están abiertos y a medio cambiar.
@@ -339,10 +336,9 @@ impl Taller {
             este.update_in(cx, |este, window, cx| {
                 let (de, donde) = (&copia.de, nombre_de(&copia.proyecto));
                 let dicho = match hecho.llevada {
-                    Some(_) => format!("llevar los cambios de {de} a «{donde}». Están ahí, y se pueden deshacer."),
-                    None => format!("sacar de «{donde}» los cambios de {de}. Ya no están ahí."),
+                    Some(_) => t!("copy_work.closed_after_bringing", ai = de, folder = donde),
+                    None => t!("copy_work.closed_after_taking", ai = de, folder = donde),
                 };
-                let dicho = format!("Lup se cerró justo al acabar de {dicho}");
                 este.avisa(Notification::info(dicho).autohide(false), cx);
                 este.movidos(&copia, otra.as_ref(), hecho, &viajes, window, cx);
                 if let Some(fallo) = fallo {
@@ -375,8 +371,7 @@ impl Taller {
             }
         });
         let donde = nombre_de(&copia.proyecto);
-        let ya_estan =
-            format!("Sus cambios ya están en «{donde}», sin guardar en git. Desde ahora este hilo trabaja ahí.");
+        let ya_estan = t!("copy_work.now_in_folder", folder = donde);
         self.se_mudan(
             van,
             &ya_estan,
@@ -390,8 +385,7 @@ impl Taller {
             cx,
         );
         let (sigue_ahi, y_a_la_ia) = lo_de_despues(&hecho.se_queda);
-        let y_vuelve = "Este hilo vuelve a trabajar en su copia.";
-        let ya_no = format!("Sus cambios ya no están en «{donde}».{sigue_ahi} {y_vuelve}");
+        let ya_no = t!("copy_work.no_longer_in_folder", folder = donde, still_there = sigue_ahi);
         self.se_mudan(
             vuelven,
             &ya_no,
@@ -406,7 +400,7 @@ impl Taller {
         );
         if !hecho.se_queda.is_empty() {
             let de = otra.map_or(&copia.de, |otra| &otra.de);
-            let texto = format!("Lo de {de} ya no está en «{donde}», pero lo que se cambió allí después sigue:");
+            let texto = t!("copy_work.later_stays", ai = de, folder = donde).into_owned();
             self.dice_de(copia, Dicho { texto, archivos: hecho.se_queda.clone(), ha_fallado: false }, window, cx);
         }
         // En el momento: hasta que no esté escrito dónde sigue cada hilo no se olvida lo que se ha hecho.
@@ -414,8 +408,8 @@ impl Taller {
         match apuntado {
             Ok(()) => olvida_la_nota(copia, hecho, cx),
             Err(error) => {
-                let dicho = "Está hecho, pero no se ha podido apuntar. Se vuelve a probar al abrir Lup otra vez.";
-                self.avisa(Notification::error(format!("{dicho} {error}")).autohide(false), cx);
+                let dicho = t!("copy_work.done_not_noted", error = error);
+                self.avisa(Notification::error(dicho).autohide(false), cx);
             }
         }
         self.sigue_al_hilo(window, cx);
@@ -433,8 +427,8 @@ impl Taller {
         }
         let ocupado = copias.iter().flat_map(|copia| self.hilos_de(copia)).find(|hilo| self.ocupado(hilo.id, cx));
         if let Some(hilo) = ocupado {
-            let dicho = "aún está trabajando en su copia. Espera a que acabe, o páralo en su chat.";
-            return window.push_notification(Notification::info(format!("{} {dicho}", hilo.ia.nombre())), cx);
+            let dicho = t!("copy_work.still_working", ai = hilo.ia.nombre());
+            return window.push_notification(Notification::info(dicho), cx);
         }
         let mira = cx.background_spawn(async move {
             // La que no se deje mirar no impide quitar las demás.
@@ -443,8 +437,8 @@ impl Taller {
                 match copias::que_lleva(&copia) {
                     Ok(visto) => vistas.push((visto, copia)),
                     Err(error) => {
-                        let dicho = "no se ha podido mirar qué hay en su copia, y así no se quita";
-                        a_ciegas.push(format!("{}: {dicho}. {error:#}", copia.de));
+                        let dicho = t!("copy_work.not_seen", ai = copia.de, error = format!("{error:#}"));
+                        a_ciegas.push(dicho.into_owned());
                     }
                 }
             }
@@ -472,11 +466,11 @@ impl Taller {
         let corta = que_se_corta(&[], &self.sin_guardar_en(&copias, cx), 0, &en_marcha);
         let detalle = [Some(lo_que_se_pierde(&vistas)), corta].into_iter().flatten().collect::<Vec<_>>().join("\n");
         let (titulo, hazlo) = match copias.as_slice() {
-            [una] => (format!("¿Quitar la copia de {}?", una.de), "Quitarla"),
-            varias => (format!("¿Quitar las {} copias?", varias.len()), "Quitarlas"),
+            [una] => (t!("copy_work.ask_one", ai = una.de), t!("copy_work.remove_it")),
+            varias => (t!("copy_work.ask_many", count = varias.len()), t!("copy_work.remove_them")),
         };
         let este = cx.entity().downgrade();
-        pregunta(titulo, detalle, hazlo, window, cx, move |window, cx| {
+        pregunta(titulo.into_owned(), detalle, hazlo, window, cx, move |window, cx| {
             este.update(cx, |este, cx| este.quita_las_copias(vistas.clone(), window, cx)).ok();
         });
     }
@@ -511,15 +505,12 @@ impl Taller {
                         Ok((quedan, fallo)) => {
                             este.se_queda_sin_copia(&copia, viajes, cx);
                             quitadas.push(copia);
-                            let quedan = quedan.map(|carpeta| {
-                                let dicho = "Git ya no reconocía una copia, y Lup no borra carpetas a mano. Sigue en";
-                                format!("{dicho} {}", carpeta.display())
-                            });
+                            let quedan = quedan.map(|carpeta| t!("copy_work.folder_left", path = carpeta.display()).into_owned());
                             quedan.into_iter().chain(fallo).collect()
                         }
                         Err(error) => {
                             este.se_quedan(viajes, cx);
-                            vec![format!("La copia de {} no se ha quitado. {error:#}", copia.de)]
+                            vec![t!("copy_work.not_removed", ai = copia.de, error = format!("{error:#}")).into_owned()]
                         }
                     };
                     for aviso in avisos {
@@ -565,8 +556,7 @@ impl Taller {
 
     fn se_queda_sin_copia(&mut self, copia: &Copia, viajes: &[Viaje], cx: &mut Context<Self>) {
         let donde = nombre_de(&copia.proyecto);
-        let dicho = "Se ha quitado su copia, con los cambios que hizo en ella. Desde ahora este hilo trabaja en";
-        let dice = format!("{dicho} «{donde}».");
+        let dice = t!("copy_work.thread_moved", folder = donde);
         let nota = |viaje: &Viaje| {
             format!(
                 "Se ha quitado la copia del proyecto en la que trabajabas. Ahora estás en la carpeta de verdad, {}, y \
@@ -582,7 +572,7 @@ impl Taller {
             return cx.notify();
         }
         if let Err(error) = Copias::olvida(quitadas, cx) {
-            let aviso = format!("Las copias se han quitado, pero no se ha podido apuntar. {error}");
+            let aviso = t!("copy_work.removed_not_noted", error = error);
             self.avisa(Notification::error(aviso), cx);
         }
         let es_una = |raiz: &Path| quitadas.iter().any(|copia| copia.raiz == raiz);
@@ -593,8 +583,8 @@ impl Taller {
         self.deja_de_comparar(quitadas, window, cx);
         self.sigue_al_hilo(window, cx);
         let dicho = match quitadas {
-            [una] => format!("La copia de {} ya no está.", una.de),
-            varias => format!("Las {} copias ya no están.", varias.len()),
+            [una] => t!("copy_work.gone_one", ai = una.de),
+            varias => t!("copy_work.gone_many", count = varias.len()),
         };
         window.push_notification(Notification::success(dicho), cx);
         self.refresca(window, cx);
@@ -667,7 +657,7 @@ fn lo_de_despues(se_queda: &[String]) -> (String, String) {
     let cuales = se_queda.iter().take(CABEN).cloned().collect::<Vec<_>>().join(", ");
     let y_mas = se_queda.len().checked_sub(CABEN + 1).map_or(String::new(), |mas| format!(" y {} más", mas + 1));
     (
-        format!(" Lo que se cambió allí después sigue: {}.", enumera(se_queda)),
+        format!(" {}", t!("copy_work.still_there", names = enumera(se_queda))),
         format!(
             " Lo que se cambió allí después de llevarlos, también lo tuyo, no se ha sacado y no está en tu copia: \
              {cuales}{y_mas}."
@@ -675,27 +665,34 @@ fn lo_de_despues(se_queda: &[String]) -> (String, String) {
     )
 }
 
+/// What becomes of a file that can't be read.
+#[derive(Clone, Copy)]
+pub(super) enum Unread {
+    NotInCopy,
+    NotShown,
+    StaysInCopy,
+}
+
 /// Los tiene cogidos otro programa, o Windows se guarda ese nombre.
-pub(super) fn no_se_lee(archivos: &[String], y: &str) -> String {
-    let no = if archivos.len() == 1 { "no se deja leer" } else { "no se dejan leer" };
-    format!("{} {no}: {y}.", enumera(archivos))
+pub(super) fn no_se_lee(archivos: &[String], what: Unread) -> String {
+    let names = enumera(archivos);
+    match (what, archivos.len() == 1) {
+        (Unread::NotInCopy, true) => t!("copy_work.unread_not_in_copy_one", names = names),
+        (Unread::NotInCopy, false) => t!("copy_work.unread_not_in_copy_many", names = names),
+        (Unread::NotShown, true) => t!("copy_work.unread_not_shown_one", names = names),
+        (Unread::NotShown, false) => t!("copy_work.unread_not_shown_many", names = names),
+        (Unread::StaysInCopy, true) => t!("copy_work.unread_stays_one", names = names),
+        (Unread::StaysInCopy, false) => t!("copy_work.unread_stays_many", names = names),
+    }
+    .into_owned()
 }
 
 fn por_que_no(porque: NoSePuede, los_quita: bool) -> Dicho {
     let (texto, archivos) = match porque {
-        NoSePuede::Chocan(archivos) if los_quita => (
-            "No se puede deshacer, porque después ha cambiado lo mismo en tu carpeta. No se ha tocado nada:".into(),
-            archivos,
-        ),
-        NoSePuede::Chocan(archivos) => {
-            let dicho = "Choca con lo que hay ahora en tu carpeta, y no se ha tocado nada. Para llevarlo, deja esto \
-                         como estaba al empezar o pasa lo suyo a mano:";
-            (dicho.into(), archivos)
-        }
-        NoSePuede::Porque(porque) => (format!("No se ha tocado nada. {porque}"), vec![]),
-        NoSePuede::AMedias(porque) => {
-            (format!("Ha fallado a mitad, y tu carpeta no ha quedado del todo como estaba. {porque}"), vec![])
-        }
+        NoSePuede::Chocan(archivos) if los_quita => (t!("copy_work.cannot_undo").into_owned(), archivos),
+        NoSePuede::Chocan(archivos) => (t!("copy_work.clashes").into_owned(), archivos),
+        NoSePuede::Porque(porque) => (t!("copy_work.nothing_touched", why = porque).into_owned(), vec![]),
+        NoSePuede::AMedias(porque) => (t!("copy_work.failed_halfway", why = porque).into_owned(), vec![]),
     };
     Dicho { texto, archivos, ha_fallado: true }
 }
@@ -714,21 +711,22 @@ fn lo_que_se_pierde(vistas: &[(Dentro, Copia)]) -> String {
     };
     let (fuera, sin_leer) = (todos(|visto| &visto.fuera_de_git), todos(|visto| &visto.sin_leer));
     if !fuera.is_empty() {
-        lineas.push(format!("También se va lo que hay en ellas y git no sigue: {}.", enumera(&fuera)));
+        lineas.push(t!("copy_work.untracked_goes", names = enumera(&fuera)).into_owned());
     }
     if !sin_leer.is_empty() {
-        lineas.push(format!("También se va lo que no se deja leer: {}.", enumera(&sin_leer)));
+        lineas.push(t!("copy_work.unreadable_goes", names = enumera(&sin_leer)).into_owned());
     }
     if vistas.iter().any(|(_, copia)| copia.llevada.is_some()) {
-        lineas.push("Lo que te quedaste sigue en tu carpeta, pero ya no se podrá deshacer.".into());
+        lineas.push(t!("copy_work.no_undo_after").into_owned());
     }
     let ocupan: u64 = vistas.iter().filter(|(visto, _)| !visto.ya_no_esta()).map(|(_, copia)| copia.ocupa).sum();
     if ocupan >= 100_000_000 {
-        lineas.push(format!("Quedan libres {} más en el disco.", peso(ocupan)));
+        let size = peso_en(ocupan, &crate::i18n::current());
+        lineas.push(t!("copy_work.freed", size = size).into_owned());
     }
     lineas.push(match vistas {
-        [_] => "El chat no se quita: sigue en tu carpeta.".into(),
-        _ => "Los chats no se quitan: siguen en tu carpeta.".into(),
+        [_] => t!("copy_work.chat_stays").into_owned(),
+        _ => t!("copy_work.chats_stay").into_owned(),
     });
     for (visto, copia) in vistas {
         let sitio = match &visto.rescatado[..] {
@@ -737,8 +735,7 @@ fn lo_que_se_pierde(vistas: &[(Dentro, Copia)]) -> String {
             // Están todos juntos.
             [uno, ..] => uno.parent().unwrap_or(uno),
         };
-        let dicho = "lo que se apartó cuando Lup se cerró a mitad no se quita. Está en";
-        lineas.push(format!("{}: {dicho} {}", copia.de, sitio.display()));
+        lineas.push(t!("copy_work.rescued_stays", ai = copia.de, path = sitio.display()).into_owned());
     }
     lineas.join("\n")
 }
@@ -746,17 +743,17 @@ fn lo_que_se_pierde(vistas: &[(Dentro, Copia)]) -> String {
 fn lo_de_una(visto: &Dentro, copia: &Copia) -> Vec<String> {
     let de = &copia.de;
     let en_la_carpeta = match (visto.sin_llevar, &copia.llevada) {
-        _ if visto.a_medio_quitar => format!("{de}: quedan restos de su copia, que no se pudo quitar entera."),
-        _ if visto.ya_no_esta() => format!("{de}: su copia ya no está en el disco, o git no la reconoce."),
-        (0, Some(_)) => format!("{de}: sus cambios ya están en «{}».", nombre_de(&copia.proyecto)),
+        _ if visto.a_medio_quitar => t!("copy_work.leftovers", ai = de).into_owned(),
+        _ if visto.ya_no_esta() => t!("copy_work.not_on_disk", ai = de).into_owned(),
+        (0, Some(_)) => t!("copy_work.already_in", ai = de, folder = nombre_de(&copia.proyecto)).into_owned(),
         (0, None) if visto.guardados > 0 => String::new(),
-        (0, None) => format!("{de}: no ha cambiado nada."),
-        (cuantos, _) => format!("{de}: se pierde lo que ha cambiado en {}.", archivos(cuantos)),
+        (0, None) => t!("copy_work.no_changes", ai = de).into_owned(),
+        (cuantos, _) => t!("copy_work.loses", ai = de, files = archivos(cuantos)).into_owned(),
     };
     let en_su_rama = match visto.guardados {
         0 => String::new(),
-        1 => format!("{de}: se pierde lo que guardó en git en su copia y ya no se ve en ella."),
-        veces => format!("{de}: se pierde lo que guardó en git {veces} veces en su copia y ya no se ve en ella."),
+        1 => t!("copy_work.loses_hidden_one", ai = de).into_owned(),
+        veces => t!("copy_work.loses_hidden", ai = de, count = veces).into_owned(),
     };
     [en_la_carpeta, en_su_rama].into_iter().filter(|linea| !linea.is_empty()).collect()
 }
@@ -765,7 +762,7 @@ fn lo_de_una(visto: &Dentro, copia: &Copia) -> Vec<String> {
 mod pruebas {
     use std::path::PathBuf;
 
-    use super::{EnMarcha, lo_de_despues, lo_que_se_pierde, no_se_lee, por_que_no};
+    use super::{EnMarcha, Unread, lo_de_despues, lo_que_se_pierde, no_se_lee, por_que_no};
     use crate::copias::pruebas::{con_dentro, de_mentira, llevada};
     use crate::copias::{Copia, Dentro, NoSePuede};
 
@@ -781,20 +778,20 @@ mod pruebas {
         ];
         assert_eq!(
             lo_que_se_pierde(&vistas),
-            "Claude: se pierde lo que ha cambiado en 3 files.\n\
-             Codex: sus cambios ya están en «pan».\n\
-             Pi: se pierde lo que ha cambiado en 1 file.\n\
-             Grok: no ha cambiado nada.\n\
-             Copilot: su copia ya no está en el disco, o git no la reconoce.\n\
-             También se va lo que hay en ellas y git no sigue: «node_modules» y «.env».\n\
-             Lo que te quedaste sigue en tu carpeta, pero ya no se podrá deshacer.\n\
-             Quedan libres 1,2 GB más en el disco.\n\
-             Los chats no se quitan: siguen en tu carpeta."
+            "Claude: what it changed in 3 files gets lost.\n\
+             Codex: its changes are already in \"pan\".\n\
+             Pi: what it changed in 1 file gets lost.\n\
+             Grok: it hasn't changed anything.\n\
+             Copilot: its copy is no longer on the disk, or git doesn't recognize it.\n\
+             What's in them that git doesn't track goes too: \"node_modules\" and \".env\".\n\
+             What you kept stays in your folder, but you won't be able to undo it any more.\n\
+             That frees 1.2 GB on the disk.\n\
+             The chats aren't removed: they stay in your folder."
         );
         let una = [(con_dentro(0, &[]), de_mentira("Claude", 1))];
         assert_eq!(
             lo_que_se_pierde(&una),
-            "Claude: no ha cambiado nada.\nEl chat no se quita: sigue en tu carpeta."
+            "Claude: it hasn't changed anything.\nThe chat isn't removed: it stays in your folder."
         );
     }
 
@@ -808,15 +805,14 @@ mod pruebas {
         let vistas = [("Claude", claude), ("Codex", codex), ("Pi", pi)].map(|(de, visto)| (visto, de_mentira(de, 1)));
         assert_eq!(
             lo_que_se_pierde(&vistas),
-            "Claude: se pierde lo que guardó en git en su copia y ya no se ve en ella.\n\
-             Codex: se pierde lo que ha cambiado en 2 files.\n\
-             Codex: se pierde lo que guardó en git 3 veces en su copia y ya no se ve en ella.\n\
-             Pi: quedan restos de su copia, que no se pudo quitar entera.\n\
-             También se va lo que no se deja leer: «nul».\n\
-             Los chats no se quitan: siguen en tu carpeta.\n\
-             Codex: lo que se apartó cuando Lup se cerró a mitad no se quita. Está en C:\\pan\\.git\\lup\\codex-1\n\
-             Pi: lo que se apartó cuando Lup se cerró a mitad no se quita. Está en \
-             C:\\pan\\.git\\lup\\pi-1\\cortado-c"
+            "Claude: what it committed to git in its copy, and can no longer be seen there, gets lost.\n\
+             Codex: what it changed in 2 files gets lost.\n\
+             Codex: what it committed to git 3 times in its copy, and can no longer be seen there, gets lost.\n\
+             Pi: bits of its copy are left, since it couldn't be removed completely.\n\
+             What can't be read goes too: \"nul\".\n\
+             The chats aren't removed: they stay in your folder.\n\
+             Codex: what was set aside when Lup closed halfway isn't removed. It's in C:\\pan\\.git\\lup\\codex-1\n\
+             Pi: what was set aside when Lup closed halfway isn't removed. It's in C:\\pan\\.git\\lup\\pi-1\\cortado-c"
         );
     }
 
@@ -825,7 +821,7 @@ mod pruebas {
     fn al_sacar_sus_cambios_se_dice_lo_que_se_queda() {
         assert_eq!(lo_de_despues(&[]), (String::new(), String::new()));
         let (persona, ia) = lo_de_despues(&["web/horno.html".into()]);
-        assert_eq!(persona, " Lo que se cambió allí después sigue: «web/horno.html».");
+        assert_eq!(persona, " What was changed there afterwards is still there: \"web/horno.html\".");
         assert!(ia.contains("no se ha sacado") && ia.ends_with(": web/horno.html."));
         let (_, muchos) = lo_de_despues(&(1..=23).map(|n| format!("{n}.txt")).collect::<Vec<_>>());
         assert!(muchos.ends_with(", 20.txt y 3 más."));
@@ -836,18 +832,21 @@ mod pruebas {
         let copia = de_mentira("Claude", 1);
         assert_eq!(
             EnMarcha::mueve(&copia, false).si_se_cierra,
-            "Se están llevando a «pan» los cambios de Claude. Si se corta a mitad, al volver a abrir Lup esa carpeta \
-             queda como estaba."
+            "Claude's changes are being brought into \"pan\". If it's cut off halfway, that folder is as it was when you \
+             open Lup again."
         );
-        assert!(EnMarcha::mueve(&copia, true).si_se_cierra.starts_with("Se están sacando de «pan» los cambios"));
-        assert_eq!(no_se_lee(&["a".into(), "b".into()], "se quedan"), "«a» y «b» no se dejan leer: se quedan.");
+        assert!(EnMarcha::mueve(&copia, true).si_se_cierra.starts_with("Claude's changes are being taken out of \"pan\""));
+        assert_eq!(
+            no_se_lee(&["a".into(), "b".into()], Unread::StaysInCopy),
+            "\"a\" and \"b\" can't be read: what they hold stays in the copy."
+        );
     }
 
     #[test]
     fn cuando_no_se_puede_dice_como_ha_quedado_la_carpeta() {
         let choca = por_que_no(NoSePuede::Chocan(vec!["carta.md".into()]), false);
-        assert!(choca.texto.contains("no se ha tocado nada") && choca.archivos == ["carta.md"]);
-        assert!(por_que_no(NoSePuede::Porque("Motivo.".into()), false).texto.starts_with("No se ha tocado nada."));
-        assert!(por_que_no(NoSePuede::AMedias("Motivo.".into()), true).texto.contains("no ha quedado del todo"));
+        assert!(choca.texto.contains("nothing was touched") && choca.archivos == ["carta.md"]);
+        assert!(por_que_no(NoSePuede::Porque("Motivo.".into()), false).texto.starts_with("Nothing was touched."));
+        assert!(por_que_no(NoSePuede::AMedias("Motivo.".into()), true).texto.contains("isn't quite as it was"));
     }
 }

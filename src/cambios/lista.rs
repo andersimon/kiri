@@ -50,7 +50,7 @@ impl Cambios {
             if piezas.contains(&Self::pieza_de(archivo)) {
                 self.marcado.pieza(Self::pieza_de(archivo));
                 self.marcado.trozo(tocado.ruta.trim_end_matches('/').to_string());
-                tocado.antes_en_corto().into_iter().for_each(|antes| drop(self.marcado.trozo(format!("antes {antes}"))));
+                tocado.antes_en_corto().into_iter().for_each(|antes| drop(self.marcado.trozo(t!("changes.was", name = antes).into_owned())));
             }
             let pieza = Self::pieza_de(archivo) + 1;
             if let Some(parche) = self.parches.get(&tocado.ruta).filter(|_| self.abiertos.contains(&tocado.ruta))

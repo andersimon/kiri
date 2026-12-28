@@ -9,10 +9,10 @@ click id:"todos"
 pausa 300
 click 1100 238
 pausa 1800
-click label:"Preparar este trozo" nth=1
+click label:"Stage this part" nth=1
 pausa 2500
 screenshot 01-a-medias.png
-click label:"Qué has cambiado, en una frase"
+click label:"What you changed, in a sentence"
 type Los precios, con coma
 pausa 300
 screenshot 02-listo-para-guardar.png

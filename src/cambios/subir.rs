@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 use rust_i18n::t;
 use crate::repo::{en_bruto, orden};
 use crate::sistema::{self, Atadura, abre_solo};
-use crate::taller::enumera_en;
+use crate::taller::enumera;
 
 /// Dónde se sube: un repositorio de fuera y el nombre de la rama allí.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -272,7 +272,7 @@ pub fn baja(raiz: &Path, destino: &Destino) -> anyhow::Result<()> {
         dicho if dicho.contains("would be overwritten") => {
             // Git los pone uno por línea, con un tabulador delante.
             let cuales: Vec<String> = dicho.lines().filter_map(|linea| linea.strip_prefix('\t')).map(String::from).collect();
-            anyhow::anyhow!(t!("push.would_overwrite", files = enumera_en(&cuales, &crate::i18n::current())).into_owned())
+            anyhow::anyhow!(t!("push.would_overwrite", files = enumera(&cuales)).into_owned())
         }
         dicho if dicho.contains("fast-forward") => anyhow::anyhow!(t!("push.diverged").into_owned()),
         dicho => anyhow::anyhow!(dicho),

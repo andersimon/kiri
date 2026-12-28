@@ -517,7 +517,7 @@ impl Taller {
                 true
             }
             Err(error) => {
-                self.avisa(Notification::error(format!("No se ha podido abrir el terminal: {error}")), cx);
+                self.avisa(Notification::error(t!("panel.no_terminal", error = error)), cx);
                 false
             }
         }
@@ -566,8 +566,7 @@ impl Taller {
             AvisoHilo::SigueCon(ia, recado) => self.sigue_con(*ia, recado, id, window, cx),
             AvisoHilo::Aparte(aparte) => self.sigue_aparte(aparte, id, window, cx),
             AvisoHilo::NoSale => {
-                let aviso = "No se ha podido llegar a ese mensaje: ya no está donde se encontró. Búscalo otra vez.";
-                self.avisa(Notification::warning(aviso), cx);
+                self.avisa(Notification::warning(t!("panel.message_gone")), cx);
             }
             AvisoHilo::VeCambios => self.ensena_lo_ultimo(id, window, cx),
         }
@@ -1073,7 +1072,7 @@ impl Taller {
         if let Some(hablado) = &aparte.hablado
             && let Err(error) = crate::guardado::guarda_charla(&crate::guardado::sitio(), id, hablado)
         {
-            return self.avisa(Notification::error(format!("No se ha podido abrir otro hilo. {error}")), cx);
+            return self.avisa(Notification::error(t!("panel.no_new_thread", error = error)), cx);
         }
         self.memoria.hilos.push(HiloGuardado { id, ..aparte.hilo.clone() });
         self.pone_al_lado(id, desde, &aparte.recado, window, cx);
@@ -1178,7 +1177,7 @@ impl Taller {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Trabajar aquí".into()),
+            prompt: Some(t!("sidebar.work_here").into_owned().into()),
         });
         cx.spawn_in(window, async move |este, cx| {
             if let Ok(Ok(Some(rutas))) = pide.await
@@ -1626,8 +1625,7 @@ const ANCHO_COMODO: f32 = 440.;
 
 /// Lo que se corta si se cierra Lup, con su nombre y cada cosa en su línea. `None`: no se corta nada.
 fn que_se_corta(hilos: &[String], archivos: &[String], imagenes: usize, terminales: &[String]) -> Option<String> {
-    let locale = crate::i18n::current();
-    let names = |varios: &[String]| enumera_en(varios, &locale);
+    let names = |varios: &[String]| enumera(varios);
     let mut frases = vec![];
     match hilos {
         [] => {}
@@ -1652,13 +1650,9 @@ fn que_se_corta(hilos: &[String], archivos: &[String], imagenes: usize, terminal
     (!frases.is_empty()).then(|| frases.join("\n"))
 }
 
-/// «uno», «dos» y «tres». Cada nombre una vez, y de una lista larga solo los primeros. For the screens in Spanish.
+/// "a", "b" and "c", quoted. Each name once, and of a long list only the first ones.
 pub fn enumera(nombres: &[String]) -> String {
-    enumera_en(nombres, crate::i18n::SPANISH)
-}
-
-/// The same, with the quotes and the words of that language.
-pub fn enumera_en(nombres: &[String], locale: &str) -> String {
+    let locale = &crate::i18n::current();
     let mut distintos: Vec<String> = vec![];
     for nombre in nombres.iter().map(|nombre| t!("list.quoted", locale = locale, name = nombre).into_owned()) {
         if !distintos.contains(&nombre) {

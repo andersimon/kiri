@@ -11,9 +11,9 @@ click label:"Start"
 pausa 14000
 key ctrl-shift-g
 pausa 3000
-click label:"Quedarme con sus cambios"
+click label:"Keep its changes"
 pausa 8000
-click label:"Ver el chat"
+click label:"See the chat"
 pausa 1500
 type vete sin leerlo
 key enter

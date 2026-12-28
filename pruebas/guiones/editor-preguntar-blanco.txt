@@ -19,7 +19,7 @@ key shift-down
 click 520 420 right
 pausa 400
 screenshot 02-menu.png
-click label:"Preguntar por esto"
+click label:"Ask about this"
 pausa 1000
 screenshot 03-en-el-principio.png
 key escape

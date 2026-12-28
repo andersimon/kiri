@@ -9,15 +9,15 @@ screenshot 1-antes.png
 click label:"Start"
 pausa 35000
 screenshot 2-en-su-copia.png
-click label:"Ver su copia"
+click label:"See its copy"
 pausa 3000
 screenshot 3-ver-su-copia.png
-click label:"Quedarme con sus cambios"
+click label:"Keep its changes"
 pausa 8000
-click label:"Quitar la copia"
+click label:"Remove the copy"
 pausa 5000
 screenshot 4-quitar.png
-click label:"Quitarla"
+click label:"Remove it"
 pausa 9000
 screenshot 5-sin-copia.png
 reabre

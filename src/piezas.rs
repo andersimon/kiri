@@ -186,12 +186,7 @@ pub fn con_miles(numero: u64, locale: &str) -> String {
     dicho
 }
 
-/// «3,5 GB». For the screens that are still in Spanish.
-pub fn peso(ocupa: u64) -> String {
-    peso_en(ocupa, crate::i18n::SPANISH)
-}
-
-/// The same, with the decimal mark of that language.
+/// "3.5 GB", with the decimal mark of that language.
 pub fn peso_en(ocupa: u64, locale: &str) -> String {
     let (cuanto, de) = match ocupa as f64 {
         muchos if muchos >= 1e9 => (muchos / 1e9, "GB"),
@@ -210,11 +205,11 @@ pub fn nombre_de(proyecto: &std::path::Path) -> String {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{duracion, hace_desde, peso, peso_en, ruta_corta};
+    use super::{duracion, hace_desde, peso_en, ruta_corta};
 
     #[test]
     fn lo_que_ocupa_se_dice_corto() {
-        let dichos = [3_500_000_000, 12_400_000_000, 48_000_000, 1_240_000, 900].map(peso);
+        let dichos = [3_500_000_000, 12_400_000_000, 48_000_000, 1_240_000, 900].map(|ocupa| peso_en(ocupa, "es"));
         assert_eq!(dichos, ["3,5 GB", "12 GB", "48 MB", "1,2 MB", "0,9 KB"]);
         assert_eq!(peso_en(3_500_000_000, "en"), "3.5 GB");
     }

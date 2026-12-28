@@ -17,7 +17,8 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - The chat, the "/" and "@" lists and `Ctrl K` are in English too.
 - Lup's own commands are now `/ai`, `/model`, `/mode`, `/thread`, `/terminal` and `/changes`. The Spanish ones (`/ia`, `/modelo`, `/modo`, `/hilo`, `/cambios` and the rest) still work when typed, but are not shown. A mode is also found by its Spanish name. As before, if the AI or you have a command with the same name, that one wins.
 - When you name some lines of a file to an AI other than Claude, it is now written "(lines 26 to 29)".
-- The other screens are still in Spanish.
+- So are reviewing changes, committing and pushing, the copies of the project, "Go back here", the file list, search and replace, the editor and the messages about the Recycle Bin. The review comments you send to an AI are written in English.
+- Still in Spanish: the settings screens (your AIs, keys, the wolf, "Your setup"), the phone, what Lup tells an AI on its own, and the messages of the save points it keeps in git.
 
 **"What are you making?", on the start screen.** For now it is only shown: it does not run yet.
 

@@ -31,11 +31,11 @@ screenshot 02-uno-con-otro-nombre-y-otro-borrado.png
 click label:"Search"
 pausa 800
 screenshot 03-lo-encontrado-los-sigue.png
-click label:"Cambiar lo encontrado"
+click label:"Search and replace"
 pausa 300
 type importe
 pausa 600
-click label:"Cambiar 20 en 7 archivos"
+click label:"Replace 20 matches in 7 files"
 pausa 1800
 screenshot 04-cambiado.png
 click label:"Files"
@@ -50,6 +50,6 @@ key enter
 pausa 1500
 click label:"Search"
 pausa 500
-click label:"Deshacer"
+click label:"Undo"
 pausa 1800
 screenshot 05-deshecho-con-otro-nombre.png

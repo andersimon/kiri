@@ -10,7 +10,7 @@ use rust_i18n::t;
 use super::{AvisoCambios, Cambios, Mira, Mirado, Turnos};
 use crate::marcar::Zona;
 use crate::piezas::{Rato, nombre_de, rato};
-use crate::taller::enumera_en;
+use crate::taller::enumera;
 use crate::tema::ConTintes as _;
 
 /// Con menos ancho que esto hay que decir lo mismo con menos.
@@ -235,7 +235,7 @@ impl Cambios {
         }
         let fuera = turno.no_salen(&self.tocados);
         if !fuera.is_empty() {
-            let files = enumera_en(&fuera, &crate::i18n::current());
+            let files = enumera(&fuera);
             let dicho = match fuera.len() {
                 1 => t!("changes.also_one", files = files),
                 _ => t!("changes.also_many", files = files),
@@ -244,7 +244,7 @@ impl Cambios {
         }
         let sin_leer = self.sin_leer();
         if !sin_leer.is_empty() {
-            let files = enumera_en(&sin_leer, &crate::i18n::current());
+            let files = enumera(&sin_leer);
             frases.push(t!("changes.not_compared", files = files).into_owned());
         }
         frases

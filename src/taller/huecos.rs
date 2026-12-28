@@ -143,7 +143,7 @@ impl Taller {
         let icono = |icono: IconName| Icon::new(icono).small().text_color(t.lana_tenue()).into_any_element();
         // Lo que acompaña al título se quita si no caben los dos. Lo que hay que saber, no.
         let (dibujo, titulo, de_mas, importa) = match puesto {
-            Puesto::Lanzador(_) => (icono(IconName::SquarePen), "Hilo nuevo".to_string(), None, None),
+            Puesto::Lanzador(_) => (icono(IconName::SquarePen), t!("panel.new_thread").into_owned(), None, None),
             Puesto::Archivos(pestanas, _) => {
                 let archivo = pestanas.activa().read(cx);
                 let ruta = &archivo.ruta;
@@ -153,14 +153,14 @@ impl Taller {
                 let corta = corta.unwrap_or_else(|| ruta.display().to_string());
                 let carpeta = corta.rsplit_once(['\\', '/']).map(|(carpeta, _)| carpeta.replace('\\', "/"));
                 // Se llama igual que el de verdad: que no se confundan.
-                let carpeta = copia.map(|copia| format!("en la copia de {}", copia.de)).or(carpeta);
-                let sin_guardar = archivo.sin_guardar.then(|| ("Sin guardar".to_string(), t.lana_tenue()));
+                let carpeta = copia.map(|copia| t!("panel.in_copy_of", ai = copia.de).into_owned()).or(carpeta);
+                let sin_guardar = archivo.sin_guardar.then(|| (t!("panel.not_saved").into_owned(), t.lana_tenue()));
                 let carpeta = carpeta.filter(|_| sin_guardar.is_none());
                 (icono(IconName::FileText), nombre_de(ruta), carpeta, sin_guardar)
             }
             Puesto::Cambios(proyecto, _) => (
                 icono(IconName::GitCompareArrows),
-                "Cambios".to_string(),
+                t!("panel.changes").into_owned(),
                 Some(nombre_de(proyecto)),
                 None,
             ),
@@ -173,8 +173,8 @@ impl Taller {
                 let titulo = self.titulo(*hilo, cx);
                 let copia = self.guardado(*hilo).and_then(|hilo| Copias::de(&hilo.proyecto, cx));
                 let en_copia = copia.map(|copia| match ia {
-                    Ia::Terminal => format!("en la copia de {}", copia.de),
-                    _ => "en su copia".to_string(),
+                    Ia::Terminal => t!("panel.in_copy_of", ai = copia.de).into_owned(),
+                    _ => t!("panel.in_its_copy").into_owned(),
                 });
                 let ya_se_dice = palabra.is_some() || titulo.contains(ia.nombre());
                 let con_quien = match (ya_se_dice, en_copia) {
@@ -259,25 +259,21 @@ impl Taller {
                         .ghost()
                         .xsmall()
                         .icon(Icon::new(IconName::GitCompareArrows))
-                        .label(if varias { "Comparar" } else { "Ver su copia" })
-                        .tooltip(if varias {
-                            "Ver juntas las copias del proyecto y quedarte con una"
-                        } else {
-                            "Ver lo que ha cambiado en su copia y quedarte con ello"
-                        })
+                        .label(if varias { t!("panel.compare") } else { t!("panel.see_copy") })
+                        .tooltip(if varias { t!("panel.compare_tip") } else { t!("panel.see_copy_tip") })
                         .on_click(cx.listener(move |este, _, window, cx| {
                             este.compara(copia.encargo, Some(&copia.raiz), window, cx);
                         }))
                 }))
                 .child(
-                    boton(("mas", id), IconName::Ellipsis, "Más cosas de este hilo").dropdown_menu_with_anchor(
+                    boton(("mas", id), IconName::Ellipsis, t!("panel.more")).dropdown_menu_with_anchor(
                         Anchor::TopRight,
                         move |menu, _, cx| Self::menu_de_un_hilo(menu, este.clone(), hilo, cx),
                     ),
                 )
             })
             .child(
-                boton(("cierra", id), IconName::X, "Cerrar este panel (Ctrl W)")
+                boton(("cierra", id), IconName::X, t!("panel.close"))
                     .on_click(cx.listener(move |este, _, window, cx| este.cierra_hueco(id, window, cx))),
             )
             .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(borde))
@@ -320,11 +316,11 @@ impl Taller {
             .px_4()
             .h(px(48.))
             .bg(t.realce())
-            .child(div().flex_1().text_sm().text_color(t.lana_media()).child("Este terminal se ha cerrado."))
-            .child(Button::new(("fuera", id)).small().ghost().label("Quitarlo").on_click(
+            .child(div().flex_1().text_sm().text_color(t.lana_media()).child(t!("panel.terminal_closed")))
+            .child(Button::new(("fuera", id)).small().ghost().label(t!("panel.remove_it")).on_click(
                 cx.listener(move |este, _, window, cx| este.quita_hilo(id, window, cx)),
             ))
-            .child(Button::new(("otra-vez", id)).primary().small().label("Abrirlo otra vez").on_click(cx.listener(
+            .child(Button::new(("otra-vez", id)).primary().small().label(t!("panel.open_again")).on_click(cx.listener(
                 move |este, _, window, cx| {
                     este.vivos.remove(&id);
                     if este.despierta(id, window, cx)

@@ -163,7 +163,7 @@ mod tests {
 
     /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar, the chat, the "/" and
     /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back.
-    const MOVED: [&str; 40] = [
+    const MOVED: [&str; 52] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -204,6 +204,18 @@ mod tests {
         "archivo",
         "arbol.rs",
         "terminal.rs",
+        "taller/archivos.rs",
+        "taller/comparar.rs",
+        "taller/copias.rs",
+        "taller/huecos.rs",
+        "taller/lo_dicho.rs",
+        "taller/mod.rs",
+        "taller/pestanas.rs",
+        "taller/preguntar.rs",
+        "taller/rastreo.rs",
+        "taller/repetidas.rs",
+        "taller/revisar.rs",
+        "main.rs",
     ];
 
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
@@ -521,6 +533,22 @@ mod tests {
         "Ctrl V",
         "Ctrl G",
         "Ctrl F",
+        // Notes to an AI about a copy, still in Spanish until what Lup tells an AI is translated.
+        "Los cambios que hiciste en tu copia del proyecto ({de}) ya están en la carpeta de verdad, {a}, \
+                     sin guardar en git. Desde ahora trabajas en {a}: no cambies nada más en la copia.",
+        "Los cambios que se llevaron de tu copia se han sacado de {de}.{y_a_la_ia} Vuelves a trabajar en \
+                     tu copia del proyecto, {a}, donde siguen como estaban al llevarlos.",
+        "Se ha quitado la copia del proyecto en la que trabajabas. Ahora estás en la carpeta de verdad, {}, y \
+                 los cambios que hiciste en la copia no están.",
+        " y {} más",
+        " Lo que se cambió allí después de llevarlos, también lo tuyo, no se ha sacado y no está en tu copia: \
+             {cuales}{y_mas}.",
+        // Names for the code: where the keyboard is, and variables of the environment.
+        "ListaDeArchivos",
+        "Comparar",
+        "Ctrl S",
+        "LUP_DELANTE",
+        "LUP_VENTANA",
         // Units, the same in every language.
         "GB",
         "MB",

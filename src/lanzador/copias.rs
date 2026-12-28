@@ -10,7 +10,7 @@ use rust_i18n::t;
 use super::{AvisoLanzador, Lanzador};
 use crate::copias::{self, Cabida};
 use crate::piezas::peso_en;
-use crate::taller::enumera_en;
+use crate::taller::enumera;
 use crate::tema::ConTintes as _;
 
 /// Lo que se sabe y lo que se ha elegido.
@@ -191,7 +191,7 @@ impl Lanzador {
             Switch::new("con-claves")
                 .small()
                 .checked(las_llevan)
-                .label(t!("copies.with_keys", names = enumera_en(claves, &crate::i18n::current())).into_owned())
+                .label(t!("copies.with_keys", names = enumera(claves)).into_owned())
                 .disabled(self.copias.en_ello().is_some())
                 .on_click(cx.listener(|este, si: &bool, _, cx| este.elige_claves(*si, cx)))
         });
@@ -242,7 +242,7 @@ fn explica(cuantas: usize, van: bool, con_claves: bool, cabida: &Result<Cabida, 
     let es_clave = |nombre: &&String| cabida.claves.iter().any(|ruta| ruta.rsplit('/').next() == Some(nombre));
     let sin: Vec<String> = cabida.sin.iter().filter(|nombre| !(con_claves && es_clave(nombre))).cloned().collect();
     if van && !sin.is_empty() {
-        let names = enumera_en(&sin, &locale);
+        let names = enumera(&sin);
         let missing = match sin.len() {
             1 => t!("copies.missing_one", names = names),
             _ => t!("copies.missing_many", names = names),
@@ -250,7 +250,7 @@ fn explica(cuantas: usize, van: bool, con_claves: bool, cabida: &Result<Cabida, 
         dicho = format!("{dicho} {missing}");
     }
     if van && !cabida.vienen.is_empty() {
-        let names = enumera_en(&cabida.vienen, &locale);
+        let names = enumera(&cabida.vienen);
         let comes = match cabida.vienen.len() {
             1 => t!("copies.comes_one", names = names),
             _ => t!("copies.comes_many", names = names),
