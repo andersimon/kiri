@@ -688,7 +688,7 @@ fn apunta_lo_demas(nombre: &str, entrada: &Value, hecho: &mut Hecho) {
     match describe(nombre, entrada).clase {
         _ if matches!(nombre, "subagent" | "task") => {
             let encargo = Some(texto(entrada, "description")).filter(|dicho| !dicho.is_empty());
-            hecho.agentes.push(encargo.unwrap_or("Un encargo").into());
+            hecho.agentes.push(encargo.unwrap_or("A task").into());
         }
         Clase::Otra if DE_CASA.contains(&nombre) || nombre.is_empty() => {}
         Clase::Otra => hecho.fuera.push(describe(nombre, entrada).objeto),

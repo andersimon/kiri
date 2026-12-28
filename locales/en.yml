@@ -1035,6 +1035,10 @@ chat:
     offer: "%{said} Want to hear how it ended up? %{who} reads it."
     reading: "The wolf is reading it…"
     how_it_ended: "How it ended up"
+    asked_label: "Asked"
+    done_label: "Done"
+    left_label: "Left"
+    your_turn_label: "Your turn"
   earlier:
     loading: "Bringing in the earlier part"
     see: "See the earlier part"
@@ -2212,11 +2216,6 @@ setup:
   one_more_line: "and one more line"
   more_lines: "and %{count} more lines"
 skills:
-  one_skill: "Skill"
-  one_command: "Command"
-  one_agent: "Agent"
-  one_hook: "Hook"
-  one_script: "Script"
   many_skill: "Skills"
   many_command: "Commands"
   many_agent: "Agents"

@@ -467,7 +467,7 @@ fn prepara_en(
     vienen.extend(cabida.claves.into_iter().filter(|_| con_claves));
     let Sitios { raiz, prefijo, .. } = sitios(proyecto)?;
     let git = Git::en(&raiz);
-    let ahora = instantanea(&raiz, &[], "Como estaba la carpeta al hacer la copia")?;
+    let ahora = instantanea(&raiz, &[], "The folder as it was when the copy was made")?;
     let lleva = hojas(git, &ahora.arbol)?;
 
     let suyas = sitio.join(nombre_de(proyecto));

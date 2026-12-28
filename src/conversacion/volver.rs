@@ -78,11 +78,16 @@ pub(super) fn grupo_de(ix: usize) -> SharedString {
 
 /// Un mensaje, dicho en corto y sin partir palabras.
 fn en_corto(texto: &str) -> String {
-    en_corto_en(texto, &crate::i18n::current())
+    let dicho = short_line(texto);
+    match dicho.is_empty() {
+        true => t!("back.your_message"),
+        false => t!("permission.quoted", text = dicho),
+    }
+    .into_owned()
 }
 
-/// The same in that language. What an AI is told about going back is still in Spanish.
-fn en_corto_en(texto: &str, locale: &str) -> String {
+/// Its first line, cut between words.
+fn short_line(texto: &str) -> String {
     let linea = primera_linea(texto);
     let mut dicho = recorta(&linea, 44);
     if dicho != linea
@@ -90,11 +95,7 @@ fn en_corto_en(texto: &str, locale: &str) -> String {
     {
         dicho = format!("{entero}…");
     }
-    match dicho.is_empty() {
-        true => t!("back.your_message", locale = locale),
-        false => t!("permission.quoted", locale = locale, text = dicho),
-    }
-    .into_owned()
+    dicho
 }
 
 fn que_se_puede(ia: Ia, piezas: &[Pieza], ix: usize) -> SePuede {
@@ -703,16 +704,16 @@ fn lo_que_ha_de_saber(corte: &Corte, al_empezar: Option<String>, tenia: Option<S
 
 /// Lo hablado, por escrito. De lo larguísimo, el final.
 fn lo_contado(piezas: &[Pieza], ia: &str) -> Option<String> {
-    let todo = super::copiar::hablado(piezas, ia, "Tú");
+    let todo = super::copiar::hablado(piezas, ia, "Person");
     if todo.is_empty() {
         return None;
     }
     let sobra = todo.chars().count().saturating_sub(TOPE_CONTADO);
     let cabe: String = todo.chars().skip(sobra).collect();
-    let falta = if sobra > 0 { " Es solo el final: el principio no cabe." } else { "" };
+    let falta = if sobra > 0 { " This is only the end: the beginning does not fit." } else { "" };
     Some(format!(
-        "Esta conversación sigue otra que la persona ya tenía contigo. Esto es lo que os dijisteis, para que sigas \
-         desde ahí; no lo repitas ni lo contestes.{falta}\n\n{cabe}"
+        "This conversation carries on from another one the person already had with you. This is what you both said, \
+         so you can carry on from there; do not repeat it or answer it.{falta}\n\n{cabe}"
     ))
 }
 
@@ -782,11 +783,11 @@ mod pruebas {
     #[test]
     fn a_quien_no_sabe_volver_se_le_cuenta_por_escrito() {
         let contado = lo_contado(&[persona(None), respuesta()], "Antigravity").unwrap();
-        assert!(contado.ends_with("Tú:\nhola\n\nAntigravity:\nVale"), "{contado}");
-        assert!(!contado.contains("Es solo el final"));
+        assert!(contado.ends_with("Person:\nhola\n\nAntigravity:\nVale"), "{contado}");
+        assert!(!contado.contains("This is only the end"));
         let larga = Pieza::Respuesta { texto: "ñ".repeat(TOPE_CONTADO + 10), acabada: true };
         let contado = lo_contado(&[larga], "Antigravity").unwrap();
-        assert!(contado.contains("Es solo el final") && contado.chars().count() < TOPE_CONTADO + 400);
+        assert!(contado.contains("This is only the end") && contado.chars().count() < TOPE_CONTADO + 400);
         assert_eq!(lo_contado(&[], "Antigravity"), None);
     }
 }

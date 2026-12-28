@@ -8,8 +8,7 @@ use rust_i18n::t;
 /// What Lup speaks for now, whatever Windows' language is.
 pub const DEFAULT: &str = "en";
 
-/// For the screens that have not moved yet: they put their own Spanish sentences around these words. The "/" list
-/// also finds the modes by their Spanish names.
+/// The "/" list also finds the modes by their Spanish names.
 pub const SPANISH: &str = "es";
 
 /// The language in use.
@@ -259,19 +258,18 @@ mod tests {
     const WORD_LISTS: [&str; 3] = ["motor/en_llano.rs", "esquema/clases.rs", "conversacion/pasos/colores.rs"];
 
     /// The starts of the files "Your setup" writes into the person's own folders: a skill, a command, an agent, a hook, a
-    /// script and the instructions. An AI reads them, and they are still in Spanish until what is told to an AI is
-    /// translated.
+    /// script and the instructions. An AI reads them, so they are in English for every language and stay out of `locales/`.
     const TEMPLATES: &[&str] = &[
-        "# Qué hace, en una frase",
+        "# What it does, in one sentence",
         "---nname: {nombre}ndescription: ",
         "---ndescription: ",
         "name = \"{nombre}\"ndescription = ",
-        "description = \"Qué hace",
-        "Te encargas de:",
-        "# Cómo quiero que trabajes",
-        "# {nombre}nnQué es:",
-        "@AGENTS.mdnn# Solo para Claude",
-        "@[Mis instrucciones](",
+        "description = \"What it does",
+        "You take care of:",
+        "# How I want you to work",
+        "# {nombre}nnWhat it is:",
+        "@AGENTS.mdnn# Only for Claude",
+        "@[My instructions](",
     ];
 
     /// Texts in those files that are not translated, and why.
@@ -314,8 +312,8 @@ mod tests {
         "The person said no.",
         "La persona ha dicho que no.",
         // Answers to a request of an AI's program that Lup doesn't serve: they go to the program.
-        "Lup no hace esto",
-        "Lup no sabe hacer «{otro}»",
+        "Lup does not do this",
+        "Lup does not know how to do \"{otro}\"",
         // The name and version Lup gives those programs.
         "Lup",
         "CARGO_PKG_VERSION",
@@ -402,28 +400,33 @@ mod tests {
         // How older Lups started the notice of a new way of paying, and named a thread that follows another: recognised.
         "Desde tu próximo mensaje, ",
         "Otra vía: ",
-        // What an AI is told: a note in front of a message, what happened on going back, and a chat handed over.
-        "(Nota de Lup: {nota})nn{texto}",
-        "Trabajas en una copia del proyecto que Lup ha hecho para ti: {}, en la rama {}. La carpeta de verdad es {}, \
-         y ahí no cambies nada: la persona decide luego si se lleva tus cambios. No uses «git stash»: es el mismo para \
-         todas las copias y para la carpeta de verdad, y se mezclaría lo de unos con lo de otros. Si tienes que \
-         apartar algo, guárdalo en tu rama.",
-        "Mira cómo está cada archivo antes de cambiarlo.",
-        "La persona ha devuelto estos archivos a como estaban antes de su mensaje {}: {cuales}. Lo que \
-         recuerdas de ellos ya no vale. {MIRA}",
-        "Estos siguen como quedaron después: {}.",
-        "Los archivos no han vuelto atrás: siguen como quedaron después.",
-        "Lo que se hizo con órdenes de consola, con agentes o en otros programas sigue hecho.",
-        "La persona ha vuelto a este punto de la conversación y lo que vino después ya no lo ves. {} {MIRA}",
-        "Esta conversación sigue otra desde aquí, y aquella ha seguido por su lado en la misma \
-         carpeta. Los archivos pueden no estar como los recuerdas: míralos antes de cambiarlos.",
-        "{} y {} más",
-        " Es solo el final: el principio no cabe.",
-        "Esta conversación sigue otra que la persona ya tenía contigo. Esto es lo que os dijisteis, para que sigas \
-         desde ahí; no lo repitas ni lo contestes.{falta}nn{cabe}",
-        "Tú",
-        // The label the wolf puts on what is waiting for the person, in its answer.
-        "Te toca",
+        // What an AI is told, in English for every language: a note in front of a message.
+        "<system-reminder>n{nota} {THEIR_LANGUAGE}n</system-reminder>nn{texto}",
+        "(Note from Lup: {nota} {THEIR_LANGUAGE})nn{texto}",
+        "Keep answering in the language the person writes in.",
+        "You are working in a copy of the project that Lup made for you: {}, on branch {}. The real folder is {}, \
+         and do not change anything there: the person decides later whether to take your changes. Do not use \
+         \"git stash\": it is shared by all the copies and the real folder, and one's work would get mixed with another's. \
+         If you have to set something aside, save it in your branch.",
+        // What an AI is told on going back.
+        "Check how each file looks before changing it.",
+        "an earlier message of theirs",
+        "their message \"{message}\"",
+        "The person has put these files back to how they were before {which}: {cuales}. What you \
+         remember about them is no longer true. {MIRA}",
+        "These stay as they ended up afterwards: {}.",
+        "The files did not go back: they stay as they ended up afterwards.",
+        "What was done with console commands, with agents or in other programs stays done.",
+        "The person has gone back to this point of the conversation and you no longer see what came after it. {} {MIRA}",
+        "This conversation carries on from another one from this point, and that one has carried \
+         on its own way in the same folder. The files may not be as you remember them: check them before changing them.",
+        "{} and {} more",
+        "{} and {}",
+        // What an AI that can't take up a conversation halfway is handed.
+        " This is only the end: the beginning does not fit.",
+        "This conversation carries on from another one the person already had with you. This is what you both said, \
+         so you can carry on from there; do not repeat it or answer it.{falta}nn{cabe}",
+        "Person",
         // What the programs say, which is matched.
         "Invalid API key",
         "Unauthorized",
@@ -488,11 +491,11 @@ mod tests {
         // What git says, which is matched.
         "not a git repository",
         // Messages of the save points Lup keeps in git: arguments of git, which Lup never shows.
-        "Como estaba la carpeta al hacer la copia",
-        "Como estaba la copia",
-        "Como estaba la carpeta",
-        "Como queda la carpeta",
-        "Lup: cómo estaba la carpeta al escribirle a una IA",
+        "The folder as it was when the copy was made",
+        "The copy as it was",
+        "The folder as it was",
+        "The folder as it ends up",
+        "Lup: the folder as it was when a message was sent to an AI",
         // What Claude Code and OpenCode say, which is matched.
         "Created file",
         "Wrote file",
@@ -584,16 +587,17 @@ mod tests {
         "Ctrl V",
         "Ctrl G",
         "Ctrl F",
-        // Notes to an AI about a copy, still in Spanish until what Lup tells an AI is translated.
-        "Los cambios que hiciste en tu copia del proyecto ({de}) ya están en la carpeta de verdad, {a}, \
-                     sin guardar en git. Desde ahora trabajas en {a}: no cambies nada más en la copia.",
-        "Los cambios que se llevaron de tu copia se han sacado de {de}.{y_a_la_ia} Vuelves a trabajar en \
-                     tu copia del proyecto, {a}, donde siguen como estaban al llevarlos.",
-        "Se ha quitado la copia del proyecto en la que trabajabas. Ahora estás en la carpeta de verdad, {}, y \
-                 los cambios que hiciste en la copia no están.",
-        " y {} más",
-        " Lo que se cambió allí después de llevarlos, también lo tuyo, no se ha sacado y no está en tu copia: \
-             {cuales}{y_mas}.",
+        // What an AI is told when the changes of a copy move, or the copy goes.
+        "The changes you made in your copy of the project ({de}) are now in the real folder, {a}, \
+                     not committed in git. From now on you work in {a}: do not change anything else in the copy.",
+        "The changes that were brought over from your copy have been taken out of {de}.{y_a_la_ia} You \
+                     are working in your copy of the project again, {a}, where they are still as they were when they were \
+                     brought over.",
+        "The copy of the project you were working in has been removed. You are now in the real folder, {}, and \
+                 the changes you made in the copy are not there.",
+        " and {} more",
+        " What was changed there after bringing them over, including what you changed, has not been taken out and \
+             is not in your copy: {cuales}{y_mas}.",
         // Names for the code: where the keyboard is, and variables of the environment.
         "ListaDeArchivos",
         "Comparar",
@@ -753,8 +757,8 @@ mod tests {
         // Marks in a script and in the hook's template, how a key usually starts, the names Windows gives what goes in the clipboard and where the keyboard is.
         "@echo off",
         "REM ",
-        "RUTA",
-        "AJUSTES",
+        "HOOK_FILE",
+        "SETTINGS_FILE",
         "AIza",
         "AKIA",
         "ExcludeClipboardContentFromMonitorProcessing",

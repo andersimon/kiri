@@ -427,7 +427,7 @@ impl Lengua for Acp {
             Some("session/request_permission") => (self.permiso(linea), vec![]),
             Some(_) if linea.get("id").is_some() => {
                 let no = json!({"jsonrpc": "2.0", "id": linea["id"],
-                    "error": {"code": -32601, "message": "Lup no hace esto"}});
+                    "error": {"code": -32601, "message": "Lup does not do this"}});
                 (vec![], vec![no])
             }
             Some(_) => (vec![], vec![]),

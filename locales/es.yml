@@ -1034,6 +1034,10 @@ chat:
     offer: "%{said} ¿Te cuento cómo ha quedado? Lo lee %{who}."
     reading: "El lobo lo está leyendo…"
     how_it_ended: "Cómo ha quedado"
+    asked_label: "Pediste"
+    done_label: "Hecho"
+    left_label: "Falta"
+    your_turn_label: "Te toca"
   earlier:
     loading: "Trayendo lo de antes"
     see: "Ver lo de antes"
@@ -2211,11 +2215,6 @@ setup:
   one_more_line: "y una línea más"
   more_lines: "y %{count} líneas más"
 skills:
-  one_skill: "Habilidad"
-  one_command: "Orden"
-  one_agent: "Agente"
-  one_hook: "Gancho"
-  one_script: "Script"
   many_skill: "Habilidades"
   many_command: "Órdenes"
   many_agent: "Agentes"

@@ -145,7 +145,7 @@ async function edita(pedido) {
 async function contesta(id, texto) {
   appendFileSync(join(process.env.LUP_DATOS, 'oido.txt'), `${quien}: ${texto}\n---\n`)
   // Lup puede contarle algo delante, y no es lo que se le pide.
-  const pedido = texto.replace(/^\(Nota de Lup: [^]*?\)\n\n/, '')
+  const pedido = texto.replace(/^\(Note from Lup: [^]*?\)\n\n/, '')
   const [que, cuanto] = pedido.trim().toLowerCase().split(/\s+/)
   const segundos = Number(cuanto) || 8
   parada = false

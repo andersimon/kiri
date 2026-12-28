@@ -389,7 +389,7 @@ impl Lengua for Codex {
                 Some(permiso) => vec![Suceso::Permiso(permiso)],
                 None => {
                     let no = json!({"id": linea["id"],
-                        "error": {"code": -32601, "message": "Lup no hace esto"}});
+                        "error": {"code": -32601, "message": "Lup does not do this"}});
                     // Lo que era para la persona no se niega a escondidas.
                     let era_para_ti = matches!(
                         texto(linea, "method"),

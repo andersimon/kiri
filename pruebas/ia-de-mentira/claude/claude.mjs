@@ -53,16 +53,16 @@ if (process.argv.includes('--system-prompt')) {
   let leido = ''
   for await (const trozo of process.stdin) leido += trozo
   const encargo = process.argv[process.argv.indexOf('--system-prompt') + 1]
-  const borrador = leido.match(/<borrador>\n([^]*)\n<\/borrador>/)?.[1]
-  const dice = borrador ?? leido.match(/Persona: (.*)/)?.[1] ?? ''
-  const que = borrador ? 'que ordene' : encargo.includes('acaba de volver') ? 'que cuente' : 'un título'
+  const borrador = leido.match(/<draft>\n([^]*)\n<\/draft>/)?.[1]
+  const dice = borrador ?? leido.match(/Person: (.*)/)?.[1] ?? ''
+  const que = borrador ? 'que ordene' : encargo.includes('has just come back') ? 'que cuente' : 'un título'
   apunta(`le piden ${que} (${process.env.ANTHROPIC_API_KEY ? 'con clave' : 'sin clave'}): ${dice.split('\n')[0].slice(0, 60)}`)
   await pausa(que === 'un título' ? 700 : 1500)
   const mal = dice.startsWith('falla')
   const contesta = {
     'un título': () => `Título claro: ${dice.split(' ').slice(0, 4).join(' ')}`,
-    'que cuente': () => 'Pediste: revisar la carta de otoño y arreglar lo que no cuadre con la tienda.\nHecho: ha cambiado carta.md y horario.md, y las pruebas pasan.\nFalta: subir el pan de calabaza a la primera línea; no se ha atrevido sin preguntarte.\nTe toca: decir si el sábado cerráis a las 14:00 o a las 14:30.',
-    'que ordene': () => `Modelo: Sonnet 5.6\nPiensa: medium\nPorque: toca dos archivos y es de cada día\nPetición:\nArregla la carta de la web para que diga lo mismo que la de la tienda:\n\n- Quita el helado, que ya no se vende.\n- Sube el pan de calabaza a la primera línea.\n- Pon el precio de la hogaza de kilo.\n\nNo cambies los demás precios.${borrador?.includes('[clave-1]') ? ' Usa [clave-1].' : ''}`,
+    'que cuente': () => 'Asked: revisar la carta de otoño y arreglar lo que no cuadre con la tienda.\nDone: ha cambiado carta.md y horario.md, y las pruebas pasan.\nLeft: subir el pan de calabaza a la primera línea; no se ha atrevido sin preguntarte.\nYour turn: decir si el sábado cerráis a las 14:00 o a las 14:30.',
+    'que ordene': () => `Model: Sonnet 5.6\nThinking: medium\nBecause: toca dos archivos y es de cada día\nRequest:\nArregla la carta de la web para que diga lo mismo que la de la tienda:\n\n- Quita el helado, que ya no se vende.\n- Sube el pan de calabaza a la primera línea.\n- Pon el precio de la hogaza de kilo.\n\nNo cambies los demás precios.${borrador?.includes('[key-1]') ? ' Usa [key-1].' : ''}`,
   }
   manda({ type: 'result', is_error: mal, result: mal ? 'Has llegado al límite de tu plan' : contesta[que](), usage: { input_tokens: 1_050, output_tokens: 25 } })
   process.exit(0)

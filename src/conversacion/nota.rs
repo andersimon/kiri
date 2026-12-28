@@ -28,12 +28,17 @@ impl Nota {
     }
 }
 
+/// Said at the end of a note, so that one in English does not make the AI answer in English.
+const THEIR_LANGUAGE: &str = "Keep answering in the language the person writes in.";
+
 /// Claude tiene una marca para lo que no ha escrito la persona, y luego no se enseña.
 fn con_la_nota(nota: Option<&str>, texto: &str, ia: Ia) -> String {
     match nota {
         None => texto.to_string(),
-        Some(nota) if ia == Ia::Claude => format!("<system-reminder>\n{nota}\n</system-reminder>\n\n{texto}"),
-        Some(nota) => format!("(Nota de Lup: {nota})\n\n{texto}"),
+        Some(nota) if ia == Ia::Claude => {
+            format!("<system-reminder>\n{nota} {THEIR_LANGUAGE}\n</system-reminder>\n\n{texto}")
+        }
+        Some(nota) => format!("(Note from Lup: {nota} {THEIR_LANGUAGE})\n\n{texto}"),
     }
 }
 
@@ -42,10 +47,10 @@ fn con_la_nota(nota: Option<&str>, texto: &str, ia: Ia) -> String {
 pub(super) fn al_empezar_en(copia: &Copia) -> String {
     let (suya, de_verdad) = (copia.carpeta(), &copia.proyecto);
     format!(
-        "Trabajas en una copia del proyecto que Lup ha hecho para ti: {}, en la rama {}. La carpeta de verdad es {}, \
-         y ahí no cambies nada: la persona decide luego si se lleva tus cambios. No uses «git stash»: es el mismo para \
-         todas las copias y para la carpeta de verdad, y se mezclaría lo de unos con lo de otros. Si tienes que \
-         apartar algo, guárdalo en tu rama.",
+        "You are working in a copy of the project that Lup made for you: {}, on branch {}. The real folder is {}, \
+         and do not change anything there: the person decides later whether to take your changes. Do not use \
+         \"git stash\": it is shared by all the copies and the real folder, and one's work would get mixed with another's. \
+         If you have to set something aside, save it in your branch.",
         suya.display(),
         copia.rama,
         de_verdad.display()
@@ -71,17 +76,28 @@ mod pruebas {
         let dice = |ia, nota| Nota::default().delante_de("hola", &hilo(ia, nota));
         assert_eq!(dice(Ia::Claude, None), "hola");
         // Lo que va así, Claude lo sabe y al volver a leer la conversación no sale.
-        let a_claude = dice(Ia::Claude, Some("Estás en otra carpeta."));
-        assert_eq!(a_claude, "<system-reminder>\nEstás en otra carpeta.\n</system-reminder>\n\nhola");
-        let a_otra = dice(Ia::Codex, Some("Estás en otra carpeta."));
-        assert_eq!(a_otra, "(Nota de Lup: Estás en otra carpeta.)\n\nhola");
+        let a_claude = dice(Ia::Claude, Some("You are in another folder."));
+        let last = "Keep answering in the language the person writes in.";
+        assert_eq!(a_claude, format!("<system-reminder>\nYou are in another folder. {last}\n</system-reminder>\n\nhola"));
+        let a_otra = dice(Ia::Codex, Some("You are in another folder."));
+        assert_eq!(a_otra, format!("(Note from Lup: You are in another folder. {last})\n\nhola"));
+    }
+
+    /// The sentence about the language is added on the way out and never saved. A note an older Lup saved in Spanish goes
+    /// out as it is.
+    #[test]
+    fn the_saved_note_stays_as_it_was() {
+        let (mut nota, hilo) = (Nota::default(), hilo(Ia::Codex, Some("Estás en otra carpeta.")));
+        let sent = nota.delante_de("sigue", &hilo);
+        assert_eq!(sent, "(Note from Lup: Estás en otra carpeta. Keep answering in the language the person writes in.)\n\nsigue");
+        assert_eq!(hilo.mudado.as_deref(), Some("Estás en otra carpeta."));
     }
 
     /// Si su programa se cierra antes de leerla, al repetir el mensaje tiene que volver a ir.
     #[test]
     fn la_nota_va_hasta_que_contesta_a_un_mensaje_que_la_llevaba() {
         let (mut nota, mut hilo) = (Nota::default(), hilo(Ia::Codex, Some("Estás en otra carpeta.")));
-        let con_ella = "(Nota de Lup: Estás en otra carpeta.)\n\nsigue";
+        let con_ella = "(Note from Lup: Estás en otra carpeta. Keep answering in the language the person writes in.)\n\nsigue";
         assert_eq!(nota.delante_de("sigue", &hilo), con_ella);
         nota.acaba_el_turno(false, &mut hilo);
         assert_eq!(nota.delante_de("sigue", &hilo), con_ella);
@@ -98,7 +114,7 @@ mod pruebas {
     fn al_empezar_en_una_copia_sabe_donde_esta_y_que_no_es_solo_suyo() {
         let copia = de_mentira("Claude", 3);
         let dicho = al_empezar_en(&copia);
-        for dato in [r"C:\copias\pan\claude-3", r"C:\pan", "lup/claude-3", "«git stash»"] {
+        for dato in [r"C:\copias\pan\claude-3", r"C:\pan", "lup/claude-3", "\"git stash\""] {
             assert!(dicho.contains(dato), "{dato}: {dicho}");
         }
     }

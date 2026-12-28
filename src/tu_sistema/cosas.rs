@@ -25,17 +25,6 @@ pub enum Clase {
 impl Clase {
     pub const TODAS: [Clase; 5] = [Clase::Habilidad, Clase::Orden, Clase::Agente, Clase::Gancho, Clase::Script];
 
-    /// The request to an AI asks for it by its name in Spanish, whatever the screen speaks.
-    pub fn nombre(self, locale: &str) -> Cow<'static, str> {
-        match self {
-            Clase::Habilidad => t!("skills.one_skill", locale = locale),
-            Clase::Orden => t!("skills.one_command", locale = locale),
-            Clase::Agente => t!("skills.one_agent", locale = locale),
-            Clase::Gancho => t!("skills.one_hook", locale = locale),
-            Clase::Script => t!("skills.one_script", locale = locale),
-        }
-    }
-
     pub fn varias(self) -> Cow<'static, str> {
         match self {
             Clase::Habilidad => t!("skills.many_skill"),
@@ -413,34 +402,34 @@ pub fn sitio(clase: Clase, ia: Option<Ia>, donde: Donde, sitios: &Sitios, nombre
 pub fn plantilla(clase: Clase, ia: Option<Ia>, nombre: &str) -> String {
     match (clase, ia) {
         (Clase::Habilidad, _) => format!(
-            "---\nname: {nombre}\ndescription: Qué hace y cuándo usarla, con las palabras que tú dirías. Con esto decide la IA si le hace falta.\n---\n\n\
-             # {nombre}\n\n1. Mira primero:\n2. Haz:\n3. Comprueba:\n\n## Qué no hacer\n\n- \n"
+            "---\nname: {nombre}\ndescription: What it does and when to use it, in the words you would say. This is how the AI decides whether it needs it.\n---\n\n\
+             # {nombre}\n\n1. First look at:\n2. Do:\n3. Check:\n\n## What not to do\n\n- \n"
         ),
         (Clase::Orden, Some(Ia::Gemini)) => {
-            "description = \"Qué hace, en una frase\"\n\nprompt = \"\"\"\nHaz esto con {{args}}:\n\n1. \n2. \n\"\"\"\n".into()
+            "description = \"What it does, in one sentence\"\n\nprompt = \"\"\"\nDo this with {{args}}:\n\n1. \n2. \n\"\"\"\n".into()
         }
         (Clase::Orden, _) => {
-            "---\ndescription: Qué hace, en una frase\n---\n\nHaz esto con $ARGUMENTS:\n\n1. \n2. \n".into()
+            "---\ndescription: What it does, in one sentence\n---\n\nDo this with $ARGUMENTS:\n\n1. \n2. \n".into()
         }
         (Clase::Agente, Some(Ia::Codex)) => format!(
-            "name = \"{nombre}\"\ndescription = \"Cuándo hay que pasarle trabajo\"\n\ndeveloper_instructions = \"\"\"\n{}\"\"\"\n",
+            "name = \"{nombre}\"\ndescription = \"When to hand it work\"\n\ndeveloper_instructions = \"\"\"\n{}\"\"\"\n",
             DE_UN_AGENTE
         ),
         (Clase::Agente, Some(Ia::OpenCode)) => {
-            format!("---\ndescription: Cuándo hay que pasarle trabajo\nmode: subagent\n---\n\n{DE_UN_AGENTE}")
+            format!("---\ndescription: When to hand it work\nmode: subagent\n---\n\n{DE_UN_AGENTE}")
         }
-        (Clase::Agente, _) => format!("---\nname: {nombre}\ndescription: Cuándo hay que pasarle trabajo\n---\n\n{DE_UN_AGENTE}"),
+        (Clase::Agente, _) => format!("---\nname: {nombre}\ndescription: When to hand it work\n---\n\n{DE_UN_AGENTE}"),
         (Clase::Gancho, _) => GANCHO.into(),
-        (Clase::Script, _) => "# Qué hace, en una frase\n\nparam(\n    [string]$Que = \"\"\n)\n\n$ErrorActionPreference = \"Stop\"\n\nWrite-Output \"Hola: $Que\"\n".into(),
+        (Clase::Script, _) => "# What it does, in one sentence\n\nparam(\n    [string]$What = \"\"\n)\n\n$ErrorActionPreference = \"Stop\"\n\nWrite-Output \"Hello: $What\"\n".into(),
     }
 }
 
-const DE_UN_AGENTE: &str = "Te encargas de:\n\n- \n\nNo cambies ningún archivo si no te lo piden.\nAl acabar, di qué has mirado, qué has encontrado y dónde.\n";
+const DE_UN_AGENTE: &str = "You take care of:\n\n- \n\nDo not change any file unless you are asked to.\nWhen you finish, say what you looked at, what you found and where.\n";
 
 /// Un gancho que se pone solo sería una sorpresa: se crea y se explica cómo ponerlo.
-const GANCHO: &str = r#"# Qué hace, en una frase
+const GANCHO: &str = r#"# What it does, in one sentence
 #
-# Aún no está puesto. Para que Claude lo ejecute después de cambiar un archivo, añade esto en AJUSTES:
+# It is not set up yet. For Claude to run it after it changes a file, add this to SETTINGS_FILE:
 #
 #   "hooks": {
 #     "PostToolUse": [
@@ -450,18 +439,18 @@ const GANCHO: &str = r#"# Qué hace, en una frase
 #           {
 #             "type": "command",
 #             "command": "powershell.exe",
-#             "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "RUTA"]
+#             "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "HOOK_FILE"]
 #           }
 #         ]
 #       }
 #     ]
 #   }
 #
-# Claude le pasa lo que ha hecho por la entrada, escrito en JSON.
-# Si acaba con 0, sigue; con 2, se para y lee lo que hayas escrito por la salida de errores.
+# Claude passes it what it has done on its input, written as JSON.
+# If it ends with 0, Claude goes on; with 2, it stops and reads what you wrote to the error output.
 
-$Llega = [Console]::In.ReadToEnd() | ConvertFrom-Json
-$Archivo = $Llega.tool_input.file_path
+$Received = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$File = $Received.tool_input.file_path
 
 exit 0
 "#;
@@ -484,7 +473,7 @@ pub fn crea(clase: Clase, ia: Option<Ia>, donde: Donde, sitios: &Sitios, escrito
                 (ruta.to_string_lossy().replace('\\', "/"), sitios.en_corto(&sitios.claude.join("settings.json")))
             }
         };
-        dentro = dentro.replace("RUTA", &suya).replace("AJUSTES", &ajustes);
+        dentro = dentro.replace("HOOK_FILE", &suya).replace("SETTINGS_FILE", &ajustes);
     }
     escribe::crea(&ruta, &dentro)?;
     Ok(ruta)
@@ -583,7 +572,7 @@ mod pruebas {
             let ruta = crea(Clase::Gancho, Some(Ia::Claude), donde, &sitios, "Avisar").unwrap();
             assert!(mira(Clase::Gancho, &[Ia::Claude], donde, &sitios)[0].frase.starts_with("Not set up."));
             let dentro = std::fs::read_to_string(&ruta).unwrap();
-            assert!(!dentro.contains("RUTA") && !dentro.contains("AJUSTES"), "{dentro}");
+            assert!(!dentro.contains("HOOK_FILE") && !dentro.contains("SETTINGS_FILE"), "{dentro}");
             let copiado: String = dentro.lines().filter_map(|linea| linea.strip_prefix("#   ")).collect();
             let carpeta =
                 if donde == Donde::ParaTodo { sitios.claude.clone() } else { sitios.proyecto.join(".claude") };

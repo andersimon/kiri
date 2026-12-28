@@ -378,8 +378,8 @@ impl Taller {
             |viaje| {
                 let (de, a) = (viaje.de.display(), viaje.a.display());
                 format!(
-                    "Los cambios que hiciste en tu copia del proyecto ({de}) ya están en la carpeta de verdad, {a}, \
-                     sin guardar en git. Desde ahora trabajas en {a}: no cambies nada más en la copia."
+                    "The changes you made in your copy of the project ({de}) are now in the real folder, {a}, \
+                     not committed in git. From now on you work in {a}: do not change anything else in the copy."
                 )
             },
             cx,
@@ -392,8 +392,9 @@ impl Taller {
             |viaje| {
                 let (de, a) = (viaje.de.display(), viaje.a.display());
                 format!(
-                    "Los cambios que se llevaron de tu copia se han sacado de {de}.{y_a_la_ia} Vuelves a trabajar en \
-                     tu copia del proyecto, {a}, donde siguen como estaban al llevarlos."
+                    "The changes that were brought over from your copy have been taken out of {de}.{y_a_la_ia} You \
+                     are working in your copy of the project again, {a}, where they are still as they were when they were \
+                     brought over."
                 )
             },
             cx,
@@ -559,8 +560,8 @@ impl Taller {
         let dice = t!("copy_work.thread_moved", folder = donde);
         let nota = |viaje: &Viaje| {
             format!(
-                "Se ha quitado la copia del proyecto en la que trabajabas. Ahora estás en la carpeta de verdad, {}, y \
-                 los cambios que hiciste en la copia no están.",
+                "The copy of the project you were working in has been removed. You are now in the real folder, {}, and \
+                 the changes you made in the copy are not there.",
                 viaje.a.display()
             )
         };
@@ -655,12 +656,12 @@ fn lo_de_despues(se_queda: &[String]) -> (String, String) {
     }
     const CABEN: usize = 20;
     let cuales = se_queda.iter().take(CABEN).cloned().collect::<Vec<_>>().join(", ");
-    let y_mas = se_queda.len().checked_sub(CABEN + 1).map_or(String::new(), |mas| format!(" y {} más", mas + 1));
+    let y_mas = se_queda.len().checked_sub(CABEN + 1).map_or(String::new(), |mas| format!(" and {} more", mas + 1));
     (
         format!(" {}", t!("copy_work.still_there", names = enumera(se_queda))),
         format!(
-            " Lo que se cambió allí después de llevarlos, también lo tuyo, no se ha sacado y no está en tu copia: \
-             {cuales}{y_mas}."
+            " What was changed there after bringing them over, including what you changed, has not been taken out and \
+             is not in your copy: {cuales}{y_mas}."
         ),
     )
 }
@@ -822,9 +823,9 @@ mod pruebas {
         assert_eq!(lo_de_despues(&[]), (String::new(), String::new()));
         let (persona, ia) = lo_de_despues(&["web/horno.html".into()]);
         assert_eq!(persona, " What was changed there afterwards is still there: \"web/horno.html\".");
-        assert!(ia.contains("no se ha sacado") && ia.ends_with(": web/horno.html."));
+        assert!(ia.contains("has not been taken out") && ia.ends_with(": web/horno.html."));
         let (_, muchos) = lo_de_despues(&(1..=23).map(|n| format!("{n}.txt")).collect::<Vec<_>>());
-        assert!(muchos.ends_with(", 20.txt y 3 más."));
+        assert!(muchos.ends_with(", 20.txt and 3 more."));
     }
 
     #[test]

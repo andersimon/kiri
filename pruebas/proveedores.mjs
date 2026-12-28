@@ -51,9 +51,9 @@ function contesta(quien, ruta, clave, cuerpo) {
   if (!vale) return [401, { error: { message: 'No auth credentials found' } }]
   if (cuerpo?.messages) {
     const [encargo, dice] = [cuerpo.system ?? cuerpo.messages[0].content, cuerpo.messages.at(-1).content]
-    const texto = encargo.includes('acaba de volver') ? 'Hecho: ha cambiado la carta.\nTe toca: decir a qué hora cerráis el sábado.'
-      : encargo.includes('etición') ? 'Petición:\nArregla la carta de la web para que diga lo mismo que la de la tienda.'
-        : `Con otra IA: ${dice.match(/Persona: (.*)/)?.[1]?.split(' ').slice(0, 4).join(' ') ?? 'la carta'}`
+    const texto = encargo.includes('has just come back') ? 'Done: ha cambiado la carta.\nYour turn: decir a qué hora cerráis el sábado.'
+      : encargo.includes('Request:') ? 'Request:\nArregla la carta de la web para que diga lo mismo que la de la tienda.'
+        : `Con otra IA: ${dice.match(/Person: (.*)/)?.[1]?.split(' ').slice(0, 4).join(' ') ?? 'la carta'}`
     return [200, cuerpo.system ? { content: [{ type: 'text', text: texto }], usage: { input_tokens: 1800, output_tokens: 20 } }
       : { choices: [{ message: { content: texto } }], usage: { prompt_tokens: 1800, completion_tokens: 20, ...(quien === 'openrouter.ai' && { cost: 0.00019 }) } }]
   }

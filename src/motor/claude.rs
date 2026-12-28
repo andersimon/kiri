@@ -504,7 +504,7 @@ impl Lengua for Claude {
                 otro => {
                     let no = json!({"type": "control_response", "response": {
                         "subtype": "error", "request_id": linea["request_id"],
-                        "error": format!("Lup no sabe hacer «{otro}»")}});
+                        "error": format!("Lup does not know how to do \"{otro}\"")}});
                     return (vec![], vec![no]);
                 }
             },

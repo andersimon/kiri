@@ -88,7 +88,7 @@ pub fn lleva(copia: &Copia, otra: Option<&Copia>) -> Result<Hecho, NoSePuede> {
     mudanza.recupera()?;
     comprueba(copia)?;
     let conocido = std::slice::from_ref(&copia.base);
-    let suya = instantanea(&copia.raiz, conocido, "Como estaba la copia")?;
+    let suya = instantanea(&copia.raiz, conocido, "The copy as it was")?;
     let suyas = hojas(mudanza.git(), &suya.arbol)?;
     let con_su_git = suyas.iter().find(|(_, hoja)| hoja.es_otro_git()).map(|(ruta, _)| ruta);
     if let Some(ruta) = suya.aparte.first().or(con_su_git) {
@@ -108,7 +108,7 @@ pub fn lleva(copia: &Copia, otra: Option<&Copia>) -> Result<Hecho, NoSePuede> {
     }
     // Con un nombre, git no los tira al hacer limpieza: hacen falta para volver atrás.
     mudanza.git().texto(&["update-ref", &referencia(copia), &despues])?;
-    let sigue_igual = || Ok(instantanea(&copia.raiz, conocido, "Como estaba la copia")?.arbol == suya.arbol);
+    let sigue_igual = || Ok(instantanea(&copia.raiz, conocido, "The copy as it was")?.arbol == suya.arbol);
     // De los que no se han podido leer allí tampoco se sabe cómo tienen que quedar aquí.
     ahora.sin_leer.extend(suya.sin_leer.iter().cloned());
     let fuera_de_git = Git::en(&copia.raiz).trozos(&IGNORADOS).unwrap_or_default();
@@ -331,7 +331,7 @@ impl Mudanza {
         if repo::mira(&self.raiz)?.traba.is_some() {
             return Err(NoSePuede::Porque(t!("keep.half_merged").into_owned()));
         }
-        Ok(instantanea(&self.raiz, &self.conocidos, "Como estaba la carpeta")?)
+        Ok(instantanea(&self.raiz, &self.conocidos, "The folder as it was")?)
     }
 
     fn recupera(&self) -> Result<(), NoSePuede> {
@@ -358,7 +358,7 @@ impl Mudanza {
             Some(0) => {
                 let arbol = en_trozos(&salida.stdout).into_iter().next().with_context(|| t!("keep.no_result"))?;
                 let padres: Vec<String> = detras_de.iter().map(ToString::to_string).collect();
-                Ok(guarda(self.git(), &arbol, &padres, "Como queda la carpeta")?)
+                Ok(guarda(self.git(), &arbol, &padres, "The folder as it ends up")?)
             }
             Some(1) => Err(NoSePuede::Chocan(en_trozos(&salida.stdout).into_iter().skip(1).collect())),
             Some(129) => Err(NoSePuede::Porque(t!("keep.old_git").into_owned())),
@@ -400,7 +400,7 @@ impl Mudanza {
             let sello = |ruta: &String| Sello::de(&dentro(&self.raiz, ruta));
             let sellos = plan.salen.iter().filter_map(|ruta| Some((ruta, sello(ruta)?)));
             let sellos: HashMap<&String, Sello> = sellos.collect();
-            let otra_vez = || instantanea(&self.raiz, &self.conocidos, "Como estaba la carpeta");
+            let otra_vez = || instantanea(&self.raiz, &self.conocidos, "The folder as it was");
             let igual = sigue_igual()? && otra_vez()?.arbol == ahora.arbol;
             anyhow::ensure!(igual, t!("keep.changed_meanwhile").into_owned());
             escribe_json(&self.plan(), &plan)?;

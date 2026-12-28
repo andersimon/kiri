@@ -51,7 +51,7 @@ pub fn que_lleva(copia: &Copia) -> anyhow::Result<Dentro> {
         return Ok(Dentro { rescatado, a_medio_quitar, ..Default::default() });
     }
     let git = Git::en(&copia.raiz);
-    let ahora = instantanea(&copia.raiz, std::slice::from_ref(&copia.base), "Como estaba la copia")?;
+    let ahora = instantanea(&copia.raiz, std::slice::from_ref(&copia.base), "The copy as it was")?;
     let ya_estaba = copia.llevada.as_ref().map_or(&copia.base, |llevada| &llevada.copia);
     let distintos = git.trozos(&["diff-tree", "-r", "-z", "--name-only", "--no-renames", ya_estaba, &ahora.arbol])?;
     let puntas = puntas(git, copia)?;

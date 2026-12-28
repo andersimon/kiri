@@ -130,14 +130,18 @@ impl Plan {
 
     /// Lo que la IA tiene que saber antes del mensaje siguiente. Nada, si lo que recuerda cuadra con lo que hay.
     pub fn nota(&self, que: Que, vuelto: &Vuelto, proyecto: &Path) -> Option<String> {
-        const MIRA: &str = "Mira cómo está cada archivo antes de cambiarlo.";
+        const MIRA: &str = "Check how each file looks before changing it.";
         if que == Que::Archivos {
             let cuales = enumera(&vuelto.archivos, proyecto, 20);
             return (!cuales.is_empty()).then(|| {
+                let message = super::short_line(&self.texto);
+                let which = match message.is_empty() {
+                    true => "an earlier message of theirs".to_string(),
+                    false => format!("their message \"{message}\""),
+                };
                 format!(
-                    "La persona ha devuelto estos archivos a como estaban antes de su mensaje {}: {cuales}. Lo que \
-                     recuerdas de ellos ya no vale. {MIRA}",
-                    super::en_corto_en(&self.texto, crate::i18n::SPANISH)
+                    "The person has put these files back to how they were before {which}: {cuales}. What you \
+                     remember about them is no longer true. {MIRA}"
                 )
             });
         }
@@ -145,31 +149,31 @@ impl Plan {
         let no_han_vuelto: Vec<PathBuf> = suyos.filter(|ruta| !vuelto.archivos.contains(ruta)).cloned().collect();
         let mut dice = vec![];
         if !no_han_vuelto.is_empty() {
-            dice.push(format!("Estos siguen como quedaron después: {}.", enumera(&no_han_vuelto, proyecto, 20)));
+            dice.push(format!("These stay as they ended up afterwards: {}.", enumera(&no_han_vuelto, proyecto, 20)));
         } else if self.quien.is_none() {
             // Sin copias no se sabe cuáles eran.
-            dice.push("Los archivos no han vuelto atrás: siguen como quedaron después.".into());
+            dice.push("The files did not go back: they stay as they ended up afterwards.".into());
         }
         if !self.hecho.solo_archivos() {
-            dice.push("Lo que se hizo con órdenes de consola, con agentes o en otros programas sigue hecho.".into());
+            dice.push("What was done with console commands, with agents or in other programs stays done.".into());
         }
         (!dice.is_empty()).then(|| {
-            format!("La persona ha vuelto a este punto de la conversación y lo que vino después ya no lo ves. {} {MIRA}", dice.join(" "))
+            format!("The person has gone back to this point of the conversation and you no longer see what came after it. {} {MIRA}", dice.join(" "))
         })
     }
 }
 
 /// Lo que se le dice a la IA de un hilo que sale de la mitad de otro.
-pub const SIGUE_APARTE: &str = "Esta conversación sigue otra desde aquí, y aquella ha seguido por su lado en la misma \
-     carpeta. Los archivos pueden no estar como los recuerdas: míralos antes de cambiarlos.";
+pub const SIGUE_APARTE: &str = "This conversation carries on from another one from this point, and that one has carried \
+     on its own way in the same folder. The files may not be as you remember them: check them before changing them.";
 
 fn enumera(rutas: &[PathBuf], proyecto: &Path, tope: usize) -> String {
     let nombres: Vec<String> = rutas.iter().map(|ruta| ruta_corta(&ruta.to_string_lossy(), proyecto)).collect();
     match nombres.len() {
         0 => String::new(),
         1 => nombres[0].clone(),
-        n if n > tope => format!("{} y {} más", nombres[..tope].join(", "), n - tope),
-        n => format!("{} y {}", nombres[..n - 1].join(", "), nombres[n - 1]),
+        n if n > tope => format!("{} and {} more", nombres[..tope].join(", "), n - tope),
+        n => format!("{} and {}", nombres[..n - 1].join(", "), nombres[n - 1]),
     }
 }
 
@@ -296,17 +300,17 @@ mod pruebas {
         // Todo ha vuelto: no hay nada que contar.
         assert_eq!(plan.nota(Que::Todo, &vuelto(&["a.md", "b.md"]), proyecto), None);
         let nota = plan.nota(Que::Todo, &vuelto(&["a.md"]), proyecto).unwrap();
-        assert!(nota.contains("siguen como quedaron después: b.md."), "{nota}");
+        assert!(nota.contains("These stay as they ended up afterwards: b.md."), "{nota}");
         let nota = plan.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap();
-        assert!(nota.contains("después: a.md y b.md."), "{nota}");
+        assert!(nota.contains("afterwards: a.md and b.md."), "{nota}");
         let nota = plan.nota(Que::Archivos, &vuelto(&["a.md"]), proyecto).unwrap();
-        assert!(nota.contains("antes de su mensaje «Haz pan»: a.md."), "{nota}");
+        assert!(nota.contains("before their message \"Haz pan\": a.md."), "{nota}");
         assert_eq!(plan.nota(Que::Archivos, &vuelto(&[]), proyecto), None);
         plan.hecho.ordenes.push("npm i".into());
-        assert!(plan.nota(Que::Todo, &vuelto(&["a.md", "b.md"]), proyecto).unwrap().contains("órdenes de consola"));
+        assert!(plan.nota(Que::Todo, &vuelto(&["a.md", "b.md"]), proyecto).unwrap().contains("console commands"));
         // Sin saber cuáles eran, se dice que ninguno ha vuelto.
         (plan.archivos, plan.quien) = (vec![], None);
-        assert!(plan.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap().contains("Los archivos no han vuelto atrás"));
+        assert!(plan.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap().contains("The files did not go back"));
     }
 
     #[test]
@@ -331,7 +335,7 @@ mod pruebas {
         // Hay algo apuntado de ese mensaje, pero no ese archivo.
         let coja = con(Some(Punto::default()));
         assert_eq!((coja.hecho.archivos.as_slice(), coja.sin_archivos.as_deref()), (&[proyecto.join("a.md")][..], Some("The files stay as they are: it isn't known how they were at that message.")));
-        assert!(coja.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap().contains("siguen como quedaron después: a.md."));
+        assert!(coja.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap().contains("These stay as they ended up afterwards: a.md."));
         let nada = plan().con_lo_apuntado(Some(Punto::default()), Path::new("no está"), &[], proyecto);
         assert_eq!(nada.sin_archivos.as_deref(), Some("It hasn't changed any file with its tools since that message."));
     }

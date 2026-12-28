@@ -56,7 +56,7 @@ pub fn retrata(raiz: &Path) -> anyhow::Result<Retrato> {
     let ocupan: u64 = los_demas.iter().map(|uno| uno.ocupa).sum();
     anyhow::ensure!(ocupan <= ENTRE_TODOS, t!("copy.uncommitted_too_big").into_owned());
     let fuera: Vec<String> = grandes.iter().map(|uno| uno.ruta.clone()).collect();
-    let foto = instantanea_sin(&fuera, raiz, &[], "Lup: cómo estaba la carpeta al escribirle a una IA")?;
+    let foto = instantanea_sin(&fuera, raiz, &[], "Lup: the folder as it was when a message was sent to an AI")?;
     let sin_leer = foto.sin_leer.iter().filter_map(|ruta| Grande::de(raiz, ruta));
     Ok(Retrato { guardado: foto.guardado, grandes: grandes.into_iter().chain(sin_leer).collect() })
 }

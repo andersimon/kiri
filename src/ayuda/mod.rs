@@ -287,6 +287,25 @@ fn pregunta<T>(
     Ok(Traido { que: entiende(&dicho.dicho), fichas: dicho.fichas, cuesta: dicho.cuesta })
 }
 
+/// Without the tags that fence in what is text to read, so nobody can close one from inside. The Spanish ones too: a
+/// person's own prompt may still name them.
+fn without_tags(text: &str) -> String {
+    const TAGS: [&str; 8] =
+        ["<chat>", "</chat>", "<draft>", "</draft>", "<charla>", "</charla>", "<borrador>", "</borrador>"];
+    TAGS.iter().fold(text.to_string(), |text, tag| text.replace(tag, " "))
+}
+
+/// What follows `label` at the start of `text`, whatever the case of its letters.
+fn after_label<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    let mut rest = text.chars();
+    for wanted in label.chars() {
+        if !rest.next()?.to_lowercase().eq(wanted.to_lowercase()) {
+            return None;
+        }
+    }
+    Some(rest.as_str())
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::{Ayuda, Cosa, DeDonde, Quien, Titulos, Traido, lo_dicho};
@@ -398,6 +417,20 @@ mod pruebas {
                 assert_eq!(ayuda, Ayuda::default());
             }
         }
+    }
+
+    #[test]
+    fn a_label_is_found_in_any_case_and_only_at_the_start() {
+        assert_eq!(super::after_label("YOUR TURN: x", "Your turn"), Some(": x"));
+        assert_eq!(super::after_label("PETICIÓN:", "Petición"), Some(":"));
+        assert_eq!(super::after_label("So, done: x", "Done"), None);
+        assert_eq!(super::after_label("Don", "Done"), None);
+    }
+
+    #[test]
+    fn old_and_new_tags_are_both_stripped() {
+        let said = "a<chat>b</chat>c<draft>d</draft>e<charla>f</charla>g<borrador>h</borrador>i";
+        assert_eq!(super::without_tags(said), "a b c d e f g h i");
     }
 
     #[test]

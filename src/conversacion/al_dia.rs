@@ -8,7 +8,7 @@ use rust_i18n::t;
 
 use super::Conversacion;
 use super::piezas::ANCHO;
-use crate::ayuda::al_dia::{self, Contada};
+use crate::ayuda::al_dia::{self, Contada, Label};
 use crate::ayuda::{self, Ayuda, tarjeta};
 use crate::hilo::Estado;
 use crate::piezas::{ahora, duracion, hace_en};
@@ -144,15 +144,15 @@ fn con_mayuscula(dicho: &str) -> String {
 }
 
 fn contado(lineas: &[Contada], cx: &App) -> Div {
-    let t = cx.t();
+    let (t, locale) = (cx.t(), crate::i18n::current());
     div().v_flex().gap_1().children(lineas.iter().map(|(palabra, dicho)| {
         // Lo único que pide algo a la persona se lee antes que lo demás.
-        let le_toca = *palabra == Some("Te toca");
+        let le_toca = *palabra == Some(Label::YourTurn);
         let peso = if le_toca { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
         div()
             .flex()
             .gap_2()
-            .children(palabra.map(|palabra| div().w(px(62.)).flex_none().text_color(t.lana_tenue()).child(palabra)))
+            .children(palabra.map(|palabra| div().w(px(62.)).flex_none().text_color(t.lana_tenue()).child(palabra.shown(&locale))))
             .child(div().flex_1().min_w_0().font_weight(peso).child(con_mayuscula(dicho)))
     }))
 }

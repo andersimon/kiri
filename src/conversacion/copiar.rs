@@ -74,7 +74,7 @@ impl Conversacion {
 }
 
 /// Lo que ha dicho cada uno, sin los pasos de en medio.
-/// `you` is what the person is called in it: what an AI is handed is still in Spanish.
+/// `you` is what the person is called in it: an AI is handed "Person".
 pub(super) fn hablado(piezas: &[Pieza], ia: &str, you: &str) -> String {
     let mut todo = String::new();
     let mut hablaba = "";
