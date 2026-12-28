@@ -10,16 +10,16 @@ pausa 300
 key enter
 pausa 900
 screenshot 01-cards.png
-move label:"Design. Made to stick"
+move label:"Graphics. Logos, posters and posts"
 pausa 600
 screenshot 02-card-hover.png
-click label:"Web. So it looks like no other"
+click label:"Web. Pages people remember"
 pausa 900
 screenshot 03-web.png
 scroll 1000 600 0 -2000
 pausa 600
 screenshot 04-web-bottom.png
-click label:"A good eye: Opus 5.6, High. Change the model"
+click label:"Inspire: Opus 5.6, High. Change the model"
 pausa 2500
 screenshot 05-step-list.png
 key escape
@@ -27,4 +27,23 @@ pausa 500
 click label:"Show me everything"
 pausa 500
 screenshot 06-everything.png
+click label:"Only what matters"
+# Every task, one after another.
+scroll 1000 600 0 4000
+pausa 400
+click label:"App"
+pausa 900
+screenshot 07-app.png
+click label:"Graphics"
+pausa 900
+screenshot 08-graphics.png
+click label:"Video"
+pausa 900
+screenshot 09-video.png
+click label:"Research"
+pausa 900
+screenshot 10-research.png
+click label:"Fix"
+pausa 900
+screenshot 11-fix.png
 cierra

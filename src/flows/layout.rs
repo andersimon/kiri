@@ -1,17 +1,17 @@
 //! How many cards go in each row of the diagram and how wide each one is, given the room. Only sums, no drawing.
 
 /// What the thread between two cards takes.
-pub const THREAD: f32 = 34.;
+pub const THREAD: f32 = 28.;
 /// And the one that leaves the last card, up to its mark.
 pub const TAIL: f32 = 30.;
 /// The narrowest and widest a card gets, with the usual font size.
-const NARROWEST: f32 = 158.;
-const WIDEST: f32 = 236.;
+const NARROWEST: f32 = 144.;
+const WIDEST: f32 = 200.;
 
 /// The start screen's column, its padding on each side and how far the diagram may reach out of it.
 const COLUMN: f32 = 680.;
 const SIDE: f32 = 24.;
-const AT_MOST: f32 = 1040.;
+const AT_MOST: f32 = 1200.;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
@@ -41,6 +41,12 @@ pub fn layout(steps: usize, width: f32, spare: f32, scale: f32) -> Layout {
     let per_row = steps.div_ceil(steps.div_ceil(fit));
     let free = (width - (per_row - 1) as f32 * THREAD) / per_row as f32;
     Layout { per_row, card: free.min(WIDEST * scale).max(0.) }
+}
+
+/// Whether a card is wide enough for the little arrow beside its model. Without it, "Sonnet 5.6 High" stays on one
+/// line in the narrowest cards; the whole card is the button anyway.
+pub fn fits_arrow(card: f32, scale: f32) -> bool {
+    card >= 164. * scale
 }
 
 /// In how many columns the six tasks go.
@@ -75,27 +81,27 @@ mod tests {
     }
 
     #[test]
-    fn one_row_when_wide_and_several_when_narrow() {
-        let wide = |steps, scale| layout(steps, 1040., 145., scale).per_row;
-        assert_eq!(wide(5, 1.), 5);
-        assert_eq!(wide(4, 1.), 4);
-        // Six and seven do not fit in a line even at the widest: even rows.
-        assert_eq!(wide(6, 1.), 3);
-        assert_eq!(wide(7, 1.), 4);
-        let narrow = |width| layout(5, width, SIDE, 1.).per_row;
-        assert_eq!(narrow(632.), 3);
-        assert_eq!(narrow(380.), 2);
-        assert_eq!(narrow(300.), 1);
+    fn every_step_in_one_row_when_wide_and_even_rows_when_narrow() {
+        let wide = |steps, scale| layout(steps, AT_MOST, 65., scale).per_row;
+        for steps in 4..=7 {
+            assert_eq!(wide(steps, 1.), steps, "all in one row");
+        }
+        let narrow = |steps, width| layout(steps, width, SIDE, 1.).per_row;
+        assert_eq!(narrow(5, 632.), 3);
+        // Seven that do not fit in a line go four and three.
+        assert_eq!(narrow(7, 1000.), 4);
+        assert_eq!(narrow(5, 380.), 2);
+        assert_eq!(narrow(5, 300.), 1);
         // With big letters fewer fit.
-        assert!(wide(5, 1.4) < 5);
+        assert!(wide(7, 1.4) < 7);
     }
 
     #[test]
     fn cards_are_centred_never_overlap_and_the_last_hand_always_fits() {
         for steps in 1..=8 {
-            for width in (200..=1100).step_by(7) {
+            for width in (200..=1200).step_by(7) {
                 // The least there can be around it is the column's padding.
-                for (spare, scale) in [(SIDE, 0.8), (SIDE, 1.), (SIDE, 1.4), (TAIL, 1.), (145., 1.)] {
+                for (spare, scale) in [(SIDE, 0.8), (SIDE, 1.), (SIDE, 1.4), (TAIL, 1.), (284., 1.)] {
                     let width = width as f32;
                     let laid = layout(steps, width, spare, scale);
                     // The block is centred in the width: this is where it starts.
@@ -116,8 +122,16 @@ mod tests {
 
     #[test]
     fn with_room_around_it_nothing_is_kept_free_for_the_hand() {
-        assert_eq!(layout(5, 1040., 145., 1.).width(), 1040.);
+        assert_eq!(layout(6, AT_MOST, 65., 1.).width(), AT_MOST);
         assert_eq!(layout(5, 632., SIDE, 1.).width(), 632. - 2. * (TAIL - SIDE));
+        // Few steps do not blow up: the cards stop growing.
+        assert_eq!(layout(4, AT_MOST, 65., 1.).card, WIDEST);
+    }
+
+    #[test]
+    fn seven_in_a_row_leave_no_room_for_the_arrow_but_six_do() {
+        assert!(!fits_arrow(layout(7, AT_MOST, 65., 1.).card, 1.));
+        assert!(fits_arrow(layout(6, AT_MOST, 65., 1.).card, 1.));
     }
 
     #[test]
@@ -130,7 +144,7 @@ mod tests {
 
     #[test]
     fn the_diagram_only_leaves_the_column_if_there_is_room() {
-        assert_eq!(diagram_width(1330.), (1040., 204.));
+        assert_eq!(diagram_width(1330.), (1200., 284.));
         assert_eq!(diagram_width(800.), (752., 60.));
         assert_eq!(diagram_width(500.), (452., 0.));
     }

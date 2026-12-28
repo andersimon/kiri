@@ -4,7 +4,7 @@ cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira
 pausa 5000
 screenshot 01-cards.png
-click label:"Video. So they can't look away"
+click label:"Video. Clips people finish"
 pausa 900
 screenshot 02-video.png
 scroll 480 600 0 -700
@@ -15,13 +15,51 @@ pausa 500
 screenshot 04-video-bottom.png
 scroll 480 600 0 6000
 pausa 500
+# The other five tasks, each from the bottom of the page, and back up to the chips.
+click label:"App"
+pausa 900
+scroll 480 600 0 -4000
+pausa 500
+screenshot 05-app.png
+scroll 480 600 0 6000
+pausa 500
+click label:"Web"
+pausa 900
+scroll 480 600 0 -4000
+pausa 500
+screenshot 06-web.png
+scroll 480 600 0 6000
+pausa 500
+click label:"Graphics"
+pausa 900
+scroll 480 600 0 -4000
+pausa 500
+screenshot 07-graphics.png
+scroll 480 600 0 6000
+pausa 500
+click label:"Research"
+pausa 900
+scroll 480 600 0 -4000
+pausa 500
+screenshot 08-research.png
+scroll 480 600 0 6000
+pausa 500
+click label:"Fix"
+pausa 900
+scroll 480 600 0 -4000
+pausa 500
+screenshot 09-fix.png
+scroll 480 600 0 6000
+pausa 500
+click label:"Video"
+pausa 900
 key secondary-= secondary-= secondary-= secondary-= secondary-=
 pausa 900
-screenshot 05-big-font.png
+screenshot 10-big-font.png
 scroll 480 600 0 -900
 pausa 500
-screenshot 06-big-font-diagram.png
+screenshot 11-big-font-diagram.png
 scroll 480 600 0 -5000
 pausa 500
-screenshot 07-big-font-bottom.png
+screenshot 12-big-font-bottom.png
 cierra

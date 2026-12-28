@@ -11,7 +11,7 @@ use super::flows::pressable;
 use super::{Lanzador, cobro_de};
 use crate::claves::Cobro;
 use crate::efectos::{Curva, Trazo};
-use crate::flows::{Step, TAIL, THREAD, Task, layout};
+use crate::flows::{Step, TAIL, THREAD, Task, fits_arrow, layout};
 use crate::logos::Casa;
 use crate::modelos::{Uso, quien_y_cual};
 use crate::selector::colgador;
@@ -20,7 +20,7 @@ use crate::tema::{ConTintes as _, Tintes};
 /// What the thread going down to the next row takes.
 const DROP: f32 = 36.;
 const THICK: f32 = 1.4;
-const MARK: f32 = 22.;
+const MARK: f32 = 20.;
 /// How round the corners of the thread between rows are.
 const TURN: f32 = 14.;
 /// How long each side of the open end of a thread is.
@@ -49,7 +49,7 @@ impl Lanzador {
             let mut pieces: Vec<AnyElement> = vec![];
             for (column, step) in some.iter().enumerate() {
                 let n = first + column;
-                pieces.push(self.step_card(step, laid.card, cx));
+                pieces.push(self.step_card(step, laid.card, fits_arrow(laid.card, scale), cx));
                 // To the next one, if it is alongside; after the very last, just enough for its mark.
                 if column + 1 < some.len() {
                     pieces.push(thread(n, THREAD, step.stops(way), true, t).into_any_element());
@@ -63,7 +63,7 @@ impl Lanzador {
     }
 
     /// What that step does and with what. Pressing it changes the model.
-    fn step_card(&self, step: &'static Step, width: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn step_card(&self, step: &'static Step, width: f32, arrow: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let pick = self.step_pick(step, cx);
         let open = self.open_step == Some(step.key);
@@ -94,7 +94,7 @@ impl Lanzador {
             .flex()
             .flex_row()
             .items_center()
-            .gap_1p5()
+            .gap_1()
             .text_sm()
             .children(maker.map(|maker| maker.logo(14., t.de_marca(maker, t.lana()))))
             .child(
@@ -104,11 +104,11 @@ impl Lanzador {
                     .flex_wrap()
                     .flex_1()
                     .min_w_0()
-                    .gap_x_1p5()
+                    .gap_x_1()
                     .child(div().min_w_0().text_color(t.lana_media()).child(model))
                     .children(level.map(|level| div().text_color(t.lana_tenue()).child(level))),
             )
-            .child(Icon::new(IconName::ChevronDown).size(px(12.)).text_color(t.lana_tenue()));
+            .when(arrow, |foot| foot.child(Icon::new(IconName::ChevronDown).size(px(12.)).text_color(t.lana_tenue())));
         // Above the model, so that the models of a row stay in line.
         let tag = charge.map(|charge| {
             div()
@@ -125,14 +125,15 @@ impl Lanzador {
             .v_flex()
             .size_full()
             .gap_1()
-            .p(px(11.))
+            .p(px(10.))
             .rounded(px(10.))
             .border_1()
             .border_color(if open { t.lana_media() } else { t.hebra() })
             .bg(t.hondo())
             .hover(|card| card.bg(t.roce()).border_color(t.hebra_fuerte()))
             .focus_visible(|card| card.border_color(t.lana()))
-            .child(div().line_height(rems(1.25)).font_weight(FontWeight::SEMIBOLD).child(step.name))
+            .child(Icon::new(step.icon).size(px(18.)).text_color(t.lana_media()))
+            .child(div().pt_1().text_size(rems(1.3)).line_height(rems(1.6)).font_weight(FontWeight::SEMIBOLD).child(step.name))
             .child(div().text_sm().line_height(rems(1.2)).text_color(t.lana_tenue()).child(step.does))
             .child(div().v_flex().items_start().gap_1().mt_auto().pt_2().children(tag).child(foot.w_full()))
             .on_click(cx.listener(move |this, _, window, cx| this.open_step(step.key, window, cx)))

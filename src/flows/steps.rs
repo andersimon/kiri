@@ -8,20 +8,20 @@ use serde::{Deserialize, Serialize};
 pub enum Task {
     App,
     Web,
-    Design,
+    Graphics,
     Video,
     Research,
     Fix,
 }
 
 impl Task {
-    pub const ALL: [Self; 6] = [Self::App, Self::Web, Self::Design, Self::Video, Self::Research, Self::Fix];
+    pub const ALL: [Self; 6] = [Self::App, Self::Web, Self::Graphics, Self::Video, Self::Research, Self::Fix];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::App => "App",
             Self::Web => "Web",
-            Self::Design => "Design",
+            Self::Graphics => "Graphics",
             Self::Video => "Video",
             Self::Research => "Research",
             Self::Fix => "Fix",
@@ -31,12 +31,12 @@ impl Task {
     /// The line that sells it, under the name.
     pub fn tagline(self) -> &'static str {
         match self {
-            Self::App => "From idea to something that works",
-            Self::Web => "So it looks like no other",
-            Self::Design => "Made to stick",
-            Self::Video => "So they can't look away",
-            Self::Research => "Answers you can check",
-            Self::Fix => "Gone for good",
+            Self::App => "From idea to working app",
+            Self::Web => "Pages people remember",
+            Self::Graphics => "Logos, posters and posts",
+            Self::Video => "Clips people finish",
+            Self::Research => "Answers with proof",
+            Self::Fix => "Bugs, gone for good",
         }
     }
 
@@ -44,7 +44,7 @@ impl Task {
         match self {
             Self::App => IconName::AppWindow,
             Self::Web => IconName::Globe,
-            Self::Design => IconName::Palette,
+            Self::Graphics => IconName::Palette,
             Self::Video => IconName::Clapperboard,
             Self::Research => IconName::Telescope,
             Self::Fix => IconName::Wrench,
@@ -55,7 +55,7 @@ impl Task {
         match self {
             Self::App => &APP,
             Self::Web => &WEB,
-            Self::Design => &DESIGN,
+            Self::Graphics => &GRAPHICS,
             Self::Video => &VIDEO,
             Self::Research => &RESEARCH,
             Self::Fix => &FIX,
@@ -91,7 +91,9 @@ pub enum Halt {
 pub struct Step {
     /// What it is saved by: it does not change when the name does.
     pub key: &'static str,
+    /// One word that says what happens. It means the same in every task, and so it keeps its icon.
     pub name: &'static str,
+    pub icon: IconName,
     /// What happens in it, in one plain line.
     pub does: &'static str,
     pub maker: Maker,
@@ -133,18 +135,19 @@ impl Way {
         match (self, task) {
             (Self::Everything, Task::App | Task::Fix) => "every change",
             (Self::Everything, Task::Web) => "every section",
-            (Self::Everything, Task::Design) => "every version",
+            (Self::Everything, Task::Graphics) => "every version",
             (Self::Everything, Task::Video) => "every scene",
             (Self::Everything, Task::Research) => "every source",
-            (Self::KeyPoints, Task::App) => "the plan, each working piece and the finish",
-            (Self::KeyPoints, Task::Web) => "the plan, the style and the finished page",
-            (Self::KeyPoints, Task::Design) => "the plan, the idea you pick and the final files",
-            (Self::KeyPoints, Task::Video) => "the plan, the storyboard and the final cut",
-            (Self::KeyPoints, Task::Research) => "the question, the doubts and the conclusions",
+            (Self::KeyPoints, Task::App) => "the plan, the look and the finish",
+            (Self::KeyPoints, Task::Web) => "the aim, the look and the finished page",
+            (Self::KeyPoints, Task::Graphics) => "the aim, the idea you pick and the files",
+            (Self::KeyPoints, Task::Video) => "the aim, the storyboard and the final cut",
+            (Self::KeyPoints, Task::Research) => "the question, the doubts and the answer",
             (Self::KeyPoints, Task::Fix) => "the cause, the fix and the proof",
-            (Self::YouDoIt, Task::Research) => "the question and the conclusions",
+            (Self::YouDoIt, Task::App) => "the plan and the finish",
+            (Self::YouDoIt, Task::Web | Task::Graphics | Task::Video) => "the aim and the finish",
+            (Self::YouDoIt, Task::Research) => "the question and the answer",
             (Self::YouDoIt, Task::Fix) => "the cause and the proof",
-            (Self::YouDoIt, _) => "the plan and the finish",
         }
     }
 
@@ -156,68 +159,80 @@ impl Way {
     }
 }
 
-const fn step(key: &'static str, name: &'static str, does: &'static str, maker: Maker, halt: Halt) -> Step {
-    Step { key, name, does, maker, halt }
+const fn step(
+    key: &'static str,
+    name: &'static str,
+    icon: IconName,
+    does: &'static str,
+    maker: Maker,
+    halt: Halt,
+) -> Step {
+    Step { key, name, icon, does, maker, halt }
 }
 
 use Halt::{Always, Everything, KeyPoints};
+use IconName::{
+    AudioLines, BadgeCheck, Bug, FileText, Film, Footprints, Hammer, Image, LayoutGrid, Lightbulb, Map,
+    MessageCircleQuestionMark, Minimize2, MousePointerClick, Package, Pencil, Play, Scale, ScrollText, Scissors, Search,
+    ShieldCheck, Sparkles, SwatchBook, Target, Zap,
+};
 use Maker::{Hands, Head};
 
-static APP: [Step; 5] = [
-    step("app.ask", "Straight to the point", "Asks only what it needs to understand you", Head, Everything),
-    step("app.plan", "The map", "The plan, in pieces you can see", Head, Always),
-    step("app.build", "Hands on", "Builds one piece that already works", Hands, KeyPoints),
-    step("app.test", "Shockproof", "Tests it and tries to break it", Hands, Everything),
-    step("app.review", "Fresh eyes", "Reviewed by someone who didn't build it", Head, Always),
+static APP: [Step; 6] = [
+    step("app.aim", "Aim", Target, "Who it's for, what it does, what to avoid", Head, Everything),
+    step("app.plan", "Plan", Map, "Every screen, its words, and what gets built first", Head, Always),
+    step("app.style", "Style", SwatchBook, "Three versions of the main screen. You pick", Head, KeyPoints),
+    step("app.build", "Build", Hammer, "One working piece at a time, empty screens included", Hands, Everything),
+    step("app.break", "Break", Zap, "Wrong clicks, no data, errors: it tries them all", Head, Everything),
+    step("app.try", "Try", Play, "You use it for real, it fixes what feels off", Hands, Always),
 ];
 
 static WEB: [Step; 6] = [
-    step("web.ask", "Straight to the point", "Asks who it's for, then shows you the plan", Head, Always),
-    step("web.references", "A good eye", "Finds great pages and says why they work", Head, Everything),
-    step("web.styles", "Three paths", "Three real styles, and you keep one", Head, KeyPoints),
-    step("web.hero", "First impression", "The top of the page, where people decide", Hands, Everything),
-    step("web.page", "The full page", "Everything else, in the same style", Hands, Everything),
-    step("web.review", "Fresh eyes", "Checked on phone and desktop by someone who didn't build it", Head, Always),
+    step("web.aim", "Aim", Target, "Who it's for, what it must do, what to avoid", Head, Always),
+    step("web.inspire", "Inspire", Lightbulb, "Finds great pages and says why they work", Head, Everything),
+    step("web.style", "Style", SwatchBook, "Three real looks. You pick", Head, KeyPoints),
+    step("web.hook", "Hook", MousePointerClick, "The first screen, where people stay or leave", Hands, Everything),
+    step("web.build", "Build", Hammer, "The rest of the page, in that style", Hands, Everything),
+    step("web.polish", "Polish", Sparkles, "On phone and computer, until nothing feels off", Head, Always),
 ];
 
-static DESIGN: [Step; 7] = [
-    step("design.ask", "Straight to the point", "Asks who you are, then shows you the plan", Head, Always),
-    step("design.others", "The neighborhood", "Looks at what others do, so you stand out", Head, Everything),
-    step("design.board", "The board", "Images, type and colors that fit you", Head, Everything),
-    step("design.proposals", "Three bets", "Three different proposals, and you pick one", Hands, KeyPoints),
-    step("design.refine", "Polish", "One change at a time, without losing what works", Hands, Everything),
-    step("design.small", "The tiny test", "If it reads at icon size, it works", Head, Everything),
-    step("design.files", "To go", "The files, ready to use", Hands, Always),
+static GRAPHICS: [Step; 6] = [
+    step("graphics.aim", "Aim", Target, "What it says, who sees it, what to avoid", Head, Always),
+    step("graphics.inspire", "Inspire", Lightbulb, "References, colors and type that fit you", Head, Everything),
+    step("graphics.sketch", "Sketch", Pencil, "Three different ideas. You pick", Hands, KeyPoints),
+    step("graphics.polish", "Polish", Sparkles, "Spacing, type and balance, one change at a time", Hands, Everything),
+    step("graphics.shrink", "Shrink", Minimize2, "Does it still read at icon size?", Head, Everything),
+    step("graphics.export", "Export", Package, "Every file, ready to use", Hands, Always),
 ];
 
 static VIDEO: [Step; 7] = [
-    step("video.ask", "Straight to the point", "Asks what people should feel, then shows you the plan", Head, Always),
-    step("video.script", "The story", "The script, one sentence per scene", Head, Everything),
-    step("video.storyboard", "Comic strip", "Every scene sketched before you spend", Head, KeyPoints),
-    step("video.stills", "Freeze frame", "One still per scene, before animating", Hands, Everything),
-    step("video.sound", "Turn it up", "Music and voice set the rhythm", Hands, Everything),
-    step("video.cut", "The cut", "Everything together, right on time", Hands, Everything),
-    step("video.review", "Frame by frame", "Reviewed by someone who didn't edit it", Head, Always),
+    step("video.aim", "Aim", Target, "What people should feel, what to avoid", Head, Always),
+    step("video.script", "Script", ScrollText, "One sentence per scene", Head, Everything),
+    step("video.storyboard", "Storyboard", LayoutGrid, "Every scene sketched before you spend", Head, KeyPoints),
+    step("video.frames", "Frames", Image, "One still per scene, before anything moves", Hands, Everything),
+    step("video.sound", "Sound", AudioLines, "Music and voice set the pace", Hands, Everything),
+    step("video.edit", "Edit", Film, "Everything together, on the beat", Hands, Everything),
+    step("video.trim", "Trim", Scissors, "Cuts every frame that drags", Head, Always),
 ];
 
 static RESEARCH: [Step; 5] = [
-    step("research.question", "The right question", "Pins down what you need to know", Head, Always),
-    step("research.search", "The hunt", "Searches in many places", Hands, Everything),
-    step("research.sources", "To the source", "Opens every link; if it doesn't exist, it's out", Hands, Everything),
-    step("research.compare", "Face-off", "Settles what doesn't add up", Head, KeyPoints),
-    step("research.report", "Crystal clear", "The report, and what nobody knows yet", Head, Always),
+    step("research.ask", "Ask", MessageCircleQuestionMark, "What you really need to know", Head, Always),
+    step("research.hunt", "Hunt", Search, "Searches wide, in many places", Hands, Everything),
+    step("research.verify", "Verify", BadgeCheck, "Opens every link. No source, no claim", Hands, Everything),
+    step("research.compare", "Compare", Scale, "Where sources disagree, and why", Head, KeyPoints),
+    step("research.report", "Report", FileText, "The answer, the proof and what's still unknown", Head, Always),
 ];
 
 static FIX: [Step; 4] = [
-    step("fix.reproduce", "Catch it", "Makes the bug show itself, so it can't hide", Hands, Everything),
-    step("fix.cause", "The root", "Finds the cause, not the symptom", Head, Always),
-    step("fix.change", "The fix", "Changes that and nothing else", Hands, KeyPoints),
-    step("fix.proof", "Never again", "A test that proves it", Head, Always),
+    step("fix.catch", "Catch", Bug, "Makes the bug happen, with a failing test", Hands, Everything),
+    step("fix.trace", "Trace", Footprints, "Finds the cause, not the symptom", Head, Always),
+    step("fix.fix", "Fix", IconName::Wrench, "Changes that and nothing else", Hands, KeyPoints),
+    step("fix.prove", "Prove", ShieldCheck, "The test passes and nothing else broke", Head, Always),
 ];
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
     use super::*;
 
@@ -232,7 +247,25 @@ mod tests {
                 assert!(keys.insert(step.key), "repeated: {}", step.key);
             }
         }
-        assert_eq!(Task::ALL.map(|task| task.steps().len()), [5, 6, 7, 7, 5, 4]);
+        assert_eq!(Task::ALL.map(|task| task.steps().len()), [6, 6, 6, 7, 5, 4]);
+    }
+
+    #[test]
+    fn names_are_one_word_and_lines_are_short() {
+        for step in Task::ALL.into_iter().flat_map(Task::steps) {
+            assert!(step.name.chars().all(char::is_alphabetic), "one word: {}", step.name);
+            assert!(step.does.chars().count() <= 60, "too long: {}", step.does);
+        }
+    }
+
+    #[test]
+    fn a_repeated_name_keeps_its_icon() {
+        let mut icons = HashMap::new();
+        for step in Task::ALL.into_iter().flat_map(Task::steps) {
+            assert_eq!(*icons.entry(step.name).or_insert(step.icon), step.icon, "{}", step.key);
+        }
+        // And two different words never share one.
+        assert_eq!(icons.values().map(|icon| format!("{icon:?}")).collect::<HashSet<_>>().len(), icons.len());
     }
 
     #[test]
@@ -261,9 +294,9 @@ mod tests {
     fn it_stops_where_the_table_says() {
         // By step number, counting from one: with "Only what matters" and with "You do it".
         let table: [(Task, &[usize], &[usize]); 6] = [
-            (Task::App, &[2, 3, 5], &[2, 5]),
+            (Task::App, &[2, 3, 6], &[2, 6]),
             (Task::Web, &[1, 3, 6], &[1, 6]),
-            (Task::Design, &[1, 4, 7], &[1, 7]),
+            (Task::Graphics, &[1, 3, 6], &[1, 6]),
             (Task::Video, &[1, 3, 7], &[1, 7]),
             (Task::Research, &[1, 4, 5], &[1, 5]),
             (Task::Fix, &[2, 3, 4], &[2, 4]),
@@ -279,10 +312,10 @@ mod tests {
     fn each_way_is_said_in_the_words_of_the_task() {
         assert_eq!(Way::Everything.summary(Task::Video), "You check every scene. It stops for you 7 times.");
         assert_eq!(Way::KeyPoints.summary(Task::Fix), "You check the cause, the fix and the proof. It stops for you 3 times.");
-        assert_eq!(Way::YouDoIt.summary(Task::Web), "You check the plan and the finish. It stops for you 2 times.");
+        assert_eq!(Way::YouDoIt.summary(Task::Web), "You check the aim and the finish. It stops for you 2 times.");
         assert_eq!(
             Way::YouDoIt.summary(Task::Research),
-            "You check the question and the conclusions. It stops for you 2 times."
+            "You check the question and the answer. It stops for you 2 times."
         );
         assert_eq!(Way::default(), Way::KeyPoints);
     }

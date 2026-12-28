@@ -80,17 +80,17 @@ mod tests {
         let (one, other) = (Path::new("C:\\one"), Path::new("C:\\other"));
         edit(&mut all, one).task = Some(Task::Web);
         edit(&mut all, one).way = Way::Everything;
-        edit(&mut all, one).set_pick("web.styles", Some(opus()));
+        edit(&mut all, one).set_pick("web.style", Some(opus()));
         edit(&mut all, other).task = Some(Task::Video);
         let kept = find(&all, one).unwrap();
-        assert_eq!((kept.task, kept.way, kept.pick("web.styles")), (Some(Task::Web), Way::Everything, Some(&opus())));
+        assert_eq!((kept.task, kept.way, kept.pick("web.style")), (Some(Task::Web), Way::Everything, Some(&opus())));
         let kept = find(&all, other).unwrap();
         assert_eq!((kept.task, kept.way, kept.changed.len()), (Some(Task::Video), Way::KeyPoints, 0));
         assert_eq!(all.len(), 2);
         assert_eq!(find(&all, Path::new("C:\\third")), None);
         // With no pick, the step goes back to the default.
-        edit(&mut all, one).set_pick("web.styles", None);
-        assert_eq!(find(&all, one).unwrap().pick("web.styles"), None);
+        edit(&mut all, one).set_pick("web.style", None);
+        assert_eq!(find(&all, one).unwrap().pick("web.style"), None);
     }
 
     #[test]
@@ -98,8 +98,8 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("lup-flows-{}", std::process::id()));
         let mut memory = Memoria::default();
         let kept = edit(&mut memory.flows, Path::new("C:\\ñu"));
-        (kept.task, kept.way) = (Some(Task::Design), Way::YouDoIt);
-        kept.set_pick("design.refine", Some(opus()));
+        (kept.task, kept.way) = (Some(Task::Graphics), Way::YouDoIt);
+        kept.set_pick("graphics.polish", Some(opus()));
         edit(&mut memory.flows, Path::new("C:\\no-flow")).way = Way::Everything;
         let (mut notebook, _) = Cuaderno::abre(folder.clone());
         notebook.guarda(&memory);
@@ -117,7 +117,7 @@ mod tests {
     fn what_is_unknown_does_not_take_the_rest_with_it() {
         let memory: Memoria = serde_json::from_value(json!({"letra": 17.0, "flows": [
             {"project": "C:\\one", "task": "Games", "way": "Flying", "changed": [
-                {"step": "web.styles", "pick": {"ia": "Newer"}},
+                {"step": "web.style", "pick": {"ia": "Newer"}},
                 {"step": "games.level", "pick": {"ia": "Claude", "modelo": "opus"}},
                 7,
             ]},
