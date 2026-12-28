@@ -5,6 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::ias::Ia;
 use crate::tema::{ConTintes as _, FIJA};
@@ -91,7 +92,7 @@ pub fn de_archivo(texto: &str, tope: usize, cx: &App) -> Div {
         .text_color(t.lana_media())
         .children(lineas)
         .children((quedan > 0).then(|| {
-            let mas = if quedan == 1 { "y una línea más".into() } else { format!("y {quedan} líneas más") };
+            let mas = if quedan == 1 { t!("setup.one_more_line") } else { t!("setup.more_lines", count = quedan) };
             div().text_color(t.lana_tenue()).child(mas)
         }))
 }
@@ -131,17 +132,10 @@ pub fn segmentos(
         }))
 }
 
-/// «Claude, Codex y Grok».
+/// "Claude, Codex and Grok".
 pub fn nombradas(ias: &[Ia]) -> String {
-    let nombres: Vec<&str> = ias.iter().map(|ia| ia.nombre()).collect();
-    match nombres.split_last() {
-        None => String::new(),
-        Some((sola, [])) => sola.to_string(),
-        Some((ultima, antes)) => {
-            // Delante de «i» se dice «e»; ninguna empieza así.
-            format!("{} y {ultima}", antes.join(", "))
-        }
-    }
+    let nombres: Vec<String> = ias.iter().map(|ia| ia.nombre().into()).collect();
+    crate::i18n::and(&nombres, &crate::i18n::current()).into_owned()
 }
 
 /// Antes de quitar algo: qué se quita, qué pasa y dos botones, en el sitio de la fila.
@@ -161,7 +155,7 @@ pub fn pregunta(
                 .h_flex()
                 .gap(px(6.))
                 .child(Button::new("si").small().primary().label(hazlo.into()).on_click(si))
-                .child(Button::new("no").small().ghost().label("Dejarlo").on_click(no)),
+                .child(Button::new("no").small().ghost().label(t!("setup.leave")).on_click(no)),
         )
 }
 
@@ -174,6 +168,6 @@ mod pruebas {
     fn se_nombran_como_se_habla() {
         assert_eq!(nombradas(&[]), "");
         assert_eq!(nombradas(&[Ia::Claude]), "Claude");
-        assert_eq!(nombradas(&[Ia::Claude, Ia::Codex, Ia::Grok]), "Claude, Codex y Grok");
+        assert_eq!(nombradas(&[Ia::Claude, Ia::Codex, Ia::Grok]), "Claude, Codex and Grok");
     }
 }

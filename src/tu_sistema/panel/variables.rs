@@ -1,6 +1,7 @@
 //! Las variables del proyecto, en la ventana: los nombres a la vista y los valores tapados. El valor solo sale de su
 //! archivo a la pantalla, o al portapapeles, si la persona lo pide.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -11,6 +12,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Contexto;
 use super::piezas::{SeMira, de_archivo, fallo, gesto, pregunta, segmentos, tarjeta, tenue};
@@ -130,8 +132,8 @@ impl SeMira for Vista {
 
 impl Vista {
     pub fn nueva(con: Contexto, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let nombre = cx.new(|cx| InputState::new(window, cx).placeholder("NOMBRE"));
-        let valor = cx.new(|cx| InputState::new(window, cx).placeholder("Su valor").masked(true));
+        let nombre = cx.new(|cx| InputState::new(window, cx).placeholder(t!("env.name")));
+        let valor = cx.new(|cx| InputState::new(window, cx).placeholder(t!("env.value")).masked(true));
         let guarda = |este: &mut Self,
                       _: &Entity<InputState>,
                       suceso: &InputEvent,
@@ -211,7 +213,7 @@ impl Vista {
         };
         let es_nueva = self.haciendo == Some(Haciendo::Anade);
         if es_nueva && self.visto().is_some_and(|visto| visto.variables.iter().any(|una| una.nombre == nombre)) {
-            self.pega = Some(format!("{nombre} ya está. Cámbiala en su fila."));
+            self.pega = Some(t!("env.already", name = nombre).into_owned());
             return cx.notify();
         }
         let trabajo = move || escribe::cambia(&ruta, |texto| suyas::pon(texto, &nombre, &valor));
@@ -284,7 +286,7 @@ impl Vista {
                     .ok();
                 });
             }
-            Err(porque) => self.pega = Some(format!("No he podido copiarla: {porque}.")),
+            Err(porque) => self.pega = Some(t!("env.not_copied", why = porque).into_owned()),
         }
         cx.notify();
     }
@@ -296,9 +298,9 @@ impl Vista {
             let este = cx.entity().downgrade();
             let otra = este.clone();
             return pregunta(
-                format!("¿Quito {nombre}?"),
-                "Se borra su línea del archivo, con el valor. Si no lo tienes en otro sitio, cópialo antes.",
-                "Quitarla",
+                t!("env.ask_remove", name = nombre),
+                t!("env.remove_detail"),
+                t!("env.remove_it"),
                 move |_, window, cx| {
                     este.update(cx, |este, cx| este.quita(nombre.clone(), window, cx)).ok();
                 },
@@ -313,7 +315,7 @@ impl Vista {
         let copiada = self.copiada.as_ref() == Some(&nombre);
         let (vacia, valor) = (una.valor.is_empty(), una.valor.replace('\n', "↵"));
         let dice = if vacia {
-            "vacía".to_string()
+            t!("env.empty_value").into_owned()
         } else if se_ve {
             valor
         } else {
@@ -323,14 +325,14 @@ impl Vista {
             let (para_ver, para_copiar) = (nombre.clone(), una.clone());
             let (para_cambiar, para_quitar) = (nombre.clone(), nombre.clone());
             let ojo = if se_ve { IconName::EyeOff } else { IconName::Eye };
-            let verbo = if se_ve { "Tapar" } else { "Ver" };
+            let verbo = if se_ve { t!("env.hide") } else { t!("env.show") };
             let copia = if copiada { IconName::Check } else { IconName::Copy };
             div()
                 .h_flex()
                 .flex_none()
                 .gap(px(2.))
                 .when(!vacia, |fila| {
-                    fila.child(gesto(("ve", n), ojo, format!("{verbo} {nombre}")).on_click(cx.listener(
+                    fila.child(gesto(("ve", n), ojo, t!("env.show_named", verb = verbo, name = nombre)).on_click(cx.listener(
                         move |este, _, _, cx| {
                             if !este.a_la_vista.remove(&para_ver) {
                                 este.a_la_vista.insert(para_ver.clone());
@@ -339,19 +341,19 @@ impl Vista {
                         },
                     )))
                     .child(
-                        gesto(("copia", n), copia, if copiada { "Copiada".into() } else { format!("Copiar {nombre}") })
+                        gesto(("copia", n), copia, if copiada { t!("env.copied") } else { t!("env.copy_named", name = nombre) })
                             .on_click(cx.listener(move |este, _, _, cx| este.copia(&para_copiar, cx))),
                     )
                 })
-                .child(gesto(("cambia", n), IconName::PencilLine, format!("Cambiar {nombre}")).on_click(cx.listener(
+                .child(gesto(("cambia", n), IconName::PencilLine, t!("env.change_named", name = nombre)).on_click(cx.listener(
                     move |este, _, window, cx| este.empieza(Haciendo::Cambia(para_cambiar.clone()), window, cx),
                 )))
-                .child(gesto(("quita", n), IconName::Trash, format!("Quitar {nombre}")).on_click(cx.listener(
+                .child(gesto(("quita", n), IconName::Trash, t!("env.remove_named", name = nombre)).on_click(cx.listener(
                     move |este, _, window, cx| este.empieza(Haciendo::Quita(para_quitar.clone()), window, cx),
                 )))
         });
         let suyo = if cambia {
-            self.cuadro_del_valor("Guardar", cx)
+            self.cuadro_del_valor(t!("env.save"), cx)
         } else {
             div()
                 .flex_1()
@@ -390,7 +392,7 @@ impl Vista {
             .children(gestos)
     }
 
-    fn cuadro_del_valor(&self, hazlo: &'static str, cx: &mut Context<Self>) -> Div {
+    fn cuadro_del_valor(&self, hazlo: Cow<'static, str>, cx: &mut Context<Self>) -> Div {
         div()
             .h_flex()
             .flex_1()
@@ -405,7 +407,7 @@ impl Vista {
                     .on_click(cx.listener(|este, _, window, cx| este.guarda(window, cx))),
             )
             .child(
-                gesto("deja", IconName::X, "Dejarlo")
+                gesto("deja", IconName::X, t!("setup.leave"))
                     .on_click(cx.listener(|este, _, window, cx| este.deja(window, cx))),
             )
     }
@@ -414,13 +416,12 @@ impl Vista {
     fn aviso_de_git(&self, visto: &Visto, cx: &mut Context<Self>) -> Option<Div> {
         let (que, detalle) = match visto.git {
             EnGit::Seguido => (
-                format!("Git está guardando {}", visto.ruta),
-                "Quien tenga el proyecto tiene estas claves. Puedo ponerlo en .gitignore y que git deje de seguirlo; el archivo se queda \
-                 aquí. Lo ya guardado sigue en la historia: si lo has subido a algún sitio, cambia esas claves.",
+                t!("env.kept_by_git", file = visto.ruta),
+                t!("env.kept_detail"),
             ),
             EnGit::SinApartar => (
-                format!("{} no está apartado de git", visto.ruta),
-                "Entraría en tu próximo guardado, con sus claves. Se arregla con una línea en .gitignore.",
+                t!("env.not_ignored", file = visto.ruta),
+                t!("env.not_ignored_detail"),
             ),
             EnGit::NoHay | EnGit::Apartado => return None,
         };
@@ -442,7 +443,7 @@ impl Vista {
                         Button::new("aparta")
                             .small()
                             .primary()
-                            .label("Arreglarlo")
+                            .label(t!("env.fix"))
                             .on_click(cx.listener(|este, _, window, cx| este.aparta(window, cx))),
                     ),
                 ),
@@ -454,12 +455,9 @@ impl Vista {
         let abierto = self.haciendo == Some(Haciendo::Ejemplo);
         let nombre = ejemplo.ruta.clone();
         let (que, hazlo) = match (&ejemplo.antes, ejemplo.faltan.len()) {
-            (None, _) => (
-                "Los mismos nombres sin ningún valor, para quien use tu proyecto. Ese sí puede ir en git.".to_string(),
-                "Crearlo",
-            ),
-            (_, 1) => (format!("Le falta {}.", ejemplo.faltan[0]), "Ponerla"),
-            (_, cuantas) => (format!("Le faltan {cuantas} de las que tienes aquí."), "Ponerlas"),
+            (None, _) => (t!("env.example_detail"), t!("env.create_it")),
+            (_, 1) => (t!("env.missing_one", name = ejemplo.faltan[0]), t!("env.add_it")),
+            (_, cuantas) => (t!("env.missing_many", count = cuantas), t!("env.add_them")),
         };
         let cabeza = div()
             .h_flex()
@@ -479,7 +477,7 @@ impl Vista {
                     Button::new("ver-ejemplo")
                         .small()
                         .outline()
-                        .label("Ver cómo quedaría")
+                        .label(t!("env.preview"))
                         .on_click(cx.listener(|este, _, window, cx| este.empieza(Haciendo::Ejemplo, window, cx))),
                 )
             });
@@ -499,7 +497,7 @@ impl Vista {
                         Button::new("deja-ejemplo")
                             .small()
                             .ghost()
-                            .label("Dejarlo")
+                            .label(t!("setup.leave"))
                             .on_click(cx.listener(|este, _, window, cx| este.deja(window, cx))),
                     ),
             )
@@ -515,7 +513,7 @@ impl Vista {
                 .gap(px(8.))
                 .px(px(8.))
                 .child(div().w(px(202.)).child(Input::new(&self.nombre).small()))
-                .child(self.cuadro_del_valor("Añadir", cx))
+                .child(self.cuadro_del_valor(t!("env.add"), cx))
         } else {
             div()
                 .h_flex()
@@ -525,21 +523,21 @@ impl Vista {
                         .small()
                         .ghost()
                         .icon(Icon::new(IconName::Plus))
-                        .label("Añadir una")
+                        .label(t!("env.add_one"))
                         .on_click(cx.listener(|este, _, window, cx| este.empieza(Haciendo::Anade, window, cx))),
                 )
                 .children(self.ruta().map(|ruta| {
                     Button::new("abre-env")
                         .small()
                         .ghost()
-                        .label("Abrir el archivo")
+                        .label(t!("env.open_file"))
                         .text_color(cx.t().lana_tenue())
                         .on_click(cx.listener(move |este, _, _, cx| este.con.abre(ruta.clone(), cx)))
                 }))
         };
-        let nada = visto.variables.is_empty().then(|| tenue("Está vacío.", cx).px(px(8.)));
+        let nada = visto.variables.is_empty().then(|| tenue(t!("env.empty_file"), cx).px(px(8.)));
         let ejemplo =
-            visto.de_ejemplo.then(|| tenue("Este es el de ejemplo: aquí no pongas claves de verdad.", cx).px(px(8.)));
+            visto.de_ejemplo.then(|| tenue(t!("env.is_example"), cx).px(px(8.)));
         div()
             .v_flex()
             .gap(px(10.))
@@ -557,9 +555,9 @@ impl Render for Vista {
         let caja = div().v_flex().gap(px(12.));
         if self.con.donde == Donde::ParaTodo {
             return caja
-                .child(tenue("Cada proyecto tiene las suyas, en un archivo que se llama .env. Para todo a la vez no hay ninguno.", cx))
+                .child(tenue(t!("env.per_project"), cx))
                 .children(self.con.hay_proyecto.then(|| div().h_flex().child(
-                    Button::new("a-las-del-proyecto").small().outline().label("Ver las de este proyecto").on_click(cx.listener(
+                    Button::new("a-las-del-proyecto").small().outline().label(t!("env.see_project")).on_click(cx.listener(
                         |este, _, window, cx| este.con.clone().cambia_a(Donde::Proyecto, window, cx),
                     )),
                 )));
@@ -569,13 +567,9 @@ impl Render for Vista {
             Some(None) => caja
                 .child(
                     tarjeta(cx)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child("Este proyecto no tiene variables"))
-                        .child(tenue(
-                            "Van en un archivo que se llama .env, uno por proyecto. Lo creo vacío y, si usas git, lo aparto en .gitignore para \
-                             que no se suba.",
-                            cx,
-                        ))
-                        .child(div().h_flex().child(Button::new("crea-env").small().primary().label("Crear .env").on_click(
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("env.none")))
+                        .child(tenue(t!("env.none_detail"), cx))
+                        .child(div().h_flex().child(Button::new("crea-env").small().primary().label(t!("env.create")).on_click(
                             cx.listener(|este, _, window, cx| este.crea(window, cx)),
                         ))),
                 )

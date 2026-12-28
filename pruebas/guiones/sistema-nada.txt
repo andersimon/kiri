@@ -12,9 +12,9 @@ screenshot 01-instrucciones.png
 key down
 pausa 900
 screenshot 02-variables.png
-click label:"Crear .env"
+click label:"Create .env"
 pausa 1500
-click label:"Añadir una"
+click label:"Add one"
 pausa 300
 type mi clave
 key tab

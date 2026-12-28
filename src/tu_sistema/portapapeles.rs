@@ -3,6 +3,7 @@
 use std::ptr;
 
 use anyhow::{Result, ensure};
+use rust_i18n::t;
 use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -30,7 +31,7 @@ fn deja(clase: u32, dentro: &[u16]) -> Result<()> {
     let ocupa = std::mem::size_of_val(dentro);
     unsafe {
         let hueco = GlobalAlloc(GMEM_MOVEABLE, ocupa);
-        ensure!(!hueco.is_null(), "no hay memoria");
+        ensure!(!hueco.is_null(), "{}", t!("env.no_memory"));
         let a = GlobalLock(hueco).cast::<u16>();
         if !a.is_null() {
             ptr::copy_nonoverlapping(dentro.as_ptr(), a, dentro.len());
@@ -52,9 +53,9 @@ pub fn copia(texto: &str) -> Result<()> {
     }
     let letras: Vec<u16> = texto.encode_utf16().chain([0]).collect();
     unsafe {
-        ensure!(OpenClipboard(GetActiveWindow()) != 0, "otro programa lo está usando");
+        ensure!(OpenClipboard(GetActiveWindow()) != 0, "{}", t!("env.in_use"));
         let _abierto = Abierto;
-        ensure!(EmptyClipboard() != 0, "no se deja vaciar");
+        ensure!(EmptyClipboard() != 0, "{}", t!("env.not_cleared"));
         // Los avisos, antes que el texto: si alguno falla, la clave no llega a salir.
         for nombre in NO_LO_GUARDES {
             let suyo: Vec<u16> = nombre.encode_utf16().chain([0]).collect();

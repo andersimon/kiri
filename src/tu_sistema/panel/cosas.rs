@@ -1,6 +1,7 @@
 //! Lo que saben hacer las IA, en la ventana: habilidades, órdenes, agentes, ganchos y scripts. Se abren, se crean y, si
 //! la persona lo cuenta en una frase, se deja la petición escrita para que lo haga una IA.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -10,8 +11,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
-use super::Contexto;
+use super::{Contexto, Donde};
 use super::piezas::{SeMira, fallo, nombradas, segmentos, tarjeta, tenue};
 use crate::ias::Ia;
 use crate::tema::ConTintes as _;
@@ -67,29 +69,36 @@ impl SeMira for Vista {
     }
 }
 
-fn una_nueva(clase: Clase) -> &'static str {
+fn una_nueva(clase: Clase) -> Cow<'static, str> {
     match clase {
-        Clase::Habilidad => "Una habilidad nueva",
-        Clase::Orden => "Una orden nueva",
-        Clase::Agente => "Un agente nuevo",
-        Clase::Gancho => "Un gancho nuevo",
-        Clase::Script => "Un script nuevo",
+        Clase::Habilidad => t!("skills.new_skill"),
+        Clase::Orden => t!("skills.new_command"),
+        Clase::Agente => t!("skills.new_agent"),
+        Clase::Gancho => t!("skills.new_hook"),
+        Clase::Script => t!("skills.new_script"),
     }
 }
 
-fn por_ejemplo(clase: Clase) -> &'static str {
+fn por_ejemplo(clase: Clase) -> Cow<'static, str> {
     match clase {
-        Clase::Habilidad => "Por ejemplo: revisar un texto en español llano antes de publicarlo",
-        Clase::Orden => "Por ejemplo: que resuma lo que ha cambiado desde ayer",
-        Clase::Agente => "Por ejemplo: uno que repase las cuentas y diga qué no cuadra",
-        Clase::Gancho => "Por ejemplo: que suene un aviso cuando acabe de trabajar",
-        Clase::Script => "Por ejemplo: buscar en internet una lista de palabras y guardar los enlaces",
+        Clase::Habilidad => t!("skills.example_skill"),
+        Clase::Orden => t!("skills.example_command"),
+        Clase::Agente => t!("skills.example_agent"),
+        Clase::Gancho => t!("skills.example_hook"),
+        Clase::Script => t!("skills.example_script"),
+    }
+}
+
+fn none_yet(donde: Donde) -> Cow<'static, str> {
+    match donde {
+        Donde::ParaTodo => t!("skills.none_everything"),
+        Donde::Proyecto => t!("skills.none_project"),
     }
 }
 
 impl Vista {
     pub fn nueva(con: Contexto, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let nombre = cx.new(|cx| InputState::new(window, cx).placeholder("Su nombre"));
+        let nombre = cx.new(|cx| InputState::new(window, cx).placeholder(t!("skills.its_name")));
         let quiero = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8));
         let _oyen = [
             cx.subscribe_in(&nombre, window, |este: &mut Self, _, suceso: &InputEvent, _, cx| match suceso {
@@ -162,7 +171,7 @@ impl Vista {
     fn encarga(&mut self, cx: &mut Context<Self>) {
         let quiero = self.quiero.read(cx).value().to_string();
         if quiero.trim().is_empty() {
-            self.pega = Some("Cuéntame antes qué quieres que haga.".into());
+            self.pega = Some(t!("skills.say_what_first").into_owned());
             return cx.notify();
         }
         self.con.encarga(peticion::escribe(self.clase, self.para(), self.con.donde, &self.con.sitios, &quiero), cx);
@@ -174,7 +183,7 @@ impl Vista {
         // Con una sola IA no hace falta decir de quién es.
         let quien: Vec<Ia> = una.de.iter().copied().filter(|ia| self.con.ias.contains(ia)).collect();
         let quien = (self.con.ias.len() > 1 && !quien.is_empty())
-            .then(|| if quien.len() == self.con.ias.len() { "Todas".to_string() } else { nombradas(&quien) });
+            .then(|| if quien.len() == self.con.ias.len() { t!("skills.all").into_owned() } else { nombradas(&quien) });
         div()
             .h_flex()
             .flex_none()
@@ -198,8 +207,8 @@ impl Vista {
                     .small()
                     .outline()
                     .flex_none()
-                    .label("Abrir")
-                    .accessibility_label(format!("Abrir {}", una.nombre))
+                    .label(t!("setup.open"))
+                    .accessibility_label(t!("setup.open_name", name = una.nombre))
                     .on_click(cx.listener(move |este, _, _, cx| este.con.abre(ruta.clone(), cx))),
             )
     }
@@ -220,14 +229,14 @@ impl Vista {
             div().flex().child(segmentos("para-cual", cuales, al_elegir, cx))
         });
         let caja = tarjeta(cx)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                "{}, {}",
-                una_nueva(self.clase),
-                self.con.hasta_donde()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(t!(
+                "skills.title_new",
+                what = una_nueva(self.clase),
+                scope = self.con.hasta_donde()
             )))
             .children(elige);
         let deja =
-            Button::new("deja-cuadro").small().ghost().label("Dejarlo").on_click(cx.listener(|este, _, _, cx| {
+            Button::new("deja-cuadro").small().ghost().label(t!("setup.leave")).on_click(cx.listener(|este, _, _, cx| {
                 este.cuadro = None;
                 este.pega = None;
                 cx.notify();
@@ -238,14 +247,14 @@ impl Vista {
                 let ruta = (!nombre.is_empty())
                     .then(|| suyas::sitio(self.clase, para, self.con.donde, &self.con.sitios, &nombre))
                     .flatten()
-                    .map(|ruta| format!("Se creará {}, con su plantilla.", self.con.sitios.en_corto(&ruta)));
-                let aparte = (self.clase == Clase::Gancho).then_some(" No se pone en marcha: dentro te dice cómo.").unwrap_or_default();
-                let dice = ruta.unwrap_or_else(|| "Se crea con una plantilla para rellenar.".into()) + aparte;
+                    .map(|ruta| t!("skills.will_create", path = self.con.sitios.en_corto(&ruta)).into_owned());
+                let aparte = (self.clase == Clase::Gancho).then(|| t!("skills.not_started")).unwrap_or_default();
+                let dice = ruta.unwrap_or_else(|| t!("skills.template").into_owned()) + &aparte;
                 caja.child(Input::new(&self.nombre).small()).child(tenue(dice, cx)).child(
                     div()
                         .h_flex()
                         .gap(px(6.))
-                        .child(Button::new("crea").small().primary().label("Crear y abrir").on_click(
+                        .child(Button::new("crea").small().primary().label(t!("skills.create_open")).on_click(
                             cx.listener(|este, _, _, cx| este.crea(cx)),
                         ))
                         .child(deja),
@@ -253,16 +262,12 @@ impl Vista {
             }
             Cuadro::ConUna => caja
                 .child(Textarea::new(&self.quiero).text_sm())
-                .child(tenue(
-                    "Te abro un hilo con la petición ya escrita: qué quieres, dónde va y qué tiene que cumplir. La repasas, eliges qué IA la \
-                     hace y la mandas tú.",
-                    cx,
-                ))
+                .child(tenue(t!("skills.request_explain"), cx))
                 .child(
                     div()
                         .h_flex()
                         .gap(px(6.))
-                        .child(Button::new("encarga").small().primary().label("Preparar la petición").on_click(
+                        .child(Button::new("encarga").small().primary().label(t!("skills.prepare")).on_click(
                             cx.listener(|este, _, _, cx| este.encarga(cx)),
                         ))
                         .child(deja),
@@ -280,7 +285,7 @@ impl Render for Vista {
             .map(|clase| {
                 let cuantas = todas.get(&clase).map_or(0, Vec::len);
                 let nombre =
-                    if cuantas == 0 { clase.varias().to_string() } else { format!("{} {cuantas}", clase.varias()) };
+                    if cuantas == 0 { clase.varias().into_owned() } else { format!("{} {cuantas}", clase.varias()) };
                 (nombre.into(), clase == self.clase)
             })
             .collect();
@@ -306,7 +311,7 @@ impl Render for Vista {
                     5_000 + n,
                     &Cosa {
                         clase: Clase::Gancho,
-                        nombre: format!("Los de {}", ia.nombre()),
+                        nombre: t!("skills.hooks_of", ai = ia.nombre()).into_owned(),
                         frase: self.con.sitios.en_corto(ruta),
                         ruta: ruta.clone(),
                         de: vec![],
@@ -317,7 +322,7 @@ impl Render for Vista {
             .collect();
         let vacio = filas.is_empty() && otras.is_empty();
         let hazla = match (self.cuadro, self.se_puede()) {
-            (_, false) => tenue("Ninguna de las IA que tienes usa de esas.", cx),
+            (_, false) => tenue(t!("skills.nobody_uses"), cx),
             (Some(cual), _) => self.el_cuadro(cual, cx),
             (None, _) => div()
                 .h_flex()
@@ -327,7 +332,7 @@ impl Render for Vista {
                     Button::new("que-lo-haga")
                         .small()
                         .primary()
-                        .label("Que lo haga una IA")
+                        .label(t!("skills.let_an_ai"))
                         .on_click(cx.listener(|este, _, window, cx| este.abre_cuadro(Cuadro::ConUna, window, cx))),
                 )
                 .child(
@@ -335,7 +340,7 @@ impl Render for Vista {
                         .small()
                         .outline()
                         .icon(Icon::new(IconName::Plus))
-                        .label("Empezar yo")
+                        .label(t!("skills.start_myself"))
                         .on_click(cx.listener(|este, _, window, cx| este.abre_cuadro(Cuadro::AMano, window, cx))),
                 ),
         };
@@ -352,12 +357,7 @@ impl Render for Vista {
                     .children(filas)
                     .children(otras)
                     .when(vacio, |caja| {
-                        let donde = if self.con.hasta_donde() == "para todo" {
-                            "Para todo no hay"
-                        } else {
-                            "En este proyecto no hay"
-                        };
-                        caja.child(tenue(format!("{donde} todavía."), cx).px(px(8.)))
+                        caja.child(tenue(none_yet(self.con.donde), cx).px(px(8.)))
                     })
                     .when(quedan > 0, |caja| {
                         caja.child(
@@ -365,7 +365,7 @@ impl Render for Vista {
                                 Button::new("todas-las-cosas")
                                     .small()
                                     .ghost()
-                                    .label(format!("Ver las otras {quedan}"))
+                                    .label(t!("setup.see_others", count = quedan))
                                     .on_click(cx.listener(|este, _, _, cx| {
                                         este.todas = true;
                                         cx.notify();
@@ -374,5 +374,16 @@ impl Render for Vista {
                         )
                     }),
             )
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::{Donde, none_yet};
+
+    #[test]
+    fn which_place_has_none_is_decided_by_the_value_and_not_by_a_text() {
+        assert_eq!(none_yet(Donde::ParaTodo), "There are none for everything yet.");
+        assert_eq!(none_yet(Donde::Proyecto), "There are none in this project yet.");
     }
 }

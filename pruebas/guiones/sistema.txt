@@ -14,48 +14,48 @@ screenshot 01-se-encuentra.png
 key enter
 pausa 1200
 screenshot 02-instrucciones.png
-click label:"Usar las mismas"
+click label:"Use the same ones"
 pausa 500
 screenshot 03-las-mismas.png
-click label:"Escribirlos"
+click label:"Write them"
 pausa 1200
 screenshot 04-ya-son-las-mismas.png
 click label:"Variables"
 pausa 1200
 screenshot 05-variables.png
-click label:"Arreglarlo"
+click label:"Fix it"
 pausa 1500
-click label:"Ver BANCO_CLAVE"
+click label:"Show BANCO_CLAVE"
 pausa 300
-click label:"Copiar BANCO_CLAVE"
+click label:"Copy BANCO_CLAVE"
 pausa 300
 copiado
-click label:"Cambiar CORREO_DESDE"
+click label:"Change CORREO_DESDE"
 pausa 300
 type adios@example.com
 screenshot 06-cambiando.png
 key enter
 pausa 900
-click label:"Quitar AVISOS"
+click label:"Remove AVISOS"
 pausa 400
 screenshot 07-quitar.png
-click label:"Quitarla"
+click label:"Remove it"
 pausa 900
-click label:"Ver cómo quedaría"
+click label:"See how it would look"
 pausa 400
 screenshot 08-el-de-ejemplo.png
-click label:"Crearlo"
+click label:"Create it"
 pausa 1000
 screenshot 09-variables-bien.png
-click label:"Permisos"
+click label:"Permissions"
 pausa 900
 screenshot 10-permisos.png
-click label:"Conexiones"
+click label:"Connections"
 pausa 1500
 screenshot 11-conexiones.png
-click label:"Volver a conectar mapas"
+click label:"Connect mapas again"
 pausa 1800
-click label:"Añadir una"
+click label:"Add one"
 pausa 400
 type recetas
 key tab
@@ -65,15 +65,15 @@ screenshot 12-anadir.png
 key enter
 pausa 1500
 screenshot 13-anadida.png
-click label:"Lo que saben hacer"
+click label:"What they can do"
 pausa 1200
 screenshot 14-habilidades.png
-click label:"Que lo haga una IA"
+click label:"Have an AI do it"
 pausa 500
 type que mire los precios de tres tiendas y me avise si alguna baja el pan de pueblo
 pausa 300
 screenshot 15-contarlo.png
-click label:"Preparar la petición"
+click label:"Prepare the request"
 pausa 1500
 screenshot 16-la-peticion.png
 ha oído

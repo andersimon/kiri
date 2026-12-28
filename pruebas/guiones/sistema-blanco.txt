@@ -13,37 +13,37 @@ type claude.md
 pausa 400
 key enter
 pausa 1200
-click label:"Claude: CLAUDE.md · 6 líneas · «La panadería»"
+click label:"Claude: CLAUDE.md · 6 lines · \"La panadería\""
 pausa 400
 screenshot 02-una-abierta.png
-click label:"Para todo"
+click label:"For everything"
 pausa 1000
 screenshot 03-para-todo.png
-click label:"Usar las mismas"
+click label:"Use the same ones"
 pausa 400
 screenshot 04-las-mismas-para-todo.png
 click label:"Variables"
 pausa 700
 screenshot 05-variables-para-todo.png
-click label:"Ver las de este proyecto"
+click label:"See this project's"
 pausa 1000
 screenshot 06-variables.png
-click label:"Permisos"
+click label:"Permissions"
 pausa 700
-click label:"Quitar: Lo que empiece por «npx serve»"
+click label:"Remove: Anything starting with “npx serve”"
 pausa 400
 screenshot 07-quitar-un-permiso.png
-click label:"Conexiones"
+click label:"Connections"
 pausa 900
 screenshot 08-conexiones.png
-click label:"Para todo"
+click label:"For everything"
 pausa 900
 screenshot 09-conexiones-para-todo.png
-click label:"Lo que saben hacer"
+click label:"What they can do"
 pausa 900
-click label:"Ganchos"
+click label:"Hooks"
 pausa 400
-click label:"Empezar yo"
+click label:"Start it myself"
 pausa 300
 type Avisar al acabar
 pausa 300

@@ -8,6 +8,8 @@ use std::io::{ErrorKind, Write as _};
 use std::path::Path;
 use std::sync::Mutex;
 
+use rust_i18n::t;
+
 use crate::archivo::en_llano;
 use crate::guardado::insiste;
 use crate::piezas::nombre_de;
@@ -33,14 +35,11 @@ impl Pega {
     }
 
     pub fn roto(ruta: &Path, linea: usize) -> Self {
-        Pega::Roto(format!("{} está mal escrito (línea {linea}). No lo toco: ábrelo y arréglalo.", nombre_de(ruta)))
+        Pega::Roto(t!("files_write.broken", name = nombre_de(ruta), line = linea).into_owned())
     }
 
     fn ha_cambiado(ruta: &Path) -> Self {
-        Pega::HaCambiado(format!(
-            "{} ha cambiado mientras tanto. No he escrito nada: míralo y repite.",
-            nombre_de(ruta)
-        ))
+        Pega::HaCambiado(t!("files_write.changed", name = nombre_de(ruta)).into_owned())
     }
 }
 
@@ -49,7 +48,7 @@ pub fn lee(ruta: &Path) -> Result<Option<String>, Pega> {
     match fs::metadata(ruta) {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(None),
         Ok(datos) if datos.len() > DEMASIADO => {
-            return Err(Pega::Otra(format!("{} es demasiado grande.", nombre_de(ruta))));
+            return Err(Pega::Otra(t!("files_write.too_big", name = nombre_de(ruta)).into_owned()));
         }
         _ => {}
     }
@@ -61,7 +60,7 @@ pub fn lee(ruta: &Path) -> Result<Option<String>, Pega> {
     match String::from_utf8(bruto) {
         Ok(texto) => Ok(Some(texto)),
         Err(_) => {
-            Err(Pega::Roto(format!("{} no está escrito como texto normal (UTF-8). No lo toco.", nombre_de(ruta))))
+            Err(Pega::Roto(t!("files_write.not_utf8", name = nombre_de(ruta)).into_owned()))
         }
     }
 }
@@ -84,7 +83,7 @@ pub fn cambia_lo_visto(ruta: &Path, visto: Option<&str>, despues: &str) -> Resul
 /// Solo si aún no existe.
 pub fn crea(ruta: &Path, texto: &str) -> Result<(), Pega> {
     if lee(ruta)?.is_some() {
-        return Err(Pega::HaCambiado(format!("{} ya existe: no lo piso.", nombre_de(ruta))));
+        return Err(Pega::HaCambiado(t!("files_write.exists", name = nombre_de(ruta)).into_owned()));
     }
     pon(ruta, None, texto)
 }
@@ -97,7 +96,7 @@ fn pon(ruta: &Path, antes: Option<&str>, despues: &str) -> Result<(), Pega> {
     // Si es un enlace a otro sitio, se escribe allí: cambiarlo por un archivo rompería el enlace.
     let suyo = fs::canonicalize(ruta).unwrap_or_else(|_| ruta.to_path_buf());
     if fs::metadata(&suyo).is_ok_and(|datos| datos.permissions().readonly()) {
-        return Err(Pega::Otra(format!("{} está protegido contra escritura.", nombre_de(ruta))));
+        return Err(Pega::Otra(t!("files_write.read_only", name = nombre_de(ruta)).into_owned()));
     }
     if let Some(carpeta) = suyo.parent() {
         fs::create_dir_all(carpeta).map_err(falla)?;
@@ -192,7 +191,7 @@ mod pruebas {
         permisos.set_readonly(true);
         fs::set_permissions(&ruta, permisos.clone()).unwrap();
         let pega = cambia(&ruta, |_| Ok("a = 2".into())).unwrap_err();
-        assert!(pega.dicha().contains("protegido"), "{pega:?}");
+        assert!(pega.dicha().contains("write-protected"), "{pega:?}");
         assert_eq!(fs::read_to_string(&ruta).unwrap(), "a = 1");
         #[allow(clippy::permissions_set_readonly_false)]
         permisos.set_readonly(false);

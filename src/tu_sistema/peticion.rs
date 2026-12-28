@@ -62,8 +62,8 @@ fn que_cumpla(clase: Clase) -> &'static [&'static str] {
 pub fn escribe(clase: Clase, ia: Option<Ia>, donde: Donde, sitios: &Sitios, quiero: &str) -> String {
     let quiero = quiero.trim();
     let (articulo, nombre) = match clase {
-        Clase::Habilidad | Clase::Orden => ("una", clase.nombre().to_lowercase()),
-        _ => ("un", clase.nombre().to_lowercase()),
+        Clase::Habilidad | Clase::Orden => ("una", clase.nombre(crate::i18n::SPANISH).to_lowercase()),
+        _ => ("un", clase.nombre(crate::i18n::SPANISH).to_lowercase()),
     };
     let para = ia.map(|ia| format!(" para {}", ia.nombre())).unwrap_or_default();
     let mut lineas = vec![

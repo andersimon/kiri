@@ -1,7 +1,10 @@
 //! Lo que se les enseña a hacer a las IA: habilidades, órdenes, agentes, ganchos y scripts. Qué hay, qué hace cada uno
 //! y cómo se empieza uno nuevo en el sitio que toca a cada IA.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+
+use rust_i18n::t;
 
 use super::escribe::{self, Pega};
 use super::json::{self, Nodo};
@@ -22,34 +25,35 @@ pub enum Clase {
 impl Clase {
     pub const TODAS: [Clase; 5] = [Clase::Habilidad, Clase::Orden, Clase::Agente, Clase::Gancho, Clase::Script];
 
-    pub fn nombre(self) -> &'static str {
+    /// The request to an AI asks for it by its name in Spanish, whatever the screen speaks.
+    pub fn nombre(self, locale: &str) -> Cow<'static, str> {
         match self {
-            Clase::Habilidad => "Habilidad",
-            Clase::Orden => "Orden",
-            Clase::Agente => "Agente",
-            Clase::Gancho => "Gancho",
-            Clase::Script => "Script",
+            Clase::Habilidad => t!("skills.one_skill", locale = locale),
+            Clase::Orden => t!("skills.one_command", locale = locale),
+            Clase::Agente => t!("skills.one_agent", locale = locale),
+            Clase::Gancho => t!("skills.one_hook", locale = locale),
+            Clase::Script => t!("skills.one_script", locale = locale),
         }
     }
 
-    pub fn varias(self) -> &'static str {
+    pub fn varias(self) -> Cow<'static, str> {
         match self {
-            Clase::Habilidad => "Habilidades",
-            Clase::Orden => "Órdenes",
-            Clase::Agente => "Agentes",
-            Clase::Gancho => "Ganchos",
-            Clase::Script => "Scripts",
+            Clase::Habilidad => t!("skills.many_skill"),
+            Clase::Orden => t!("skills.many_command"),
+            Clase::Agente => t!("skills.many_agent"),
+            Clase::Gancho => t!("skills.many_hook"),
+            Clase::Script => t!("skills.many_script"),
         }
     }
 
     /// Qué es, para quien no lo haya usado nunca.
-    pub fn que_es(self) -> &'static str {
+    pub fn que_es(self) -> Cow<'static, str> {
         match self {
-            Clase::Habilidad => "Una forma de hacer algo, que la IA lee sola cuando le hace falta.",
-            Clase::Orden => "Una petición guardada, que lanzas tú escribiendo «/» y su nombre.",
-            Clase::Agente => "Un ayudante con su propio encargo, al que la IA le pasa trabajo.",
-            Clase::Gancho => "Algo que se ejecuta solo en un momento dado, como al cambiar un archivo.",
-            Clase::Script => "Un programa pequeño tuyo, que puedes lanzar tú o una IA.",
+            Clase::Habilidad => t!("skills.what_skill"),
+            Clase::Orden => t!("skills.what_command"),
+            Clase::Agente => t!("skills.what_agent"),
+            Clase::Gancho => t!("skills.what_hook"),
+            Clase::Script => t!("skills.what_script"),
         }
     }
 }
@@ -228,10 +232,10 @@ fn lo_que_dice(clase: Clase, nombre: &str, ruta: &Path) -> String {
         }
         _ => se_presenta(&texto),
     };
-    // De las que vienen en inglés y se conocen, su frase en español.
+    // Those that are known are said in the words of the language in use.
     let conocida = match clase {
-        Clase::Habilidad => en_llano::habilidad(nombre, &suya, crate::i18n::SPANISH),
-        Clase::Agente => en_llano::ayudante(nombre, &suya, crate::i18n::SPANISH),
+        Clase::Habilidad => en_llano::habilidad(nombre, &suya, &crate::i18n::current()),
+        Clase::Agente => en_llano::ayudante(nombre, &suya, &crate::i18n::current()),
         _ => None,
     };
     conocida.unwrap_or(suya)
@@ -265,13 +269,13 @@ pub fn mira(clase: Clase, ias: &[Ia], donde: Donde, sitios: &Sitios) -> Vec<Cosa
         let mut puestos = ganchos_puestos(ias, donde, sitios);
         for (cosa, orden) in &mut puestos {
             if let Some(suyo) = hay.iter().find(|una| orden.contains(&crate::piezas::nombre_de(&una.ruta))) {
-                cosa.frase =
-                    format!("{} Puesto en {}.", con_punto(&suyo.frase), sitios.en_corto(&cosa.ruta)).trim().into();
+                let (what, path) = (con_punto(&suyo.frase), sitios.en_corto(&cosa.ruta));
+                cosa.frase = t!("skills.placed_in", what = what, path = path).trim().into();
                 cosa.ruta = suyo.ruta.clone();
             }
         }
         hay.retain(|una| !puestos.iter().any(|(_, orden)| orden.contains(&crate::piezas::nombre_de(&una.ruta))));
-        hay.iter_mut().for_each(|una| una.frase = format!("Sin poner. {}", una.frase).trim().into());
+        hay.iter_mut().for_each(|una| una.frase = t!("skills.not_placed", what = una.frase).trim().into());
         hay.splice(0..0, puestos.into_iter().map(|(cosa, _)| cosa));
     }
     hay
@@ -284,22 +288,22 @@ fn con_punto(frase: &str) -> String {
 
 fn cuando_salta(momento: &str) -> String {
     match momento {
-        "PreToolUse" => "Antes de cada acción",
-        "PostToolUse" => "Después de cada acción",
-        "PostToolUseFailure" => "Cuando algo falla",
-        "UserPromptSubmit" => "Al mandarle algo",
-        "SessionStart" => "Al empezar",
-        "SessionEnd" => "Al cerrar",
-        "Stop" => "Cuando acaba de contestar",
-        "SubagentStart" => "Al empezar un ayudante",
-        "SubagentStop" => "Al acabar un ayudante",
-        "Notification" => "Cuando te avisa",
-        "PreCompact" => "Antes de resumir",
-        "PostCompact" => "Después de resumir",
-        "PermissionRequest" => "Cuando te pide permiso",
-        otro => otro,
+        "PreToolUse" => t!("skills.before_tool"),
+        "PostToolUse" => t!("skills.after_tool"),
+        "PostToolUseFailure" => t!("skills.tool_failed"),
+        "UserPromptSubmit" => t!("skills.prompt_sent"),
+        "SessionStart" => t!("skills.session_start"),
+        "SessionEnd" => t!("skills.session_end"),
+        "Stop" => t!("skills.stop"),
+        "SubagentStart" => t!("skills.helper_start"),
+        "SubagentStop" => t!("skills.helper_stop"),
+        "Notification" => t!("skills.notification"),
+        "PreCompact" => t!("skills.before_compact"),
+        "PostCompact" => t!("skills.after_compact"),
+        "PermissionRequest" => t!("skills.permission"),
+        otro => otro.into(),
     }
-    .into()
+    .into_owned()
 }
 
 /// Los que están puestos de verdad en los ajustes de Claude, con su orden entera.
@@ -466,9 +470,9 @@ exit 0
 pub fn crea(clase: Clase, ia: Option<Ia>, donde: Donde, sitios: &Sitios, escrito: &str) -> Result<PathBuf, Pega> {
     let nombre = nombre_limpio(escrito);
     if nombre.is_empty() {
-        return Err(Pega::Otra("Falta el nombre.".into()));
+        return Err(Pega::Otra(t!("skills.name_missing").into_owned()));
     }
-    let ruta = sitio(clase, ia, donde, sitios, &nombre).ok_or_else(|| Pega::Otra("Esa IA no tiene de esas.".into()))?;
+    let ruta = sitio(clase, ia, donde, sitios, &nombre).ok_or_else(|| Pega::Otra(t!("skills.ai_has_none").into_owned()))?;
     let mut dentro = plantilla(clase, ia, &nombre);
     if clase == Clase::Gancho {
         // La del proyecto se dice con su variable: vale en el ordenador de cualquiera.
@@ -564,10 +568,10 @@ mod pruebas {
             dichas(Clase::Gancho, &[Ia::Claude], &sitios),
             [
                 (
-                    "Después de cada acción (Edit, Write)".to_string(),
-                    "Ordena. Puesto en .claude/settings.json.".to_string()
+                    "After each action (Edit, Write)".to_string(),
+                    "Ordena. Set in .claude/settings.json.".to_string()
                 ),
-                ("otro.ps1".into(), "Sin poner. Avisa si falla".into()),
+                ("otro.ps1".into(), "Not set up. Avisa si falla".into()),
             ]
         );
     }
@@ -577,7 +581,7 @@ mod pruebas {
         for donde in [Donde::ParaTodo, Donde::Proyecto] {
             let (_base, sitios) = casa("poner-gancho", &[]);
             let ruta = crea(Clase::Gancho, Some(Ia::Claude), donde, &sitios, "Avisar").unwrap();
-            assert!(mira(Clase::Gancho, &[Ia::Claude], donde, &sitios)[0].frase.starts_with("Sin poner."));
+            assert!(mira(Clase::Gancho, &[Ia::Claude], donde, &sitios)[0].frase.starts_with("Not set up."));
             let dentro = std::fs::read_to_string(&ruta).unwrap();
             assert!(!dentro.contains("RUTA") && !dentro.contains("AJUSTES"), "{dentro}");
             let copiado: String = dentro.lines().filter_map(|linea| linea.strip_prefix("#   ")).collect();
@@ -585,7 +589,7 @@ mod pruebas {
                 if donde == Donde::ParaTodo { sitios.claude.clone() } else { sitios.proyecto.join(".claude") };
             pon(&carpeta, "settings.json", &format!("{{{copiado}}}"));
             let hay = mira(Clase::Gancho, &[Ia::Claude], donde, &sitios);
-            assert!(hay.len() == 1 && hay[0].ruta == ruta && hay[0].frase.contains("Puesto en"), "{hay:?}");
+            assert!(hay.len() == 1 && hay[0].ruta == ruta && hay[0].frase.contains("Set in"), "{hay:?}");
         }
     }
 

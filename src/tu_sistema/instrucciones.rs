@@ -1,6 +1,9 @@
 //! Las instrucciones de cada IA: qué archivo lee de verdad, qué dice y cómo hacer que todas lean lo mismo.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+
+use rust_i18n::t;
 
 use super::escribe::{self, Pega};
 use super::{Donde, Sitios, json};
@@ -124,20 +127,16 @@ pub fn quien_mas(suyas: &Suyas, todas: &[Suyas]) -> Vec<Ia> {
 }
 
 /// Lo que hay que saber de cómo lee las suyas esa IA, si hay algo.
-pub fn que_saber(ia: Ia, donde: Donde) -> Option<&'static str> {
+pub fn que_saber(ia: Ia, donde: Donde) -> Option<Cow<'static, str>> {
     Some(match (ia, donde) {
-        (Ia::Claude, Donde::Proyecto) => {
-            "Suma las tuyas de siempre y estas. Cuanto más cortas, más caso hace: mejor por debajo de 200 líneas."
-        }
-        (Ia::Claude, Donde::ParaTodo) => "Las lee en todas tus carpetas, y después las de cada proyecto.",
-        (Ia::Codex, _) => {
-            "Lee hasta 32 KB entre todas; lo que pase de ahí no lo ve. Lo más cercano al archivo que toca va lo último."
-        }
-        (Ia::OpenCode, Donde::ParaTodo) => "Si no tiene las suyas, lee las de Claude.",
-        (Ia::OpenCode, Donde::Proyecto) => "Si no hay AGENTS.md, lee CLAUDE.md.",
-        (Ia::Copilot, Donde::Proyecto) => "Junta todas las que encuentra, sin un orden fijo.",
-        (Ia::Grok, Donde::Proyecto) => "Lee también las de Claude, si están.",
-        (Ia::Antigravity, Donde::ParaTodo) => "Comparte carpeta con Gemini: lee también su GEMINI.md.",
+        (Ia::Claude, Donde::Proyecto) => t!("instructions.claude_project"),
+        (Ia::Claude, Donde::ParaTodo) => t!("instructions.claude_everything"),
+        (Ia::Codex, _) => t!("instructions.codex"),
+        (Ia::OpenCode, Donde::ParaTodo) => t!("instructions.opencode_everything"),
+        (Ia::OpenCode, Donde::Proyecto) => t!("instructions.opencode_project"),
+        (Ia::Copilot, Donde::Proyecto) => t!("instructions.copilot_project"),
+        (Ia::Grok, Donde::Proyecto) => t!("instructions.grok_project"),
+        (Ia::Antigravity, Donde::ParaTodo) => t!("instructions.antigravity_everything"),
         _ => return None,
     })
 }
@@ -232,7 +231,7 @@ fn en_el_proyecto(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
                 ruta: comun,
                 antes: hay_comun,
                 despues: texto.clone(),
-                dice: format!("Se crea con lo que hoy dice {nombre}, tal cual."),
+                dice: t!("instructions.made_from", name = nombre).into_owned(),
             });
             de_quien = Some(ruta.clone());
             texto
@@ -244,17 +243,17 @@ fn en_el_proyecto(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
             // Lo que decía ya está en el común.
             Some(suyo) if de_quien.as_deref() == Some(ruta) || suyo.trim() == texto.trim() => (
                 format!("{linea}\n"),
-                format!("Se queda en una línea, que trae AGENTS.md. Lo tuyo solo para {quien}, debajo."),
+                t!("instructions.one_line_left", ai = quien).into_owned(),
             ),
             Some(suyo) if !suyo.trim().is_empty() => {
                 let salto = escribe::salto(suyo);
                 let marca = if suyo.starts_with('\u{feff}') { "\u{feff}" } else { "" };
                 (
                     format!("{marca}{linea}{salto}{salto}{}", suyo.trim_start_matches('\u{feff}')),
-                    format!("Gana una línea arriba, que trae AGENTS.md. Lo que ya decía {nombre} sigue debajo."),
+                    t!("instructions.gains_line", name = nombre).into_owned(),
                 )
             }
-            _ => (format!("{linea}\n"), format!("Se crea con una línea, para que {quien} lea AGENTS.md.")),
+            _ => (format!("{linea}\n"), t!("instructions.new_line", ai = quien).into_owned()),
         };
         pasos.push(Paso { ruta: ruta.into(), antes, despues, dice });
     };
@@ -296,18 +295,15 @@ fn para_todo(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
         let (despues, dice) = match una.ia {
             Ia::Claude if se_trae => (
                 format!("@{desde_casa}\n"),
-                format!("Una línea que trae las de {}: siempre serán las mismas.", de.nombre()),
+                t!("instructions.brings_in", ai = de.nombre()).into_owned(),
             ),
             Ia::Antigravity if se_trae => (
                 format!("@[Mis instrucciones]({desde_casa})\n"),
-                format!("Una línea que trae las de {}: siempre serán las mismas.", de.nombre()),
+                t!("instructions.brings_in", ai = de.nombre()).into_owned(),
             ),
             _ => (
                 texto.clone(),
-                format!(
-                    "Una copia de las de {}. Si luego cambias unas, las otras no se enteran: {quien} no sabe traerlas de otro sitio.",
-                    de.nombre()
-                ),
+                t!("instructions.copy_of", from = de.nombre(), ai = quien).into_owned(),
             ),
         };
         pasos.push(Paso { ruta: una.seria.clone(), antes: escribe::lee(&una.seria)?, despues, dice });
@@ -319,10 +315,8 @@ fn para_todo(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
 pub fn escribe_los_pasos(pasos: &[Paso]) -> Result<(), Pega> {
     for paso in pasos {
         if escribe::lee(&paso.ruta)? != paso.antes {
-            return Err(Pega::HaCambiado(format!(
-                "{} ha cambiado mientras tanto. No he escrito nada.",
-                nombre_de(&paso.ruta)
-            )));
+            let said = t!("instructions.changed_meanwhile", name = nombre_de(&paso.ruta));
+            return Err(Pega::HaCambiado(said.into_owned()));
         }
     }
     pasos.iter().try_for_each(|paso| escribe::cambia_lo_visto(&paso.ruta, paso.antes.as_deref(), &paso.despues))
@@ -477,7 +471,7 @@ mod pruebas {
             ]
             .map(|(ruta, texto)| (ruta.to_string(), texto.to_string()))
         );
-        assert!(pasos[1].dice.contains("copia"));
+        assert!(pasos[1].dice.contains("A copy"));
         escribe_los_pasos(&pasos).unwrap();
         assert!(las_mismas(&TODAS, Donde::ParaTodo, &sitios).unwrap().is_empty());
         // Sin Gemini, Antigravity sí sabe traerlas.

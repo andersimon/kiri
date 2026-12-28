@@ -162,8 +162,8 @@ mod tests {
     }
 
     /// The files whose texts are in `locales/`: the start screen, its lists, the top bar, the sidebar, the chat, the "/" and
-    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back; keys and accounts.
-    const MOVED: [&str; 58] = [
+    /// "@" lists and Ctrl K; changes, copies of the project, files, search, the Recycle Bin and going back; keys and accounts; "Your setup", but for the requests it writes for an AI.
+    const MOVED: [&str; 70] = [
         "lanzador.rs",
         "lanzador",
         "selector.rs",
@@ -222,12 +222,40 @@ mod tests {
         "logos.rs",
         "taller/claves.rs",
         "taller/cuentas.rs",
+        "tu_sistema/conexiones.rs",
+        "tu_sistema/cosas.rs",
+        "tu_sistema/escribe.rs",
+        "tu_sistema/instrucciones.rs",
+        "tu_sistema/json.rs",
+        "tu_sistema/mod.rs",
+        "tu_sistema/panel",
+        "tu_sistema/permisos.rs",
+        "tu_sistema/portapapeles.rs",
+        "tu_sistema/toml.rs",
+        "tu_sistema/variables.rs",
+        "taller/tu_sistema.rs",
     ];
 
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
     /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
     /// Spanish letter is one of those.
     const WORD_LISTS: [&str; 3] = ["motor/en_llano.rs", "esquema/clases.rs", "conversacion/pasos/colores.rs"];
+
+    /// The starts of the files "Your setup" writes into the person's own folders: a skill, a command, an agent, a hook, a
+    /// script and the instructions. An AI reads them, and they are still in Spanish until what is told to an AI is
+    /// translated.
+    const TEMPLATES: &[&str] = &[
+        "# Qué hace, en una frase",
+        "---nname: {nombre}ndescription: ",
+        "---ndescription: ",
+        "name = \"{nombre}\"ndescription = ",
+        "description = \"Qué hace",
+        "Te encargas de:",
+        "# Cómo quiero que trabajes",
+        "# {nombre}nnQué es:",
+        "@AGENTS.mdnn# Solo para Claude",
+        "@[Mis instrucciones](",
+    ];
 
     /// Texts in those files that are not translated, and why.
     const ALLOWED: &[&str] = &[
@@ -679,6 +707,43 @@ mod tests {
         "GitHubCopilotCLI",
         "REG_EXPAND_SZ",
         "REG_SZ",
+        // The files each AI reads, and the names of what Claude runs by itself. Variables of the environment.
+        "SKILL.md",
+        "GEMINI.md",
+        "CLAUDE.md",
+        "AGENTS.override.md",
+        "AGENTS.md",
+        "CLAUDE.local.md",
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "UserPromptSubmit",
+        "SessionStart",
+        "SessionEnd",
+        "Stop",
+        "SubagentStart",
+        "SubagentStop",
+        "Notification",
+        "PreCompact",
+        "PostCompact",
+        "PermissionRequest",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "XDG_CONFIG_HOME",
+        "COPILOT_HOME",
+        "GEMINI_CLI_HOME",
+        "GROK_HOME",
+        // Marks in a script and in the hook's template, how a key usually starts, the names Windows gives what goes in the clipboard and where the keyboard is.
+        "@echo off",
+        "REM ",
+        "RUTA",
+        "AJUSTES",
+        "AIza",
+        "AKIA",
+        "ExcludeClipboardContentFromMonitorProcessing",
+        "CanIncludeInClipboardHistory",
+        "CanUploadToCloudClipboard",
+        "TuSistema",
         // Units, the same in every language.
         "GB",
         "MB",
@@ -724,7 +789,9 @@ mod tests {
                 let matched = words
                     && text.starts_with(|letter: char| letter.is_ascii_lowercase())
                     && !text.chars().any(|letter| "áéíóúñ¿¡«»".contains(letter));
-                if !is_key && !matched && looks_visible(&text) && !ALLOWED.contains(&text.as_str()) {
+                let written = file.parent().is_some_and(|folder| folder.ends_with("tu_sistema"))
+                    && TEMPLATES.iter().any(|start| text.starts_with(start));
+                if !is_key && !matched && !written && looks_visible(&text) && !ALLOWED.contains(&text.as_str()) {
                     left.push(format!("{}: {text}", file.strip_prefix(&src).unwrap().display()));
                 }
             }

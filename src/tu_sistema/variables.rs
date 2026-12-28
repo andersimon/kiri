@@ -1,8 +1,11 @@
 //! Las variables de un proyecto: los `.env`. Se cambia la línea que toca y nada más, y un valor no sale de aquí: ni a un
 //! registro, ni a la memoria de Lup, ni a una IA. Por eso nada de esto sabe imprimirse.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::Path;
+
+use rust_i18n::t;
 
 use super::escribe::{self, Pega, salto};
 use crate::repo;
@@ -94,12 +97,12 @@ pub fn las_que_valen(texto: &str) -> Vec<Variable> {
 }
 
 /// Por qué ese nombre no vale, si es que no vale.
-pub fn pega_del_nombre(nombre: &str) -> Option<&'static str> {
+pub fn pega_del_nombre(nombre: &str) -> Option<Cow<'static, str>> {
     let letras = |letra: char| letra.is_ascii_alphanumeric() || letra == '_';
     if nombre.is_empty() || (nombre.chars().all(letras) && !nombre.starts_with(|letra: char| letra.is_ascii_digit())) {
         return None;
     }
-    Some("Solo letras sin tilde, números y «_», y sin empezar por un número.")
+    Some(t!("env.bad_name"))
 }
 
 /// Cómo se escribe ese valor: suelto si se puede y, si no, entre comillas; mejor, las que ya tenía.
@@ -114,17 +117,17 @@ fn escrito(valor: &str, tenia: Option<char>) -> Result<String, Pega> {
         Some(comilla) => Ok(entre(comilla)),
         None if !valor.contains(raro) => Ok(valor.into()),
         None => ['\'', '"'].into_iter().find(|comilla| cabe(*comilla)).map(entre).ok_or_else(|| {
-            Pega::Otra("Ese valor mezcla comillas o barras de una manera que no todos los programas leen igual. Ponlo tú en el archivo.".into())
+            Pega::Otra(t!("env.mixed_quotes").into_owned())
         }),
     }
 }
 
 /// Cambia su valor o, si no está, la añade al final.
 pub fn pon(texto: &str, nombre: &str, valor: &str) -> Result<String, Pega> {
-    if let Some(pega) = pega_del_nombre(nombre).or(nombre.is_empty().then_some("Falta el nombre.")) {
+    if let Some(pega) = pega_del_nombre(nombre).or_else(|| nombre.is_empty().then(|| t!("env.name_missing"))) {
         // Si ya estaba, su nombre vale aunque sea raro.
         if !lee(texto).iter().any(|una| una.nombre == nombre) {
-            return Err(Pega::Otra(pega.into()));
+            return Err(Pega::Otra(pega.into_owned()));
         }
     }
     let mut nuevo = texto.to_string();
@@ -338,15 +341,13 @@ pub fn aparta(proyecto: &Path, ruta: &str) -> Result<(), Pega> {
     if !ya() {
         escribe::cambia(&proyecto.join(".gitignore"), |antes| Ok(apartado_en(antes, ruta)))?;
         if !ya() {
-            return Err(Pega::Otra(
-                "Lo he puesto en .gitignore, pero otra regla del proyecto lo deja pasar. Mírala.".into(),
-            ));
+            return Err(Pega::Otra(t!("env.ignored_but").into_owned()));
         }
     }
     if estaba == EnGit::Seguido {
         let mut orden = repo::orden(proyecto, &["rm", "--cached", "--quiet", "--", &format!(":(literal){ruta}")]);
         let hecho = repo::lanza(&mut orden, b"").map_err(anyhow::Error::from).and_then(repo::bien);
-        hecho.map_err(|error| Pega::Otra(format!("Git no ha podido dejar de seguirlo: {error}")))?;
+        hecho.map_err(|error| Pega::Otra(t!("env.not_untracked", error = error).into_owned()))?;
     }
     Ok(())
 }

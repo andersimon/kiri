@@ -11,6 +11,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Contexto;
 use super::piezas::{SeMira, fallo, gesto, grupo, pregunta, segmentos, tarjeta, tenue};
@@ -80,21 +81,21 @@ impl SeMira for Vista {
 fn dicha(una: &EnVivo) -> (String, bool) {
     match una.como {
         Situacion::Conectada => match una.herramientas {
-            0 => ("Conectada".into(), false),
-            1 => ("Conectada · 1 herramienta".into(), false),
-            cuantas => (format!("Conectada · {cuantas} herramientas"), false),
+            0 => (t!("connections.connected").into_owned(), false),
+            1 => (t!("connections.one_tool").into_owned(), false),
+            cuantas => (t!("connections.tools", count = cuantas).into_owned(), false),
         },
-        Situacion::Conectando => ("Conectando…".into(), false),
-        Situacion::Apagada => ("Apagada".into(), false),
-        Situacion::PideEntrar => ("Te pide entrar".into(), true),
-        Situacion::Falla => (una.porque.clone().unwrap_or_else(|| "No arranca.".into()), true),
+        Situacion::Conectando => (t!("connections.connecting").into_owned(), false),
+        Situacion::Apagada => (t!("connections.off").into_owned(), false),
+        Situacion::PideEntrar => (t!("connections.wants_sign_in").into_owned(), true),
+        Situacion::Falla => (una.porque.clone().unwrap_or_else(|| t!("connections.wont_start").into_owned()), true),
     }
 }
 
 impl Vista {
     pub fn nueva(con: Contexto, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let nombre = cx.new(|cx| InputState::new(window, cx).placeholder("Un nombre corto"));
-        let que = cx.new(|cx| InputState::new(window, cx).placeholder("npx -y @alguien/servidor  o  https://…"));
+        let nombre = cx.new(|cx| InputState::new(window, cx).placeholder(t!("connections.short_name")));
+        let que = cx.new(|cx| InputState::new(window, cx).placeholder(t!("connections.command_hint")));
         let guarda = |este: &mut Self,
                       _: &Entity<InputState>,
                       suceso: &InputEvent,
@@ -189,7 +190,7 @@ impl Vista {
         let llega = match suyas::entiende(&self.que.read(cx).value()) {
             Ok(llega) => llega,
             Err(porque) => {
-                self.pega = Some(porque.unwrap_or("Falta la orden o la dirección.").into());
+                self.pega = Some(porque.unwrap_or_else(|| t!("connections.missing_command")).into_owned());
                 return cx.notify();
             }
         };
@@ -221,15 +222,12 @@ impl Vista {
         let t = cx.t();
         if self.quita.as_ref() == Some(una) {
             let (este, otra, suya) = (cx.entity().downgrade(), cx.entity().downgrade(), una.clone());
-            let detalle = format!(
-                "Se borra de {}. {} dejará de poder usarla.",
-                self.con.sitios.en_corto(una.ruta()),
-                una.ia.nombre()
-            );
+            let path = self.con.sitios.en_corto(una.ruta());
+            let detalle = t!("connections.remove_detail", path = path, ai = una.ia.nombre());
             return pregunta(
-                format!("¿Quito «{}»?", una.nombre),
+                t!("connections.ask_remove", name = una.nombre),
                 detalle,
-                "Quitarla",
+                t!("connections.remove_it"),
                 move |_, _, cx| {
                     este.update(cx, |este, cx| este.la_quita(suya.clone(), cx)).ok();
                 },
@@ -246,7 +244,7 @@ impl Vista {
         let apagada = viva.map_or(una.apagada, |viva| viva.como == Situacion::Apagada);
         let (como, mal) = match viva {
             Some(viva) => dicha(viva),
-            None if apagada => ("Apagada".into(), false),
+            None if apagada => (t!("connections.off").into_owned(), false),
             None => (String::new(), false),
         };
         let falla = viva
@@ -254,7 +252,7 @@ impl Vista {
             .map(|viva| viva.nombre.clone());
         let conectada = viva.is_some_and(|viva| viva.como == Situacion::Conectada);
         let reconecta = falla.map(|nombre| {
-            gesto(("reconecta", n), IconName::RotateCcw, format!("Volver a conectar {nombre}"))
+            gesto(("reconecta", n), IconName::RotateCcw, t!("connections.reconnect", name = nombre))
                 .on_click(cx.listener(move |este, _, _, cx| este.pide(Pide::Reconecta(nombre.clone()), cx)))
         });
         // Las de Claude se apagan por proyecto: sin ninguno abierto no hay dónde.
@@ -267,7 +265,7 @@ impl Vista {
                 .on_click(cx.listener(move |este, si: &bool, _, cx| este.enciende(suya.clone(), *si, cx)))
         });
         let (para_quitar, ruta) = (una.clone(), una.ruta().to_path_buf());
-        let privada = una.privada.then_some(" · solo tú").unwrap_or_default();
+        let privada = una.privada.then(|| t!("connections.only_you")).unwrap_or_default();
         div()
             .h_flex()
             .flex_none()
@@ -301,10 +299,10 @@ impl Vista {
             )
             .children(reconecta)
             .child(
-                gesto(("abre-conexion", n), IconName::FileText, format!("Abrir {}", nombre_de(&ruta)))
+                gesto(("abre-conexion", n), IconName::FileText, t!("setup.open_name", name = nombre_de(&ruta)))
                     .on_click(cx.listener(move |este, _, _, cx| este.con.abre(ruta.clone(), cx))),
             )
-            .child(gesto(("quita-conexion", n), IconName::Trash, format!("Quitar {}", una.nombre)).on_click(
+            .child(gesto(("quita-conexion", n), IconName::Trash, t!("connections.remove_named", name = una.nombre)).on_click(
                 cx.listener(move |este, _, _, cx| {
                     este.quita = Some(para_quitar.clone());
                     este.pega = None;
@@ -319,11 +317,11 @@ impl Vista {
         let t = cx.t();
         let (como, mal) = dicha(viva);
         let de = match viva.de.as_str() {
-            "claudeai" => "De tu cuenta de Claude",
-            "user" => "Tuya, para todo",
-            "project" | "local" => "De este proyecto",
-            "dynamic" | "plugin" => "De un complemento",
-            _ => "La trae Claude",
+            "claudeai" => t!("connections.from_account"),
+            "user" => t!("connections.yours_everything"),
+            "project" | "local" => t!("connections.from_project"),
+            "dynamic" | "plugin" => t!("connections.from_plugin"),
+            _ => t!("connections.from_claude"),
         };
         let nombre = viva.nombre.clone();
         let otra = nombre.clone();
@@ -356,7 +354,7 @@ impl Vista {
             )
             .when(mal, |fila| {
                 fila.child(
-                    gesto(("reconecta-viva", n), IconName::RotateCcw, format!("Volver a conectar {nombre}"))
+                    gesto(("reconecta-viva", n), IconName::RotateCcw, t!("connections.reconnect", name = nombre))
                         .on_click(cx.listener(move |este, _, _, cx| este.pide(Pide::Reconecta(nombre.clone()), cx))),
                 )
             })
@@ -384,21 +382,14 @@ impl Vista {
         });
         // Antes de guardar se dice dónde irá, y si lo va a ver más gente.
         let dice = match suyas::entiende(&self.que.read(cx).value()) {
-            Err(None) => tenue(
-                "Una orden que arranque el programa, o la dirección si está en internet. Una clave va delante: CLAVE=valor npx …",
-                cx,
-            ),
+            Err(None) => tenue(t!("connections.how_to_write"), cx),
             Err(Some(porque)) => tenue(porque, cx),
             Ok(llega) => match suyas::iria_a(self.para, self.con.donde, &self.con.sitios, &llega) {
                 Err(pega) => fallo(pega.dicha().to_string(), cx),
                 Ok(destino) => {
                     let ruta = self.con.sitios.en_corto(&destino.ruta);
-                    let quien = if destino.se_comparte {
-                        "Va con el proyecto: lo verá quien lo tenga."
-                    } else {
-                        "Se queda en tu ordenador."
-                    };
-                    tenue(format!("Se guardará en {ruta}. {quien}"), cx)
+                    let quien = if destino.se_comparte { t!("connections.shared") } else { t!("connections.stays_here") };
+                    tenue(t!("connections.will_save", path = ruta, who = quien), cx)
                 }
             },
         };
@@ -406,7 +397,7 @@ impl Vista {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Una conexión nueva, {}", self.con.hasta_donde())),
+                    .child(t!("connections.new_one", scope = self.con.hasta_donde())),
             )
             .children(elige)
             .child(Input::new(&self.nombre).small())
@@ -421,10 +412,10 @@ impl Vista {
                         Button::new("guarda-conexion")
                             .small()
                             .primary()
-                            .label("Añadirla")
+                            .label(t!("connections.add_it"))
                             .on_click(cx.listener(|este, _, window, cx| este.guarda(window, cx))),
                     )
-                    .child(Button::new("deja-conexion").small().ghost().label("Dejarlo").on_click(cx.listener(
+                    .child(Button::new("deja-conexion").small().ghost().label(t!("setup.leave")).on_click(cx.listener(
                         |este, _, window, cx| {
                             este.pega = None;
                             este.cierra_el_cuadro(window, cx);
@@ -470,12 +461,12 @@ impl Render for Vista {
                 let apagarla =
                     ia == Ia::Claude && self.con.hay_proyecto && hay.iter().any(|una| una.ia == ia && una.se_apaga);
                 let dice = apagarla.then(|| {
-                    tenue("Apagar una vale solo para este proyecto, hasta que la enciendas.", cx).px(px(8.)).pt(px(4.))
+                    tenue(t!("connections.off_note"), cx).px(px(8.)).pt(px(4.))
                 });
                 // Entrar es cosa del programa de Claude y de su navegador.
                 let entrar =
                     vivas.iter().any(|viva| ia == Ia::Claude && viva.como == Situacion::PideEntrar).then(|| {
-                        tenue("Para entrar en una: en un terminal escribe claude y, cuando arranque, /mcp.", cx)
+                        tenue(t!("connections.sign_in_how"), cx)
                             .px(px(8.))
                             .pt(px(4.))
                     });
@@ -492,13 +483,10 @@ impl Render for Vista {
         let nada = (grupos.is_empty() && self.rotos.is_empty() && !self.anade).then(|| {
             tarjeta(cx)
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(match self.con.donde {
-                    Donde::ParaTodo => "No hay ninguna para todo",
-                    Donde::Proyecto => "Este proyecto no tiene ninguna",
+                    Donde::ParaTodo => t!("connections.none_everything"),
+                    Donde::Proyecto => t!("connections.none_project"),
                 }))
-                .child(tenue(
-                    "Con una, tu IA puede mirar tu calendario, una base de datos o lo que sepa hacer ese programa.",
-                    cx,
-                ))
+                .child(tenue(t!("connections.what_for"), cx))
         });
         let rotos: Vec<Div> = self
             .rotos
@@ -510,8 +498,8 @@ impl Render for Vista {
                     Button::new(("roto", n))
                         .small()
                         .outline()
-                        .label("Abrir")
-                        .accessibility_label(format!("Abrir {}", nombre_de(ruta)))
+                        .label(t!("setup.open"))
+                        .accessibility_label(t!("setup.open_name", name = nombre_de(ruta)))
                         .on_click(cx.listener(move |este, _, _, cx| este.con.abre(suya.clone(), cx))),
                 )
             })
@@ -525,7 +513,7 @@ impl Render for Vista {
                     .small()
                     .ghost()
                     .icon(Icon::new(IconName::Plus))
-                    .label("Añadir una")
+                    .label(t!("connections.add_one"))
                     .on_click(cx.listener(|este, _, window, cx| {
                         este.anade = true;
                         este.pega = None;
@@ -538,7 +526,7 @@ impl Render for Vista {
             && self.charla(cx).is_none()
             && hay.iter().any(|una| una.ia == Ia::Claude))
         .then(|| {
-            tenue("Para ver si funcionan las de Claude, abre un chat suyo en este proyecto y vuelve.", cx).px(px(8.))
+            tenue(t!("connections.open_chat_first"), cx).px(px(8.))
         });
         div()
             .v_flex()
