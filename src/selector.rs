@@ -1,6 +1,7 @@
 //! La lista de lo que se elige con un botón: con qué IA se trabaja, con qué modelo, cuánta mano se le da y en qué
 //! carpeta. Es la misma al empezar y en un chat.
 
+mod dibujo;
 mod unica;
 
 use std::cell::Cell;
@@ -19,7 +20,7 @@ use gpui_kit::component::{Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::claves::{Claves, Forma, trae_los_suyos, unos_cuantos};
+use crate::claves::{Claves, Cobro, Forma, trae_los_suyos, unos_cuantos};
 use crate::conversacion::{Modo, modo_con};
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::esfuerzo::{self, Esfuerzo};
@@ -27,6 +28,7 @@ use crate::flotante::{Encaje, Junto, Renglon, cabecera, encaja, hoja, llano};
 use crate::guardado::Gusto;
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
+use crate::logos;
 use crate::modelos::{self, EL_DE_SIEMPRE, Regla, Uso};
 use crate::motor::{Capacidades, Modelo};
 use crate::piezas::{Pulsable as _, nombre_de, nota};
@@ -121,6 +123,8 @@ struct Fila {
     pide: Option<AvisoSelector>,
     /// Qué modelo es, si se sabe. El de siempre no se pide por su nombre, pero es uno.
     es: Option<String>,
+    /// Quién lo hace, si el renglón es un modelo: lleva su logo.
+    casa: Option<logos::Casa>,
 }
 
 impl Fila {
@@ -131,7 +135,13 @@ impl Fila {
         pide: Option<AvisoSelector>,
     ) -> Self {
         let (nombre, detalle) = (nombre.into(), detalle.into());
-        Self { renglon: Renglon { icono, nombre, letras: vec![], detalle, valor: "".into(), marcado: None }, pide, es: None }
+        let renglon = Renglon { icono, nombre, letras: vec![], detalle, valor: "".into(), marcado: None };
+        Self { renglon, pide, es: None, casa: None }
+    }
+
+    fn hecho_por(mut self, casa: logos::Casa) -> Self {
+        self.casa = Some(casa);
+        self
     }
 
     fn que_es(mut self, modelo: Option<String>) -> Self {
@@ -371,8 +381,10 @@ fn de_modelos(uso: &Uso, sabe: &Capacidades, todos: bool) -> Vec<Fila> {
     let una = |icono, nombre: &str, detalle: &str, valor: Option<String>| {
         let marcada = marcado == valor;
         let es = valor.clone().or_else(|| modelos::cual_es_el_de_siempre(sabe));
+        let de_otro = trae_los_suyos(uso.gusto.clave_de.as_deref());
+        let casa = logos::Casa::de_un_renglon(uso.gusto.ia, es.as_deref(), nombre, de_otro);
         let pide = AvisoSelector::Modelo(uso.con_modelo(valor, sabe));
-        Fila::nueva(icono, nombre.to_string(), detalle.to_string(), Some(pide)).marcada(marcada).que_es(es)
+        Fila::nueva(icono, nombre.to_string(), detalle.to_string(), Some(pide)).marcada(marcada).que_es(es).hecho_por(casa)
     };
     let suyo = modelos::el_de_siempre(sabe);
     let (nombre, detalle) = con_que_nombre(suyo, uso.gusto.ia, sabe);
@@ -540,6 +552,12 @@ pub struct Selector {
     abiertas: HashSet<String>,
     percha: Percha,
     corre: ScrollHandle,
+    /// De quién se ven solo los modelos. Sin nadie, de todos.
+    solo: Option<logos::Casa>,
+    /// Por dónde va la lista de marcas de la izquierda.
+    lado: ScrollHandle,
+    /// Lo ancha que puede ser la hoja donde sale: lo apunta quien la coloca.
+    ancho_libre: Rc<Cell<Pixels>>,
     /// Lo más alto que han llegado a ser los renglones, si hay que guardarlo.
     alto: Pixels,
     /// Con qué ventana y con qué debajo se midió: con otra cosa, puede no caber.
@@ -586,6 +604,8 @@ impl Selector {
             }
             oyen.push(cx.subscribe(busca, |este, _, suceso: &InputEvent, cx| {
                 if let InputEvent::Change = suceso {
+                    // Lo que se busca se busca entre todos.
+                    este.solo = al_escribir(este.solo, &este.escrito(cx));
                     este.se_coloca(cx);
                     este.corre.scroll_to_item(0);
                     cx.notify();
@@ -608,6 +628,9 @@ impl Selector {
             abiertas: HashSet::new(),
             percha,
             corre,
+            solo: None,
+            lado: ScrollHandle::new(),
+            ancho_libre: Rc::default(),
             alto: px(0.),
             medido_con: Default::default(),
             esfuerzo,
@@ -672,8 +695,12 @@ impl Selector {
         cx: &mut App,
     ) -> Option<Deferred> {
         este.update(cx, |este, _| este.para = para);
-        let boton = este.read(cx).percha.sitio()?;
-        Some(deferred(junto(boton).con(este.clone())))
+        let yo = este.read(cx);
+        let mut sale = junto(yo.percha.sitio()?).que_diga_el_ancho(yo.ancho_libre.clone());
+        if matches!(yo.para, Para::Todos { .. }) {
+            sale = sale.a_lo_ancho(dibujo::CON_LADO);
+        }
+        Some(deferred(sale.con(este.clone())))
     }
 
     fn sabe(&self, cx: &App) -> Arc<Capacidades> {
@@ -710,15 +737,16 @@ impl Selector {
                 con_lo_que_se_paga(con_su_cuenta(grupos, &self.para, cuenta), uso, Claves::formas(ia, &propias, cx))
             }
             Para::Todos { usos, cambia, elegidas, carpeta } => {
-                let mira = Mira { cambia: *cambia, elegidas, pide: pide.trim(), abiertas: &self.abiertas };
+                let solo = al_escribir(self.solo, pide.trim());
+                let mira = Mira { cambia: *cambia, elegidas, pide: pide.trim(), abiertas: &self.abiertas, solo };
                 self.los_de_todas(usos, carpeta.as_deref(), &mira, grupos, cx)
             }
             _ => grupos,
         }
     }
 
-    /// Delante, los modelos de todas las que haya; detrás, `programas` y qué hacer si no está el que se busca.
-    fn los_de_todas(&self, usos: &[Uso], carpeta: Option<&Path>, mira: &Mira, programas: Vec<Grupo>, cx: &App) -> Vec<Grupo> {
+    /// Lo que se sabe de cada IA de este ordenador, para la lista de todas.
+    fn las_fuentes(&self, usos: &[Uso], carpeta: Option<&Path>, cx: &App) -> Vec<Fuente> {
         let fuente = |uso: &Uso| {
             let suya = uso.gusto.clave_de.as_deref().filter(|id| trae_los_suyos(Some(id)));
             Fuente {
@@ -728,12 +756,44 @@ impl Selector {
                 cuenta: self.cuenta(uso, carpeta, cx),
             }
         };
-        let fuentes: Vec<Fuente> = usos.iter().map(fuente).collect();
-        let cobro = |fuente: &Fuente, modelo: Option<&str>| {
-            let gusto = &fuente.uso.gusto;
-            Claves::cobro(gusto.ia, gusto.clave_de.as_deref(), modelo, &fuente.sabe, cx)
-        };
-        let mut grupos = unica::casas(&fuentes, mira, cobro);
+        usos.iter().map(fuente).collect()
+    }
+
+    /// Las marcas de la izquierda, con cuántos modelos hay de cada una. `None` si no es la lista de todas.
+    fn de_quienes(&self, cx: &App) -> Option<Vec<(logos::Casa, usize)>> {
+        let Para::Todos { usos, cambia, elegidas, carpeta } = &self.para else { return None };
+        let fuentes = self.las_fuentes(usos, carpeta.as_deref(), cx);
+        let mira = Mira { cambia: *cambia, elegidas, pide: "", abiertas: &self.abiertas, solo: None };
+        Some(unica::de_quienes(&fuentes, &mira, |fuente, modelo| cobro(fuente, modelo, cx)))
+    }
+
+    /// Ver solo los de esa marca o, sin ninguna, todos. Se sale del que se lleva, si está, o del primero.
+    fn mira_solo(&mut self, casa: Option<logos::Casa>, window: &mut Window, cx: &mut Context<Self>) {
+        self.solo = casa;
+        if let Some(busca) = &self.busca
+            && casa.is_some()
+            && !self.escrito(cx).is_empty()
+        {
+            busca.update(cx, |busca, cx| busca.set_value("", window, cx));
+        }
+        let grupos = self.grupos(cx);
+        self.en = con_sus_senas(&grupos).nth(de_donde_sale(&grupos, false)).map(|(senas, _)| senas);
+        self.corre.scroll_to_item(0);
+        cx.notify();
+    }
+
+    /// Delante, los modelos de todas las que haya; detrás, `programas` y qué hacer si no está el que se busca. Mirando
+    /// los de una marca, solo esos.
+    fn los_de_todas(&self, usos: &[Uso], carpeta: Option<&Path>, mira: &Mira, programas: Vec<Grupo>, cx: &App) -> Vec<Grupo> {
+        let fuentes = self.las_fuentes(usos, carpeta, cx);
+        let mut grupos = unica::casas(&fuentes, mira, |fuente, modelo| cobro(fuente, modelo, cx));
+        // Si de esa marca ya no queda ninguno, se ve todo.
+        if mira.solo.is_some() {
+            if !grupos.is_empty() {
+                return grupos;
+            }
+            grupos = unica::casas(&fuentes, &Mira { solo: None, ..*mira }, |fuente, modelo| cobro(fuente, modelo, cx));
+        }
         let la_que_cambia = usos.iter().find(|uso| Some(uso.gusto.ia) == mira.cambia).filter(|_| mira.pide.is_empty());
         let formas = la_que_cambia.map(|uso| (uso, Claves::formas(uso.gusto.ia, &propias_de(uso.gusto.ia, carpeta, cx), cx)));
         if let Some((uso, formas)) = formas.filter(|(_, formas)| !formas.is_empty()) {
@@ -850,6 +910,17 @@ impl Selector {
     }
 }
 
+/// Cómo se paga un modelo de la lista de todas.
+fn cobro(fuente: &Fuente, modelo: Option<&str>, cx: &App) -> Cobro {
+    let gusto = &fuente.uso.gusto;
+    Claves::cobro(gusto.ia, gusto.clave_de.as_deref(), modelo, &fuente.sabe, cx)
+}
+
+/// Lo que se escribe se busca entre todos: con algo escrito no se mira solo una marca.
+fn al_escribir(solo: Option<logos::Casa>, pide: &str) -> Option<logos::Casa> {
+    solo.filter(|_| pide.is_empty())
+}
+
 fn propias_de(ia: Ia, carpeta: Option<&Path>, cx: &App) -> Arc<Capacidades> {
     carpeta.and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default()
 }
@@ -878,14 +949,32 @@ impl Render for Selector {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (grupos, regla) = (self.grupos(cx), self.regla(cx));
         let con_que = (window.viewport_size(), regla.as_ref().map(|regla| regla.pasos.is_empty()));
-        self.alto = if con_que == self.medido_con { self.alto_que_guarda() } else { px(0.) };
+        // Las marcas van a la izquierda si caben.
+        let cabe_el_lado = self.ancho_libre.get() >= dibujo::CON_LADO;
+        let quienes = self.de_quienes(cx).filter(|quienes| cabe_el_lado && quienes.len() > 1);
+        let con_lado = quienes.is_some();
+        // Con lado mide siempre lo mismo: al pasar de una marca a otra no se mueve nada.
+        self.alto = if con_que == self.medido_con && !con_lado { self.alto_que_guarda() } else { px(0.) };
         self.medido_con = con_que;
         let regla = regla.map(|regla| self.pinta_regla(regla, cx));
+        let busqueda = self.pinta_busqueda(con_lado, cx);
+        let filas = self.pinta_filas(&grupos, cx).into_any_element();
+        let cuerpo = match quienes {
+            Some(quienes) => self.pinta_dos_partes(&quienes, filas, cx).into_any_element(),
+            None => filas,
+        };
+        let max_alto = match self.para {
+            // Con los de todas hay más que mirar.
+            Para::Todos { .. } => 600.,
+            Para::Modelo { .. } => 540.,
+            _ => 470.,
+        };
         hoja(cx)
             .id("selector")
-            .max_w(px(560.))
-            // Con los de todas hay más que mirar.
-            .max_h(px(if matches!(self.para, Para::Todos { .. }) { 560. } else { 470. }))
+            .map(|hoja| match con_lado {
+                true => hoja.w(dibujo::ANCHO).max_w_full().h(dibujo::ALTO).max_h_full(),
+                false => hoja.max_w(px(560.)).max_h(px(max_alto)),
+            })
             // Sin cuadro de buscar, las teclas las recibe la hoja, que se hace pasar por uno: son las mismas.
             .when(self.busca.is_none(), |hoja| hoja.track_focus(&self.foco).key_context("Input"))
             .capture_action(cx.listener(|este, _: &MoveUp, _, cx| este.mueve(-1, cx)))
@@ -903,8 +992,8 @@ impl Render for Selector {
                     cx.emit(AvisoSelector::Cierra);
                 }
             }))
-            .children(self.pinta_busqueda(cx))
-            .child(self.pinta_filas(&grupos, cx))
+            .children(busqueda)
+            .child(cuerpo)
             .children(regla)
     }
 }
@@ -926,17 +1015,23 @@ impl Selector {
         if por_encima { self.alto.max(filas.size.height) } else { px(0.) }
     }
 
-    fn pinta_busqueda(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+    fn pinta_busqueda(&self, con_lado: bool, cx: &App) -> Option<impl IntoElement + use<>> {
         let (busca, t) = (self.busca.as_ref()?, cx.t());
+        // Donde hay logos, la lupa cae encima de ellos y lo que se escribe, encima de los nombres.
+        let (antes, entre) = match self.para {
+            _ if con_lado => (16., 10.),
+            Para::Todos { .. } | Para::Modelo { .. } => (dibujo::ANTES_DE_LA_LUPA, dibujo::TRAS_LA_LUPA),
+            _ => (17., 10.),
+        };
         let linea = div()
             .h_flex()
             .flex_none()
-            .gap(px(10.))
-            .h(px(36.))
+            .gap(px(entre))
+            .h(px(if matches!(self.para, Para::Todos { .. } | Para::Modelo { .. }) { 44. } else { 36. }))
             .mx(-MARGEN)
             .mt(-MARGEN)
-            .mb(px(2.))
-            .pl(px(17.))
+            .mb(px(if con_lado { 0. } else { 2. }))
+            .pl(px(antes))
             .pr(px(10.))
             .border_b_1()
             .border_color(t.hebra())
@@ -946,14 +1041,21 @@ impl Selector {
     }
 
     fn pinta_filas(&self, grupos: &[Grupo], cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        // Las listas de modelos llevan los logos; las demás se pintan como cualquier otra.
+        let con_logos = matches!(self.para, Para::Todos { .. } | Para::Modelo { .. });
         let nota = |dicho: String, cx: &App| {
-            div().flex_none().px(px(11.)).py(px(8.)).text_sm().text_color(cx.t().lana_tenue()).child(dicho)
+            let nota = div().flex_none().pr(px(11.)).text_color(cx.t().lana_tenue()).child(dicho);
+            match con_logos {
+                true => nota.pl(px(dibujo::DONDE_VA_EL_NOMBRE)).py(px(6.)).text_size(rems(0.8)),
+                false => nota.pl(px(11.)).py(px(8.)).text_sm(),
+            }
         };
         let elegido = self.elegido(grupos, cx);
         let mut filas: Vec<AnyElement> = vec![];
         let mut en = 0;
         for grupo in grupos {
-            filas.push(cabecera(grupo.nombre.clone(), cx).into_any_element());
+            let titulo = if con_logos { dibujo::titulo(&grupo.nombre, cx) } else { cabecera(grupo.nombre.clone(), cx) };
+            filas.push(titulo.into_any_element());
             for fila in &grupo.filas {
                 filas.push(self.pinta_fila(Senas::de(&grupo.nombre, fila), fila, Some(en) == elegido, cx));
                 en += 1;
@@ -964,6 +1066,8 @@ impl Selector {
         div()
             .id("filas")
             .v_flex()
+            .flex_1()
+            .min_w_0()
             .min_h(self.alto)
             .overflow_y_scroll()
             .track_scroll(&self.corre)
@@ -973,6 +1077,7 @@ impl Selector {
 
     fn pinta_fila(&self, senas: Senas, fila: &Fila, elegida: bool, cx: &mut Context<Self>) -> AnyElement {
         let renglon = match fila.pide {
+            _ if matches!(self.para, Para::Todos { .. } | Para::Modelo { .. }) => dibujo::renglon(fila, elegida, cx),
             // Lo que se le permite hay que leerlo entero antes de elegir.
             Some(AvisoSelector::Modo(_)) => fila.renglon.pinta_explicado(elegida, cx),
             // Lo que distingue una ruta de otra es el final.
@@ -1022,8 +1127,8 @@ mod pruebas {
     use std::path::PathBuf;
 
     use super::{
-        AvisoSelector, Cuenta, Fila, Grupo, Para, con_lo_que_se_paga, con_su_cuenta, con_sus_senas, conectar_otra, entre_todo,
-        grupos, por_cual_va, usar_tu_clave,
+        AvisoSelector, Cuenta, Fila, Grupo, Para, al_escribir, con_lo_que_se_paga, con_su_cuenta, con_sus_senas,
+        conectar_otra, entre_todo, grupos, logos, por_cual_va, usar_tu_clave,
     };
     use crate::claves::Forma;
     use crate::conversacion::modos;
@@ -1281,6 +1386,22 @@ mod pruebas {
             una(Some("anthropic"), "Tu clave de Anthropic", true),
             una(Some("openrouter"), "Tu clave de OpenRouter", true),
         ]
+    }
+
+    #[test]
+    fn al_buscar_se_vuelve_a_mirar_entre_todas_las_marcas() {
+        let solo = Some(logos::Casa::Google);
+        assert_eq!(al_escribir(solo, ""), solo);
+        assert_eq!(al_escribir(solo, "o"), None);
+        assert_eq!(al_escribir(None, ""), None);
+    }
+
+    #[test]
+    fn en_un_chat_cada_modelo_lleva_quien_lo_hace_y_lo_demas_no() {
+        let vistos = grupos(&con(None), &sabe(), &[Ia::Claude, Ia::Codex], "", false);
+        let casas: Vec<Option<logos::Casa>> = vistos.iter().flat_map(|grupo| &grupo.filas).map(|fila| fila.casa).collect();
+        // Dos modelos, «Más modelos» y seguir con Codex.
+        assert_eq!(casas, [Some(logos::Casa::Anthropic), Some(logos::Casa::Anthropic), None, None]);
     }
 
     #[test]

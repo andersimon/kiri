@@ -1,6 +1,8 @@
 //! Las piezas de cualquier lista que flota: la hoja, sus renglones, dónde sale y cómo se busca en ella.
 
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::assets::IconName;
@@ -75,7 +77,7 @@ impl Renglon {
         self.fila(texto, elegido, cx).items_start().pt(px(4.)).pb(px(6.))
     }
 
-    fn con_sus_letras(&self) -> StyledText {
+    pub fn con_sus_letras(&self) -> StyledText {
         let grueso = HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
         StyledText::new(self.nombre.clone())
             .with_highlights(self.letras.iter().map(|letras| (letras.clone(), grueso)))
@@ -149,6 +151,10 @@ pub struct Junto {
     /// De qué lados no se pasa, si no son los de su hueco.
     entre: Option<Bounds<Pixels>>,
     por_encima: bool,
+    /// Si en su hueco hay al menos esto de ancho, no se limita a los lados del cuadro.
+    a_lo_ancho: Option<Pixels>,
+    /// Dónde apuntar lo ancho que puede ser, antes de pintar lo de dentro.
+    ancho_libre: Option<Rc<Cell<Pixels>>>,
     dentro: Option<AnyElement>,
 }
 
@@ -177,7 +183,17 @@ impl Junto {
     }
 
     fn junto(a: Ancla) -> Self {
-        Self { a, escrito: "".into(), entre: None, por_encima: false, dentro: None }
+        Self { a, escrito: "".into(), entre: None, por_encima: false, a_lo_ancho: None, ancho_libre: None, dentro: None }
+    }
+
+    /// Para lo que necesita más ancho que el cuadro del que sale, si lo hay.
+    pub fn a_lo_ancho(self, desde: Pixels) -> Self {
+        Self { a_lo_ancho: Some(desde), ..self }
+    }
+
+    /// Apunta en `donde` lo ancho que puede ser: quien va dentro decide con eso cómo pintarse.
+    pub fn que_diga_el_ancho(self, donde: Rc<Cell<Pixels>>) -> Self {
+        Self { ancho_libre: Some(donde), ..self }
     }
 
     /// No donde está el cursor, sino donde empieza lo que se está escribiendo.
@@ -199,7 +215,9 @@ impl Junto {
         let ventana = window.viewport_size();
         match &self.a {
             Ancla::Sitio(sitio) => {
-                let cabe = self.entre.map(|lados| donde_cabe(lados.left(), lados.right(), ventana));
+                let de_sobra = self.a_lo_ancho.is_some_and(|desde| en_su_hueco(hueco, ventana).size.width >= desde);
+                let entre = self.entre.filter(|_| !de_sobra);
+                let cabe = entre.map(|lados| donde_cabe(lados.left(), lados.right(), ventana));
                 Some((*sitio, cabe.unwrap_or_else(|| en_su_hueco(hueco, ventana))))
             }
             Ancla::Cursor(entrada) => {
@@ -334,6 +352,9 @@ impl Element for Junto {
         // Aquí ya se sabe dónde está el cursor en este mismo fotograma: `deferred()` va lo último.
         let (Some(id), Some(dentro)) = (id, self.dentro.take()) else { return };
         let Some((junto, cabe)) = self.sitio(hueco, window, cx) else { return };
+        if let Some(ancho) = &self.ancho_libre {
+            ancho.set(cabe.size.width);
+        }
         const ENTRA: f32 = 0.16;
         const SUBE: f32 = 4.;
         let de_alto = |alto: Pixels| size(cabe.size.width.into(), alto.into());

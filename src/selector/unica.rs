@@ -2,7 +2,7 @@
 //! y cómo se paga.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -11,6 +11,7 @@ use super::{AvisoSelector, Cuenta, Fila, Grupo, para_que, puntuadas};
 use crate::claves::Cobro;
 use crate::cuentas::Paso;
 use crate::ias::Ia;
+use crate::logos;
 use crate::modelos::{self, EL_DE_SIEMPRE, Uso};
 use crate::motor::{Capacidades, Modelo};
 
@@ -41,6 +42,7 @@ impl Fuente {
 }
 
 /// Lo que se está haciendo con la lista.
+#[derive(Clone, Copy)]
 pub(super) struct Mira<'a> {
     /// A cuál se le cambia el modelo. Sin ninguna, lo que se elija se añade a las que ya hay.
     pub cambia: Option<Ia>,
@@ -48,6 +50,8 @@ pub(super) struct Mira<'a> {
     pub pide: &'a str,
     /// Las casas de las que se han pedido todos.
     pub abiertas: &'a HashSet<String>,
+    /// De quién se ven solo los modelos, lo sirva quien lo sirva.
+    pub solo: Option<logos::Casa>,
 }
 
 impl Mira<'_> {
@@ -99,13 +103,7 @@ fn de_opencode(modelo: &Modelo) -> (String, String) {
 /// Todos los que se pueden elegir, casa por casa: delante, la del que se lleva; al final, los de este ordenador.
 /// Buscando, delante la que mejor case. `cobro` dice cómo se paga uno.
 pub(super) fn casas(fuentes: &[Fuente], mira: &Mira, cobro: impl Fn(&Fuente, Option<&str>) -> Cobro) -> Vec<Grupo> {
-    let mut casas: Vec<Casa> = vec![];
-    let mut las_que_van: Vec<&Fuente> = fuentes.iter().filter(|fuente| mira.ofrece(fuente.ia())).collect();
-    // OpenCode lleva los de muchos: con los de una casa que ya está, los suyos van detrás.
-    las_que_van.sort_by_key(|fuente| fuente.ia() == Ia::OpenCode);
-    for fuente in las_que_van {
-        pon_los_de(fuente, mira, &cobro, &mut casas);
-    }
+    let mut casas = juntadas(fuentes, mira, &cobro);
     let lleva_el_marcado = |casa: &Casa| casa.unos.iter().any(|uno| uno.fila.renglon.marcado == Some(true));
     casas.sort_by_key(|casa| (!lleva_el_marcado(casa), casa.nombre == DE_AQUI));
     let mut vistas: Vec<(i32, Grupo)> = casas.into_iter().filter_map(|casa| a_la_vista(casa, mira)).collect();
@@ -113,6 +111,30 @@ pub(super) fn casas(fuentes: &[Fuente], mira: &Mira, cobro: impl Fn(&Fuente, Opt
         vistas.sort_by_key(|(puntos, _)| Reverse(*puntos));
     }
     vistas.into_iter().map(|(_, grupo)| grupo).collect()
+}
+
+/// Cada casa con todo lo suyo, antes de decidir qué se ve.
+fn juntadas(fuentes: &[Fuente], mira: &Mira, cobro: &impl Fn(&Fuente, Option<&str>) -> Cobro) -> Vec<Casa> {
+    let mut casas: Vec<Casa> = vec![];
+    let mut las_que_van: Vec<&Fuente> = fuentes.iter().filter(|fuente| mira.ofrece(fuente.ia())).collect();
+    // OpenCode lleva los de muchos: con los de una casa que ya está, los suyos van detrás.
+    las_que_van.sort_by_key(|fuente| fuente.ia() == Ia::OpenCode);
+    for fuente in las_que_van {
+        pon_los_de(fuente, mira, cobro, &mut casas);
+    }
+    casas
+}
+
+/// De quién hay modelos y cuántos, contando los que no están a la vista. Siempre en el mismo orden, para que no bailen
+/// mientras van llegando.
+pub(super) fn de_quienes(fuentes: &[Fuente], mira: &Mira, cobro: impl Fn(&Fuente, Option<&str>) -> Cobro) -> Vec<(logos::Casa, usize)> {
+    let mut cuantos = BTreeMap::new();
+    for uno in juntadas(fuentes, mira, &cobro).iter().flat_map(|casa| &casa.unos) {
+        if let Some(quien) = uno.fila.casa {
+            *cuantos.entry(quien).or_insert(0) += 1;
+        }
+    }
+    cuantos.into_iter().collect()
 }
 
 /// Por qué faltan los de algunas, si faltan.
@@ -139,8 +161,12 @@ fn pon_los_de(fuente: &Fuente, mira: &Mira, cobro: &impl Fn(&Fuente, Option<&str
     let mut pon = |quien: &str, cual: &str, icono: IconName, detalle: String, valor: Option<String>, antiguo: bool, paga: Cobro| {
         let marcada = es_la_que_cambia && marcado == valor;
         let es = valor.clone().or_else(|| modelos::cual_es_el_de_siempre(sabe));
+        // Quien lo hace no es siempre quien lo sirve: un Gemini por OpenRouter es de Google.
+        let de_otro = fuente.con_la_de.is_some();
+        let hace = logos::Casa::de_un_renglon(ia, es.as_deref(), cual, de_otro);
         let pide = AvisoSelector::Modelo(fuente.uso.con_modelo(valor, sabe));
         let fila = Fila::nueva(icono, cual.to_string(), detalle, Some(pide)).marcada(marcada).con_valor(paga.dicho()).que_es(es);
+        let fila = fila.hecho_por(hace);
         la_casa(casas, if paga == Cobro::EnCasa { DE_AQUI } else { quien }).unos.push(Uno { fila, antiguo });
     };
 
@@ -206,6 +232,12 @@ fn pon_los_de(fuente: &Fuente, mira: &Mira, cobro: &impl Fn(&Fuente, Option<&str
 /// Lo que se ve de una casa y cuánto casa con lo que se busca. `None` si nada.
 fn a_la_vista(casa: Casa, mira: &Mira) -> Option<(i32, Grupo)> {
     let Casa { nombre, unos, ademas, notas } = casa;
+    if let Some(quien) = mira.solo {
+        // Todos los suyos, sin esconder ninguno, y nada más.
+        let filas: Vec<Fila> = unos.into_iter().map(|uno| uno.fila).filter(|fila| fila.casa == Some(quien)).collect();
+        let nota = (!notas.is_empty()).then(|| notas.join(" "));
+        return (!filas.is_empty()).then_some((0, Grupo { nombre, filas, nota }));
+    }
     if !mira.pide.is_empty() {
         let filas = unos.into_iter().map(|uno| uno.fila).chain(ademas).collect();
         let casan = puntuadas(filas, mira.pide, &nombre);
@@ -300,7 +332,7 @@ mod pruebas {
     }
 
     fn mira<'a>(cambia: Option<Ia>, elegidas: &'a [Ia], pide: &'a str, abiertas: &'a HashSet<String>) -> Mira<'a> {
-        Mira { cambia, elegidas, pide, abiertas }
+        Mira { cambia, elegidas, pide, abiertas, solo: None }
     }
 
     /// Cambiando el de esa, que es la única elegida.
@@ -503,6 +535,37 @@ mod pruebas {
         con_clave.con_la_de = Some("OpenRouter".into());
         let vistos = cambiando(Ia::Claude, &[con_clave], "");
         assert_eq!(se_ve(&vistos), ["OpenRouter: Claude Sonnet (el último)* (Por uso), GLM 5 (Por uso)"]);
+    }
+
+    #[test]
+    fn a_la_izquierda_sale_quien_hace_los_modelos_y_cuantos() {
+        let (fuentes, abiertas) = ([claude(), codex(), opencode()], HashSet::new());
+        let todos = mira(Some(Ia::Claude), &[Ia::Claude], "", &abiertas);
+        use logos::Casa::{Alibaba, Anthropic, DeepSeek, OpenAi, Otra, Zai};
+        assert_eq!(de_quienes(&fuentes, &todos, paga), [(Anthropic, 3), (OpenAi, 2), (DeepSeek, 1), (Alibaba, 1), (Zai, 1), (Otra, 1)]);
+        // Se cuentan también los que no están a la vista.
+        let muchos: Vec<(String, String)> = (0..9).map(|n| (format!("openrouter/google/gemini-{n}"), format!("OpenRouter / Gemini {n}"))).collect();
+        let muchos: Vec<(&str, &str)> = muchos.iter().map(|(valor, nombre)| (valor.as_str(), nombre.as_str())).collect();
+        let de_google = [fuente(Ia::OpenCode, "", &muchos)];
+        let anade = mira(None, &[], "", &abiertas);
+        assert!(de_quienes(&de_google, &anade, paga).contains(&(logos::Casa::Google, 9)));
+    }
+
+    #[test]
+    fn mirando_una_marca_salen_todos_los_suyos_los_sirva_quien_los_sirva() {
+        let mut con_viejo = claude();
+        Arc::make_mut(&mut con_viejo.sabe).modelos.push(Modelo { antiguo: true, ..modelo("claude-opus-5", "Opus 5") });
+        let fuentes = [con_viejo, codex(), opencode()];
+        let abiertas = HashSet::new();
+        let de = |solo| {
+            let mira = Mira { solo: Some(solo), ..mira(Some(Ia::Claude), &[Ia::Claude], "", &abiertas) };
+            se_ve(&casas(&fuentes, &mira, paga))
+        };
+        // Con los de antes, y sin lo que no es un modelo.
+        assert_eq!(de(logos::Casa::Anthropic), ["Anthropic: Opus 5.6* (Tu cuenta), Haiku 5.5 (Tu cuenta), Opus 5 (Tu cuenta), Claude Opus 5.6 (Por uso)"]);
+        assert_eq!(de(logos::Casa::Zai), ["OpenRouter: Z.ai: GLM 5 (Por uso)"]);
+        assert_eq!(de(logos::Casa::Alibaba), ["En tu ordenador: Qwen 3"]);
+        assert!(de(logos::Casa::Meta).is_empty());
     }
 
     #[test]

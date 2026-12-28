@@ -16,9 +16,9 @@ Sacado de `cargo metadata` el 2026-12-26, menos los efectos, que se han leído a
 | Iconos Lucide, dentro de gpui-kit | la de gpui-kit 1.1.0 | ISC |
 | Letra Wix Madefor Text | en `recursos/letras/` | SIL OFL 1.1 |
 | Letra Cascadia Mono | en `recursos/letras/` | SIL OFL 1.1 |
-| Logos de las empresas de cada modelo, de [Lobe Icons](https://github.com/lobehub/lobe-icons) (© 2023 LobeHub; copia del 2026-12-27) | en `recursos/logos/`, con su licencia | MIT |
+| Logos de quien hace cada modelo y de quien lo sirve, de [Lobe Icons](https://github.com/lobehub/lobe-icons) (© 2023 LobeHub; copia del 2026-12-27, y los añadidos el 2026-12-28, del paquete `@lobehub/icons-static-svg` 1.107.0) | en `recursos/logos/`, con su licencia | MIT |
 
-**Los logos son marcas de sus dueños** (Anthropic, OpenAI, Google, GitHub, xAI, OpenCode y Alibaba). Lup los usa solo para nombrar de quién es cada modelo, en una tinta y sin cambiarlos; no quiere decir que esas empresas lo hagan ni lo apoyen. La licencia MIT es del dibujo, no de la marca. `otra.svg`, el de lo desconocido, es propio.
+**Los logos son marcas de sus dueños** (Anthropic, OpenAI, Google, GitHub, xAI, OpenCode, Alibaba, DeepSeek, Moonshot AI, Z.ai, Mistral AI, Meta, MiniMax, Xiaomi, NVIDIA, Microsoft, Cohere, Perplexity, Amazon, ByteDance, Tencent, Baidu, StepFun, Nous Research, OpenRouter, Ollama, Groq, Cerebras, Hugging Face, Together AI, Fireworks AI, Vercel y LM Studio). Lup los usa solo para nombrar de quién es cada modelo y quién lo sirve, en una tinta y sin cambiarlos; no quiere decir que esas empresas lo hagan ni lo apoyen. La licencia MIT es del dibujo, no de la marca. `otra.svg`, el de lo desconocido, es propio.
 
 El icono y la marca son propios. **El lobo** es un dibujo propio en vectores, calcado de una imagen que se eligió y que salió de `openai/gpt-image-2` a través de fal.ai el 2026-12-27. La página del modelo dice «Commercial use», pero las condiciones de fal no aseguran que lo que sale sea original (leído ese día). Para usarlo aquí no hace falta más; si un día Lup se vende o se registra la marca, antes hay que buscar lobos parecidos en los registros.
 
