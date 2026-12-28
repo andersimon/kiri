@@ -1,0 +1,30 @@
+# The same in white: the cards, a diagram with its stop marks and a step's model list.
+# TAM=3200x2000 node pruebas/maneja.mjs pruebas/guiones/flows-white.txt <throwaway folder>
+cuentas {"puestas":["claude","agy"],"dentro":["claude","agy"]}
+claude de mentira
+pausa 5000
+key secondary-k
+pausa 500
+type tema blanco
+pausa 300
+key enter
+pausa 900
+screenshot 01-cards.png
+move label:"Design. Made to stick"
+pausa 600
+screenshot 02-card-hover.png
+click label:"Web. So it looks like no other"
+pausa 900
+screenshot 03-web.png
+scroll 1000 600 0 -2000
+pausa 600
+screenshot 04-web-bottom.png
+click label:"A good eye: Opus 5.6, High. Change the model"
+pausa 2500
+screenshot 05-step-list.png
+key escape
+pausa 500
+click label:"Show me everything"
+pausa 500
+screenshot 06-everything.png
+cierra

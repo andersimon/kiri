@@ -1,0 +1,85 @@
+# "What are you making?" on the start screen, in black, with fake AIs that spend nothing: the six cards, a task with its
+# diagram, the three ways of working, the model list of a step, that step changed, Web and Video in the three ways, and reopening
+# Lup to find it all remembered.
+# TAM=3200x2000 node pruebas/maneja.mjs pruebas/guiones/flows.txt <throwaway folder>
+cuentas {"puestas":["claude","agy"],"dentro":["claude","agy"]}
+claude de mentira
+pausa 5000
+screenshot 01-cards.png
+click label:"App. From idea to something that works"
+pausa 900
+screenshot 02-app.png
+click label:"Show me everything"
+pausa 500
+screenshot 03-everything.png
+click label:"You do it"
+pausa 500
+screenshot 04-you-do-it.png
+click label:"The map: Opus 5.6, High. Change the model"
+pausa 2500
+screenshot 05-step-list.png
+type sonnet
+pausa 500
+key enter
+pausa 900
+screenshot 06-step-changed.png
+find label:"The map: Sonnet 5.6, High. Change the model"
+# The model above the text box has not moved.
+find label:"Opus 5.6"
+# Web and Video in each of the three ways of working: the hands move.
+click label:"Web"
+pausa 900
+screenshot 07-web-you-do-it.png
+click label:"Only what matters"
+pausa 500
+screenshot 08-web-matters.png
+click label:"Show me everything"
+pausa 500
+screenshot 09-web-everything.png
+click label:"Video"
+pausa 900
+screenshot 10-video-everything.png
+click label:"Only what matters"
+pausa 500
+screenshot 11-video-matters.png
+click label:"You do it"
+pausa 500
+screenshot 12-video-you-do-it.png
+reabre
+pausa 5000
+screenshot 13-remembered.png
+click label:"App"
+pausa 900
+screenshot 14-app-remembered.png
+find label:"The map: Sonnet 5.6, High. Change the model"
+# Pressing the chosen one again removes it.
+click label:"Remove App and work without steps"
+pausa 700
+screenshot 15-no-flow.png
+# With the keyboard: Tab from the text box (folder, permissions, "Empezar", first card), then Enter. The same card is
+# now a chip and keeps the focus; one more Tab and Space moves to Web.
+click 900 300
+key tab
+key tab
+key tab
+key tab
+pausa 400
+screenshot 16-keyboard-on-first-card.png
+aprieta 13 100 28
+pausa 1200
+screenshot 17-keyboard-enter.png
+key tab
+aprieta 32 100 57
+pausa 1200
+screenshot 18-keyboard-space.png
+# A click on a chip leaves the keyboard in the text box: Enter still starts, as it always did.
+click 900 300
+type Make me a bakery page
+pausa 300
+click label:"Fix"
+pausa 700
+screenshot 19-fix-with-text.png
+key enter
+pausa 4000
+screenshot 20-started.png
+cierra

@@ -947,6 +947,7 @@ impl Taller {
         lanzador.update(cx, |lanzador, cx| {
             lanzador.copias.sin_ellas = self.memoria.sin_copias;
             lanzador.copias.con_claves = self.memoria.con_claves.clone();
+            lanzador.flows = self.memoria.flows.clone();
             lanzador.pon_proyecto(proyecto, proyectos, cx);
         });
         cx.subscribe_in(&lanzador, window, Self::oye_al_lanzador).detach();
@@ -983,6 +984,10 @@ impl Taller {
             AvisoLanzador::OtraCarpeta => self.elige_carpeta(window, cx),
             AvisoLanzador::Conecta(ia, paso) => self.abre_tus_ias(*ia, *paso, window, cx),
             AvisoLanzador::Claves => self.abre_las_claves(window, cx),
+            AvisoLanzador::Flows => {
+                self.memoria.flows = lanzador.read(cx).flows.clone();
+                self.guarda(cx);
+            }
             AvisoLanzador::Gustos => {
                 let lanzador = lanzador.read(cx);
                 self.memoria.preferidas = lanzador.elegidas.clone();

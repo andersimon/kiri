@@ -19,6 +19,7 @@ use serde_json::Value;
 use crate::ayuda::Ayuda;
 use crate::charla::Pieza;
 use crate::claves::Proveedor;
+use crate::flows::ProjectFlow;
 use crate::ias::Ia;
 use crate::lleno::{Lleno, Tope};
 use crate::pestanas::Juntos;
@@ -64,6 +65,9 @@ pub struct Memoria {
     pub sin_copias: bool,
     /// Los proyectos en los que cada copia lleva sus archivos de claves.
     pub con_claves: Vec<PathBuf>,
+    /// What is made in each project, how the person wants to work and which steps have another model.
+    #[serde(deserialize_with = "los_conocidos")]
+    pub flows: Vec<ProjectFlow>,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
 }
@@ -89,6 +93,7 @@ impl Default for Memoria {
             discord: true,
             sin_copias: false,
             con_claves: vec![],
+            flows: vec![],
             ventana: None,
         }
     }
@@ -188,7 +193,7 @@ fn es_cero(cuantos: &usize) -> bool {
 }
 
 /// En una lista se salta solo lo que no se entiende: por una IA que no se conoce no se van los demás hilos.
-fn los_conocidos<'de, D: Deserializer<'de>, T: DeserializeOwned>(lee: D) -> Result<Vec<T>, D::Error> {
+pub(crate) fn los_conocidos<'de, D: Deserializer<'de>, T: DeserializeOwned>(lee: D) -> Result<Vec<T>, D::Error> {
     Ok(conocidos(Vec::deserialize(lee)?))
 }
 

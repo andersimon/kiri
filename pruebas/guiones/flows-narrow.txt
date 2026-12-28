@@ -1,0 +1,27 @@
+# In a narrow window, and then with the biggest font: nothing cut off or on top of anything else.
+# TAM=1360x1900 node pruebas/maneja.mjs pruebas/guiones/flows-narrow.txt <throwaway folder>
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+pausa 5000
+screenshot 01-cards.png
+click label:"Video. So they can't look away"
+pausa 900
+screenshot 02-video.png
+scroll 480 600 0 -700
+pausa 500
+screenshot 03-video-middle.png
+scroll 480 600 0 -3000
+pausa 500
+screenshot 04-video-bottom.png
+scroll 480 600 0 6000
+pausa 500
+key secondary-= secondary-= secondary-= secondary-= secondary-=
+pausa 900
+screenshot 05-big-font.png
+scroll 480 600 0 -900
+pausa 500
+screenshot 06-big-font-diagram.png
+scroll 480 600 0 -5000
+pausa 500
+screenshot 07-big-font-bottom.png
+cierra

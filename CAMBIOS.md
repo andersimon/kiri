@@ -8,6 +8,15 @@ La última va arriba. El número es el de `Cargo.toml`, y tiene tres partes:
 
 Al cambiarlo se toca en `Cargo.toml`, en `Cargo.lock` y en `recursos/lup.rc`.
 
+## Unreleased
+
+**"What are you making?", on the start screen.** For now it is only shown: it does not run yet.
+
+- With a folder chosen, pick one of six kinds of work: App, Web, Design, Video, Research or Fix. Its steps appear as a diagram, each with what happens in it, the model that would do it and how much it thinks.
+- Say how you want to work ("Show me everything", "Only what matters" or "You do it") and a hand marks where it would stop for you.
+- Press a step to change its model. The task, the way of working and the changed models are remembered for each project.
+- "Empezar" does what it always did: the model above does everything.
+
 ## 0.3.0
 
 **Volver atrás, también con los archivos, con cualquier IA.** Antes «Volver aquí» solo los devolvía con Claude.
