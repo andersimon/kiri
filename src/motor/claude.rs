@@ -45,7 +45,6 @@ pub enum Guard {
     #[default]
     Nothing,
     /// It may answer, but use no tool.
-    #[allow(dead_code)] // For asking it something on the side, without letting it do anything.
     NoTools,
 }
 
@@ -170,7 +169,6 @@ impl Claude {
         Self { suggests, ..self }
     }
 
-    #[allow(dead_code)] // Only the tests give one so far.
     pub fn guarded(self, guard: Guard) -> Self {
         Self { guard, ..self }
     }

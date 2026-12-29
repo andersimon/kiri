@@ -816,9 +816,20 @@ impl Taller {
         self.mesa.busca(|puesto| matches!(puesto, Puesto::Hilo(otro) if *otro == id))
     }
 
+    /// A chat that is closed, or has another put in its place, stops writing its note: nothing is to go back unseen.
+    fn left_the_table(&mut self, gone: Option<Puesto>, cx: &mut Context<Self>) {
+        let Some(Puesto::Hilo(id)) = gone else { return };
+        if self.hueco_de(id).is_none()
+            && let Some(Vivo::Charla(chat)) = self.vivos.get(&id)
+        {
+            chat.clone().update(cx, |chat, cx| chat.stops_writing(cx));
+        }
+    }
+
     fn pone(&mut self, puesto: Puesto, donde: Donde, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         let antes = self.mesa.columnas().len();
-        let (id, _) = self.mesa.pone(puesto, donde);
+        let (id, replaced) = self.mesa.pone(puesto, donde);
+        self.left_the_table(replaced, cx);
         if self.mesa.columnas().len() != antes {
             self.iguala(cx);
         }
@@ -927,7 +938,8 @@ impl Taller {
 
     fn quita_hueco(&mut self, hueco: u64, window: &mut Window, cx: &mut Context<Self>) {
         let antes = self.mesa.columnas().len();
-        self.mesa.quita(hueco);
+        let closed = self.mesa.quita(hueco);
+        self.left_the_table(closed, cx);
         if self.mesa.cuantos() == 0 {
             let lanzador = self.el_lanzador(window, cx);
             self.mesa.pone(Puesto::Lanzador(lanzador), Donde::Aqui);

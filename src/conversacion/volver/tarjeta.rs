@@ -17,7 +17,7 @@ use crate::marcar::Zona;
 use crate::motor::herramienta::Como;
 use crate::piezas::{Pulsable as _, boton, cuenta, lineas, ruta_corta};
 use crate::tema::{ConTintes as _, FIJA};
-use crate::volver::Vuelta;
+use crate::volver::{Vuelta, learned};
 use crate::volver::punto::Hecho;
 use crate::volver::vuelve::Archivo;
 
@@ -127,6 +127,19 @@ impl Conversacion {
                 Some(linea(icono, *mal, que.clone(), vec![cierra(cx)], cx).into_any_element())
             }
             Volver::Ensena(plan) => Some(self.lo_que_va_a_pasar(plan, cx)),
+            Volver::Writes(_) => {
+                let without = Button::new("go-back-without-note")
+                    .xsmall()
+                    .outline()
+                    .label(t!("back.without_note"))
+                    .on_click(cx.listener(|este, clic: &ClickEvent, window, cx| {
+                        if clic.click_count() < 2 {
+                            este.goes_back_without_note(window, cx);
+                        }
+                    }));
+                let buttons = vec![without.into_any_element(), cierra(cx)];
+                Some(linea(IconName::Undo2, false, t!("back.writing"), buttons, cx).into_any_element())
+            }
             Volver::Back(offer) => Some(self.going_back_card(offer, self.lo_que_cabe(), cx)),
         };
         // Con la tarjeta delante, deshacer lo de antes solo confundiría.
@@ -199,7 +212,11 @@ impl Conversacion {
             }))
             .child(self.los_archivos(plan, cx))
             .children((!plan.hecho.nada()).then(|| self.lo_ya_hecho(plan, cx)));
-        let tarjeta = caja(cx).child(titulo).child(dentro).child(self.entre_que_se_elige(plan, cx));
+        let says = plan.says.as_ref().map(|(said, wrong)| {
+            let color = if *wrong { t.grana() } else { t.lana_media() };
+            div().pl(px(33.)).pr_3().pt_2().line_height(rems(1.3)).text_color(color).child(said.clone())
+        });
+        let tarjeta = caja(cx).child(titulo).child(dentro).children(says).child(self.entre_que_se_elige(plan, cx));
         let tarjeta = match &plan.foco {
             Some(foco) => tarjeta.track_focus(foco),
             None => tarjeta,
@@ -382,8 +399,19 @@ impl Conversacion {
         } else {
             vec![opcion(Button::new("vuelve-lo-hablado").primary().label(t!("back.go_back")), Que::Hablado, cx)]
         };
+        let with_note = learned::offered(&self.hilo, &plan.sesion).then(|| {
+            let button = Button::new("go-back-with-note").outline().label(t!("back.with_note")).small();
+            button.tooltip(t!("back.with_note_tip")).disabled(ocupada).on_click(cx.listener(
+                |este, clic: &ClickEvent, window, cx| {
+                    if clic.click_count() < 2 {
+                        este.goes_back_with_note(window, cx);
+                    }
+                },
+            ))
+        });
         let pista = div().text_xs().text_color(cx.t().lana_tenue()).child(t!("back.undo_hint"));
-        div().h_flex().flex_wrap().gap_2().pl(px(33.)).pr_3().pt_2().pb_3().children(botones).child(pista)
+        let row = div().h_flex().flex_wrap().gap_2().pl(px(33.)).pr_3().pt_2().pb_3();
+        row.children(botones).children(with_note).child(pista)
     }
 }
 

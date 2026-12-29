@@ -18,6 +18,7 @@ use crate::piezas::ruta_corta;
 use crate::volver::antes::{own_number, repeated};
 use crate::volver::copia::Copia;
 use crate::volver::diario::los_que_nombra;
+use crate::volver::learned::same_files;
 use crate::volver::programa::{AQuien, NoVuelve};
 use crate::volver::punto::{self, Hecho, Punto, mismo};
 use crate::volver::vuelve::{Archivo, Quien, Vuelto, los_de_lup, que_volveria};
@@ -60,6 +61,10 @@ pub struct Plan {
     pub ve_lo_hecho: bool,
     pub foco: Option<FocusHandle>,
     pub desde: Option<Instant>,
+    /// The note of what the attempt left learned, once the AI has written it: it goes under the message.
+    pub learned: Option<String>,
+    /// A line on the card about that note, and whether it says something failed.
+    pub says: Option<(String, bool)>,
 }
 
 impl Plan {
@@ -84,7 +89,19 @@ impl Plan {
             ve_lo_hecho: false,
             foco: None,
             desde: None,
+            learned: None,
+            says: None,
         }
+    }
+
+    /// What the main button of the card puts back.
+    pub fn primary(&self) -> Que {
+        if self.cuantos_vuelven() > 0 { Que::Todo } else { Que::Hablado }
+    }
+
+    /// Whether `now`, looked at again, would still do what the card showed.
+    pub fn still_as_shown(&self, now: &Plan) -> bool {
+        self.sesion == now.sesion && self.quien.is_some() == now.quien.is_some() && same_files(&self.archivos, &now.archivos)
     }
 
     /// Con lo que Lup ha ido apuntando. `piezas` es lo hablado desde ese mensaje: si ahí consta un archivo que en lo
@@ -354,6 +371,22 @@ mod pruebas {
         assert!(coja.nota(Que::Hablado, &vuelto(&[]), proyecto).unwrap().contains("These stay as they ended up afterwards: a.md."));
         let nada = plan().con_lo_apuntado(Some(Punto::default()), Path::new("no está"), &[], proyecto);
         assert_eq!(nada.sin_archivos.as_deref(), Some("It hasn't changed any file with its tools since that message."));
+    }
+
+    #[test]
+    fn what_was_shown_still_goes_back_only_if_nothing_moved() {
+        let changed = |change: fn(&mut Plan)| {
+            let mut now = plan();
+            change(&mut now);
+            plan().still_as_shown(&now)
+        };
+        assert!(changed(|_| {}));
+        // What the person chose on the card says nothing about the disk.
+        assert!(changed(|now| now.tambien = ["C:\\pan\\b.md".into()].into()));
+        assert!(!changed(|now| _ = now.archivos.pop()));
+        assert!(!changed(|now| now.archivos[0].otra_mano = true));
+        assert!(!changed(|now| now.quien = None));
+        assert!(!changed(|now| now.sesion = "another".into()));
     }
 
     #[test]

@@ -66,7 +66,7 @@ use crate::listas::Listas;
 use crate::marcar::{Marcado, Zona};
 use crate::modelos::default_label;
 use crate::motor::acp::Acp;
-use crate::motor::claude::{self, Claude};
+use crate::motor::claude::{self, Claude, Guard};
 use crate::motor::codex::Codex;
 use crate::motor::herramienta::{primera_linea, recorta};
 use crate::motor::{
@@ -78,6 +78,7 @@ use crate::sugerencias::ahead::{Sent, Walk};
 use crate::sugerencias::typed::Typed;
 use crate::sugerencias::{Contexto, Elegido, Sugerencias};
 use crate::tema::ConTintes as _;
+use crate::volver::learned;
 
 use medidor::Medidor;
 use nota::Nota;
@@ -106,6 +107,18 @@ const ESTRECHA: Pixels = px(600.);
 
 fn estrecha(hueco: Option<Bounds<Pixels>>) -> bool {
     hueco.is_some_and(|hueco| hueco.size.width < ESTRECHA)
+}
+
+/// What an engine is opened for.
+#[derive(Clone, Copy, PartialEq)]
+enum Opens {
+    /// Where the chat stands: it is the chat's own.
+    Resumed,
+    /// A new session, with nothing of this one.
+    Fresh,
+    /// Beside the chat, to ask it something and throw it away: it resumes where the chat stands, leaves nothing on disk
+    /// and can use no tool.
+    Aside,
 }
 
 /// Lo que la conversación le cuenta al taller.
@@ -537,7 +550,7 @@ impl Conversacion {
     }
 
     fn la_abre(&mut self, cx: &mut Context<Self>) -> bool {
-        let (motor, sucesos) = match self.builds_engine(true, cx) {
+        let (motor, sucesos) = match self.builds_engine(Opens::Resumed, cx) {
             Some(Ok(abierta)) => abierta,
             Some(Err(porque)) => {
                 self.nueva_pieza(Pieza::Error(porque), cx);
@@ -553,11 +566,11 @@ impl Conversacion {
         true
     }
 
-    /// Starts its AI's program, with what the chat has chosen. With `resume`, on the conversation the chat was on. It
-    /// does not take anything's place: that is for whoever asked. Nothing, for an AI that only has a terminal.
+    /// Starts its AI's program, with what the chat has chosen. It does not take anything's place: that is for whoever
+    /// asked. Nothing, for an AI that only has a terminal, or beside the chat for one that is not Claude.
     fn builds_engine(
         &self,
-        resume: bool,
+        opens: Opens,
         cx: &App,
     ) -> Option<Result<(Motor, smol::channel::Receiver<Suceso>), String>> {
         let Some(encontrada) = Instaladas::de(self.hilo.ia, cx) else { return Some(Err(FALTA_PROGRAMA.into())) };
@@ -566,14 +579,22 @@ impl Conversacion {
             Ok(lleva) => lleva,
             Err(porque) => return Some(Err(porque)),
         };
-        let (retoma, modelo) = (self.hilo.retoma().filter(|_| resume), modelo.as_deref());
+        let (retoma, modelo) = (self.hilo.retoma().filter(|_| opens != Opens::Fresh), modelo.as_deref());
+        let aside = opens == Opens::Aside;
+        if aside && self.hilo.ia != Ia::Claude {
+            return None;
+        }
         let esfuerzo = self.hilo.esfuerzo.as_deref();
         let (proyecto, modo) = (self.hilo.proyecto.to_string_lossy().into_owned(), self.hilo.modo.as_str());
         let (argumentos, lengua): (Vec<String>, Box<dyn Lengua>) = match self.hilo.ia.ficha().habla {
             Habla::Claude => {
                 let elegido = retoma.is_some() || modelo.is_some() || esfuerzo.is_some();
-                let claude = Claude::nueva(elegido).suggesting(self.asks_for_suggestions(cx)).in_mode(modo);
-                (claude::argumentos(retoma, modelo, esfuerzo, modo), Box::new(claude))
+                let claude = Claude::nueva(elegido).suggesting(!aside && self.asks_for_suggestions(cx)).in_mode(modo);
+                let arguments = claude::argumentos(retoma, modelo, esfuerzo, modo);
+                match aside {
+                    true => (learned::aside(arguments), Box::new(claude.guarded(Guard::NoTools))),
+                    false => (arguments, Box::new(claude)),
+                }
             }
             Habla::Codex => {
                 let argumentos = delante.into_iter().chain(["app-server".into()]).collect();
@@ -584,7 +605,10 @@ impl Conversacion {
             }
             Habla::SoloTerminal => return None,
         };
-        let entorno = if self.hilo.ia == Ia::Claude { claude::entorno(Ayuda::puesta(cx).pasos) } else { vec![] };
+        let mut entorno = if self.hilo.ia == Ia::Claude { claude::entorno(Ayuda::puesta(cx).pasos) } else { vec![] };
+        // Beside the chat nothing is written down, the copies of files neither. The rest stays: it changes what tools it
+        // lists, and with that whether the conversation is read from the cache.
+        entorno.retain(|one| !aside || *one != claude::CON_PUNTOS);
         let arranque =
             Arranque { programa: encontrada.programa, argumentos, entorno, paga, carpeta: self.hilo.proyecto.clone() };
         let (motor, sucesos) = match Motor::arranca(&arranque, lengua) {
@@ -910,6 +934,7 @@ impl Conversacion {
 
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
+        self.stops_writing(cx);
         self.suggestion.forget();
         self.remembers_sent(&recado.texto, cx);
         // Lo que se le escriba a mitad lo pagaría lo de antes: si se ha elegido otra cosa, espera a que acabe.
@@ -1047,6 +1072,8 @@ impl Conversacion {
         if self.ocupada() || self.waits_for_files(cx) {
             return false;
         }
+        // What writes a note has the folder open too.
+        self.stops_writing(cx);
         self.suelta_el_motor();
         self.de_mudanza = true;
         cx.notify();
