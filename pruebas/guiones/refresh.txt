@@ -2,7 +2,7 @@
 # again on reopening, and the panel with its setting: ask me, and the word beside the ring.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
-entorno {"USERPROFILE":"C:/Users/admin/AppData/Local/Temp/ctx-home","CLAUDE_CASA":"C:/Users/admin/AppData/Local/Temp/ctx-home"}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
 claude de mentira
 pausa 3000
 type Quiero la carta de otoño con el pan de calabaza arriba, sin tocar los precios, y que el horario del sábado diga lo mismo en la web que en la puerta, porque ahora no coinciden y la gente pregunta en el mostrador cada semana a qué hora cerramos de verdad

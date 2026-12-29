@@ -2,7 +2,7 @@
 # the session from before is told, and how it reads after reopening. The files that go away go to the memory's "papelera".
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
-entorno {"USERPROFILE":"C:/Users/admin/AppData/Local/Temp/ctx-home","CLAUDE_CASA":"C:/Users/admin/AppData/Local/Temp/ctx-home"}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
 claude de mentira
 pausa 3000
 type primero: la carta de otoño

@@ -1,7 +1,7 @@
 # The refresh in four narrow columns, in white: the line, the question with "Ask me", the word and the panel.
 repositorio {"sin_guardar":true}
 memoria {"tema":"Blanco","mesa":[[1],[2],[3],[4]],"ias":{"1":"Claude"},"nuevos":[1],"lateral":false}
-entorno {"USERPROFILE":"C:/Users/admin/AppData/Local/Temp/ctx-home","CLAUDE_CASA":"C:/Users/admin/AppData/Local/Temp/ctx-home"}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
 claude de mentira
 pausa 3000
 click 185 875
