@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::store::{BODY, FILES};
+use super::store::{BODY, FILES, keep};
 use super::{Ask, Entry, Kind, NAME, Place, Store, one};
 use crate::guardado;
 use crate::motor::texto;
@@ -124,7 +124,7 @@ impl Desk {
             ai: self.ai.clone(),
             chat: self.chat.clone(),
         };
-        let saved = Store::open(&self.place)?.save(&entry)?;
+        let saved = keep(&self.place, &entry)?;
         let how = if saved.replaced { ", in the place of yours on the same topic" } else { "" };
         let out = match saved.left_out.is_empty() {
             true => String::new(),

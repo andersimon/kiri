@@ -41,6 +41,9 @@ pub struct Memoria {
     pub proyecto: Option<PathBuf>,
     #[serde(deserialize_with = "los_conocidos")]
     pub hilos: Vec<HiloGuardado>,
+    /// The highest number a thread has had. It is not used again once that one is gone: what is noted under it
+    /// (`memory/`, `.lup/handoff/`) would pass for the new one's.
+    pub last_thread: u64,
     #[serde(deserialize_with = "columna_a_columna")]
     pub mesa: Vec<Vec<HuecoGuardado>>,
     /// De los huecos con varios archivos, todos los que tienen: en la mesa va solo el que se ve.
@@ -80,6 +83,19 @@ pub struct Memoria {
     pub ventana: Option<Ventana>,
 }
 
+impl Memoria {
+    /// A number no thread has or has had. `saved` is the highest with a saved chat.
+    pub fn next_thread(&self, saved: u64) -> u64 {
+        let open = self.hilos.iter().map(|hilo| hilo.id).max().unwrap_or(0);
+        open.max(saved).max(self.last_thread) + 1
+    }
+
+    pub fn forget_thread(&mut self, id: u64) {
+        self.last_thread = self.last_thread.max(id);
+        self.hilos.retain(|hilo| hilo.id != id);
+    }
+}
+
 impl Default for Memoria {
     fn default() -> Self {
         Self {
@@ -88,6 +104,7 @@ impl Default for Memoria {
             proyectos: vec![],
             proyecto: None,
             hilos: vec![],
+            last_thread: 0,
             mesa: vec![],
             pestanas: vec![],
             preferidas: vec![Ia::Claude],
@@ -613,6 +630,20 @@ mod pruebas {
         let raras = json!({"letra": 17., "pestanas": [7, {"todos": []}, {"se_ve": "C:\\a.md", "todos": ["C:\\a.md"]}]});
         let raras: Memoria = serde_json::from_value(raras).unwrap();
         assert_eq!((raras.letra, raras.pestanas.len()), (17., 1));
+    }
+
+    #[test]
+    fn the_number_of_a_thread_that_is_gone_is_not_given_again() {
+        // One saved by a Lup that did not write the highest down.
+        let threads = json!([{"id": 4, "ia": "Claude", "proyecto": "C:\\a", "titulo": "", "modo": "", "cuando": 9},
+            {"id": 5, "ia": "Claude", "proyecto": "C:\\a", "titulo": "", "modo": "", "cuando": 9}]);
+        let mut memory: Memoria = serde_json::from_value(json!({"hilos": threads})).unwrap();
+        assert_eq!((memory.next_thread(0), memory.next_thread(8)), (6, 9));
+        memory.forget_thread(5);
+        assert_eq!((memory.hilos.len(), memory.next_thread(0)), (1, 6));
+        memory.forget_thread(4);
+        let again: Memoria = serde_json::from_value(serde_json::to_value(&memory).unwrap()).unwrap();
+        assert_eq!(again.next_thread(0), 6);
     }
 
     #[test]

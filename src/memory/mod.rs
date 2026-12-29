@@ -22,7 +22,7 @@ use std::time::Duration;
 
 pub use place::Place;
 pub use store::{Entry, Kind};
-use store::{Ask, Note, Store};
+use store::{Ask, Note, Store, keep, words_of};
 
 use crate::guardado;
 use crate::piezas::hace_en;
@@ -47,8 +47,7 @@ pub fn is_own_tool(name: &str) -> bool {
 
 /// Keeps it, away from the window's thread. If it cannot be, the chat has nothing to say about it.
 pub fn record(folder: &Path, entry: &Entry) {
-    let place = Place::of(folder, &guardado::sitio());
-    Store::open(&place).and_then(|mut store| store.save(entry)).ok();
+    keep(&Place::of(folder, &guardado::sitio()), entry).ok();
 }
 
 /// What a session that starts from nothing is told in front of its first message. Nothing if there is nothing, if
@@ -57,17 +56,19 @@ pub fn brief(folder: &Path, said: &str, chat: u64, told: Option<&str>) -> Option
     if told.is_some_and(|told| told.contains(BRIEF_HEAD)) {
         return None;
     }
-    let (place, said, chat) = (Place::of(folder, &guardado::sitio()), said.to_string(), chat.to_string());
-    if !place.file.is_file() {
-        return None;
-    }
+    let (folder, said, chat) = (folder.to_path_buf(), said.to_string(), chat.to_string());
     let (tells, hears) = mpsc::channel();
-    let look = move || tells.send(brief_in(&place, &said, &chat)).ok();
+    // Finding where it is goes to the disk too, which may be asleep or on another computer.
+    let look = move || tells.send(brief_in(&Place::of(&folder, &guardado::sitio()), &said, &chat)).ok();
     std::thread::Builder::new().name("memory-brief".into()).spawn(look).ok()?;
     hears.recv_timeout(BRIEF_WAITS).ok().flatten()
 }
 
 fn brief_in(place: &Place, said: &str, chat: &str) -> Option<String> {
+    // "Hi" is about nothing: the latest notes would be there for no reason.
+    if words_of(said).is_empty() {
+        return None;
+    }
     let ask = Ask { words: said, limit: BRIEF, not_from: Some(chat), closely: true };
     let notes = Store::existing(place)?.search(ask).ok()?;
     let mut brief = format!(

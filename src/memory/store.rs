@@ -111,14 +111,7 @@ impl<'a> Store<'a> {
         if let Some(folder) = place.file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        match Self::opened(place) {
-            Err(error) if is_no_database(&error) => {
-                // It is kept, out of the way: without this nothing would ever be remembered again.
-                std::fs::rename(&place.file, place.file.with_extension("broken"))?;
-                Self::opened(place)
-            }
-            other => other,
-        }
+        Self::opened(place)
     }
 
     /// Only if there is one already: to look something up nothing is made.
@@ -316,6 +309,19 @@ impl<'a> Store<'a> {
     }
 }
 
+/// Keeps a note. A file that turns out to be broken is put aside, not deleted, and another one started: without that
+/// nothing would ever be remembered again.
+pub fn keep(place: &Place, entry: &Entry) -> anyhow::Result<Saved> {
+    let keeps = || Store::open(place)?.save(entry);
+    match keeps() {
+        Err(error) if is_broken(&error) => {
+            std::fs::rename(&place.file, place.file.with_extension("broken"))?;
+            keeps()
+        }
+        other => other,
+    }
+}
+
 fn forget(writing: &Transaction, id: i64) -> rusqlite::Result<()> {
     writing.execute("DELETE FROM words WHERE rowid = ?1", [id])?;
     writing.execute("DELETE FROM files WHERE note = ?1", [id])?;
@@ -323,9 +329,9 @@ fn forget(writing: &Transaction, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn is_no_database(error: &anyhow::Error) -> bool {
+fn is_broken(error: &anyhow::Error) -> bool {
     let code = error.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
-    code == Some(ErrorCode::NotADatabase)
+    matches!(code, Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt))
 }
 
 /// Without keys, control characters or room to spare.
@@ -364,7 +370,7 @@ const EMPTY: &str = " the and for with that this from into when what which where
     quiero haz hace hacer puede puedes todo todos ";
 
 /// What to look for in what someone wrote.
-fn words_of(text: &str) -> Vec<String> {
+pub(super) fn words_of(text: &str) -> Vec<String> {
     let mut words: Vec<String> = vec![];
     for word in spelled(text).split(|letter: char| !letter.is_alphanumeric()) {
         let word = word.to_lowercase();

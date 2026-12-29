@@ -1051,12 +1051,14 @@ impl Conversacion {
     /// In front of the first message of a session, what the project's memory has about it. Never later: that is where
     /// it would cost, and an AI that needs more can look for it.
     fn brings_what_is_known(&mut self, says: &str) {
-        let new = self.hilo.mensajes == 0 && !self.charla.se_ha_hablado() && !self.cargando;
+        // Also after "/clear", and with an AI whose session is open before anything is said.
+        let new = !self.charla.se_ha_hablado() && !self.cargando;
         if !new && self.hilo.retoma().is_some() && !self.hilo.note_unread() {
             return;
         }
         // After a refresh the message may be just "go on": what was said before it tells what it is about.
-        let before = self.charla.piezas.iter().rev().filter_map(|piece| match piece {
+        let since = self.charla.piezas.iter().rev().take_while(|piece| **piece != Pieza::DeNuevo);
+        let before = since.filter_map(|piece| match piece {
             Pieza::Persona { texto, .. } => Some(texto.as_str()),
             _ => None,
         });

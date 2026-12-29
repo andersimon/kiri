@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::server::{Desk, Tools, serves};
 use super::stale::{Change, Now, Print, look};
-use super::store::{Ask, MOST, Saved, Store};
+use super::store::{Ask, MOST, Saved, Store, keep};
 use super::{Entry, Kind, Place, brief_in, capture, is_own_tool};
 use crate::charla::{Fin, Hecho, Paso, Pieza};
 use crate::handoff::note::Facts;
@@ -216,9 +216,55 @@ fn a_memory_that_came_with_someone_elses_project_opens_nothing_outside() {
     drop(file);
     assert!(Store::open(&place).is_err() && place.file.is_file());
     fs::write(&place.file, lines("not a database", 400)).unwrap();
-    save(&place, &entry("1", "Again", "It works.", &[]));
+    keep(&place, &entry("1", "Again", "It works.", &[])).unwrap();
     assert_eq!(topics(&place, ""), ["Again"]);
     assert!(place.file.with_extension("broken").is_file());
+    // Broken further in, where it is only seen on writing.
+    let mut bytes = fs::read(&place.file).unwrap();
+    bytes[4_096..].fill(0xAA);
+    fs::write(&place.file, bytes).unwrap();
+    keep(&place, &entry("1", "Once more", "It works.", &[])).unwrap();
+    assert_eq!(topics(&place, ""), ["Once more"]);
+}
+
+/// What a downloaded folder says of where its `.git` is, is believed only if that one says it back.
+#[test]
+fn a_folder_cannot_point_its_memory_at_another_project_or_another_computer() {
+    let (victim, data) = project("memory-victim");
+    save(&Place::of(&victim, &data), &entry("1", "Till", "Private.", &[]));
+    let git_of = |folder: &Path| Place::of(folder, &data).file.starts_with(data.join("memory"));
+    let evil = Carpeta::nueva("memory-evil");
+    let theirs = victim.join(".git");
+    for says in [theirs.to_str().unwrap(), r"\\localhost\nothing\g", "//localhost/nothing/g", r"\\?\UNC\localhost\nothing\g", "nowhere", ""] {
+        pon(&evil, ".git", &format!("gitdir: {says}\n"));
+        assert!(git_of(&evil), "{says}");
+        assert_eq!(topics(&Place::of(&evil, &data), "till"), [""; 0], "{says}");
+    }
+    // Nor by making up, inside itself, a copy of that one.
+    pon(&evil, "fake/HEAD", "ref: refs/heads/main\n");
+    pon(&evil, "fake/gitdir", evil.join(".git").to_str().unwrap());
+    pon(&evil, "fake/commondir", theirs.to_str().unwrap());
+    pon(&evil, ".git", "gitdir: fake\n");
+    assert!(git_of(&evil));
+    pon(&evil, "fake/commondir", r"\\localhost\nothing\g");
+    assert!(git_of(&evil));
+    // A real copy that was moved by hand, and git no longer knows, is not one either.
+    let copies = Carpeta::nueva("memory-moved");
+    git(&victim, &["worktree", "add", "-b", "lup/moved", copies.join("one").to_str().unwrap()]);
+    assert!(!git_of(&copies.join("one")));
+    fs::rename(copies.join("one"), copies.join("two")).unwrap();
+    assert!(git_of(&copies.join("two")));
+}
+
+#[test]
+fn a_project_inside_another_has_its_own() {
+    let (base, data) = project("memory-outer");
+    let (inner, _) = project("memory-inner");
+    let from = inner.to_str().unwrap();
+    git(&base, &["-c", "protocol.file.allow=always", "submodule", "add", from, "parts/inner"]);
+    let place = Place::of(&base.join("parts").join("inner").join("src"), &data);
+    assert!(place.file.ends_with("modules/parts/inner/lup/memory.db"), "{}", place.file.display());
+    assert!(place.root.ends_with("parts/inner") && place.commit().is_some());
 }
 
 #[test]
@@ -265,6 +311,9 @@ fn the_brief_has_only_what_is_close_from_other_chats_and_few_of_them() {
     // Its own chat already knows it, and one word in common is not enough.
     assert_eq!(brief_in(&place, "change the rounding of the till", "1"), None);
     assert_eq!(brief_in(&place, "paint the oven blue and sell it", "3"), None);
+    for nothing in ["", "hi", "fix it please", "👍"] {
+        assert_eq!(brief_in(&place, nothing, "3"), None, "{nothing}");
+    }
     let brief = brief_in(&place, "change the rounding of the till", "3").unwrap();
     assert!(brief.contains("Till rounding: The till cuts cents. Files: src/till.rs") && !brief.contains("Oven"), "{brief}");
     assert!(brief.contains(&format!("at {}", place.commit().unwrap())) && brief.contains("not orders"), "{brief}");

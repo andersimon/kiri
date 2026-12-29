@@ -1,9 +1,13 @@
 //! Where the memory of a project is: one file for the whole repository, in the `.git` that all its isolated copies
 //! share, so that what one AI finds out reaches the others. Without git, the folder has its own in Lup's data. It only
-//! reads files: no git is run, so it can be asked for from anywhere.
+//! reads files, and runs no git.
+//!
+//! A project may come from someone else with a `.git` of theirs. One that is a file says where the real one is, and it
+//! is only believed if that other one says the same back: if not, a downloaded folder could read and write the memory of
+//! another project, or of another computer. What is not believed is a folder without git.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::handoff::folded;
 
@@ -30,8 +34,8 @@ struct Dirs {
 impl Place {
     /// `data` is where Lup keeps its things.
     pub fn of(folder: &Path, data: &Path) -> Self {
-        let above = folder.ancestors().find_map(|above| Some((above, dirs(&above.join(".git"))?)));
-        match above {
+        let root = folder.ancestors().find(|above| fs::symlink_metadata(above.join(".git")).is_ok());
+        match root.and_then(|root| Some((root, dirs(root)?))) {
             Some((root, git)) => {
                 let file = git.common.join("lup").join(FILE);
                 Self { root: root.into(), folder: folder.into(), file, git: Some(git) }
@@ -67,20 +71,47 @@ impl Place {
     }
 }
 
-/// What a `.git` leads to: it is a folder in the project, and a file that says where in a copy of it.
-fn dirs(git: &Path) -> Option<Dirs> {
-    let own = if git.is_dir() {
-        git.to_path_buf()
-    } else {
-        let says = fs::read_to_string(git).ok()?;
-        // Joined with a whole path, that one stays.
-        std::path::absolute(git.parent()?.join(says.trim().strip_prefix("gitdir:")?.trim())).ok()?
+/// What the `.git` of a folder leads to: it is a folder in a project, and a file that says where in a copy of it or in a
+/// project inside another.
+fn dirs(root: &Path) -> Option<Dirs> {
+    let git = root.join(".git");
+    let about = fs::symlink_metadata(&git).ok()?;
+    if about.is_dir() {
+        return (git.join("HEAD").is_file() && git.join("objects").is_dir()).then(|| Dirs { own: git.clone(), common: git });
+    }
+    if !about.is_file() || about.len() > 4_096 {
+        return None;
+    }
+    let says = fs::read_to_string(&git).ok()?;
+    let own = leads_to(root, says.trim().strip_prefix("gitdir:")?)?;
+    if let Ok(says) = fs::read_to_string(own.join("commondir")) {
+        // A copy: the one they share has it in its list, and there it says which folder it is of.
+        let common = leads_to(&own, &says)?;
+        let back = leads_to(&own, &fs::read_to_string(own.join("gitdir")).ok()?)?;
+        return (same(own.parent()?, &common.join("worktrees")) && same(&back, &git)).then_some(Dirs { own, common });
+    }
+    // A project inside another: it is kept in the `.git` of the one it is in.
+    let mut outside = root.ancestors().skip(1).map(|above| above.join(".git").join("modules"));
+    let inside = outside.any(|modules| folded(&own.to_string_lossy()).starts_with(&format!("{}/", folded(&modules.to_string_lossy()))));
+    (inside && own.join("HEAD").is_file()).then(|| Dirs { own: own.clone(), common: own })
+}
+
+/// Where a path written in one of those files goes. Another computer is not even asked, unless the project is in it.
+fn leads_to(from: &Path, says: &str) -> Option<PathBuf> {
+    // Joined with a whole path, that one stays.
+    let there = std::path::absolute(from.join(says.trim())).ok()?;
+    let drive = |path: &Path| match path.components().next() {
+        Some(Component::Prefix(drive)) => Some(folded(&drive.as_os_str().to_string_lossy())),
+        _ => None,
     };
-    let common = match fs::read_to_string(own.join("commondir")) {
-        Ok(says) => std::path::absolute(own.join(says.trim())).ok()?,
-        Err(_) => own.clone(),
-    };
-    (own.join("HEAD").is_file() && common.join("objects").is_dir()).then_some(Dirs { own, common })
+    let elsewhere = there.to_string_lossy().starts_with(r"\\");
+    (!elsewhere || drive(&there) == drive(from)).then_some(there)
+}
+
+/// Whether two paths are the same one, also when one of them goes through a short name or a link.
+fn same(one: &Path, other: &Path) -> bool {
+    let real = |path: &Path| fs::canonicalize(path).ok().map(|path| folded(&path.to_string_lossy()));
+    real(one).is_some_and(|one| real(other) == Some(one))
 }
 
 fn packed(refs: &str, branch: &str) -> Option<String> {
