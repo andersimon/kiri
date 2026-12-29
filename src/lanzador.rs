@@ -295,6 +295,8 @@ impl Lanzador {
             self.selector = None;
             (self.open_step, self.opening_since) = (None, None);
             self.stands = Stands::default();
+            // Those of the folder before would still be there to be pressed.
+            self.viejas.clear();
         }
         self.proyecto = proyecto;
         self.mira_si_hay_copias(cx);
@@ -313,23 +315,23 @@ impl Lanzador {
 
     pub fn lee_viejas(&mut self, cx: &mut Context<Self>) {
         self.repasa_si_hay_copias(cx);
+        self.sees_where_it_is(cx);
         let Some(proyecto) = self.proyecto.clone() else {
             self.viejas.clear();
             return;
         };
         let lee = cx.background_spawn({
             let proyecto = proyecto.clone();
-            async move { (historial::lista(&proyecto, VIEJAS), crate::under_way::look(&proyecto)) }
+            async move { historial::lista(&proyecto, VIEJAS) }
         });
         cx.spawn(async move |este, cx| {
-            let (viejas, found) = lee.await;
+            let viejas = lee.await;
             este.update(cx, |este, cx| {
                 if este.proyecto.as_ref() == Some(&proyecto) {
                     if este.viejas.is_empty() && !viejas.is_empty() && !cx.reduce_motion() {
                         este.llegaron = Some(Instant::now());
                     }
                     este.viejas = viejas;
-                    este.stands.known(found);
                     cx.notify();
                 }
             })

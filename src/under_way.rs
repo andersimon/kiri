@@ -11,7 +11,7 @@ use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::handoff::git::{Git, root};
+use crate::handoff::git::Git;
 use crate::i18n;
 use crate::piezas::{Rato, rato};
 
@@ -44,12 +44,19 @@ pub struct Commit {
 /// the disk and runs git: not for the window's thread.
 pub fn look(folder: &Path) -> Option<UnderWay> {
     let mut found = UnderWay { made_of: made_of(folder), notes: notes(folder), ..UnderWay::default() };
-    if let Ok(Some(_)) = root(folder) {
-        let git = Git { folder, index: None, until: Instant::now() + GIT };
-        // Only of this folder: the project may be one of several in the same repository.
-        let last = git.line(&["log", "-1", "--no-show-signature", "--format=%ct %s", "--", "."]).unwrap_or_default();
+    let git = Git { folder, index: None, until: Instant::now() + GIT };
+    // An error is having no git, or one that does not answer: the rest is still worth saying.
+    if let Ok(inside) = git.line(&["rev-parse", "--show-prefix"]) {
+        let mut log = vec!["log", "-1", "--no-show-signature", "--format=%ct %s"];
+        if !inside.is_empty() {
+            // One of several projects in the same repository is told of itself. Asked this way of a whole one, git
+            // leaves out the merges.
+            log.extend(["--", "."]);
+        }
+        let last = git.line(&log).unwrap_or_default();
         found.last = last.split_once(' ').and_then(|(when, what)| Some(Commit { what: what.trim().into(), when: when.parse().ok()? }));
-        let status = git.pieces(&["status", "--porcelain=v1", "-z", "--branch", "--no-renames", "--", "."]).unwrap_or_default();
+        let status = ["status", "--porcelain=v1", "-z", "--branch", "--no-renames", "--untracked-files=all", "--", "."];
+        let status = git.pieces(&status).unwrap_or_default();
         let (head, files): (Vec<_>, Vec<_>) = status.iter().partition(|line| line.starts_with("## "));
         found.changed = files.len();
         found.branch = head.first().and_then(|head| branch(head));
@@ -158,10 +165,12 @@ impl UnderWay {
             }
             .into_owned()
         });
-        let changed = match self.changed {
-            0 => None,
-            1 => Some(t!("under_way.changed_one").into_owned()),
-            many => Some(t!("under_way.changed_many", count = many).into_owned()),
+        let changed = match (self.changed, &self.last) {
+            (0, _) => None,
+            (1, Some(_)) => Some(t!("under_way.changed_one").into_owned()),
+            (many, Some(_)) => Some(t!("under_way.changed_many", count = many).into_owned()),
+            (1, None) => Some(t!("under_way.never_one").into_owned()),
+            (many, None) => Some(t!("under_way.never_many", count = many).into_owned()),
         };
         let notes = (!self.notes.is_empty())
             .then(|| t!("under_way.notes", notes = i18n::and(&self.notes, &i18n::current())).into_owned());
@@ -221,6 +230,39 @@ mod tests {
         let shop = look(&base.join("shop")).unwrap();
         assert_eq!((shop.changed, shop.made_of), (0, vec!["HTML".to_string()]));
         assert_eq!(shop.last.unwrap().what, "The autumn menu: rye and pumpkin");
+    }
+
+    #[test]
+    fn a_merge_is_a_last_commit_and_every_new_file_counts() {
+        let base = repo_de_usar_y_tirar("under-way-merge");
+        pon(&base, "Cargo.toml", "");
+        guarda_todo(&base, "first");
+        let git = |args: &[&str]| crate::repo::en_bruto(&base, args, b"").unwrap();
+        git(&["checkout", "-q", "-b", "menu"]);
+        pon(&base, "menu.md", "rye");
+        guarda_todo(&base, "The menu");
+        git(&["checkout", "-q", "main"]);
+        git(&["merge", "-q", "--no-ff", "-m", "Merge the menu", "menu"]);
+        git(&["config", "status.showUntrackedFiles", "no"]);
+        pon(&base, "photos/one.jpg", "x");
+        pon(&base, "photos/two.jpg", "x");
+        let found = look(&base).unwrap();
+        assert_eq!((found.last.unwrap().what.as_str(), found.changed), ("Merge the menu", 2));
+        // Out of any branch, as on looking at an old commit, none is said.
+        git(&["checkout", "-q", "--detach"]);
+        assert_eq!(look(&base).unwrap().branch, None);
+    }
+
+    #[test]
+    fn before_the_first_commit_nothing_is_said_to_have_changed_since() {
+        let folder = Carpeta::nueva("under-way-new");
+        crate::repo::en_bruto(&folder, &["init", "-q", "-b", "main"], b"").unwrap();
+        pon(&folder, "Cargo.toml", "");
+        let mut found = look(&folder).unwrap();
+        assert_eq!((found.branch.as_deref(), &found.last, found.changed), (Some("main"), &None, 1));
+        assert_eq!(found.lines(), ["1 file, not committed yet"]);
+        found.changed = 3;
+        assert_eq!(found.lines(), ["3 files, none committed yet"]);
     }
 
     #[test]

@@ -59,6 +59,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - A script without `claude de mentira`, `cuentas` or `memoria` opens the real Claude, and if it sends something it spends from the account: `permiso-delicado` and `sin-preguntar`, for example. Look before running one.
 - The fake AIs write files in the folder the script works in: give it a throwaway one, not `.`.
 - With the Windows screen at 200%, scripts that click by coordinates need `TAM=3200x2000`.
+- Two working folders with the same `CARGO_TARGET_DIR` fool cargo: it can say "Finished" in a second and leave the program of the other one (seen on December 29, 2026). Run `touch src/main.rs` in the one you are going to build, and look at the time of the file.
 - `./compilar.sh test | tail` hides a failure: look at the real exit code.
 
 ## Contributing

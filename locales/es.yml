@@ -77,6 +77,8 @@ under_way:
   last_before: "Último commit, hace %{when}: %{what}"
   changed_one: "1 archivo cambiado desde entonces, sin guardar en git"
   changed_many: "%{count} archivos cambiados desde entonces, sin guardar en git"
+  never_one: "1 archivo, aún sin guardar en git"
+  never_many: "%{count} archivos, ninguno guardado aún en git"
   notes: "Notas para seguir: %{notes}"
   continue: "Sigue donde lo dejaste"
   add: "Añade algo"

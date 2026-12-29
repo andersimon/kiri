@@ -44,6 +44,26 @@ impl Stands {
 }
 
 impl Lanzador {
+    /// Looks at the folder, on its own: git can take a while in a big one, and nothing else waits for it.
+    pub(super) fn sees_where_it_is(&self, cx: &mut Context<Self>) {
+        let Some(folder) = self.proyecto.clone() else { return };
+        let looks = cx.background_spawn({
+            let folder = folder.clone();
+            async move { crate::under_way::look(&folder) }
+        });
+        cx.spawn(async move |this, cx| {
+            let found = looks.await;
+            this.update(cx, |this, cx| {
+                if this.proyecto.as_ref() == Some(&folder) {
+                    this.stands.known(found);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn where_it_is(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Stands::UnderWay { project, something_else } = &self.stands else { return None };
         self.proyecto.as_ref()?;
