@@ -1,6 +1,6 @@
 # The rented machine: what is chosen and what it adds up to, without a key and with one. Nothing is rented: the last button
 # is never pressed, and whatever Lup asks goes to the fake of studio.mjs. Wide, and again narrow with TAM=1600x1700.
-# TAM=2800x1700 node pruebas/maneja.mjs pruebas/guiones/studio-rig.txt <throwaway folder>
+# TAM=2800x1700 node pruebas/maneja.mjs pruebas/guiones/studio-rig.txt <an empty folder: what is chosen is kept in it>
 memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
 studio {"looks":0}
 pausa 1500
@@ -9,6 +9,7 @@ pausa 1200
 click label:"Rented machine…"
 pausa 700
 screenshot 01-as-it-opens.png
+enseña .lup/studio/manifest.json
 pausa 900
 # With the keyboard: Back, then the first profile.
 key tab
@@ -16,16 +17,19 @@ key tab
 key space
 pausa 500
 screenshot 02-without-a-key.png
+enseña .lup/studio/manifest.json
 pausa 900
 # The add-ons are under the profiles.
-scroll 750 400 0 -500
+scroll 750 400 0 -300
 pausa 600
 screenshot 03-the-add-ons.png
+enseña .lup/studio/manifest.json
 pausa 900
 click label:"3D blocking"
 click label:"1080p/4K upscaler"
 pausa 700
 screenshot 03-two-add-ons.png
+enseña .lup/studio/manifest.json
 pausa 900
 click label:"Your own LoRA or model"
 pausa 500
@@ -35,18 +39,22 @@ type not a repository
 scroll 750 400 0 -200
 pausa 500
 screenshot 04-repository.png
+enseña .lup/studio/manifest.json
 pausa 900
 key secondary-a
 type someone/ink-style
 pausa 500
 screenshot 05-repository-written.png
+enseña .lup/studio/manifest.json
 pausa 900
 # The most this rental may cost, and what it gives.
+key tab
 key tab
 key tab
 type 5
 pausa 500
 screenshot 05-what-the-limit-gives.png
+enseña .lup/studio/manifest.json
 pausa 900
 # A key that is invented, kept in the script's own pretend store.
 click label:"Paste your key here"
@@ -54,14 +62,17 @@ type an-invented-key-for-the-photo
 key enter
 hasta label:"Try it for 15 minutes"
 screenshot 06-with-a-key.png
+enseña .lup/studio/manifest.json
 pausa 900
 click label:"Try it for 15 minutes"
 pausa 500
 screenshot 07-the-phrase.png
+enseña .lup/studio/manifest.json
 pausa 900
 type rent for
 pausa 300
 screenshot 08-half-written.png
+enseña .lup/studio/manifest.json
 pausa 900
 studio heard
 reabre
@@ -69,11 +80,13 @@ pausa 1500
 click label:"Rented machine…"
 pausa 1200
 screenshot 09-kept.png
+enseña .lup/studio/manifest.json
 pausa 900
 key secondary-k
 type white theme
 key enter
 pausa 1000
 screenshot 10-white.png
+enseña .lup/studio/manifest.json
 pausa 900
 cierra

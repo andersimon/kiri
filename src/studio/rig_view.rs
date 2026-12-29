@@ -18,7 +18,7 @@ use super::card::{quiet, wrong_line};
 use super::price::{shown, shown_down, typed};
 use super::reel::Reel;
 use super::rig::{
-    Addon, Catalog, Client, Commercial, Gpu, KEY_ID, KEYS_PAGE, Keeper, Lease, Machine, NotRented, Notice, Plan, Profile, Rig, Sum, Typed,
+    Addon, CONSOLE_PAGE, Catalog, Client, Commercial, Gpu, KEY_ID, KEYS_PAGE, Keeper, Lease, Machine, NotRented, Notice, Plan, Profile, Rig, Sum, Typed,
     is_repo, per_hour, phrase, seconds_that_fit,
 };
 use crate::claves::almacen;
@@ -30,6 +30,9 @@ pub enum RigEvent {
     /// Back to the shots.
     Back,
 }
+
+/// From this width the list and the sum go side by side.
+const TWO_COLUMNS: Pixels = px(628.);
 
 pub struct RigView {
     reel: Entity<Reel>,
@@ -47,6 +50,10 @@ pub struct RigView {
     /// The last rental there has been, on or gone.
     lease: Option<Lease>,
     wrong: Option<SharedString>,
+    /// Why the rental could not be read. It is not taken to mean that there is none.
+    unread: Option<SharedString>,
+    /// How wide the pane is, as it was last drawn.
+    width: Pixels,
     ticks: Task<()>,
     focus: FocusHandle,
     _looks: [Subscription; 3],
@@ -228,11 +235,14 @@ impl RigView {
             busy: false,
             lease: None,
             wrong: None,
+            unread: None,
+            width: px(0.),
             ticks: Task::ready(()),
             focus: cx.focus_handle(),
             _looks: looks,
         };
         view.looks_around(cx);
+        view.ticks = Self::keeps_watch(cx);
         view
     }
 
@@ -252,19 +262,30 @@ impl RigView {
 
     fn hears(&mut self, lease: Result<Option<Lease>, NotRented>, cx: &mut Context<Self>) {
         match lease {
-            Ok(lease) => self.lease = lease,
-            Err(why) => self.wrong = Some(why.said().into()),
+            Ok(lease) => {
+                // What was said of one that is gone has no more to say.
+                if self.lease.as_ref().is_some_and(Lease::is_running) && !lease.as_ref().is_some_and(Lease::is_running) {
+                    self.wrong = None;
+                }
+                (self.lease, self.unread) = (lease, None);
+            }
+            Err(why) => self.unread = Some(why.said().into()),
         }
-        self.ticks = if self.lease.as_ref().is_some_and(Lease::is_running) { Self::keeps_watch(cx) } else { Task::ready(()) };
         cx.notify();
     }
 
-    /// While one is on: the seconds that are left go by, and what the watch over it has written down is read again.
+    /// While the screen is open, what is written down is read again: the watch over the machine writes there what it finds.
+    /// While one is on, the seconds that are left go by too.
     fn keeps_watch(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             for second in 1_u64.. {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                let ticks = this.update(cx, |this, cx| {
+                    if this.lease.as_ref().is_some_and(Lease::is_running) {
+                        cx.notify();
+                    }
+                });
+                if ticks.is_err() {
                     return;
                 }
                 if second % 5 == 0 {
@@ -300,7 +321,7 @@ impl RigView {
 
     /// The only place from where a machine is asked for: with the phrase written for this price.
     fn rents(&mut self, plan: Plan, cx: &mut Context<Self>) {
-        let Some(typed) = Typed::from(&self.phrase.read(cx).value(), plan.limit_micro) else { return };
+        let Some(typed) = Typed::from(&self.phrase.read(cx).value(), &plan) else { return };
         if self.busy {
             return;
         }
@@ -326,11 +347,9 @@ impl RigView {
         .detach();
     }
 
+    /// Never held back: while the machine is being asked for, or told to go, the engine takes the wish down.
     fn turns_off(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        (self.busy, self.wrong) = (true, None);
+        self.wrong = None;
         cx.notify();
         let off = cx.background_spawn(smol::unblock(|| {
             let keeper = Keeper::of_lup();
@@ -341,9 +360,13 @@ impl RigView {
         }));
         cx.spawn(async move |this, cx| {
             let lease = off.await;
-            this.update(cx, |this, cx| {
-                this.busy = false;
-                this.hears(lease, cx);
+            this.update(cx, |this, cx| match lease {
+                Ok(lease) => this.hears(Ok(lease), cx),
+                // What it says of the wish stays on screen, though the rental itself can be read.
+                Err(why) => {
+                    this.wrong = Some(why.said().into());
+                    cx.notify();
+                }
             })
             .ok();
         })
@@ -464,16 +487,18 @@ impl RigView {
         for (n, profile) in rented {
             left = left.child(self.profile_row(n, profile, cx));
         }
-        for (n, profile) in home {
-            let gb = profile.local_vram_gb.unwrap_or_default();
-            left = left.child(div().pt_2().child(quiet(t!("studio.rig.at_home", gb = gb), cx))).child(self.profile_row(n, profile, cx));
-        }
         let addons: Vec<&'static Addon> = catalog.addons.iter().filter(|addon| addon.goes_with(&self.rig.profile)).collect();
         if !addons.is_empty() {
             left = left.child(div().pt_2().child(Self::title(t!("studio.rig.add"))));
             for (n, addon) in addons.into_iter().enumerate() {
                 left = left.child(self.addon_row(n, addon, cx));
             }
+        }
+        // Apart and last: what can be done without renting, which none of the above is for.
+        for (n, profile) in home {
+            let gb = profile.local_vram_gb.unwrap_or_default();
+            let apart = div().mt_4().pt_3().border_t_1().border_color(cx.t().hebra()).child(quiet(t!("studio.rig.at_home", gb = gb), cx));
+            left = left.child(apart).child(self.profile_row(n, profile, cx));
         }
         left
     }
@@ -624,32 +649,49 @@ impl RigView {
         )
     }
 
-    fn running(&self, lease: &Lease, cx: &mut Context<Self>) -> Div {
+    /// How the one that may be on goes, with its way out, which is always there.
+    fn running(&self, cx: &mut Context<Self>) -> Div {
+        let lease = self.lease.as_ref().filter(|lease| lease.is_running());
         let now = ahora();
-        let said = t!(
-            "studio.rig.running",
-            card = lease.card_name,
-            left = duracion(lease.seconds_left(now)),
-            spent = shown(lease.spent_micro(now))
-        );
-        let off = Button::new("rig-off").small().primary().label(t!("studio.rig.turn_off")).disabled(self.busy);
-        let doubt = match lease.state {
+        let said = match lease {
+            // Lup did not have it written down: neither its limit nor the time it has left is known, so neither is said.
+            Some(lease) if lease.found => t!("studio.rig.found", name = lease.shown_name()),
+            Some(lease) => t!(
+                "studio.rig.running",
+                card = lease.card_name,
+                left = duracion(lease.seconds_left(now).unwrap_or(0)),
+                spent = shown(lease.spent_micro(now))
+            ),
+            None => t!("studio.rig.asking"),
+        };
+        // One whose name Lup did not give is never deleted from here.
+        let off = lease.is_none_or(Lease::is_lups).then(|| {
+            let off = Button::new("rig-off").small().primary().label(t!("studio.rig.turn_off"));
+            off.on_click(cx.listener(|this, _, _, cx| this.turns_off(cx)))
+        });
+        let console = lease.is_some_and(|lease| lease.found).then(|| {
+            let console = Button::new("rig-console").small().ghost().label(t!("studio.rig.console"));
+            console.on_click(|_, _, cx| cx.open_url(CONSOLE_PAGE))
+        });
+        let doubt = lease.and_then(|lease| match lease.state {
+            _ if lease.off => Some(quiet(t!("studio.rig.going_off"), cx)),
             Machine::Asked | Machine::Unknown => Some(quiet(t!("studio.rig.doubt"), cx)),
             Machine::On | Machine::Gone => None,
-        };
+        });
         div()
             .v_flex()
             .gap_2()
-            .child(div().h_flex().flex_wrap().gap_3().child(div().flex_1().min_w_0().text_sm().child(said.into_owned())).child(
-                off.on_click(cx.listener(|this, _, _, cx| this.turns_off(cx))),
-            ))
+            .child(div().text_sm().child(said.into_owned()))
             .children(doubt)
+            .child(div().h_flex().flex_wrap().gap_2().children(off).children(console))
+            // Without a key nothing can be asked of RunPod: here is where it is put back.
+            .when(self.has_key == Some(false), |body| body.child(self.key_form(cx)))
     }
 
     /// The phrase to write, and the last button.
     fn confirm(&self, plan: Plan, cx: &mut Context<Self>) -> Div {
         let written = self.phrase.read(cx).value().to_string();
-        let right = Typed::from(&written, plan.limit_micro).is_some();
+        let right = Typed::from(&written, &plan).is_some();
         let (entered, pressed) = (plan.clone(), plan.clone());
         let rent = Button::new("rig-rent").small().primary().label(t!("studio.rig.rent")).disabled(!right);
         div()
@@ -684,10 +726,10 @@ impl RigView {
 
     /// Step 1's button: a trial of 15 minutes, or how the one that is on goes.
     fn trial(&self, sum: &Sum, limit: Option<u64>, cx: &mut Context<Self>) -> Div {
-        let wrong = self.wrong.clone().map(|wrong| wrong_line(wrong, cx));
+        let wrong = self.unread.iter().chain(self.wrong.iter()).map(|wrong| wrong_line(wrong.clone(), cx));
         let body = div().v_flex().gap_2().children(wrong);
-        if let Some(lease) = self.lease.as_ref().filter(|lease| lease.is_running()) {
-            return body.child(self.running(lease, cx));
+        if self.busy || self.unread.is_some() || self.lease.as_ref().is_some_and(Lease::is_running) {
+            return body.child(self.running(cx));
         }
         let over = self.lease.as_ref().map(|lease| quiet(t!("studio.rig.last", spent = shown(lease.spent_micro(ahora()))), cx));
         let body = body.children(over);
@@ -695,9 +737,6 @@ impl RigView {
             None => return body,
             Some(false) => return body.child(self.key_form(cx)),
             Some(true) => {}
-        }
-        if self.busy {
-            return body.child(quiet(t!("studio.rig.asking"), cx));
         }
         let Some(plan) = Plan::trial(sum) else { return body };
         // The phrase was for a price: with another choice it is asked for again.
@@ -742,15 +781,39 @@ impl Render for RigView {
             .child(back.on_click(cx.listener(|_, _, _, cx| cx.emit(RigEvent::Back))))
             .child(Self::title(t!("studio.rig.title")));
         let notice = self.reel.read(cx).notice().map(|notice| quiet(notice, cx));
-        let body = div().id("rig-body").flex_1().min_h_0().overflow_y_scroll().p_4().children(notice).child(
+        // Wide: the list scrolls and the sum stays whole in sight. Narrow: one under the other.
+        let wide = self.width >= TWO_COLUMNS;
+        let body = if wide {
+            let column = |id: &'static str| div().id(id).flex_1().h_full().min_h_0().overflow_y_scroll().py_4();
             div()
+                .flex_1()
+                .min_h_0()
                 .flex()
                 .flex_row()
-                .flex_wrap()
-                .items_start()
                 .gap_4()
-                .child(choices.flex_1().min_w(px(300.)))
-                .child(summary.flex_1().min_w(px(280.))),
+                .px_4()
+                .children(notice)
+                .child(column("rig-left").min_w(px(300.)).child(choices))
+                .child(column("rig-right").min_w(px(280.)).child(summary))
+                .into_any_element()
+        } else {
+            let both = div().v_flex().gap_4().children(notice).child(choices).child(summary);
+            div().id("rig-body").flex_1().min_h_0().overflow_y_scroll().p_4().child(both).into_any_element()
+        };
+        let view = cx.entity();
+        let measures = canvas(
+            move |bounds, window, cx| {
+                if view.read(cx).width != bounds.size.width {
+                    let view = view.clone();
+                    window.defer(cx, move |_, cx| {
+                        view.update(cx, |view, cx| {
+                            view.width = bounds.size.width;
+                            cx.notify();
+                        })
+                    });
+                }
+            },
+            |_, _, _, _| {},
         );
         let foot = foot.then(|| {
             div()
@@ -764,7 +827,8 @@ impl Render for RigView {
                 .children(line.map(|line| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(line)))
                 .child(trial)
         });
-        div().id("rig").track_focus(&self.focus).v_flex().size_full().child(head).child(body).children(foot)
+        let measures = measures.absolute().size_full();
+        div().id("rig").track_focus(&self.focus).relative().v_flex().size_full().child(measures).child(head).child(body).children(foot)
     }
 }
 
