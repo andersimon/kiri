@@ -19,6 +19,8 @@ use crate::claves::red::Respuesta;
 /// Under which name the Credential Manager keeps the key.
 pub const KEY_ID: &str = "runpod";
 pub const KEYS_PAGE: &str = "https://console.runpod.io/user/settings";
+/// Where the person sees their machines and can turn any off.
+pub const CONSOLE_PAGE: &str = "https://console.runpod.io/pods";
 /// RunPod says that it stops a machine "usually within about 90 seconds" of its time.
 pub const STOPS_WITHIN: u64 = 90;
 /// A small public image: the machine of step 1 does nothing.
@@ -82,6 +84,7 @@ pub(super) struct Found {
     pub disk_gb: u32,
     pub per_hour_micro: Option<u64>,
     pub born: Option<u64>,
+    pub stops: Option<u64>,
 }
 
 /// "2027-01-15T08:00:00Z", of seconds since 1970.
@@ -288,6 +291,7 @@ impl Client {
                     disk_gb: pod["disk"].as_u64().and_then(|gb| u32::try_from(gb).ok()).unwrap_or(0),
                     per_hour_micro: micro_of(&pod["cost"]),
                     born: pod["createdAt"].as_str().and_then(seconds_of),
+                    stops: pod["stopAt"].as_str().and_then(seconds_of),
                 });
             }
             if body["pagination"]["hasNextPage"] != true {
