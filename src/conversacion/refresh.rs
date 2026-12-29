@@ -52,7 +52,7 @@ struct UnderWay {
 
 /// What the chat was like when it started: if any of it changes meanwhile, the fresh session is thrown away.
 #[derive(PartialEq)]
-struct Stamp(usize, Option<String>, PathBuf, String, Option<String>, Option<String>, Option<String>);
+struct Stamp(usize, Option<String>, PathBuf, String, Option<String>, Option<String>, Option<String>, Option<String>);
 
 impl Refresh {
     pub fn stop(&mut self) {
@@ -79,7 +79,8 @@ impl Conversacion {
     fn stamp(&self) -> Stamp {
         let hilo = &self.hilo;
         let settings = (hilo.modelo.clone(), hilo.esfuerzo.clone(), hilo.clave_de.clone());
-        Stamp(hilo.mensajes, hilo.sesion.clone(), hilo.proyecto.clone(), hilo.modo.clone(), settings.0, settings.1, settings.2)
+        let (messages, session, project) = (hilo.mensajes, hilo.sesion.clone(), hilo.proyecto.clone());
+        Stamp(messages, session, project, hilo.modo.clone(), settings.0, settings.1, settings.2, hilo.lock.clone())
     }
 
     /// Whether this AI can be refreshed: it says how full it is and can start another session. A chat that has gone
@@ -259,6 +260,7 @@ impl Conversacion {
         (self.hilo.sesion, self.hilo.corte, self.hilo.lleno) = (None, None, None);
         let copy = Copias::de(&self.hilo.proyecto, cx).map(nota::al_empezar_en);
         self.hilo.mudado = juntas([copy, self.hilo.mudado.take(), Some(prepared.note)]);
+        self.hilo.remind_of_lock();
         self.hilo.handoff = History { since: Some(Since::default()), back: Some(before), ..History::default() };
         // It renames a chat that has no name of Lup's from its own first message: nothing should change for the person.
         if self.hilo.ia == Ia::Claude && !self.hilo.titulo.is_empty() {
@@ -268,6 +270,7 @@ impl Conversacion {
         self.empieza_otro_archivo();
         self.motor = Some(motor);
         self.abierta_con = self.hilo.clave_de.clone();
+        self.abierta_lock = self.hilo.lock.clone();
         self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
         self.se_resiste = false;
         self.refresh.told_why = false;

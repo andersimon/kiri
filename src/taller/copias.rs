@@ -254,6 +254,7 @@ impl Taller {
             if let Some(hilo) = self.guardado_mut(viaje.id) {
                 hilo.proyecto = viaje.a.clone();
                 hilo.moved(nota(viaje));
+                hilo.remind_of_lock();
             }
             if let Some(charla) = self.charla_de(viaje.id) {
                 charla.update(cx, |charla, cx| charla.se_muda(viaje.a.clone(), dice.into(), nota(viaje), cx));

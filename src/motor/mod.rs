@@ -12,6 +12,7 @@ pub mod conexiones;
 pub mod en_llano;
 pub mod herramienta;
 pub mod permisos_claude;
+pub mod told;
 
 use crate::kept::Picture;
 use std::collections::VecDeque;
@@ -321,6 +322,8 @@ pub struct Permiso {
     pub avisos: Vec<String>,
     /// De las que conviene pensarse: no se dice que sí con un toque cualquiera.
     pub delicado: bool,
+    /// The person has to answer this one, also in "Never ask": a folder lock is asking.
+    pub held: bool,
     /// Lo que el motor necesita para contestar. No es cosa de la pantalla.
     pub para_contestar: Value,
 }

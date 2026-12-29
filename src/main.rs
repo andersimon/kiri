@@ -35,6 +35,7 @@ mod lleno;
 mod logos;
 mod kept;
 mod local;
+mod lock;
 mod marca;
 mod marcar;
 mod mesa;

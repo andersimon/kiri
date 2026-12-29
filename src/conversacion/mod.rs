@@ -16,6 +16,7 @@ mod ha_cambiado;
 mod hojas;
 mod images;
 mod ir;
+mod lock;
 mod medidor;
 mod movil;
 mod nota;
@@ -201,6 +202,8 @@ pub struct Conversacion {
     motor: Option<Motor>,
     /// Con qué se paga lo que está abierto: si se ha elegido otra cosa, vale desde el próximo mensaje.
     abierta_con: Option<String>,
+    /// The folder what is open was locked to, to know whether it is still the one asked for.
+    abierta_lock: Option<String>,
     /// Qué claves se le dieron al abrirla, sin decirlas: para saber si ahora son otras.
     claves_dadas: String,
     escucha: Task<()>,
@@ -345,6 +348,7 @@ impl Conversacion {
             walk: Walk::default(),
             motor: None,
             abierta_con: None,
+            abierta_lock: None,
             claves_dadas: String::new(),
             escucha: Task::ready(()),
             conexion: conectar::Conexion::default(),
@@ -563,6 +567,7 @@ impl Conversacion {
         };
         self.motor = Some(motor);
         self.abierta_con = self.hilo.clave_de.clone();
+        self.abierta_lock = self.hilo.lock.clone();
         self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
         self.pide_el_movil();
         self.escucha = cx.spawn(async move |este, cx| Self::hear(este, sucesos, cx).await);
@@ -589,6 +594,7 @@ impl Conversacion {
             Habla::Claude => {
                 let elegido = retoma.is_some() || modelo.is_some() || esfuerzo.is_some();
                 let claude = Claude::nueva(elegido).suggesting(self.asks_for_suggestions(cx)).in_mode(modo);
+                let claude = claude.guarded(self.guard());
                 (claude::argumentos(retoma, modelo, esfuerzo, modo), Box::new(claude))
             }
             Habla::Codex => {
@@ -784,6 +790,8 @@ impl Conversacion {
             Cuentas::ha_dicho(self.hilo.ia, false, cx);
         }
         self.nota.acaba_el_turno(error.is_none() && !cerrado, &mut self.hilo);
+        // A lock set while it worked holds from here, before anything else is sent.
+        self.lock_takes_hold(cx);
         self.turn_ended(error.is_none() && !cerrado);
         if ya_no_esta {
             // Si era de volver a un punto que ya no encuentra, lo hablado sigue estando en el suyo.
@@ -942,7 +950,7 @@ impl Conversacion {
         self.suggestion.forget();
         self.remembers_sent(&recado.texto, cx);
         // Lo que se le escriba a mitad lo pagaría lo de antes: si se ha elegido otra cosa, espera a que acabe.
-        if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) {
+        if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) && !self.locked_otherwise() {
             return self.le_escribe(recado, ya, cx);
         }
         // Si algo ha fallado puede quedar cola: lo que se escribió antes sale antes.
@@ -972,6 +980,7 @@ impl Conversacion {
             return self.pasa_a(self.como_se_queda(), cx);
         }
         self.suelta_si_paga_de_otra_manera(cx);
+        self.drop_if_locked_otherwise();
         self.suggestion.forget();
         self.empieza_su_turno(cx);
         self.cuenta_un_mensaje(&recado.texto);
@@ -1096,6 +1105,7 @@ impl Conversacion {
         self.hilo.proyecto = carpeta;
         self.olvida_lo_apuntado(cx);
         self.hilo.moved(nota);
+        self.hilo.remind_of_lock();
         self.nueva_pieza(Pieza::Aviso(dice), cx);
         self.guarda(cx);
         // Quien lo sigue en el móvil no está aquí para volver a abrirlo.
@@ -1108,6 +1118,7 @@ impl Conversacion {
     /// No se acuerda de nada de antes. Si trabaja en una copia del proyecto, hay que decírselo.
     fn empieza_sin_saber_nada(&mut self, cx: &App) {
         self.hilo.mudado = Copias::de(&self.hilo.proyecto, cx).map(nota::al_empezar_en);
+        self.hilo.remind_of_lock();
     }
 }
 
@@ -1207,6 +1218,7 @@ impl Conversacion {
             Some(copia) => (t!("chat.in_copy", ai = ia, folder = nombre_de(&copia.proyecto)), t!("copies.one_apart")),
             None => (t!("chat.in_folder", ai = ia, folder = nombre_de(&self.hilo.proyecto)), t!("chat.can_change")),
         };
+        let puede = self.only_changes().unwrap_or(puede);
         div()
             .v_flex()
             .size_full()

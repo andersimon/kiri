@@ -387,6 +387,7 @@ impl Codex {
             de: None,
             avisos,
             delicado: false,
+            held: false,
             para_contestar,
         })
     }

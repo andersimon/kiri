@@ -82,7 +82,7 @@ impl Conversacion {
 
     /// The folder this chat works in, to know at a glance which one it is. In a copy, the name is the project's, and it
     /// says that it is a copy. It cannot be changed halfway through a chat: a click opens it in Windows.
-    pub(super) fn which_folder(&self, cx: &App) -> impl IntoElement + use<> {
+    pub(super) fn which_folder(&self, cx: &mut Context<Self>) -> AnyElement {
         /// The icon and three or four letters: in a narrow column, one still tells it from the one beside it.
         const LEAST: Pixels = px(56.);
         let folder = self.hilo.proyecto.clone();
@@ -93,12 +93,13 @@ impl Conversacion {
             None => t!("chat.box.folder", folder = folder.display()),
         };
         let mark = copy.map(|_| div().flex_none().text_color(cx.t().lana_tenue()).child(t!("chat.box.copy")));
+        // One that is as short as that gives nothing away.
+        let short = name.chars().count() <= 4;
         let mut button = Button::new("which-folder")
             .ghost()
             .small()
             .flex_initial()
-            // One that is as short as that gives nothing away.
-            .min_w(if name.chars().count() > 4 { LEAST } else { Pixels::ZERO })
+            .min_w(if short { Pixels::ZERO } else { LEAST })
             .icon(Icon::new(IconName::Folder))
             .child(div().max_w(px(180.)).truncate().child(name))
             .children(mark)
@@ -112,7 +113,10 @@ impl Conversacion {
             });
         // It gives way after the ring and before the model.
         button.style().flex_shrink = Some(30.);
-        button
+        // What the button gives way to, its wrapper has to as well.
+        let mut wrapper = div().flex().flex_initial().min_w(if short { Pixels::ZERO } else { LEAST }).child(button);
+        wrapper.style().flex_shrink = Some(30.);
+        self.with_lock_menu(wrapper, cx)
     }
 
     /// «Pregunta antes», si es de las que se dejan decir cuánto pueden hacer solas.

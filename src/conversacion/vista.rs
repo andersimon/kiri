@@ -234,6 +234,7 @@ mod pruebas {
             de: None,
             avisos: avisos.iter().map(|a| a.to_string()).collect(),
             delicado: false,
+            held: false,
             para_contestar: Value::Null,
             entrada,
         };

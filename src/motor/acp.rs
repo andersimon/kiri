@@ -401,6 +401,7 @@ impl Acp {
             opciones,
             clase: ClasePermiso::Accion,
             delicado: false,
+            held: false,
             para_contestar: Value::Null,
         });
         // La que nunca se anunció no se cuenta aparte: puede que solo exista para preguntar.

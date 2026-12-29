@@ -5,11 +5,11 @@ use crate::copias::Copia;
 use crate::guardado::HiloGuardado;
 use crate::ias::Ia;
 
-/// Lo que hay que contarle está en `HiloGuardado::mudado`. Aquí, si el mensaje que se está contestando lo lleva: hasta
+/// Lo que hay que contarle está en `HiloGuardado::mudado`. Aquí, lo que lleva el mensaje que se está contestando: hasta
 /// que no acaba bien no se da por leído, porque su programa puede cerrarse antes, y entonces tiene que volver a ir.
 #[derive(Default)]
 pub(super) struct Nota {
-    va: bool,
+    va: Option<String>,
 }
 
 impl Nota {
@@ -17,16 +17,20 @@ impl Nota {
     pub fn delante_de(&mut self, texto: &str, hilo: &HiloGuardado) -> String {
         // Una orden tiene que ir la primera: lo que haya que decirle espera al mensaje siguiente.
         let nota = hilo.mudado.as_deref().filter(|_| !texto.starts_with('/'));
-        self.va = nota.is_some();
+        self.va = nota.map(String::from);
         con_la_nota(nota, texto, hilo.ia)
     }
 
     pub fn acaba_el_turno(&mut self, bien: bool, hilo: &mut HiloGuardado) {
-        if std::mem::take(&mut self.va) && bien {
-            hilo.mudado = None;
-            // If the note of a refresh was waiting, it has gone with that one.
-            hilo.handoff.read = hilo.handoff.back.is_some();
-        }
+        let Some(went) = std::mem::take(&mut self.va).filter(|_| bien) else { return };
+        // What has come to wait since it went, as a lock set meanwhile, still has to be told.
+        let came = hilo.mudado.take().filter(|now| *now != went).map(|now| {
+            let new = |part: &&str| !went.split("\n\n").any(|old| old == *part);
+            now.split("\n\n").filter(new).collect::<Vec<_>>().join("\n\n")
+        });
+        hilo.mudado = came.filter(|came| !came.is_empty());
+        // If the note of a refresh was waiting, it has gone with that one.
+        hilo.handoff.read = hilo.handoff.back.is_some();
     }
 }
 
@@ -110,6 +114,18 @@ mod pruebas {
         assert_eq!(nota.delante_de("/compact", &hilo), "/compact");
         nota.acaba_el_turno(true, &mut hilo);
         assert!(nota.delante_de("sigue", &hilo).contains("Y ahora en otra."));
+    }
+
+    #[test]
+    fn what_comes_to_wait_while_it_answers_goes_with_the_next_message() {
+        let (mut note, mut chat) = (Nota::default(), hilo(Ia::Claude, Some("you moved")));
+        note.delante_de("go on", &chat);
+        chat.mudado = Some("you moved\n\nyou are locked".into());
+        note.acaba_el_turno(true, &mut chat);
+        assert_eq!(chat.mudado.as_deref(), Some("you are locked"));
+        note.delante_de("go on", &chat);
+        note.acaba_el_turno(true, &mut chat);
+        assert_eq!(chat.mudado, None);
     }
 
     #[test]

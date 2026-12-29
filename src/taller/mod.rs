@@ -791,6 +791,7 @@ impl Taller {
             mudado: None,
             handoff: Default::default(),
             shown_from: None,
+            lock: None,
         });
         id
     }
@@ -1083,7 +1084,12 @@ impl Taller {
         let Some(hilo) = self.guardado(desde) else { return };
         let modo = if modos(hilo.ia).is_empty() { &self.memoria.modo } else { &hilo.modo };
         let (proyecto, modo) = (hilo.proyecto.clone(), modo.clone());
+        let lock = hilo.lock.clone();
         let id = self.apunta(Gusto::de(ia, &self.memoria.gustos), proyecto, modo);
+        // A thread that comes out of a locked one is locked too. With an AI that cannot be, it says so.
+        if let Some(new) = self.memoria.hilos.iter_mut().find(|hilo| hilo.id == id) {
+            new.lock = lock;
+        }
         self.pone_al_lado(id, desde, recado, window, cx);
     }
 
