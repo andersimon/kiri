@@ -45,6 +45,7 @@ mod rastreo;
 mod repo;
 mod selector;
 mod sistema;
+mod studio;
 mod sugerencias;
 mod taller;
 mod tema;

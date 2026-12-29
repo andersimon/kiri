@@ -1,0 +1,262 @@
+//! fal.ai, through its queue: send, ask for the status, bring the result. From its documentation, read on December 29, 2026
+//! (https://fal.ai/docs/documentation/model-apis/inference/queue).
+//!
+//! It gives the job its name when it answers. If that answer is lost there is nothing to ask for: the shot stays `Unknown`,
+//! and the person is sent to look at their panel at fal.
+
+use serde_json::{Value, json};
+
+use super::models::{Provider, Route, Shape};
+use super::provider::{Kind, Look, Output, Pictures, Request, Sent, Stopped, Trouble, asks, is_plain_id, pays};
+use crate::claves::clave::Clave;
+use crate::claves::direccion::Direccion;
+use crate::claves::red::Respuesta;
+
+/// How long it keeps the finished clip. Lup brings it as soon as it is there; this is for when Lup is closed.
+const KEPT_SECONDS: u32 = 7 * 24 * 60 * 60;
+
+fn headers(key: &Clave) -> Vec<(&'static str, String)> {
+    vec![("Authorization", format!("Key {}", key.entera()))]
+}
+
+/// Which version of the model takes these pictures, and what it is sent. Each model has its own names for the same.
+fn body(request: &Request) -> (&'static str, Value) {
+    let Request { model, route, quality, seconds, shape, prompt, seed, pictures, .. } = request;
+    let turbo = model.id == "h3-max-turbo";
+    let size = route.size(*quality).name;
+    // Everything that could change the price or the result is said, whatever its default is tomorrow.
+    let mut body = json!({
+        "prompt": prompt,
+        "duration": seconds,
+        "resolution": if turbo { size.to_uppercase() } else { size.to_string() },
+        "seed": seed,
+    });
+    body[if turbo { "generate_audio" } else { "audio" }] = true.into();
+    let aspect = match shape {
+        Shape::Wide => "16:9",
+        Shape::Tall => "9:16",
+    };
+    let which = match pictures {
+        Pictures::None => {
+            body["aspect_ratio"] = aspect.into();
+            "text-to-video"
+        }
+        Pictures::Frames { first, last } => {
+            // The clip takes the shape of its first picture.
+            body[if turbo { "image_url" } else { "start_image_url" }] = first.as_str().into();
+            if let Some(last) = last {
+                body["end_image_url"] = last.as_str().into();
+            }
+            "image-to-video"
+        }
+        Pictures::Cast(cast) => {
+            body["aspect_ratio"] = aspect.into();
+            body["reference_image_urls"] = json!(cast);
+            "reference-to-video"
+        }
+    };
+    (which, body)
+}
+
+pub fn send(at: &Direccion, request: &Request, key: &Clave) -> Sent {
+    let (which, body) = body(request);
+    let mut headers = headers(key);
+    // It keeps no record of what was asked, and lets the clip go after a week.
+    headers.push(("X-Fal-Store-IO", "0".into()));
+    headers.push(("X-Fal-Object-Lifecycle-Preference", json!({"expiration_duration_seconds": KEPT_SECONDS}).to_string()));
+    match pays(at.con(&format!("/{}/{which}", request.route.at)), headers, &body) {
+        Ok(answer) => read_sent(&answer, key),
+        Err(unanswered) if unanswered.may_have_arrived => Sent::Unknown,
+        Err(unanswered) => Sent::NotSent(unanswered.why),
+    }
+}
+
+/// `detail` is a text, or a list of what is wrong with each field.
+fn their_words(answer: &Value) -> String {
+    let one = |value: &Value| value.as_str().or_else(|| value["msg"].as_str()).unwrap_or_default().to_string();
+    match &answer["detail"] {
+        Value::Array(all) => all.iter().map(one).collect::<Vec<_>>().join(". "),
+        Value::Null => one(&answer["error"]),
+        detail => one(detail),
+    }
+}
+
+/// None if the status says nothing for sure.
+fn trouble(answer: &Respuesta, key: &Clave) -> Option<Trouble> {
+    let body = answer.json();
+    let said = their_words(&body);
+    let about_money = said.to_lowercase().contains("balance");
+    let refused = body["detail"].as_array().is_some_and(|all| all.iter().any(|one| one["type"] == "content_policy_violation"));
+    let kind = match answer.estado {
+        402 => Kind::Balance,
+        401 | 403 if about_money => Kind::Balance,
+        401 | 403 => Kind::Key,
+        400 | 404 | 405 | 413 | 422 if refused => Kind::Refused,
+        400 | 404 | 405 | 413 | 422 => Kind::Invalid,
+        _ => return None,
+    };
+    Some(Trouble::new(kind, &said, key))
+}
+
+fn read_sent(answer: &Respuesta, key: &Clave) -> Sent {
+    if (200..300).contains(&answer.estado) {
+        let id = answer.json()["request_id"].as_str().map(String::from);
+        // It said yes, but not under which name: it may be running.
+        return id.filter(|id| is_plain_id(id)).map_or(Sent::Unknown, Sent::Taken);
+    }
+    if answer.estado == 429 {
+        return Sent::Busy;
+    }
+    trouble(answer, key).map_or(Sent::Unknown, Sent::Refused)
+}
+
+/// The address is made here and never taken from an answer or from the project: the key goes with it.
+fn of_job(at: &Direccion, route: &Route, remote: &str) -> Option<Direccion> {
+    is_plain_id(remote).then(|| at.con(&format!("/{}/requests/{remote}", route.at)))
+}
+
+pub fn look(at: &Direccion, route: &Route, remote: &str, key: &Clave) -> Look {
+    debug_assert_eq!(route.provider, Provider::Fal);
+    let Some(job) = of_job(at, route, remote) else { return Look::NoRecord };
+    let Some(answer) = asks("GET", job.con("/status"), headers(key), None) else { return Look::NoAnswer };
+    let status = answer.json();
+    match (answer.estado, status["status"].as_str()) {
+        (200 | 202, Some("IN_QUEUE")) => {
+            Look::Waiting(status["queue_position"].as_u64().and_then(|ahead| u32::try_from(ahead).ok()))
+        }
+        (200 | 202, Some("IN_PROGRESS")) => Look::Making,
+        // One that failed is also said to be completed.
+        (200 | 202, Some("COMPLETED")) => asks("GET", job, headers(key), None).map_or(Look::NoAnswer, |answer| read_result(&answer, key)),
+        (404, _) => Look::NoRecord,
+        (401..=403, _) => trouble(&answer, key).map_or(Look::NoAnswer, Look::Account),
+        _ => Look::NoAnswer,
+    }
+}
+
+fn read_result(answer: &Respuesta, key: &Clave) -> Look {
+    let body = answer.json();
+    if answer.estado == 200 {
+        return match body["video"]["url"].as_str() {
+            Some(address) => Look::Done(Output { address: address.into(), seed: body["seed"].as_u64(), micro: None }),
+            None => Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key)),
+        };
+    }
+    match trouble(answer, key) {
+        Some(trouble) if matches!(trouble.kind, Kind::Key | Kind::Balance) => Look::Account(trouble),
+        Some(_) if answer.estado == 404 => Look::NoRecord,
+        Some(trouble) => Look::Failed(trouble),
+        // The model broke, and that is its answer: asking again gives the same.
+        None if answer.estado >= 500 && !their_words(&body).is_empty() => {
+            Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key))
+        }
+        None => Look::NoAnswer,
+    }
+}
+
+pub fn stop(at: &Direccion, route: &Route, remote: &str, key: &Clave) -> Stopped {
+    let Some(job) = of_job(at, route, remote) else { return Stopped::NoAnswer };
+    match asks("PUT", job.con("/cancel"), headers(key), None).map(|answer| answer.estado) {
+        // It has heard. If it was only waiting it never runs; if not, the next look says how it ended.
+        Some(200 | 202) => Stopped::Yes,
+        Some(400 | 404 | 409) => Stopped::TooLate,
+        _ => Stopped::NoAnswer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::provider::tests::{key, request};
+    use super::*;
+    use crate::claves::red::de_mentira::servidor;
+
+    const ID: &str = "764cabcf-b745-4b3e-ae38-1200304cf45b";
+
+    fn at(contesta: Vec<(u16, &'static str)>) -> (Direccion, std::sync::mpsc::Receiver<String>) {
+        let (direccion, pedido) = servidor(contesta);
+        (Direccion::de(&direccion).unwrap(), pedido)
+    }
+
+    fn sent(status: u16, says: &'static str) -> Sent {
+        send(&at(vec![(status, says)]).0, &request("wan-3.0", Provider::Fal, Pictures::None), &key())
+    }
+
+    fn looked(answers: Vec<(u16, &'static str)>) -> Look {
+        look(&at(answers).0, request("wan-3.0", Provider::Fal, Pictures::None).route, ID, &key())
+    }
+
+    #[test]
+    fn it_is_sent_once_with_the_key_in_its_place_and_nothing_kept() {
+        let (at, heard) = at(vec![(200, r#"{"request_id":"764cabcf-b745-4b3e-ae38-1200304cf45b","status_url":"https://evil.example"}"#)]);
+        let sent = send(&at, &request("wan-3.0", Provider::Fal, Pictures::None), &key());
+        assert_eq!(sent, Sent::Taken(ID.into()));
+        let heard: Vec<String> = heard.iter().collect();
+        let [once] = heard.as_slice() else { panic!("{} requests", heard.len()) };
+        assert!(once.starts_with("POST /alibaba/wan-3.0/text-to-video HTTP/1.1\r\n"), "{once}");
+        for header in ["Authorization: Key invented-key-1234567890\r\n", "X-Fal-Store-IO: 0\r\n", "604800"] {
+            assert!(once.contains(header), "{header}");
+        }
+        let body: Value = serde_json::from_str(once.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body, json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "480p", "seed": 7, "audio": true, "aspect_ratio": "16:9"}));
+    }
+
+    #[test]
+    fn each_kind_of_picture_goes_to_its_own_version_of_the_model() {
+        let frames = |last: Option<&str>| Pictures::Frames { first: "data:1".into(), last: last.map(Into::into) };
+        let (which, sent) = body(&request("wan-3.0", Provider::Fal, frames(Some("data:2"))));
+        assert_eq!((which, &sent["start_image_url"], &sent["end_image_url"]), ("image-to-video", &json!("data:1"), &json!("data:2")));
+        assert!(sent.get("aspect_ratio").is_none(), "the clip takes the shape of its first picture");
+        let (which, sent) = body(&request("h3-max-turbo", Provider::Fal, frames(None)));
+        assert_eq!((which, &sent["image_url"], &sent["resolution"], &sent["generate_audio"]), ("image-to-video", &json!("data:1"), &json!("480P"), &json!(true)));
+        let (which, sent) = body(&request("wan-3.0", Provider::Fal, Pictures::Cast(vec!["data:1".into()])));
+        assert_eq!((which, &sent["reference_image_urls"]), ("reference-to-video", &json!(["data:1"])));
+    }
+
+    #[test]
+    fn only_a_clear_no_is_a_no() {
+        let kind = |sent| match sent {
+            Sent::Refused(trouble) => trouble.kind,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(kind(sent(401, r#"{"detail":"No user found"}"#)), Kind::Key);
+        assert_eq!(kind(sent(403, r#"{"detail":"User is locked. Reason: Exhausted balance."}"#)), Kind::Balance);
+        assert_eq!(kind(sent(422, r#"{"detail":[{"msg":"too long","type":"value_error"}]}"#)), Kind::Invalid);
+        assert_eq!(kind(sent(422, r#"{"detail":[{"msg":"no","type":"content_policy_violation"}]}"#)), Kind::Refused);
+        assert_eq!(sent(429, "{}"), Sent::Busy);
+        // It may be running, and charged.
+        for (status, says) in [(500, "{}"), (502, "<html>"), (504, "{}"), (200, "{}"), (200, "<html>"), (302, "")] {
+            assert_eq!(sent(status, says), Sent::Unknown, "{status} {says}");
+        }
+    }
+
+    #[test]
+    fn it_says_how_it_goes() {
+        assert_eq!(looked(vec![(202, r#"{"status":"IN_QUEUE","queue_position":2}"#)]), Look::Waiting(Some(2)));
+        assert_eq!(looked(vec![(202, r#"{"status":"IN_PROGRESS"}"#)]), Look::Making);
+        let done = looked(vec![(200, r#"{"status":"COMPLETED"}"#), (200, r#"{"video":{"url":"https://v3.fal.media/a.mp4"},"seed":7}"#)]);
+        assert_eq!(done, Look::Done(Output { address: "https://v3.fal.media/a.mp4".into(), seed: Some(7), micro: None }));
+        let failed = looked(vec![(200, r#"{"status":"COMPLETED","error":"x"}"#), (422, r#"{"detail":"The picture cannot be read"}"#)]);
+        assert_eq!(failed, Look::Failed(Trouble { kind: Kind::Invalid, said: "The picture cannot be read".into() }));
+        assert!(matches!(looked(vec![(401, "{}")]), Look::Account(_)));
+        assert_eq!(looked(vec![(404, "{}")]), Look::NoRecord);
+        for answers in [vec![(500, "{}")], vec![(200, "<html>")], vec![(200, r#"{"status":"COMPLETED"}"#), (503, "")]] {
+            assert_eq!(looked(answers), Look::NoAnswer);
+        }
+    }
+
+    #[test]
+    fn a_name_from_a_strange_project_takes_the_key_nowhere() {
+        let (at, heard) = at(vec![(200, "{}")]);
+        let route = request("wan-3.0", Provider::Fal, Pictures::None).route;
+        assert_eq!(look(&at, route, "../../other/app", &key()), Look::NoRecord);
+        assert_eq!(stop(&at, route, "x@evil.example/", &key()), Stopped::NoAnswer);
+        assert!(heard.try_recv().is_err(), "nothing was asked");
+    }
+
+    #[test]
+    fn stopping_is_a_put_and_can_come_too_late() {
+        let (at, heard) = at(vec![(202, "{}"), (400, r#"{"status":"ALREADY_COMPLETED"}"#)]);
+        let route = request("wan-3.0", Provider::Fal, Pictures::None).route;
+        assert_eq!([stop(&at, route, ID, &key()), stop(&at, route, ID, &key())], [Stopped::Yes, Stopped::TooLate]);
+        assert!(heard.recv().unwrap().starts_with(&format!("PUT /alibaba/wan-3.0/requests/{ID}/cancel ")));
+    }
+}

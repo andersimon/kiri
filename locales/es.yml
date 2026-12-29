@@ -2179,6 +2179,7 @@ network:
   slow: "%{who} tarda demasiado en contestar."
   untrusted: "%{who} no demuestra ser quien dice, así que no le he mandado nada."
   endless: "Lo que manda %{who} no se acaba nunca. Lo he dejado."
+  not_written: "Lo que ha contestado no se ha podido escribir en el disco."
   not_address: "Eso no es una dirección. Es la que da su página, como https://api.ejemplo.com/v1."
   unencrypted: "Esa dirección va sin cifrar (http) y tu clave viajaría a la vista. Usa la que empieza por https://."
 price:
@@ -2545,3 +2546,6 @@ open_in:
 look:
   fonts_failed: "No se han podido cargar las letras: %{error}"
   theme_broken: "El tema no se entiende: %{error}"
+
+studio:
+  about_price: "unos %{price}"

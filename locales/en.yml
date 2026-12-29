@@ -2180,6 +2180,7 @@ network:
   slow: "%{who} is taking too long to answer."
   untrusted: "%{who} doesn't prove it is who it says, so I haven't sent it anything."
   endless: "What %{who} sends never ends. I've stopped."
+  not_written: "The answer could not be written to disk."
   not_address: "That isn't an address. It's the one their page gives, like https://api.example.com/v1."
   unencrypted: "That address is not encrypted (http) and your key would travel in plain sight. Use the one that starts with https://."
 price:
@@ -2546,3 +2547,6 @@ open_in:
 look:
   fonts_failed: "The fonts couldn't be loaded: %{error}"
   theme_broken: "The theme can't be understood: %{error}"
+
+studio:
+  about_price: "about %{price}"
