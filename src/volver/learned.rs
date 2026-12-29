@@ -49,8 +49,8 @@ pub fn request(message: &str, files_go_back: bool) -> String {
         "The person is taking this conversation back to just before {which}. {files} You will start again from there and \
          remember nothing of what came after it. Before that happens, write a short note for yourself, about what \
          happened from that message on: what was tried, what failed and why, what you found out (names, paths and facts \
-         that took effort to find), and what not to do again. Write only what happened and mark guesses as guesses. No \
-         praise and no plan of your own. At most 8 short lines, in the language the person writes in. Answer with the \
+         that took effort to find), and what not to do again. Leave out what came before that message: you will still \
+         remember it. Write only what happened and mark guesses as guesses. No praise and no plan of your own. At most 8 short lines, in the language the person writes in. Answer with the \
          note alone and use no tool."
     )
 }
@@ -235,7 +235,7 @@ mod tests {
         assert!(!asks.contains("oven"), "{asks}");
         assert!(asks.contains("files you changed since then go back too"), "{asks}");
         for told in ["yourself", "remember nothing", "tried", "failed", "found out", "not to do again", "guess", "No praise",
-            "no plan", "8 short lines", "language the person writes in", "note alone", "no tool"]
+            "no plan", "Leave out what came before", "8 short lines", "language the person writes in", "note alone", "no tool"]
         {
             assert!(asks.contains(told), "{told}: {asks}");
         }

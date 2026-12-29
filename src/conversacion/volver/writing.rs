@@ -2,7 +2,6 @@
 //! left learned. While it writes nothing has changed, and whatever happens to the chat meanwhile drops it, which closes
 //! that process. What it is asked and what is kept of it is in `crate::volver::learned`.
 
-use std::path::PathBuf;
 use std::time::Instant;
 
 use gpui_kit::*;
@@ -29,7 +28,7 @@ impl Conversacion {
     /// "Go back with a note". Written once, it is not asked for again: it goes on with the one there is.
     pub(super) fn goes_back_with_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Volver::Ensena(shown) = &self.volver else { return };
-        if !learned::offered(&self.hilo, &shown.sesion) {
+        if !learned::offered(&self.hilo, &shown.sesion) || self.la_tiene_otro(cx) {
             return;
         }
         let Some(mut plan) = self.takes_the_plan(cx) else { return };
@@ -73,7 +72,7 @@ impl Conversacion {
         let why = match answer {
             Ok(note) => {
                 writing.plan.learned = Some(note);
-                let numero = writing.plan.numero.clone();
+                let (numero, text) = (writing.plan.numero.clone(), writing.plan.texto.clone());
                 let message = self.charla.piezas.iter().position(
                     |piece| matches!(piece, Pieza::Persona { numero: Some(other), .. } if *other == numero),
                 );
@@ -87,10 +86,8 @@ impl Conversacion {
                     self.stops_with(t!("chat.not_installed").into_owned(), cx);
                     return None;
                 };
-                let Volver::Writes(writing) = &self.volver else { return None };
-                let (chat, text) = (self.hilo.clone(), writing.plan.texto.clone());
-                let program: PathBuf = claude.programa;
-                return Some(cx.background_spawn(async move { piensa(&chat, &numero, text, gone, program) }));
+                let chat = self.hilo.clone();
+                return Some(cx.background_spawn(async move { piensa(&chat, &numero, text, gone, claude.programa) }));
             }
             Err(Failed::Said(why)) => recorta(&primera_linea(&self.dicho_ya(why)), 200),
             Err(Failed::Closed) => t!("back.note_closed").into_owned(),
