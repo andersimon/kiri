@@ -309,8 +309,12 @@ impl Charla {
 
     /// Si desde la última vez que empezó de nuevo se le ha dicho algo. Pedirle que se olvide no cuenta.
     pub fn se_ha_hablado(&self) -> bool {
-        let mut desde_ahi = self.piezas.iter().rev().take_while(|pieza| !pieza.is_new_session());
-        desde_ahi.any(|pieza| matches!(pieza, Pieza::Persona { texto, .. } if texto != VACIA))
+        let last = self.piezas.iter().rev().find(|pieza| match pieza {
+            Pieza::Persona { texto, .. } => texto != VACIA,
+            pieza => pieza.is_new_session(),
+        });
+        // Gone back to before a refresh, the session had been spoken to.
+        matches!(last, Some(Pieza::Persona { .. }) | Some(Pieza::Refreshed(Line { back: Some(_), .. })))
     }
 
     fn deja_de_pensar(&mut self) {
@@ -461,6 +465,17 @@ mod pruebas {
 
     fn herramienta(id: &str, nombre: &str, entrada: Value) -> Suceso {
         Suceso::Herramienta { id: id.into(), nombre: nombre.into(), entrada }
+    }
+
+    #[test]
+    fn a_fresh_session_has_not_been_spoken_to_and_one_gone_back_to_has() {
+        let line = |back| Pieza::Refreshed(crate::handoff::Line { back, ..Default::default() });
+        let said = Pieza::Persona { texto: "hello".into(), imagenes: 0, cuando: None, numero: None };
+        let talked = |pieces: &[Pieza]| Charla::con(pieces.to_vec()).se_ha_hablado();
+        assert!(!talked(&[said.clone(), line(None)]));
+        assert!(talked(&[said.clone(), line(None), line(Some(true))]));
+        assert!(!talked(&[said.clone(), line(Some(false)), Pieza::DeNuevo]));
+        assert!(talked(&[line(None), said]));
     }
 
     #[test]

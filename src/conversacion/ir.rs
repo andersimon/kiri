@@ -142,7 +142,8 @@ impl Conversacion {
                     (este.ida.desde, este.ida.delante) = (traido.desde, 0);
                 }
                 let sesion = este.hilo.sesion.as_deref().unwrap_or_default();
-                este.ida.arriba = Arriba::de(&este.hilo.antes, sesion, traido.desde);
+                let arriba = Arriba::de(&este.hilo.antes, sesion, traido.desde);
+                este.ida.arriba = arriba.map(|arriba| arriba.showing_from(este.hilo.shown_from.as_deref()));
                 este.ensena(traido.ix, parte, cx);
             })
             .ok();

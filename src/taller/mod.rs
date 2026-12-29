@@ -773,6 +773,7 @@ impl Taller {
             lleno: None,
             mudado: None,
             handoff: Default::default(),
+            shown_from: None,
         });
         id
     }

@@ -39,6 +39,26 @@ pub struct Note {
     pub whole: String,
 }
 
+/// What the session from before a refresh is told when the chat goes back to it. `kept` are the files that could not be
+/// put back, and nothing there means that none went back.
+pub fn back_note(folder: &Path, kept: Option<&[String]>) -> String {
+    let files = match kept {
+        None => "The files have not been put back: they may have changes you do not remember making, so look before \
+                 relying on what you remember of them."
+            .into(),
+        Some([]) => "The files of the project have been put back as they were then.".into(),
+        Some(kept) => format!(
+            "The files of the project have been put back as they were then, except these, left as they are: {}.",
+            kept.join(", ")
+        ),
+    };
+    format!(
+        "The person took this chat back to this session, as it was before its context was refreshed. What was said \
+         after that is not in your memory. {files} The project's folder is {}.",
+        folder.display()
+    )
+}
+
 /// Where the files of one refresh go, from the project.
 pub fn folder(thread: u64, n: u32) -> String {
     format!(".lup/handoff/{thread}/{n}")

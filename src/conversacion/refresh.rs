@@ -82,9 +82,11 @@ impl Conversacion {
         Stamp(hilo.mensajes, hilo.sesion.clone(), hilo.proyecto.clone(), hilo.modo.clone(), settings.0, settings.1, settings.2)
     }
 
-    /// Whether this AI can be refreshed: it says how full it is and can start another session.
+    /// Whether this AI can be refreshed: it says how full it is and can start another session. A chat that has gone
+    /// back to a point has no session of its own until something is said from there.
     pub(super) fn refreshes(&self) -> bool {
-        self.hilo.lleno.is_some() && self.hilo.ia.ficha().habla != Habla::SoloTerminal
+        let says = self.hilo.lleno.is_some() && self.hilo.ia.ficha().habla != Habla::SoloTerminal;
+        says && self.hilo.corte.is_none()
     }
 
     pub(super) fn moment(&self, cx: &App) -> Moment {
@@ -231,13 +233,14 @@ impl Conversacion {
             after: None,
             checkpoint: prepared.checkpoint,
             allowed_lost: std::mem::take(&mut self.refresh.allowed),
+            back: None,
         };
         let before = Before {
             n: line.n,
             session: self.hilo.sesion.clone(),
             cut: self.hilo.corte.clone(),
-            earlier: self.hilo.antes.clone(),
             fill: self.hilo.lleno,
+            unread: self.hilo.mudado.clone(),
         };
         self.suggestion.forget();
         self.agentes.de_nuevo();
@@ -248,7 +251,8 @@ impl Conversacion {
             let cut = self.hilo.corte.take();
             if let Some(session) = self.hilo.sesion.take() {
                 let until = cut.and_then(|cut| cut.antes_de);
-                self.hilo.antes.push(Tramo { sesion: session, hasta: until, sigue: false, refreshed: Some(line.clone()) });
+                let part = Tramo { hasta: until, refreshed: Some(line.clone()), ..Tramo::entero(&session) };
+                self.hilo.antes.push(Tramo { shown_from: self.hilo.shown_from.take(), ..part });
             }
         }
         (self.hilo.sesion, self.hilo.corte, self.hilo.lleno) = (None, None, None);
@@ -286,7 +290,7 @@ impl Conversacion {
         }
         since.first = Some(fill);
         let Some(n) = self.hilo.handoff.back.as_ref().map(|back| back.n) else { return };
-        let waits = |line: &&mut Line| line.n == n && line.after.is_none();
+        let waits = |line: &&mut Line| line.n == n && line.back.is_none() && line.after.is_none();
         for line in self.hilo.antes.iter_mut().filter_map(|part| part.refreshed.as_mut()).filter(waits) {
             line.after = Some(fill);
         }
@@ -375,18 +379,28 @@ impl Conversacion {
     /// The line one refresh left in the chat, and what can be done with it.
     pub(super) fn refreshed_row(&self, ix: usize, line: &Line, cx: &mut Context<Self>) -> AnyElement {
         let n = line.n;
-        let note = Button::new(("see-note", ix))
-            .ghost()
-            .xsmall()
-            .label(t!("handoff.see_note"))
-            .on_click(cx.listener(move |this, _, _, cx| this.see_note(n, cx)));
+        let note = line.back.is_none().then(|| {
+            Button::new(("see-note", ix))
+                .ghost()
+                .xsmall()
+                .label(t!("handoff.see_note"))
+                .on_click(cx.listener(move |this, _, _, cx| this.see_note(n, cx)))
+        });
+        let back = self.can_go_back(line).then(|| {
+            Button::new(("go-back", ix))
+                .ghost()
+                .xsmall()
+                .label(t!("handoff.back.button"))
+                .on_click(cx.listener(move |this, _, _, cx| this.offers_going_back(n, cx)))
+        });
         let said = div()
             .h_flex()
             .flex_wrap()
             .justify_center()
             .gap_x_2()
             .child(self.marcado.llano(line.text(), cx))
-            .child(note);
+            .children(note)
+            .children(back);
         let again = line.allowed_lost.then(|| {
             let t = cx.t();
             div().text_xs().text_center().text_color(t.lana_tenue()).child(t!("handoff.ask_again"))

@@ -3,7 +3,7 @@
 
 mod apuntador;
 mod plan;
-mod tarjeta;
+pub(super) mod tarjeta;
 
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,7 @@ pub(super) use apuntador::Apuntador;
 use plan::{Plan, piensa};
 
 /// Un clic o una tecla que llegan antes de esto no han podido leer la tarjeta.
-const RECIEN: Duration = Duration::from_millis(400);
+pub(super) const RECIEN: Duration = Duration::from_millis(400);
 /// Lo que se le cuenta por escrito a una IA que no sabe seguir una conversación a medias.
 const TOPE_CONTADO: usize = 60_000;
 
@@ -45,6 +45,8 @@ pub(super) enum Volver {
     /// Se está mirando qué pasaría al volver a ese mensaje.
     Mirando(String),
     Ensena(Box<Plan>),
+    /// What going back to before a refresh would do.
+    Back(Box<super::back::Offer>),
     /// Los archivos están yendo de un lado a otro: no se puede dejar a medias.
     EnEllo(String),
     Dice { que: String, mal: bool },
@@ -414,6 +416,7 @@ impl Conversacion {
             let de_cero = plan.corte.hasta.is_none();
             let en_otra = self.hilo.sesion.as_ref() != Some(&plan.sesion);
             (self.hilo.sesion, self.hilo.antes, self.hilo.lleno) = (Some(plan.sesion.clone()), plan.antes.clone(), None);
+            self.hilo.shown_from = plan.shown_from.clone().filter(|_| !de_cero);
             self.hilo.handoff = Default::default();
             self.hilo.corte = Some(plan.corte.clone());
             if de_cero {
@@ -440,7 +443,7 @@ impl Conversacion {
     }
 
     /// Los archivos pueden haber cambiado: quien los tenga abiertos tiene que enterarse, aunque ella ya no hiciera nada.
-    fn se_queda_quieta(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn se_queda_quieta(&mut self, cx: &mut Context<Self>) {
         // Lo que contaba de su último turno ya no es lo que hay.
         self.ha_cambiado = HaCambiado::default();
         if self.estado == Estado::Quieta {
@@ -649,23 +652,24 @@ impl Conversacion {
     ) {
         let al_empezar = self.al_empezar(cx);
         let busca = cx.background_spawn(async move {
-            let (sesion, antes, corte, imagenes) = match numero {
+            let (sesion, antes, shown_from, corte, imagenes) = match numero {
                 Some(numero) => {
-                    let (tramo, antes, punto) = plan::donde_esta(&base, &numero)?;
+                    let (tramo, antes, shown_from, punto) = plan::donde_esta(&base, &numero)?;
                     let corte = Corte { hasta: punto.hasta, antes_de: Some(numero), resumio: punto.resumio };
-                    (tramo, antes, corte, plan::adjuntos(&punto.imagenes))
+                    (tramo, antes, shown_from, corte, plan::adjuntos(&punto.imagenes))
                 }
                 None => {
                     let sesion = base.sesion.clone()?;
                     let ruta = crate::historial::archivo_de(&base.proyecto, &sesion)?;
                     let (ultimo, resumio) = punto::el_ultimo(&ruta)?;
-                    (sesion, base.antes.clone(), Corte { hasta: Some(ultimo), antes_de: None, resumio }, vec![])
+                    let corte = Corte { hasta: Some(ultimo), antes_de: None, resumio };
+                    (sesion, base.antes.clone(), base.shown_from.clone(), corte, vec![])
                 }
             };
             let mudado = lo_que_ha_de_saber(&corte, al_empezar, base.mudado.clone());
             // Las imágenes solo vuelven con su mensaje.
             let adjuntos = if recado.texto.is_empty() { vec![] } else { imagenes };
-            let hilo = HiloGuardado { sesion: Some(sesion), antes, corte: Some(corte), mudado, ..base };
+            let hilo = HiloGuardado { sesion: Some(sesion), antes, shown_from, corte: Some(corte), mudado, ..base };
             Some(Aparte { hilo, hablado: None, recado: Recado { adjuntos, ..recado } })
         });
         cx.spawn_in(window, async move |este, cx| {

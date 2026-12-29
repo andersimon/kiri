@@ -181,6 +181,9 @@ pub struct HiloGuardado {
     /// Dónde trabaja ahora, si la IA aún no lo sabe: lo que hay que decirle con el próximo mensaje.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mudado: Option<String>,
+    /// The session of now was cut from one that is read before it: it shows from this message on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_from: Option<String>,
     /// How its context refreshes stand.
     #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "History::is_empty")]
     pub handoff: History,
@@ -477,7 +480,7 @@ mod pruebas {
             clave_de: Some("openrouter".into()), modo: "plan".into(), cuando: 9, borrador: "Y también".into(),
             antes: vec![Tramo::entero("r")], lleno: Lleno::nuevo(76_000, 200_000, true),
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
-            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(),
+            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None,
         });
         memoria.avisa_al = Tope(None);
         memoria.ayuda = Ayuda { pasos: true, encargo: Some("En verso".into()), veces: 3, ..Ayuda::default() };

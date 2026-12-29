@@ -168,9 +168,10 @@ fn what_was_there_and_is_in_no_checkpoint_is_never_made_since() {
     let found = look(&base, &target);
     assert_eq!(steps(&found), [("new.md", Change::Recycled), (".gitignore", Change::Rewritten)]);
     let kept: Vec<(&str, Stays)> = stays(&found);
+    // The new secret is in no copy, so it stays, and that is said.
     assert_eq!(kept, [
         (".env", Stays::NotInIt(Why::Secret)), ("certs/server.pem", Stays::NotInIt(Why::Secret)),
-        ("video.bin", Stays::NotInIt(Why::TooBig)),
+        ("new.key", Stays::NotInIt(Why::Secret)), ("video.bin", Stays::NotInIt(Why::TooBig)),
     ]);
     let bin = Bin::new("left-out");
     go(&found, &bin).unwrap();

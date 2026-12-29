@@ -68,6 +68,13 @@ pub struct Plan {
     pub outside: usize,
 }
 
+impl Plan {
+    /// The top folder of the repository it is about.
+    pub fn root(&self) -> &Path {
+        &self.target.root
+    }
+}
+
 /// Why the files were not put back.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stop {
@@ -108,7 +115,7 @@ pub fn plan(project: &Path, thread: u64, target: &Checkpoint, budget: Duration) 
     let left = until.saturating_duration_since(Instant::now());
     let now = checkpoint::take(project, thread, Shelf::BeforeBack, 0, left)?.ok_or(Stop::NoGit)?;
     let (then, is) = (tree(&git, &target.commit)?, tree(&git, &now.commit)?);
-    let Compared { steps, stays, outside } = compare(&git, target, &then, &is, &prefix)?;
+    let Compared { steps, stays, outside } = compare(&git, target, &now, &then, &is, &prefix)?;
     let (project, target) = (project.to_path_buf(), target.clone());
     Ok(Plan { project, thread, target, saved: now.commit, steps, stays, outside })
 }
@@ -242,6 +249,7 @@ struct Compared {
 fn compare(
     git: &Git,
     target: &Checkpoint,
+    now: &Checkpoint,
     then: &BTreeMap<String, String>,
     is: &BTreeMap<String, String>,
     prefix: &str,
@@ -348,7 +356,8 @@ fn compare(
     }
     steps.extend(written);
 
-    for (path, why) in &target.left_out {
+    // Those from then, and those made since that no copy holds.
+    for (path, why) in target.left_out.iter().chain(&now.left_out) {
         if matches!(why, Why::Secret | Why::TooBig | Why::Unread) && ours(path) && disk(&at(root, path)) == Disk::File {
             stays.entry(path.clone()).or_insert(Stays::NotInIt(*why));
         }
