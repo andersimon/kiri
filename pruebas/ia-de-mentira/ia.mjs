@@ -14,18 +14,21 @@
 //   di hola      contesta eso mismo
 // Con la orden «cuentas» del guion (cuentas.mjs), además, no contesta hasta que se entra: «login» lo hace solo en un par
 // de segundos, y una «vieja» no sabe hablar la lengua común.
+// With LUP_ENGLISH it speaks English about the bakery of `bakery.mjs`, and `change` is `cambia`: for the README photos.
 // Lo que le llega, tal cual, queda en oido.txt, con la memoria de la prueba.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { WORK } from '../bakery.mjs'
 import { apunta } from './que-ve.mjs'
 
 const manda = cosa => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...cosa })}\n`)
 const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
-const FRASE = 'He mirado la carta y las ventas de estas semanas. El pan de calabaza es lo que más se repite en los pedidos, '
+const english = process.env.LUP_ENGLISH ? WORK : null
+const FRASE = english?.phrase ?? 'He mirado la carta y las ventas de estas semanas. El pan de calabaza es lo que más se repite en los pedidos, '
   + 'así que lo subiría a la primera línea. El helado sigue en la segunda página desde julio y ya no se hace. '
   + 'Lo demás está bien como está, y no he tocado los precios. '
-const PASOS = [['Leer carta.md', 'read', { file_path: 'carta.md' }], ['git log --oneline -5', 'execute', { command: 'git log --oneline -5' }],
+const PASOS = english?.steps ?? [['Leer carta.md', 'read', { file_path: 'carta.md' }], ['git log --oneline -5', 'execute', { command: 'git log --oneline -5' }],
   ['Buscar «horario»', 'search', { pattern: 'horario' }]]
 
 // Con qué nombre la han llamado: el de su .cmd.
@@ -72,7 +75,7 @@ const configOptions = () => quien === 'opencode' && cuentas ? [opcion('model', '
   opcion('model', 'Model', 'model', modelo, [['gemini-3.5-pro', 'Gemini 3.5 Pro'], ['gemini-3.5-flash', 'Gemini 3.5 Flash'],
     ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5']]),
   opcion('thought', 'Thinking', 'thought_level', piensa, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])]
-const CAMBIOS = {
+const CAMBIOS = english?.changes ?? {
   opencode: {
     'carta.md': texto => texto.replace('- Helado de higo, 2,50 €', '- Tarta de calabaza, 2,80 €\n- Buñuelos de viento, 1,60 €'),
     'web/index.html': texto => texto.replace('cada mañana.', 'cada mañana. Ya está la carta de otoño.'),
@@ -103,7 +106,7 @@ const dice = text => novedad({ sessionUpdate: 'agent_message_chunk', content: { 
 
 async function trabaja(segundos) {
   const fin = Date.now() + segundos * 1000
-  novedad({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Primero la carta y luego las ventas.' } })
+  novedad({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: english ? 'First the menu, then the sales.' : 'Primero la carta y luego las ventas.' } })
   await pausa(900)
   for (const [ix, [title, kind, rawInput]] of PASOS.entries()) {
     if (parada) return
@@ -111,7 +114,7 @@ async function trabaja(segundos) {
     novedad({ sessionUpdate: 'tool_call', toolCallId, title, kind, rawInput, status: 'in_progress' })
     await pausa(700)
     novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
-      content: [{ type: 'content', content: { type: 'text', text: 'Hecho' } }] })
+      content: [{ type: 'content', content: { type: 'text', text: english?.done ?? 'Hecho' } }] })
     await pausa(300)
   }
   const palabras = FRASE.split(/(?<= )/)
@@ -183,13 +186,13 @@ async function contesta(id, texto) {
     llena(6)
   } else if (/^(edita|crea|borra|ordena)$/.test(que)) {
     await edita(pedido)
-  } else if (que === 'cambia') {
+  } else if (que === 'cambia' || que === 'change') {
     await trabaja(4)
     cambia()
     // Escrita así, Windows no mira qué nombre es.
     if (/\bnul\b/.test(pedido)) writeFileSync(`\\\\?\\${join(process.cwd(), 'nul')}`, 'orden no encontrada\n')
   }
-  dice('Hecho.')
+  dice(english ? 'Done.' : 'Hecho.')
   manda({ id, result: { stopReason: parada ? 'cancelled' : 'end_turn' } })
 }
 

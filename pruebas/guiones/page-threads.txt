@@ -1,0 +1,14 @@
+# The first photo of the README: three threads at once, each with an AI. All that is read is made up, and nothing is spent.
+# It changes files: node pruebas/bakery.mjs <throwaway folder>/bakery, and work there. TAM=3200x2000 with Windows at 200%.
+memoria {"english":true,"mesa":[[1],[2,3],[4]],"piezas":{"1":5,"2":5,"3":5,"4":5},"ias":{"2":"Copilot","4":"Gemini"},"lleno":{"1":22,"2":46,"3":31,"4":9}}
+pausa 1200
+key ctrl-1
+type Change the menu and the website for autumn
+key enter
+pausa 300
+key ctrl-3
+type Change the hours on the door to match the website
+key enter
+pausa 1800
+screenshot lup-hilos.png
+cierra

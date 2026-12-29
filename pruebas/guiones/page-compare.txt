@@ -1,0 +1,26 @@
+# The third photo of the README: what three AIs did in their own copies, side by side. See `page-threads.txt` for the
+# folder and the size.
+memoria {"english":true,"mesa":[[1]]}
+key alt-home
+pausa 3500
+type change the menu and the website for autumn
+click label:"In a copy of the project"
+pausa 400
+click label:"Compare with another"
+pausa 400
+type copilot
+pausa 300
+key enter
+pausa 300
+click label:"Compare with another"
+pausa 400
+type gemini
+pausa 300
+key enter
+pausa 1200
+click label:"Start with 3"
+pausa 14000
+click label:"Compare" nth=0
+pausa 6000
+screenshot lup-comparar.png
+cierra
