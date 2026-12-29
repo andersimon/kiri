@@ -298,7 +298,7 @@ mode:
     detail: "Cambia, mueve y borra archivos de la carpeta. Pregunta lo demás"
   risky:
     name: "Preguntar solo si hay riesgo"
-    detail: "Trabaja sin parar. Pregunta antes de borrar o subir cambios, y Claude bloquea lo que ve peligroso"
+    detail: "Trabaja sin parar. Pregunta antes de borrar o subir cambios, y lo que parece peligroso se bloquea"
   plan:
     name: "Solo planea"
     detail: "Lee y propone, sin tocar nada"

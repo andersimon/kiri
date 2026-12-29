@@ -299,7 +299,7 @@ mode:
     detail: "Changes, moves and deletes files in the folder. Asks for the rest"
   risky:
     name: "Ask only if risky"
-    detail: "Works without stopping. Asks before deleting or pushing, and Claude blocks what it finds dangerous"
+    detail: "Works without stopping. Asks before deleting or pushing, and what looks dangerous is blocked"
   plan:
     name: "Plan only"
     detail: "Reads and suggests, without touching anything"

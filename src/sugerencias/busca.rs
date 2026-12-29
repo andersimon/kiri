@@ -900,8 +900,8 @@ mod pruebas {
         // Al empezar se añade. La que ya está no sale: un Intro la quitaría.
         let todo = Todo::al_empezar();
         assert_eq!(todo.primera("/codex").ve.detalle, "Add it");
-        // What it finds instead is a mode, by what it says of Claude.
-        assert_eq!(todo.nombres("/claude"), ["Ask only if risky"]);
+        // Nor does a mode by what it says of Claude: an Intro would change what is done without asking.
+        assert!(todo.nombres("/claude").is_empty());
     }
 
     #[test]
