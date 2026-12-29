@@ -4,13 +4,16 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime};
 
 use rust_i18n::t;
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::handoff::git::{Git, root};
 use crate::i18n;
-use crate::piezas::hace_en;
+use crate::piezas::{Rato, rato};
 
 /// What git gets. A huge project shows what is known by then.
 const GIT: Duration = Duration::from_secs(2);
@@ -20,7 +23,7 @@ const PARTS: usize = 3;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UnderWay {
     /// By their own names, that are the same in every language.
-    pub made_of: Vec<&'static str>,
+    pub made_of: Vec<String>,
     pub branch: Option<String>,
     pub last: Option<Commit>,
     /// Files that are not as they were in that commit.
@@ -60,84 +63,82 @@ fn branch(head: &str) -> Option<String> {
     let name = head.strip_prefix("## ")?;
     let name = name.strip_prefix("No commits yet on ").unwrap_or(name);
     let name = name.split("...").next()?;
-    (!name.starts_with("HEAD (")).then(|| name.to_string())
+    (!name.contains(" (")).then(|| name.to_string())
 }
 
-fn made_of(folder: &Path) -> Vec<&'static str> {
-    let there = |name: &str| folder.join(name).is_file();
-    let ends = |ending: &str| {
-        let mut names = fs::read_dir(folder).into_iter().flatten().flatten().take(500).map(|entry| entry.file_name());
-        names.any(|name| name.to_string_lossy().to_lowercase().ends_with(ending))
+/// What tells what a project is made of and where its notes are, in `under_way.json`.
+#[derive(Deserialize)]
+struct Known {
+    /// A file, or the end of its name if it starts with a dot, and what there is where it is. `package.json` says it
+    /// itself.
+    files: Vec<(String, String)>,
+    /// What a project of Node can use. The first that is there says the most.
+    packages: Vec<(String, String)>,
+    script: String,
+    typed_script: String,
+    /// Only if there is nothing else.
+    page: (String, String),
+    /// The notes that tell where things are.
+    r#where: Vec<String>,
+    /// Where each piece of work has a folder of its own, and the note in it.
+    each_work: (String, String),
+    /// The ones with what is left to do.
+    left: Vec<String>,
+}
+
+static KNOWN: LazyLock<Known> =
+    LazyLock::new(|| serde_json::from_str(include_str!("under_way.json")).expect("under_way.json"));
+
+fn made_of(folder: &Path) -> Vec<String> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten().take(500);
+    let names: Vec<String> = entries.map(|entry| entry.file_name().to_string_lossy().to_lowercase()).collect();
+    let there = |file: &str| {
+        let file = file.to_lowercase();
+        names.iter().any(|name| *name == file || file.starts_with('.') && name.ends_with(&file))
     };
-    let mut parts = vec![];
-    if there("Cargo.toml") {
-        parts.push("Rust");
+    let mut parts: Vec<String> = vec![];
+    for (_, is) in KNOWN.files.iter().filter(|(file, _)| there(file)) {
+        let new = if is.is_empty() { from_node(folder) } else { vec![is.clone()] };
+        parts.extend(new.into_iter().filter(|part| !parts.contains(part)).collect::<Vec<_>>());
     }
-    if there("package.json") {
-        parts.extend(from_node(folder));
-    }
-    let others: [(&'static str, bool); 12] = [
-        ("Python", there("pyproject.toml") || there("requirements.txt") || there("setup.py")),
-        ("Go", there("go.mod")),
-        ("C#", ends(".sln") || ends(".csproj") || ends(".slnx")),
-        ("Flutter", there("pubspec.yaml")),
-        ("Java", there("pom.xml") || there("build.gradle")),
-        ("Kotlin", there("build.gradle.kts")),
-        ("Swift", there("Package.swift") || ends(".xcodeproj")),
-        ("PHP", there("composer.json")),
-        ("Ruby", there("Gemfile")),
-        ("C++", there("CMakeLists.txt")),
-        ("Godot", there("project.godot")),
-        ("Roblox", there("default.project.json")),
-    ];
-    parts.extend(others.into_iter().filter(|(_, is)| *is).map(|(name, _)| name));
-    if parts.is_empty() && there("index.html") {
-        parts.push("HTML");
+    if parts.is_empty() && there(&KNOWN.page.0) {
+        parts.push(KNOWN.page.1.clone());
     }
     parts.truncate(PARTS);
     parts
 }
 
-/// What it is built with, by what it says it uses. The first that is there says the most.
-fn from_node(folder: &Path) -> Vec<&'static str> {
-    const KNOWN: [(&str, &str); 12] = [
-        ("next", "Next.js"), ("nuxt", "Nuxt"), ("astro", "Astro"), ("@sveltejs/kit", "SvelteKit"), ("expo", "Expo"),
-        ("react-native", "React Native"), ("electron", "Electron"), ("@angular/core", "Angular"), ("vue", "Vue"),
-        ("svelte", "Svelte"), ("react", "React"), ("express", "Express"),
-    ];
+/// What it is built with, by what it says it uses.
+fn from_node(folder: &Path) -> Vec<String> {
     let path = folder.join("package.json");
     let small = fs::metadata(&path).is_ok_and(|about| about.len() < 1 << 20);
-    let says = fs::read(&path).ok().filter(|_| small).and_then(|says| serde_json::from_slice::<serde_json::Value>(&says).ok());
+    let says = fs::read(&path).ok().filter(|_| small).and_then(|says| serde_json::from_slice::<Value>(&says).ok());
     let says = says.unwrap_or_default();
     let uses = |name: &str| ["dependencies", "devDependencies"].iter().any(|list| says[*list].get(name).is_some());
     let typed = folder.join("tsconfig.json").is_file() || uses("typescript");
-    let known = KNOWN.iter().find(|(name, _)| uses(name)).map(|(_, name)| *name);
-    known.into_iter().chain([if typed { "TypeScript" } else { "JavaScript" }]).collect()
+    let known = KNOWN.packages.iter().find(|(name, _)| uses(name)).map(|(_, name)| name);
+    known.into_iter().chain([if typed { &KNOWN.typed_script } else { &KNOWN.script }]).cloned().collect()
 }
 
 /// One that tells where things are, the last that was written, and one with what is left to do.
 fn notes(folder: &Path) -> Vec<String> {
-    const WHERE: [&str; 5] = ["HANDOFF.md", "docs/HANDOFF.md", "docs/work/HANDOFF.md", ".planning/STATE.md", "NOTES.md"];
-    const LEFT: [&str; 8] =
-        ["TODO.md", "docs/TODO.md", "NEXT.md", "ROADMAP.md", "docs/ROADMAP.md", "PLAN.md", "docs/PLAN.md", "PENDIENTES.md"];
     let written = |name: &str| -> Option<SystemTime> {
         let about = fs::metadata(folder.join(name)).ok()?;
         (about.is_file() && about.len() > 0).then(|| about.modified().ok()).flatten()
     };
-    // Each piece of work with a folder of its own.
-    let works = fs::read_dir(folder.join("docs").join("work")).into_iter().flatten().flatten().take(200);
-    let works = works.filter_map(|work| Some(format!("docs/work/{}/HANDOFF.md", work.file_name().to_str()?)));
-    let stands = WHERE.iter().map(|name| name.to_string()).chain(works);
+    let (place, note) = &KNOWN.each_work;
+    let works = fs::read_dir(folder.join(place)).into_iter().flatten().flatten().take(200);
+    let works = works.filter_map(|work| Some(format!("{place}/{}/{note}", work.file_name().to_str()?)));
+    let stands = KNOWN.r#where.iter().cloned().chain(works);
     let stands = stands.filter_map(|name| Some((written(&name)?, name))).max_by_key(|(when, _)| *when);
-    let left = LEFT.iter().find(|name| written(name).is_some());
-    stands.map(|(_, name)| name).into_iter().chain(left.map(|name| name.to_string())).collect()
+    let left = KNOWN.left.iter().find(|name| written(name).is_some());
+    stands.map(|(_, name)| name).into_iter().chain(left.cloned()).collect()
 }
 
 impl UnderWay {
     /// "Rust and TypeScript, on the branch main".
     pub fn what(&self) -> Option<String> {
-        let parts: Vec<String> = self.made_of.iter().map(|part| part.to_string()).collect();
-        let parts = i18n::and(&parts, &i18n::current()).into_owned();
+        let parts = i18n::and(&self.made_of, &i18n::current()).into_owned();
         match (&self.branch, parts.is_empty()) {
             (Some(branch), false) => Some(t!("under_way.made_on", parts = parts, branch = branch).into_owned()),
             (Some(branch), true) => Some(t!("under_way.on", branch = branch).into_owned()),
@@ -149,7 +150,13 @@ impl UnderWay {
     /// What it was left with, one thing in each line.
     pub fn lines(&self) -> Vec<String> {
         let last = self.last.as_ref().map(|last| {
-            t!("under_way.last", when = hace_en(last.when, &i18n::current()), what = last.what).into_owned()
+            let what = &last.what;
+            match rato(last.when) {
+                Rato::Now => t!("under_way.last_now", what = what),
+                Rato::Yesterday => t!("under_way.last_yesterday", what = what),
+                Rato::Before(when) => t!("under_way.last_before", when = when, what = what),
+            }
+            .into_owned()
         });
         let changed = match self.changed {
             0 => None,
@@ -201,7 +208,7 @@ mod tests {
         pon(&base, "shop/index.html", "<p>\n");
         guarda_todo(&base, "The autumn menu: rye and pumpkin");
         let clean = look(&base).unwrap();
-        assert_eq!((clean.made_of.as_slice(), clean.branch.as_deref(), clean.changed), (&["Rust"][..], Some("main"), 0));
+        assert_eq!((clean.made_of, clean.branch.as_deref(), clean.changed), (vec!["Rust".to_string()], Some("main"), 0));
         let last = clean.last.unwrap();
         assert_eq!(last.what, "The autumn menu: rye and pumpkin");
         assert!(crate::piezas::ahora().saturating_sub(last.when) < 600);
@@ -212,7 +219,7 @@ mod tests {
         assert_eq!(look(&base).unwrap().changed, 1);
         // One of the folders of a repository is told of itself, not of the rest.
         let shop = look(&base.join("shop")).unwrap();
-        assert_eq!((shop.changed, shop.made_of.as_slice()), (0, &["HTML"][..]));
+        assert_eq!((shop.changed, shop.made_of), (0, vec!["HTML".to_string()]));
         assert_eq!(shop.last.unwrap().what, "The autumn menu: rye and pumpkin");
     }
 
@@ -261,7 +268,7 @@ mod tests {
 
     #[test]
     fn what_it_says_and_the_message_go_with_what_there_is() {
-        let mut shop = UnderWay { made_of: vec!["Rust", "HTML"], branch: Some("main".into()), ..Default::default() };
+        let mut shop = UnderWay { made_of: vec!["Rust".into(), "HTML".into()], branch: Some("main".into()), ..Default::default() };
         assert_eq!(shop.what().as_deref(), Some("Rust and HTML, on the branch main"));
         assert_eq!(shop.lines(), [""; 0]);
         assert!(shop.message(&[]).contains("what is in the folder"), "{}", shop.message(&[]));
@@ -273,6 +280,8 @@ mod tests {
         for part in ["Read @TODO.md first", "not committed", "wait for my answer"] {
             assert!(message.contains(part), "{part}: {message}");
         }
+        shop.last = Some(Commit { what: "Rye".into(), when: crate::piezas::ahora() });
+        assert_eq!(shop.lines()[0], "Last commit just now: Rye");
         shop.changed = 4;
         assert_eq!(shop.lines()[1], "4 files changed since and not committed");
         assert_eq!(UnderWay { branch: Some("main".into()), ..Default::default() }.what().as_deref(), Some("On the branch main"));
