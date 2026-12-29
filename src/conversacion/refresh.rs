@@ -277,6 +277,7 @@ impl Conversacion {
         self.refresh.ended_well = false;
         self.escucha = under_way._task;
         self.medidor_al_dia(false);
+        self.cache.forget();
         self.guarda(cx);
         for event in held {
             self.pasa(event, cx);

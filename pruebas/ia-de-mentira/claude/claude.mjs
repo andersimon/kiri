@@ -11,6 +11,8 @@
 //   trabaja 4    da cuatro pasos de segundo y medio. Entre uno y otro lee lo que le hayan escrito, como el de verdad
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
+//   cache 74490 5608   reads that much from the provider's cache and that much not, and says its tools. "cache 9000
+//                  21000 Bash" says another list of them
 //   /compact     resume lo anterior
 //   falla        one step, and the turn fails
 //   /noisy       a skill that runs apart
@@ -371,10 +373,12 @@ async function turno(todo) {
   const texto = todo.replace(/^<system-reminder>[^]*?<\/system-reminder>\s*/, '')
   const id = `m${++turnos}`
   const [que, cuanto, mas] = texto.trim().split(/\s+/)
-  manda({ type: 'system', subtype: 'init', session_id: apuntes.sesion, model: con_clave && pedido ? pedido : cuentas ? 'claude-opus-5-6' : 'claude-haiku-5-5', permissionMode: 'default' })
+  const tools = que === 'cache' ? texto.trim().split(/\s+/)[3]?.split(',') ?? ['Bash', 'Read'] : undefined
+  manda({ type: 'system', subtype: 'init', session_id: apuntes.sesion, model: con_clave && pedido ? pedido : cuentas ? 'claude-opus-5-6' : 'claude-haiku-5-5', permissionMode: 'default', tools })
   // "llena 55": from here on this chat is that full, as a long one would be.
   if (que === 'llena') usage.input_tokens = CONTESTA.get_context_usage.totalTokens = Number(cuanto) * 2000
-  suceso({ type: 'message_start', message: { id, usage } })
+  const read = que === 'cache' ? { ...usage, cache_read_input_tokens: Number(cuanto), input_tokens: Number(mas) } : usage
+  suceso({ type: 'message_start', message: { id, usage: read } })
   const mal = con_clave?.includes('caducada') ? 'API Error: 401 {"type":"error","error":{"type":"authentication_error"}}' : con_clave?.includes('seca') && 'API Error: 402 Insufficient credits'
   const falla = mal || (cuentas && !con_clave && !CLAUDE_CON_AJUSTES && !existsSync(dentro) && 'Not logged in · Please run /login')
   if (falla) {

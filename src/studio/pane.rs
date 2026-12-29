@@ -15,6 +15,7 @@ use super::card::{CardEvent, ShotCard, how_it_goes, is_low};
 use super::manifest::{Shot, State};
 use super::price::typed;
 use super::reel::Reel;
+use super::rig_view::{RigEvent, RigView};
 use super::videos::Form;
 use crate::piezas::{Pulsable as _, boton};
 use crate::tema::ConTintes as _;
@@ -31,6 +32,8 @@ pub struct Studio {
     pub(super) amiss: Option<SharedString>,
     pub(super) saving: bool,
     strip: ScrollHandle,
+    /// The rented machine, when it is in front of the shots.
+    rig: Option<(Entity<RigView>, Subscription)>,
     /// How many shots there were, to go to the end when there is one more.
     pub(super) had: usize,
     _look: [Subscription; 5],
@@ -38,7 +41,10 @@ pub struct Studio {
 
 impl Focusable for Studio {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.card.focus_handle(cx)
+        match &self.rig {
+            Some((rig, _)) => rig.focus_handle(cx),
+            None => self.card.focus_handle(cx),
+        }
     }
 }
 
@@ -75,15 +81,29 @@ impl Studio {
         let video = reel.read(cx).queue().manifest().last_video();
         card.update(cx, |card, cx| card.is_for(video.clone(), window, cx));
         let had = reel.read(cx).shots_of(video.as_deref()).len();
-        Self { reel, card, video, form: None, name, amount, amiss: None, saving: false, strip: ScrollHandle::new(), had, _look: look }
+        Self { reel, card, video, form: None, name, amount, amiss: None, saving: false, strip: ScrollHandle::new(), rig: None, had, _look: look }
     }
 
     pub(super) fn shots(&self, cx: &App) -> Vec<Shot> {
         self.reel.read(cx).shots_of(self.video.as_deref())
     }
 
+    fn sees_rig(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let reel = self.reel.clone();
+        let rig = cx.new(|cx| RigView::new(reel, window, cx));
+        let back = cx.subscribe_in(&rig, window, |this, _, _: &RigEvent, window, cx| {
+            this.rig = None;
+            this.card.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        });
+        rig.focus_handle(cx).focus(window, cx);
+        self.rig = Some((rig, back));
+        cx.notify();
+    }
+
     /// Starts a new shot, with this said. What was being written stays if there is nothing to say.
     pub fn writes(&mut self, prompt: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.rig = None;
         self.card.update(cx, |card, cx| {
             if !prompt.is_empty() || card.shot().is_some() {
                 card.writes(prompt, window, cx);
@@ -93,6 +113,7 @@ impl Studio {
 
     /// Opens on that shot.
     pub fn shows(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.rig = None;
         let reel = self.reel.read(cx);
         let video = reel.shot(id).and_then(|shot| shot.video).filter(|video| reel.purse(video).is_some());
         self.opens(video, window, cx);
@@ -239,6 +260,9 @@ impl Studio {
 
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((rig, _)) = &self.rig {
+            return div().id("studio").size_full().child(rig.clone());
+        }
         // What can be done with the shot has to stay in sight.
         let low = is_low(window);
         let shots = self.shots(cx);
@@ -266,5 +290,10 @@ impl Render for Studio {
             .children(film)
             .child(self.card.clone())
             .child(cast)
+            .child(div().h_flex().flex_none().child(
+                Button::new("rented").small().ghost().text_color(t.lana_tenue()).label(t!("studio.rig.open")).on_click(
+                    cx.listener(|this, _, window, cx| this.sees_rig(window, cx)),
+                ),
+            ))
     }
 }

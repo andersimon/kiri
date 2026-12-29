@@ -10,10 +10,14 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Beside the arc, "Cache 93%": how much of the last turn was read from the provider's cache, for Claude and Codex. Passing over it gives the exact tokens and, with Claude, whether its list of tools changed. It turns amber when a big turn found less than half there.
+- With a key for DeepSeek, OpenRouter or another address that is not Anthropic's, Claude Code no longer puts its billing line before everything else, which changed from one chat to the next and kept a new chat from finding what another had left in the cache.
 - Video, in any chat: type `/video` and what happens in it. A card opens above the box with the model, a draft or a master, how long it lasts and its price on the button; nothing is sent until you press it. You pay fal.ai or Runware directly, with your own key, which Windows keeps encrypted.
 - The clip is saved in your project, in `.lup/studio`, with its frames, so that you or an AI can use it. Move the mouse over its picture to look through it; "Play" opens it in your video player.
 - "Next shot" starts where the last one ended, "Make the master" prepares the same shot at full size, and a picture called `mira.png` in the cast is `@mira` in any shot.
 - The Studio, with `Ctrl Shift M`: all the project's shots in a strip, beside your chats. Choose the good ones and put them together in a film.
+- In the Studio, "Rented machine…": choose what you will make and what to add, and see the disk, the time to prepare it, the card it needs, its licence and its price an hour. For now you can only try it for 15 minutes, with your own RunPod key and after writing the price: the machine does nothing yet, and it is deleted by itself also with Lup closed.
+- Taking away a copy of a project can no longer delete what is behind a folder link inside it: git 2.52 follows them, and Lup now takes them out first.
 - In the Studio, "New video" asks for the most it may cost. Lup says what is gone of it and does not send a shot that does not fit.
 - If you close Lup while a clip is being made, it is brought when you come back. If an answer is lost, Lup tells you it may have been charged and does not send it again by itself.
 - A skill that runs apart shows as a helper, under its name and with its steps, and what it answered is still there when the chat is opened again.

@@ -135,6 +135,8 @@ fn main() {
         cx.set_global(Copias::abre(&sitio));
         cx.set_global(Revision::abre(&sitio));
         cx.set_global(Turnos::abre(&sitio));
+        // A rented machine costs by the hour: it is watched from the start.
+        studio::watches_rig(cx);
         let (cuaderno, memoria) = Cuaderno::abre(sitio);
         tema::pon(Tintes::de(memoria.tema, true), memoria.letra, cx);
 
