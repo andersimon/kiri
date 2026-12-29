@@ -1145,6 +1145,9 @@ chat:
   box:
     attach: "Adjuntar"
     write_to: "Escribe a %{ai}"
+    folder: "Trabaja en %{folder}. Pulsa para abrirla"
+    folder_copy: "Trabaja en una copia de %{project}, en %{folder}. Pulsa para abrirla"
+    copy: "copia"
     open_in: "Está abierta en %{program}. Ciérrala allí para seguir aquí."
     go_anyway: "Seguir igualmente"
     go_anyway_tip: "Se mezclará lo que se escriba en los dos sitios"
