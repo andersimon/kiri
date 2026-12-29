@@ -53,7 +53,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - The effects in `src/efectos/` that come from React Bits have another license: see `NOTICE`.
 
 ## Traps
-- `copias::tropiezos::se_quita_con_accesos_dentro_y_no_se_toca_lo_de_fuera` fails with git 2.52 on `main` too (seen on December 28, 2026). All the others have to pass.
+- `git worktree remove --force` of git 2.52 on Windows follows folder links and deletes what is behind them (seen on December 29, 2026). In Lup, only through `remove_worktree` in `src/copias/quitar.rs`, which takes them out first.
 - `el_navegador_que_se_abre_no_se_cierra_con_lup` can fail when other tests run beside it. If it does, run it alone.
 - A script without `claude de mentira`, `cuentas` or `memoria` opens the real Claude, and if it sends something it spends from the account: `permiso-delicado` and `sin-preguntar`, for example. Look before running one.
 - The fake AIs write files in the folder the script works in: give it a throwaway one, not `.`.
