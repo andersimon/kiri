@@ -4,3 +4,5 @@
 
 pub mod checkpoint;
 mod git;
+pub mod gather;
+pub mod note;
