@@ -1,14 +1,14 @@
 //! El pie de la conversación: lo que haya que decir, lo que espera turno, el sitio de la hebra y el cuadro de
 //! escribir.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use base64::Engine as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
-    Enter, Escape, IndentInline, MoveDown, MoveToNextWord, MoveUp, Paste, Textarea, TextareaState,
+    Enter, Escape, IndentInline, InlineTokenClickEvent, MoveDown, MoveToNextWord, MoveUp, Paste, Textarea, TextareaState,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::assets::IconName;
@@ -20,7 +20,7 @@ use rust_i18n::t;
 use super::piezas::ANCHO;
 use super::suggestion;
 use super::twice::{self, Target};
-use super::{Conversacion, Hoja, Recado};
+use super::{AvisoHilo, Conversacion, Hoja, Recado};
 use crate::ayuda::Ayuda;
 use crate::charla::Pieza;
 use crate::claves::Claves;
@@ -35,7 +35,7 @@ use crate::marcar::CONTEXTO;
 use crate::motor::{ClasePermiso, Imagen, VACIA, lee_a_mitad};
 use crate::piezas::{boton, duracion};
 use crate::sugerencias::ahead::{first_word, to_walk};
-use crate::sugerencias::{Gris, nombrado, typed};
+use crate::sugerencias::{Gris, named, nombrado, typed};
 use crate::tema::ConTintes as _;
 
 /// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
@@ -320,6 +320,14 @@ impl Conversacion {
             window.focus_next(cx);
         }
         cx.stop_propagation();
+    }
+
+    /// A file named in the box opens beside the chat. A folder has nothing to open.
+    fn opens_a_label(&mut self, click: &InlineTokenClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let place = PathBuf::from(click.token().id().as_ref());
+        if place.is_file() {
+            cx.emit(AvisoHilo::Archivo(place, None));
+        }
     }
 
     /// Whether this chat's program is asked to suggest the next message.
@@ -611,7 +619,7 @@ impl Conversacion {
                                 ))
                             })
                             .child(
-                                div().px_1p5().pt_1().when(tidying, |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).on_paste({
+                                div().px_1p5().pt_1().when(tidying, |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).token(|token, _, _| named::label(token)).on_token_click(cx.listener(Self::opens_a_label)).on_paste({
                                     let este = cx.entity().downgrade();
                                     move |cosa, _, cx| este.update(cx, |este, cx| este.pega(cosa, cx)).unwrap_or(false)
                                 })).children(grey),

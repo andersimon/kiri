@@ -11,6 +11,8 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 ## Unreleased
 
 - As you type, grey shows how a message of yours that began the same way went on. `Tab` takes all of it, `Ctrl →` one word and `Esc` hides it. It is free, it comes from your own messages on your computer, and it can be turned off in "Writing help and titles".
+- A file you attach or name with `@` is a label in the box, with its icon and its name. Click it to open it, and one press of `Backspace` removes it whole. It stands out in the message once sent, and the AI still gets the whole path.
+- "Tidy up" only rewrites what you wrote. It no longer adds questions for you inside your own message.
 - In a chat, `↑` in the empty box brings back your earlier messages, one by one, and `↓` comes back.
 
 ## 0.4.0

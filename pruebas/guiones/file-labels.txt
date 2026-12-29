@@ -1,0 +1,24 @@
+# Files named in a message: a label in the box and standing out once sent, while the AI still gets the whole path. The AIs
+# are fake. node pruebas/bakery.mjs <throwaway folder>/bakery, and work there. TAM=3200x2000 with Windows at 200%.
+memoria {"english":true,"mesa":[[1]],"piezas":5,"lateral":false}
+pausa 1500
+type Look at @src/oven.rs and @web/style.css#L2-3 but not @types/node, please
+pausa 700
+screenshot 01-in-the-box.png
+key enter
+pausa 2500
+screenshot 02-sent.png
+type fix @src/oven.rs 
+pausa 500
+key backspace
+pausa 400
+screenshot 03-one-backspace.png
+key backspace
+pausa 400
+screenshot 04-gone-whole.png
+key alt-home
+pausa 2000
+type Compare @menu.md with @web in the shop
+pausa 700
+screenshot 05-start-screen.png
+cierra

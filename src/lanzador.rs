@@ -40,7 +40,7 @@ use crate::piezas::{Pulsable as _, hace_en, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
 use crate::sugerencias::ahead::{Sent, first_word};
 use crate::sugerencias::typed::{self, Typed};
-use crate::sugerencias::{Contexto, Elegido, Gris, Sugerencias, nombra, nombrado, pon_aparte};
+use crate::sugerencias::{Contexto, Elegido, Gris, Sugerencias, named, nombra, nombrado, pon_aparte};
 use crate::tema::ConTintes as _;
 use copias::AlEmpezar;
 use pago::en_macizo;
@@ -770,7 +770,7 @@ impl Lanzador {
                 ))
             })
             // While the wolf works on it, what is written waits, dimmed.
-            .child(div().px_1p5().pt_1().when(self.preparador.read(cx).is_working(), |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).disabled(self.copias.en_ello().is_some()).on_paste({
+            .child(div().px_1p5().pt_1().when(self.preparador.read(cx).is_working(), |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).token(|token, _, _| named::label(token)).disabled(self.copias.en_ello().is_some()).on_paste({
                 let este = cx.entity().downgrade();
                 move |cosa, _, cx| {
                     este.update(cx, |este, cx| {
