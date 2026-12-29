@@ -133,6 +133,8 @@ pub enum Notice {
     CardTooSmall(String),
     /// Weights whose terms have to be accepted at Hugging Face. The repository.
     Gated(String),
+    /// Something chosen is not in the list. It is not named: the name comes from the project's file.
+    NotInList,
 }
 
 impl Notice {
@@ -144,6 +146,7 @@ impl Notice {
             Self::NoCard => t!("rig_engine.no_card"),
             Self::CardTooSmall(name) => t!("rig_engine.card_too_small", name = name),
             Self::Gated(repo) => t!("rig_engine.gated", repo = repo),
+            Self::NotInList => t!("rig_engine.not_in_list"),
         };
         said.into_owned()
     }
@@ -241,8 +244,10 @@ impl Catalog {
         }
         for id in &rig.addons {
             let Some(addon) = self.addon(id).filter(|addon| addon.goes_with(&profile.id)) else {
-                let name = self.addon(id).map_or(id.as_str(), |addon| addon.name.as_str());
-                sum.notices.push(Notice::NotForProfile(name.into()));
+                let not = self.addon(id).map_or(Notice::NotInList, |addon| Notice::NotForProfile(addon.name.clone()));
+                if !sum.notices.contains(&not) {
+                    sum.notices.push(not);
+                }
                 continue;
             };
             disk += addon.gb.map_or(0, hundredths);
@@ -275,8 +280,7 @@ impl Catalog {
             .map(|(_, gpu)| gpu);
         let chosen = rig.gpu.as_deref().map(|id| (id, self.gpu(id).filter(|gpu| fits(gpu))));
         if let Some((id, None)) = chosen {
-            let name = self.gpu(id).map_or(id, |gpu| gpu.name.as_str());
-            sum.notices.push(Notice::CardTooSmall(name.into()));
+            sum.notices.push(self.gpu(id).map_or(Notice::NotInList, |gpu| Notice::CardTooSmall(gpu.name.clone())));
         }
         sum.gpu = chosen.and_then(|(_, gpu)| gpu).or(cheapest);
         if sum.gpu.is_none() {
@@ -336,7 +340,7 @@ mod tests {
         };
         assert_eq!(with(&[], "big"), ("big".into(), vec![]));
         assert_eq!(with(&["upscaler"], "small"), ("mid".into(), vec![Notice::CardTooSmall("small".into())]));
-        assert_eq!(with(&[], "nothing").1, vec![Notice::CardTooSmall("nothing".into())]);
+        assert_eq!(with(&[], "nothing").1, vec![Notice::NotInList], "what the file says is not said back");
     }
 
     #[test]
@@ -357,7 +361,7 @@ mod tests {
         let catalog = small();
         let sum = catalog.sum(&rig("locked", &["upscaler", "gone"]));
         assert_eq!((sum.disk_gb, sum.min_vram_gb, sum.gpu, sum.per_hour_micro), (21, 100, None, None));
-        let said = [Notice::Gated("org/w".into()), Notice::NotForProfile("gone".into()), Notice::NotForProfile("upscaler".into()), Notice::NoCard];
+        let said = [Notice::Gated("org/w".into()), Notice::NotInList, Notice::NotForProfile("upscaler".into()), Notice::NoCard];
         assert_eq!(sum.notices, said);
         assert_eq!(catalog.sum(&Rig::default()).notices, [Notice::NoProfile]);
     }

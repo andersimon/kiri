@@ -829,7 +829,7 @@ mod tests {
         "RUNNING",
         "EXITED",
         "TERMINATED",
-        "s=$(({ends}-$(date +%s))); [ $s -gt 0 ] && sleep $s",
+        "s=$(({ends}-$(date +%s))); [ $s -gt {most} ] && s={most}; [ $s -gt 0 ] && sleep $s",
         "Key {}",
         "X-Fal-Store-IO",
         "X-Fal-Object-Lifecycle-Preference",

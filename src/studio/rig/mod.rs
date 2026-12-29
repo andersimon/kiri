@@ -6,6 +6,8 @@
 
 mod catalog;
 mod lease;
+#[cfg(test)]
+mod tests;
 mod runpod;
 
 use std::time::Duration;
@@ -22,14 +24,20 @@ pub use runpod::{Client, KEY_ID, KEYS_PAGE, Typed, phrase};
 /// moved and its limit kept, whether or not the studio is in sight. It never rents.
 pub fn watches(cx: &mut App) {
     cx.background_spawn(async {
+        // Whether RunPod's list has been looked through since there was last a machine written down.
+        let mut looked = false;
         loop {
-            smol::unblock(|| {
+            looked = smol::unblock(move || {
                 let keeper = Keeper::of_lup();
-                if keeper.lease().is_ok_and(|lease| lease.is_some_and(|lease| lease.is_running()))
-                    && let Some(client) = Client::from_store()
-                {
-                    // What goes wrong is tried again at the next turn, and the stop time is at RunPod all the same.
-                    keeper.tend(&client, ahora()).ok();
+                let Some(client) = Client::from_store() else { return false };
+                // What goes wrong is tried again at the next turn, and the stop time is at RunPod all the same. A file that
+                // cannot be read is said by whoever shows the rental, and stops another.
+                match keeper.lease() {
+                    Ok(Some(lease)) if lease.is_running() => {
+                        keeper.tend(&client, ahora()).ok();
+                        false
+                    }
+                    _ => looked || keeper.opens(&client, ahora()).is_ok(),
                 }
             })
             .await;
