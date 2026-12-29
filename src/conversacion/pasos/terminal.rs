@@ -26,7 +26,8 @@ impl Conversacion {
         let que = describe(&paso.nombre, &paso.entrada);
         let orden = orden_entera(&paso.nombre, &paso.entrada).unwrap_or_default();
         let (fin, mal) = (paso.resultado.as_ref(), ha_fallado(paso));
-        let (numero, dicho) = como_acabo(fin.map_or("", |fin| fin.texto.as_str()));
+        let shown = fin.filter(|fin| fin.outside_lock().is_none());
+        let (numero, dicho) = como_acabo(shown.map_or("", |fin| fin.texto.as_str()));
         let (ultimas, todas) = las_ultimas(dicho, if mal { SI_FALLA } else { DE_LO_QUE_DICE });
         let de_la_orden: Vec<&str> = orden.trim().lines().collect();
         let negado = fin.is_some_and(|fin| fin.es_un_no());

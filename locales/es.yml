@@ -1349,6 +1349,7 @@ key_error:
   windows_rejected: "La clave que tienes en las variables de Windows no vale. Cámbiala allí, o elige con qué se paga donde pone el modelo."
   windows_no_credit: "La clave que tienes en las variables de Windows se ha quedado sin saldo, o elige con qué se paga donde pone el modelo."
 step:
+  outside_lock: "No se ha cambiado: está fuera de %{folder}"
   nothing_found: "No ha salido nada"
   in_one_file: "En un archivo"
   in_files: "En %{count} archivos"

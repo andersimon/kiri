@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::handoff::Line;
 use crate::historial::Pasado;
 use crate::motor::herramienta::describe;
+use crate::motor::told::refused_folder;
 use crate::motor::{Aparte, DICHO_QUE_NO, DICHO_QUE_NO_BEFORE, Suceso, VACIA, texto};
 use crate::piezas::ahora;
 
@@ -88,7 +89,13 @@ impl Fin {
     /// No lo ha hecho porque la persona no ha querido: no hay nada que arreglar.
     pub fn es_un_no(&self) -> bool {
         let dicho = self.texto.trim_start();
-        self.error && [DICHO_QUE_NO, DICHO_QUE_NO_BEFORE].iter().any(|no| dicho.starts_with(no))
+        let refused = [DICHO_QUE_NO, DICHO_QUE_NO_BEFORE].iter().any(|no| dicho.starts_with(no));
+        self.error && (refused || self.outside_lock().is_some())
+    }
+
+    /// The folder the chat is locked to, if the lock is why it did not run: the person's no, said beforehand.
+    pub fn outside_lock(&self) -> Option<&str> {
+        refused_folder(&self.texto).filter(|_| self.error)
     }
 }
 

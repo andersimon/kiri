@@ -167,7 +167,9 @@ pub fn detalle(hilo: u64, numero: usize, de: Option<&charla::Pieza>) -> Detalle 
             }
             pon(&a_la_vista(&cambio.ruta), String::new(), lineas);
         }
-        if let Some(fin) = &paso.resultado {
+        if let Some(folder) = paso.resultado.as_ref().and_then(|fin| fin.outside_lock()) {
+            pon(&t!("step.outside_lock", folder = folder), String::new(), vec![]);
+        } else if let Some(fin) = &paso.resultado {
             pon(&if fin.error { t!("status.failed") } else { t!("phone.result") }, corta(&fin.texto), vec![]);
         }
     }

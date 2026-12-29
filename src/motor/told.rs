@@ -22,9 +22,22 @@ pub const NOTE_UNLOCKED: &str =
 /// Why a tool that writes outside the folder does not run.
 pub fn refusal(folder: &str) -> String {
     format!(
-        "The person has locked this chat to the folder \"{folder}\": nothing outside it can be changed. Do not go round \
-         it with commands or scripts. If something outside has to change, say what and why, and carry on with the rest."
+        "{LOCKED} \"{folder}\"{REFUSED} Do not go round it with commands or scripts. If something outside has to change, \
+         say what and why, and carry on with the rest."
     )
+}
+
+const REFUSED: &str = ": nothing outside it can be changed.";
+
+/// The folder, if that is what a step answered because the lock refused it. Claude may put the hook's name before it.
+/// Read from what is kept, so a chat opened again says it too.
+pub fn refused_folder(result: &str) -> Option<&str> {
+    let said = result.trim_start();
+    let said = match said.strip_prefix("PreToolUse:") {
+        Some(named) => &named[named.find(LOCKED)?..],
+        None => said,
+    };
+    said.strip_prefix(LOCKED)?.strip_prefix(" \"")?.split_once(&format!("\"{REFUSED}")).map(|(folder, _)| folder)
 }
 
 /// Why the person is asked about a command.
@@ -45,7 +58,16 @@ pub fn with_lock(waiting: Option<String>, now: Option<Option<&str>>) -> Option<S
 
 #[cfg(test)]
 mod tests {
-    use super::{NOTE_UNLOCKED, note_locked, with_lock};
+    use super::{NOTE_UNLOCKED, note_locked, refusal, refused_folder, with_lock};
+
+    #[test]
+    fn a_step_the_lock_refused_is_known_by_what_it_answered() {
+        assert_eq!(refused_folder(&refusal("src/studio")), Some("src/studio"));
+        assert_eq!(refused_folder(&format!("PreToolUse:Write hook error: {}", refusal("src/my \"own\""))), Some("src/my \"own\""));
+        for other in [note_locked("a"), "PreToolUse:Write hook error: something else".into(), format!("The file says: {}", refusal("a"))] {
+            assert_eq!(refused_folder(&other), None, "{other}");
+        }
+    }
 
     #[test]
     fn only_the_last_word_on_the_lock_waits_and_the_other_notes_stay() {

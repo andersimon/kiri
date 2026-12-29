@@ -310,7 +310,8 @@ async function antes(name, input, tool_use_id) {
   const dicho = (await hecho)?.hookSpecificOutput
   if (!dicho) return
   apunta(`antes de ${name}: ${dicho.permissionDecision}`)
-  if (dicho.permissionDecision === 'deny') return dicho.permissionDecisionReason
+  // The 2.1.358 puts the hook's name before the reason in some places, as for a write.
+  if (dicho.permissionDecision === 'deny') return `${name === 'Write' ? 'PreToolUse:Write hook error: ' : ''}${dicho.permissionDecisionReason}`
   const pregunta = `pregunta-${tool_use_id}`
   const respuesta = contesta(pregunta)
   manda({ type: 'control_request', request_id: pregunta, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id,

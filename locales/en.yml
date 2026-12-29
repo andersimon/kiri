@@ -1350,6 +1350,7 @@ key_error:
   windows_rejected: "The key in your Windows variables doesn't work. Change it there, or choose how to pay where the model is shown."
   windows_no_credit: "The key in your Windows variables is out of credit. Add some, or choose how to pay where the model is shown."
 step:
+  outside_lock: "Not changed: it is outside %{folder}"
   nothing_found: "Nothing turned up"
   in_one_file: "In one file"
   in_files: "In %{count} files"
