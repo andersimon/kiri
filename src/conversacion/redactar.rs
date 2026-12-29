@@ -1,6 +1,7 @@
 //! El pie de la conversación: lo que haya que decir, lo que espera turno, el sitio de la hebra y el cuadro de
 //! escribir.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -550,6 +551,16 @@ impl Conversacion {
         const LADOS: Pixels = px(66.);
         let ancho = self.hueco.map_or(ANCHO, |hueco| hueco.size.width).min(ANCHO + LADOS) - LADOS;
         let con_agentes = !self.sabe(cx).agentes.is_empty();
+        // While it works, that one can write, if it fits.
+        if self.trabaja() {
+            let writes = SharedString::from(match lee_a_mitad(self.hilo.ia) {
+                true => t!("chat.box.write_reading"),
+                false => t!("chat.box.write_when_done"),
+            });
+            if ancho_en_un_cuadro(&writes, window) <= ancho {
+                return writes;
+            }
+        }
         let dice = t!("chat.box.write_to", ai = self.hilo.ia.nombre());
         invita(&dice, &crate::i18n::current(), con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
     }
@@ -625,7 +636,7 @@ impl Conversacion {
                                     move |cosa, _, cx| este.update(cx, |este, cx| este.pega(cosa, cx)).unwrap_or(false)
                                 })).children(grey),
                             )
-                            .child(self.mandos(cx)),
+                            .child(self.mandos(window, cx)),
                     ),
             )
     }
@@ -677,18 +688,84 @@ impl Conversacion {
         Some(fila.child(dicho).child(para).into_any_element())
     }
 
-    /// Lo que lleva o lo que ha tardado, junto al botón de parar o de mandar.
-    fn tiempo(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+    /// How long it has been going, or how long the answer took.
+    fn tiempo(&self) -> Option<(SharedString, Cow<'static, str>)> {
         let (segundos, explica) = match (self.estado, self.desde) {
             (Estado::Trabaja, Some(desde)) => (desde.elapsed().as_secs(), t!("chat.box.working_time")),
             (_, None) => (self.tardo?, t!("chat.box.answer_time")),
             _ => return None,
         };
-        let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(cx.t().lana_tenue());
-        Some(cifra.child(duracion(segundos)).tooltip(move |window, cx| Tooltip::new(explica.clone().into_owned()).build(window, cx)))
+        Some((duracion(segundos).into(), explica))
     }
 
-    fn mandos(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The room left of the buttons on the right: the time and, while it works, how to stop it. It takes what the mode,
+    /// the model and the fullness leave, and says as much as fits in it.
+    fn junto_a_los_botones(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        /// What a small button and the time add around their words, with a hair to spare.
+        const AIRE: Pixels = px(18.);
+        const AIRE_CIFRA: Pixels = px(10.);
+        let t = cx.t();
+        let libre = self.hueco_dicho;
+        let pide = |texto: &SharedString| ancho_en_un_cuadro(texto, window) + AIRE;
+        let pide_cifra = |texto: &SharedString| ancho_en_un_cuadro(texto, window) + AIRE_CIFRA;
+        let cabe = |ancho: Pixels| libre.is_none_or(|libre| ancho <= libre);
+        let este = cx.entity().downgrade();
+        let mide = move |hueco: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+            este.update(cx, |este, cx| {
+                if este.hueco_dicho != Some(hueco.size.width) {
+                    este.hueco_dicho = Some(hueco.size.width);
+                    cx.on_next_frame(window, |_, _, cx| cx.notify());
+                }
+            })
+            .ok();
+        };
+        let hueco = div()
+            .relative()
+            .h_flex()
+            .flex_1()
+            .justify_end()
+            .child(canvas(mide, |_, _, _, _| {}).absolute().size_full());
+        // After one Esc, asking for the second takes the place of it all, and is said even if it has to push.
+        if let Some(Target::Stop(_)) = self.waiting_for_esc() {
+            let otra = div().flex_none().px_1().text_sm().text_color(t.lana()).child(t!("chat.box.esc_again"));
+            return hueco.child(otra);
+        }
+        let tiempo = self.tiempo();
+        let cifra = |(dicho, explica): (SharedString, Cow<'static, str>)| {
+            let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(t.lana_tenue());
+            cifra.child(dicho).tooltip(move |window, cx| Tooltip::new(explica.clone().into_owned()).build(window, cx))
+        };
+        if !self.trabaja() {
+            return hueco.min_w_0().children(tiempo.filter(|(dicho, _)| cabe(pide_cifra(dicho))).map(cifra));
+        }
+        let para = |dicho: SharedString| {
+            Button::new("para")
+                .ghost()
+                .small()
+                .flex_none()
+                .cursor_pointer()
+                .text_color(t.lana_tenue())
+                .label(dicho)
+                .tooltip(t!("chat.box.stop"))
+                .accessibility_label(t!("chat.box.stop"))
+                .on_click(cx.listener(|este, _, _, cx| este.para(cx)))
+        };
+        let corto = SharedString::from(t!("chat.box.stop_word"));
+        let hueco = hueco.min_w(pide(&corto));
+        // With a request in front, Esc twice says no to it: it does not stop.
+        let como = self.permisos.is_empty().then(|| SharedString::from(t!("chat.box.stop_hint")));
+        let entero = como.map(|como| match &tiempo {
+            Some((dicho, _)) => SharedString::from(format!("{dicho} · {como}")),
+            None => como,
+        });
+        if let Some(entero) = entero.filter(|entero| cabe(pide(entero))) {
+            return hueco.child(para(entero));
+        }
+        let tiempo = tiempo.filter(|(dicho, _)| cabe(pide_cifra(dicho) + pide(&corto)));
+        hueco.children(tiempo.map(cifra)).child(para(corto))
+    }
+
+    fn mandos(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let trabaja = self.trabaja();
         let vacio = self.entrada.read(cx).value().trim().is_empty() && self.adjuntos.is_empty();
         div()
@@ -699,36 +776,19 @@ impl Conversacion {
             .pt_1()
             .child(
                 a_la_izquierda()
+                    .flex_initial()
                     .children(self.cuanta_mano(cx))
                     .child(self.con_quien(cx))
                     .children(self.cuanto_lleva(cx)),
             )
-            // The hint takes the place of the time: the buttons on the right stay where they are.
-            .children(match self.waiting_for_esc() {
-                Some(Target::Stop(_)) => Some(
-                    div()
-                        .flex_none()
-                        .px_1()
-                        .text_sm()
-                        .text_color(cx.t().lana())
-                        .child(t!("chat.box.esc_again"))
-                        .into_any_element(),
-                ),
-                _ => self.tiempo(cx).map(IntoElement::into_any_element),
-            })
+            .child(self.junto_a_los_botones(window, cx))
             .children(self.boton_de_ordenar(cx))
             .children(self.boton_del_movil(cx))
             .child(
                 boton("adjunta", IconName::Paperclip, t!("chat.box.attach_tip"))
                     .on_click(cx.listener(|este, _, window, cx| este.elige_archivos(window, cx))),
             )
-            .when(trabaja, |fila| {
-                fila.child(
-                    boton("para", IconName::Square, t!("chat.box.stop"))
-                        .on_click(cx.listener(|este, _, _, cx| este.para(cx))),
-                )
-            })
-            .when(!trabaja || !vacio, |fila| {
+            .child({
                 let nombre = match trabaja {
                     true if lee_a_mitad(self.hilo.ia) => t!("chat.box.send_reading"),
                     true => t!("chat.box.send_when_done"),
@@ -738,15 +798,14 @@ impl Conversacion {
                     true => t!("chat.box.send_hint", send = nombre),
                     false => nombre.clone(),
                 };
-                fila.child(
-                    Button::new("manda").primary()
-                        .small()
-                        .icon(Icon::new(IconName::ArrowUp))
-                        .tooltip(explica)
-                        .accessibility_label(nombre)
-                        .disabled(vacio || self.abierta_en.is_some())
-                        .on_click(cx.listener(|este, _, window, cx| este.envia(false, window, cx))),
-                )
+                Button::new("manda")
+                    .primary()
+                    .small()
+                    .icon(Icon::new(IconName::ArrowUp))
+                    .tooltip(explica)
+                    .accessibility_label(nombre)
+                    .disabled(vacio || self.abierta_en.is_some())
+                    .on_click(cx.listener(|este, _, window, cx| este.envia(false, window, cx)))
             })
     }
 }

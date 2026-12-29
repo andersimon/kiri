@@ -161,6 +161,8 @@ pub struct Conversacion {
     /// El hilo de la conversación, dibujado, y el hueco en el que está, desde que se coloca por primera vez.
     hebra: Entity<Viva>,
     hueco: Option<Bounds<Pixels>>,
+    /// The room the time and the way to stop have, left of the buttons of the box.
+    hueco_dicho: Option<Pixels>,
     entrada: Entity<TextareaState>,
     /// Lo que dice el cuadro cuando está vacío.
     dice: SharedString,
@@ -298,6 +300,7 @@ impl Conversacion {
             ida: ir::Ida::default(),
             hebra,
             hueco: None,
+            hueco_dicho: None,
             entrada,
             dice: "".into(),
             adjuntos: vec![],

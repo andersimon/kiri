@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- While the AI works the arrow to send stays in its place, and the square is gone: stopping is said in words beside the time, `Esc twice to stop`, which you can also click. The empty box says you can write.
 - A new mode for Claude, between "Edit without asking" and "Never ask": "Ask only if risky" works without stopping, but asks before deleting or pushing, and Claude blocks what it finds dangerous.
 - Copying no longer closes Lup. It happened every time with `Ctrl C`, or the right button, when what was marked included a message of yours.
 - "What are you making?" has a seventh kind of work, Code, for adding to a project you already have. Like the others, for now it is only shown: it does not run.
