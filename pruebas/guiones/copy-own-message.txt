@@ -1,0 +1,30 @@
+# Copying what includes a message of the person, which carries the "Go back here" buttons. Drawing them again just to read
+# them closed Lup, with Ctrl C and with the right button. The answer goes along in the second one.
+# node pruebas/maneja.mjs pruebas/guiones/copy-own-message.txt <throwaway folder>
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+type Mira la carta y dime qué falta para el otoño
+key enter
+hasta label:"Copy the answer"
+pausa 500
+click 560 110 count=3
+pausa 300
+screenshot 01-marked.png
+key secondary-c
+pausa 300
+screenshot 02-copied.png
+copiado
+drag 560 110 to 700 330 duration=300
+pausa 300
+screenshot 03-with-the-answer.png
+key secondary-c
+pausa 300
+copiado
+click 560 110 right
+pausa 500
+screenshot 04-right-button.png
+key escape
+pausa 300
+find label:"Go back here: \"Mira la carta y dime qué falta para el otoño\""
+cierra

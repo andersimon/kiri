@@ -159,6 +159,10 @@ impl Conversacion {
         if !puede.volver && !puede.aparte {
             return None;
         }
+        // To copy, the messages are drawn again off screen just to read them: asking the window for state there closes Lup.
+        if self.marcado.leyendo() {
+            return None;
+        }
         let focos = window.use_keyed_state(("focos-de", ix), cx, |_, cx| [cx.focus_handle(), cx.focus_handle()]);
         let focos = focos.read(cx).clone();
         let con_el_teclado = focos.iter().any(|foco| foco.is_focused(window));
