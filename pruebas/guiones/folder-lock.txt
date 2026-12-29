@@ -10,6 +10,12 @@ type escribe src/studio/a.txt
 key enter
 pausa 3500
 screenshot 01-never-used.png
+# The right click on the folder, before anything is locked. The picker it opens is Windows', and stays shut in tests.
+click 590 956 right
+pausa 900
+screenshot 01b-right-click.png
+key escape
+pausa 400
 type /freeze src/studio
 key enter
 pausa 1500
