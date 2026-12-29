@@ -18,7 +18,7 @@ use crate::conversacion::imagen::{self, Full};
 use crate::tema::ConTintes as _;
 use zoom::{Zoom, step};
 
-actions!(viewer, [Close, Previous, Next, Closer, Farther, Fit, Nothing]);
+actions!(viewer, [Close, Previous, Next, Closer, Farther, Fit, Onward, Backward, Nothing]);
 
 const CONTEXT: &str = "Viewer";
 /// What one press of `+`, or one notch of the wheel, brings it closer.
@@ -26,17 +26,27 @@ const NOTCH: f32 = 1.25;
 
 pub fn keys() -> Vec<KeyBinding> {
     let here = Some(CONTEXT);
-    vec![
+    // The shortcuts that would act on what is behind, where it cannot be seen.
+    let behind = [
+        "ctrl-enter", "ctrl-e", "ctrl-k", "ctrl-shift-p", "ctrl-p", "ctrl-shift-f", "ctrl-n", "ctrl-shift-n", "ctrl-shift-t",
+        "ctrl-w", "ctrl-shift-w", "ctrl-b", "ctrl-shift-b", "ctrl-shift-g", "ctrl-shift-e", "ctrl-tab", "ctrl-shift-tab",
+        "ctrl-j", "ctrl-shift-j", "alt-home", "ctrl-alt-left", "ctrl-alt-right", "alt-up", "alt-down", "ctrl-1", "ctrl-2",
+        "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
+    ];
+    let mut keys = vec![
         KeyBinding::new("escape", Close, here),
+        // `Tab` goes round its own buttons.
+        KeyBinding::new("tab", Onward, here),
+        KeyBinding::new("shift-tab", Backward, here),
         KeyBinding::new("left", Previous, here),
         KeyBinding::new("right", Next, here),
         KeyBinding::new("+", Closer, here),
         KeyBinding::new("=", Closer, here),
         KeyBinding::new("-", Farther, here),
         KeyBinding::new("0", Fit, here),
-        // With the viewer in front, nobody allows a request they cannot see.
-        KeyBinding::new("ctrl-enter", Nothing, here),
-    ]
+    ];
+    keys.extend(behind.map(|key| KeyBinding::new(key, Nothing, here)));
+    keys
 }
 
 /// Where the real image is read from.
@@ -156,6 +166,10 @@ impl Viewer {
 
     fn go(&mut self, by: isize, cx: &mut Context<Self>) {
         let Some(at) = step(self.at, self.items.len(), by) else { return };
+        // A very large one is not kept decoded once it is out of sight.
+        if let Some(full) = self.full().filter(|full| full.is_large()) {
+            full.image.clone().remove_asset(cx);
+        }
         (self.at, self.zoom, self.drag, self.said) = (at, Zoom::default(), None, None);
         self.load(cx);
         cx.notify();
@@ -200,7 +214,7 @@ impl Viewer {
     fn press(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         if !self.on_image(event.position) {
-            return cx.emit(ViewerEvent::Close);
+            return self.press_veil(event, cx);
         }
         if event.click_count == 2 {
             if let Some(image) = self.measures() {
@@ -211,6 +225,28 @@ impl Viewer {
             self.drag = Some((event.position, false));
         }
         cx.notify();
+    }
+
+    /// The second press of a double click on the small one lands here, on the veil: it does not close it.
+    fn press_veil(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if event.click_count == 1 {
+            cx.emit(ViewerEvent::Close);
+        }
+    }
+
+    fn go_round(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Past everything behind, until it is one of its own again.
+        for _ in 0..400 {
+            if back {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+            if self.focus.contains_focused(window, cx) && !self.focus.is_focused(window) {
+                return;
+            }
+        }
+        self.focus.focus(window, cx);
     }
 
     fn moves(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -445,10 +481,12 @@ impl Render for Viewer {
                 this.zoom = Zoom::default();
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &Onward, window, cx| this.go_round(false, window, cx)))
+            .on_action(cx.listener(|this, _: &Backward, window, cx| this.go_round(true, window, cx)))
             .on_action(|_: &Nothing, _, _| {})
             // Nothing typed here reaches what is behind.
             .on_key_down(|_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Close)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, event, _, cx| this.press_veil(event, cx)))
             .on_scroll(|_, _, cx| cx.stop_propagation())
             // Under the title bar, where the window's own buttons are.
             .child(
