@@ -208,6 +208,12 @@ impl Reel {
         }
     }
 
+    /// Something that has to be told, and whoever asked for it is no longer looking.
+    pub fn tells(&mut self, what: SharedString, cx: &mut Context<Self>) {
+        self.said = Some(what);
+        cx.notify();
+    }
+
     pub fn is_usable(&self) -> bool {
         self.unusable.is_none()
     }

@@ -299,13 +299,16 @@ impl ShotCard {
         (self.leaving, self.wrong) = (true, None);
         cx.notify();
         let order = Order { prompt: self.prompt.read(cx).value().to_string(), ..self.order.clone() };
-        let provider = order.provider;
+        let (provider, video) = (order.provider, order.video.clone());
         let leaves = self.reel.update(cx, |reel, cx| reel.shoots(order, agreed, cx));
         cx.spawn(async move |this, cx| {
             let left = leaves.await;
             this.update(cx, |this, cx| {
                 this.leaving = false;
                 match left {
+                    // The person has gone to another video meanwhile. The shot is seen in its own, and what is being written stays.
+                    Ok(_) if this.video != video => this.reel.update(cx, |_, cx| cx.notify()),
+                    Err(why) if this.video != video => this.reel.update(cx, |reel, cx| reel.tells(why_not(&why, provider), cx)),
                     Ok(id) => {
                         this.shot = Some(id);
                         // Told by the shot from now on.
@@ -849,7 +852,8 @@ impl ShotCard {
             _ => quiet(how_it_goes(shot, false), cx),
         };
         // It gave no clip and takes money from its video. Only the person can see whether it was charged.
-        let doubt = shot.video.is_some() && shot.is_in_doubt();
+        let of_one = shot.video.as_ref().is_some_and(|video| self.reel.read(cx).purse(video).is_some());
+        let doubt = of_one && shot.is_in_doubt();
         let body = div().v_flex().gap_2().child(body).when(doubt, |body| {
             body.child(quiet(t!("studio.video.counts", price = shown(shot.costs()), who = shot.provider.name()), cx))
         });

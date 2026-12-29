@@ -14,6 +14,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - The clip is saved in your project, in `.lup/studio`, with its frames, so that you or an AI can use it. Move the mouse over its picture to look through it; "Play" opens it in your video player.
 - "Next shot" starts where the last one ended, "Make the master" prepares the same shot at full size, and a picture called `mira.png` in the cast is `@mira` in any shot.
 - The Studio, with `Ctrl Shift M`: all the project's shots in a strip, beside your chats. Choose the good ones and put them together in a film.
+- In the Studio, "New video" asks for the most it may cost. Lup says what is gone of it and does not send a shot that does not fit.
 - If you close Lup while a clip is being made, it is brought when you come back. If an answer is lost, Lup tells you it may have been charged and does not send it again by itself.
 - While the AI works the arrow to send stays in its place, and the square is gone: stopping is said in words beside the time, `Esc twice to stop`, which you can also click. The empty box says you can write.
 - A new mode for Claude, between "Edit without asking" and "Never ask": "Ask only if risky" works without stopping, but asks before deleting or pushing, and Claude blocks what it finds dangerous.

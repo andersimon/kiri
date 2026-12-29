@@ -4,7 +4,7 @@
 //! When in doubt, a shot counts: one nobody knows how it ended may have been charged, and so may one that failed after its
 //! provider took it. Only the person can say that it was not, after looking at their panel.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,15 +18,12 @@ pub struct Video {
     pub name: String,
     /// The most it may cost, in millionths of a dollar.
     pub limit_micro_usd: u64,
-    /// What those cost that the person has taken off the list: the money does not come back with that.
-    #[serde(default, skip_serializing_if = "is_nothing")]
-    pub forgotten_micro_usd: u64,
+    /// What each job cost that the person has taken off the list: the money does not come back with that. By their names, so
+    /// that those of two computers are put together without losing one nor counting one twice.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub forgotten_micro_usd: BTreeMap<String, u64>,
     /// In seconds since 1970.
     pub created: u64,
-}
-
-fn is_nothing(micro: &u64) -> bool {
-    *micro == 0
 }
 
 /// How a video's money is, in millionths of a dollar.
@@ -36,8 +33,10 @@ pub struct Purse {
     pub spent: u64,
     /// Of the shots that are still being made.
     pub held: u64,
-    /// Some of it is only about that, because their provider does not say it exactly.
+    /// Some of what is spent is only about that, because its provider does not say it exactly.
     pub about: bool,
+    /// The same of what is held.
+    pub held_about: bool,
 }
 
 impl Purse {
@@ -74,28 +73,38 @@ impl Shot {
 impl Video {
     /// `shots` are its own.
     pub fn purse<'a>(&self, shots: impl Iterator<Item = &'a Shot>) -> Purse {
-        let start = Purse { limit: self.limit_micro_usd, spent: self.forgotten_micro_usd, ..Purse::default() };
+        let (mut purse, mut here) = (Purse { limit: self.limit_micro_usd, ..Purse::default() }, HashSet::new());
         // The list may be somebody else's, with any number in it.
-        shots.fold(start, |purse, shot| {
+        for shot in shots {
+            here.insert(shot.job.as_str());
             let cost = shot.costs();
-            let about = purse.about || cost > 0 && shot.estimate_is_approximate && shot.charged_micro_usd.is_none();
-            match shot.state.is_going() {
-                true => Purse { held: purse.held.saturating_add(cost), about, ..purse },
-                false => Purse { spent: purse.spent.saturating_add(cost), about, ..purse },
+            let about = cost > 0 && shot.estimate_is_approximate && shot.charged_micro_usd.is_none();
+            if shot.state.is_going() {
+                (purse.held, purse.held_about) = (purse.held.saturating_add(cost), purse.held_about || about);
+            } else {
+                (purse.spent, purse.about) = (purse.spent.saturating_add(cost), purse.about || about);
             }
-        })
+        }
+        // One that was taken off elsewhere, and is still here, already counts.
+        let gone = self.forgotten_micro_usd.iter().filter(|(job, _)| !here.contains(job.as_str()));
+        purse.spent = gone.fold(purse.spent, |spent, (_, cost)| spent.saturating_add(*cost));
+        purse
     }
 }
 
 /// Those of two lists, or of one that has some twice. Where they do not say the same of one, what leaves less to spend: a limit
-/// goes up only because the person here says so, and never because of a file.
+/// does not go up while Lup is open because of what comes in the file. What the file says when it is opened is the limit, and
+/// the studio's first line shows it.
 pub fn one_of_each(videos: impl IntoIterator<Item = Video>) -> Vec<Video> {
     let (mut all, mut known): (Vec<Video>, HashMap<String, usize>) = (vec![], HashMap::new());
     for video in videos {
         match known.get(&video.id).map(|n| &mut all[*n]) {
             Some(ours) => {
                 ours.limit_micro_usd = ours.limit_micro_usd.min(video.limit_micro_usd);
-                ours.forgotten_micro_usd = ours.forgotten_micro_usd.max(video.forgotten_micro_usd);
+                for (job, cost) in video.forgotten_micro_usd {
+                    let known = ours.forgotten_micro_usd.entry(job).or_default();
+                    *known = cost.max(*known);
+                }
             }
             None => {
                 known.insert(video.id.clone(), all.len());
@@ -113,7 +122,11 @@ pub mod tests {
     use super::*;
 
     pub fn video(id: &str, limit_micro_usd: u64) -> Video {
-        Video { id: id.into(), name: "The harbour".into(), limit_micro_usd, forgotten_micro_usd: 0, created: 1 }
+        Video { id: id.into(), name: "The harbour".into(), limit_micro_usd, forgotten_micro_usd: BTreeMap::new(), created: 1 }
+    }
+
+    fn forgotten(jobs: &[(&str, u64)]) -> BTreeMap<String, u64> {
+        jobs.iter().map(|(job, cost)| (job.to_string(), *cost)).collect()
     }
 
     #[test]
@@ -142,13 +155,14 @@ pub mod tests {
     fn what_is_gone_is_what_was_charged_and_what_is_on_its_way() {
         let charged = Shot { charged_micro_usd: Some(252_000), ..shot("shot-001", State::Ready) };
         let all = [charged.clone(), shot("shot-002", State::Making), shot("shot-003", State::Unknown)];
-        let video = Video { forgotten_micro_usd: 100_000, ..video("a", 1_000_000) };
+        let video = Video { forgotten_micro_usd: forgotten(&[("gone", 100_000), (&all[2].job, 250_000)]), ..video("a", 1_000_000) };
         let purse = video.purse(all.iter());
-        assert_eq!(purse, Purse { limit: 1_000_000, spent: 602_000, held: 250_000, about: true });
+        assert_eq!(purse, Purse { limit: 1_000_000, spent: 602_000, held: 250_000, about: true, held_about: true }, "one that is here does not count twice");
         assert_eq!(purse.left(), 148_000);
         let price = |micro| Price { micro, about: false };
         assert!(purse.fits(price(148_000)) && !purse.fits(price(148_001)));
-        assert!(!video.purse([charged].iter()).about, "what it says it has charged is exact");
+        let exact = video.purse([charged, shot("shot-002", State::Making)].iter());
+        assert_eq!((exact.about, exact.held_about), (false, true), "what it says it has charged is exact");
         // Numbers made up by somebody else do not turn round.
         let huge = Shot { estimate_micro_usd: u64::MAX, ..shot("shot-004", State::Making) };
         assert_eq!(video.purse([huge.clone(), huge].iter()).left(), 0);
@@ -156,10 +170,12 @@ pub mod tests {
 
     #[test]
     fn of_two_limits_the_lower_stays() {
-        let other = Video { forgotten_micro_usd: 5, ..video("a", 900) };
-        for both in [[video("a", 500), other.clone()], [other, video("a", 500)]] {
+        let ours = Video { forgotten_micro_usd: forgotten(&[("x", 5), ("y", 5)]), ..video("a", 500) };
+        let other = Video { forgotten_micro_usd: forgotten(&[("y", 5), ("z", 5)]), ..video("a", 900) };
+        for both in [[ours.clone(), other.clone()], [other, ours]] {
             let one = one_of_each(both);
-            assert_eq!((one.len(), one[0].limit_micro_usd, one[0].forgotten_micro_usd), (1, 500, 5));
+            // What each took off its list is gone, and what both did, once.
+            assert_eq!((one.len(), one[0].limit_micro_usd, one[0].purse([].iter()).spent), (1, 500, 15));
         }
     }
 }

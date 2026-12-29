@@ -9,7 +9,7 @@
 //!
 //! There is no window here: it all goes on in the background, and says when something has changed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -232,6 +232,10 @@ impl Order {
             return Err(NotShot::Empty);
         }
         let (named, _) = cast::named(written, &cast::all(project));
+        if route.cast && named.len() != self.cast {
+            // A picture has come or gone since it was priced: the price was of another.
+            return Err(NotShot::NoPrice);
+        }
         let prompt = cast::in_its_words(written, &named, model.naming);
         let letters = prompt.chars().count();
         if letters > model.longest_prompt {
@@ -405,7 +409,7 @@ impl Queue {
     /// A new video, with the most it may cost. It is on the disk when this returns its id.
     pub fn starts_video(&self, name: &str, limit_micro_usd: u64) -> Result<String, String> {
         let id = uuid::Uuid::new_v4().to_string();
-        let video = Video { id: id.clone(), name: name.into(), limit_micro_usd, forgotten_micro_usd: 0, created: ahora() };
+        let video = Video { id: id.clone(), name: name.into(), limit_micro_usd, forgotten_micro_usd: BTreeMap::new(), created: ahora() };
         self.writes(|manifest| manifest.videos.push(video))?;
         Ok(id)
     }
@@ -434,7 +438,10 @@ impl Queue {
             let Some(at) = manifest.shots.iter().position(|shot| shot.id == id && has_ended(shot)) else { return };
             let shot = manifest.shots.remove(at);
             if let Some(video) = shot.video.as_ref().and_then(|video| manifest.video_mut(video)) {
-                video.forgotten_micro_usd = video.forgotten_micro_usd.saturating_add(shot.costs());
+                let cost = shot.costs();
+                if cost > 0 {
+                    video.forgotten_micro_usd.insert(shot.job, cost);
+                }
             }
         });
     }
@@ -539,8 +546,8 @@ impl Queue {
         let this = self.clone();
         unblock(move || {
             let key = almacen::lee(order.provider.key_id()).ok_or(NotShot::NoKey)?;
-            let id = this.manifest().next_id(&this.project);
-            let (shot, request) = order.prepare(&this.project, id, price)?;
+            // It is given its name when it is written down.
+            let (shot, request) = order.prepare(&this.project, String::new(), price)?;
             let id = this
                 .writes(|manifest| {
                     if let Some(video) = &shot.video {
@@ -549,7 +556,6 @@ impl Queue {
                             return Err(NotShot::OverLimit(purse));
                         }
                     }
-                    // Another may have taken the name while its pictures were being read.
                     let id = manifest.next_id(&this.project);
                     manifest.shots.push(Shot { id: id.clone(), ..shot });
                     Ok(id)
@@ -1184,7 +1190,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(shoot(&queue, order.clone()).unwrap().video.as_ref(), Some(&video));
         }
-        let full = Purse { limit: 500_000, spent: 500_000, held: 0, about: true };
+        let full = Purse { limit: 500_000, spent: 500_000, held: 0, about: true, held_about: false };
         assert_eq!(shoot(&queue, order.clone()), Err(NotShot::OverLimit(full)));
         assert_eq!((fal.count("POST /alibaba"), queue.manifest().shots.len()), (2, 2));
         // A cent short is short.
@@ -1217,7 +1223,7 @@ mod tests {
             .collect();
         assert_eq!(all.into_iter().map(|one| one.join().unwrap()).filter(|fits| *fits).count(), 2);
         // None has been sent yet, and they are already taken into account.
-        assert_eq!(queue.manifest().purse(&video), Some(Purse { limit: 700_000, spent: 0, held: 500_000, about: true }));
+        assert_eq!(queue.manifest().purse(&video), Some(Purse { limit: 700_000, spent: 0, held: 500_000, about: false, held_about: true }));
     }
 
     #[test]
@@ -1237,6 +1243,27 @@ mod tests {
         assert!(matches!(shoot(&queue, order), Err(NotShot::OverLimit(_))));
         assert_eq!(queue.manifest().purse(&video).unwrap().spent, 250_000);
         assert_eq!(lost.count("POST /alibaba"), 2);
+    }
+
+    #[test]
+    fn what_two_people_took_off_their_lists_is_all_gone_and_only_once() {
+        let project = Project::new("bothgone");
+        let lost = Fal::that(Sends::HangsUp, vec![DONE], vec![]);
+        let queue = queue(&project, &lost);
+        let video = queue.starts_video("The harbour", 1_000_000).unwrap();
+        let mine = shoot(&queue, Order { video: Some(video.clone()), ..order() }).unwrap();
+        let both = shoot(&queue, Order { video: Some(video.clone()), ..order() }).unwrap();
+        // Somebody else took off one that never was here, and one that still is.
+        let mut theirs = queue.manifest().clone();
+        theirs.shots.retain(|shot| shot.job != both.job);
+        theirs.videos[0].forgotten_micro_usd = BTreeMap::from([("theirs".to_string(), 250_000), (both.job.clone(), 250_000)]);
+        theirs.write(&project.0).unwrap();
+        queue.forgets(&mine.id);
+        let spent = || queue.manifest().purse(&video).unwrap().spent;
+        assert_eq!(spent(), 750_000);
+        queue.forgets(&both.id);
+        assert_eq!(spent(), 750_000);
+        assert_eq!(Manifest::read(&project.0).unwrap().0.purse(&video).unwrap().spent, 750_000);
     }
 
     #[test]
@@ -1279,10 +1306,10 @@ mod tests {
         assert_eq!(std::fs::read(queue.set_aside().unwrap()).unwrap(), b"<<<<<<< HEAD");
         assert_eq!(Manifest::read(&project.0).unwrap().0.shots.len(), 2);
         // One of a newer Lup is not touched, and nothing is paid for that could not be written down.
-        project.put(".lup/studio/manifest.json", br#"{"version": 2}"#);
+        project.put(".lup/studio/manifest.json", br#"{"version": 3}"#);
         assert!(matches!(shoot(&queue, order()), Err(NotShot::Disk(_))));
         assert_eq!(fal.count("POST /alibaba"), 2);
-        assert_eq!(std::fs::read(super::super::manifest::file(&project.0)).unwrap(), br#"{"version": 2}"#);
+        assert_eq!(std::fs::read(super::super::manifest::file(&project.0)).unwrap(), br#"{"version": 3}"#);
     }
 
     #[test]

@@ -157,10 +157,9 @@ fn read_sent(answer: &Respuesta, job: &str, key: &Clave) -> Sent {
         if reply.has(Meaning::Duplicate) {
             return taken();
         }
-        // It was taken. Only its own end says otherwise.
+        // It was taken, whatever else is said: how it ended comes with the next look, and it may have been charged.
         if !reply.rows.is_empty() {
-            let ended = reply.trouble(&[Kind::Failed, Kind::Refused], key);
-            return ended.map_or_else(|| if reply.errors.is_empty() { taken() } else { Sent::Unknown }, Sent::Refused);
+            return taken();
         }
     }
     // A server that breaks says nothing for sure about what it was sent.
@@ -173,7 +172,8 @@ fn read_sent(answer: &Respuesta, job: &str, key: &Clave) -> Sent {
     if answer.estado == 429 || reply.as_ref().is_some_and(|reply| reply.has(Meaning::Busy)) {
         return Sent::Busy;
     }
-    let refused = reply.and_then(|reply| reply.trouble(&[Kind::Refused, Kind::Invalid, Kind::Failed], key));
+    // To have failed is not to have been turned away: it may have been taken.
+    let refused = reply.and_then(|reply| reply.trouble(&[Kind::Refused, Kind::Invalid], key));
     refused.map_or(Sent::Unknown, Sent::Refused)
 }
 
@@ -195,12 +195,17 @@ pub fn look(at: &Direccion, remote: &str, key: &Clave) -> Look {
     }
 }
 
+/// Up, but not because of how a computer writes 4.03.
+fn micro_charged(cost: f64) -> u64 {
+    ((cost * 1e8).round() / 100.).ceil() as u64
+}
+
 fn read_look(answer: &Respuesta, job: &str, key: &Clave) -> Look {
     let Some(reply) = Reply::of(answer, job) else { return Look::NoAnswer };
     // A finished clip is brought whatever else is said.
     if let Some(done) = reply.rows.iter().find(|row| row["status"] == "success") {
         let Some(address) = done["videoURL"].as_str() else { return Look::Unclear };
-        let micro = done["cost"].as_f64().filter(|cost| *cost >= 0.).map(|cost| (cost * 1e6).ceil() as u64);
+        let micro = done["cost"].as_f64().filter(|cost| *cost >= 0.).map(micro_charged);
         return Look::Done(Output { address: address.into(), seed: done["seed"].as_u64(), micro });
     }
     if let Some(trouble) = about_the_account(answer, Some(&reply), key) {
@@ -285,6 +290,11 @@ mod tests {
         assert_eq!(kind(sent(400, error("promptBlocked"))), Kind::Refused);
         assert_eq!(sent(429, "{}"), Sent::Busy);
         assert_eq!(sent(400, error("conflictTaskUUID")), Sent::Taken(JOB.into()));
+        // It has it, and it went wrong there: not the same as having been turned away.
+        let both = format!(r#"{{"data":[{{"taskType":"videoInference","taskUUID":"{JOB}"}}],"errors":[{{"code":"failedGeneration","message":"why","taskUUID":"{JOB}"}}]}}"#).leak();
+        assert_eq!(sent(200, both), Sent::Taken(JOB.into()));
+        assert_eq!(sent(400, error("failedGeneration")), Sent::Unknown);
+        assert_eq!([4.03, 0.25, 0.0000001, 0.].map(micro_charged), [4_030_000, 250_000, 1, 0]);
         for (status, says) in [(500, error("invalidValue")), (502, "<html>"), (200, "{}"), (400, error("somethingNew")), (200, "[")] {
             assert_eq!(sent(status, says), Sent::Unknown, "{status} {says}");
         }

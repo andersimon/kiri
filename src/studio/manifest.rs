@@ -19,8 +19,8 @@ use super::models::{Provider, Quality, Shape};
 use super::provider::Trouble;
 use crate::guardado::{Lectura, escribe_json, lee_json};
 
-/// Goes up when an older Lup could no longer read it.
-const VERSION: u32 = 1;
+/// Goes up when an older Lup could no longer read it, or would lose something that matters: 2 brought the videos' limits.
+const VERSION: u32 = 2;
 const FOLDER: &str = ".lup/studio";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -189,7 +189,7 @@ impl Manifest {
             return Err(Unusable::Newer);
         }
         match lee_json(&file) {
-            Lectura::Bien(manifest) => Ok((Self::one_of_each(manifest, project), None)),
+            Lectura::Bien(manifest) => Ok((Self { version: VERSION, ..manifest }.one_of_each(project), None)),
             Lectura::NoHay => Ok((Self::default(), None)),
             Lectura::Rota(aside) => Ok((Self::default(), Some(aside))),
             Lectura::Cogida(error) => Err(Unusable::Locked(error.to_string())),
@@ -254,7 +254,14 @@ impl Manifest {
                     if shot.id != ours.id {
                         (shot.id, shot.clip, shot.frames) = (ours.id.clone(), None, vec![]);
                     }
-                    *ours = shot;
+                    // How it ended is theirs to say. What it is of and what was agreed to are known here.
+                    *ours = Shot {
+                        video: ours.video.take(),
+                        estimate_micro_usd: ours.estimate_micro_usd,
+                        estimate_is_approximate: ours.estimate_is_approximate,
+                        not_charged: ours.not_charged,
+                        ..shot
+                    };
                 } else if ours.state == State::Unknown && ours.remote.is_none() {
                     ours.remote = shot.remote;
                 }
@@ -312,29 +319,39 @@ impl Manifest {
         self.videos.iter_mut().find(|video| video.id == id)
     }
 
-    /// Of a video or, with None, the loose ones. What says it is of a video that is not here is loose.
-    fn is_of(&self, of: Option<&str>, video: Option<&str>) -> bool {
-        of.filter(|id| self.video(id).is_some()) == video
+    /// Whether what says it is of `of` is of that video or, with None, is loose: also when its video is not in the list.
+    fn is_of<'a>(&'a self, video: Option<&'a str>) -> impl Fn(Option<&str>) -> bool + 'a {
+        // Once, and not for each: the list may be somebody else's, with thousands.
+        let known: HashSet<&str> = self.videos.iter().map(|video| video.id.as_str()).collect();
+        move |of| of.filter(|id| known.contains(id)) == video
     }
 
     pub fn shots_of<'a>(&'a self, video: Option<&'a str>) -> impl Iterator<Item = &'a Shot> {
-        self.shots.iter().filter(move |shot| self.is_of(shot.video.as_deref(), video))
+        let is_of = self.is_of(video);
+        self.shots.iter().filter(move |shot| is_of(shot.video.as_deref()))
     }
 
     pub fn last_film_of(&self, video: Option<&str>) -> Option<&Film> {
-        self.films.iter().rev().find(|film| self.is_of(film.video.as_deref(), video))
+        let is_of = self.is_of(video);
+        self.films.iter().rev().find(|film| is_of(film.video.as_deref()))
     }
 
     pub fn purse(&self, video: &str) -> Option<Purse> {
         Some(self.video(video)?.purse(self.shots_of(Some(video))))
     }
 
-    /// The one that was being worked on: the last to be started or to have a shot. None if that shot was a loose one.
+    /// The one that was being worked on in the studio: the last to be started or to have a shot. None if that shot was a loose
+    /// one. Those made in a chat say nothing of it: after one, the studio would open where there is no limit.
     pub fn last_video(&self) -> Option<String> {
-        let shots = self.shots.iter().map(|shot| (shot.created, shot.video.as_ref().filter(|id| self.video(id).is_some())));
-        // Of two of the same second, the shot: its video was there before.
-        let all = self.videos.iter().map(|video| (video.created, Some(&video.id))).chain(shots);
-        all.max_by_key(|(created, _)| *created)?.1.cloned()
+        let known: HashSet<&str> = self.videos.iter().map(|video| video.id.as_str()).collect();
+        let of = |shot: &'_ Shot| shot.video.clone().filter(|id| known.contains(id.as_str()));
+        let shots = self.shots.iter().filter(|shot| shot.thread.is_none()).max_by_key(|shot| shot.created);
+        let video = self.videos.iter().max_by_key(|video| video.created);
+        match (shots, video) {
+            // Of two of the same second, the shot: its video was there before.
+            (Some(shot), Some(video)) if shot.created >= video.created => of(shot),
+            (_, video) => video.map(|video| video.id.clone()),
+        }
     }
 
     /// Those chosen for a film, in the order they were made.
@@ -518,7 +535,7 @@ pub mod tests {
     #[test]
     fn one_from_a_newer_lup_is_left_alone() {
         let project = Project::new("newer");
-        let text = br#"{"version": 2, "shots": {"another": "shape"}}"#;
+        let text = br#"{"version": 3, "shots": {"another": "shape"}}"#;
         project.put(".lup/studio/manifest.json", text);
         assert_eq!(Manifest::read(&project.0), Err(Unusable::Newer));
         assert_eq!(fs::read(file(&project.0)).unwrap(), text);
@@ -601,11 +618,15 @@ pub mod tests {
     fn how_it_ended_elsewhere_is_taken_by_one_that_nobody_knows_how_it_ended() {
         let project = Project::new("ended");
         let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of("shot-001")), ..shot("shot-001", State::Ready) };
-        let theirs = Manifest { shots: vec![ended.clone()], ..Manifest::default() };
+        // What it is of and what was agreed to do not change because of what comes.
+        let theirs = Manifest { shots: vec![Shot { video: Some("another".into()), estimate_micro_usd: 0, not_charged: true, ..ended.clone() }], ..Manifest::default() };
         for (ours, now) in [(State::Unknown, State::Ready), (State::Making, State::Making), (State::Cancelled, State::Cancelled)] {
             let mut here = Manifest { shots: vec![shot("shot-001", ours)], ..Manifest::default() };
             here.takes_in(theirs.clone(), &project.0, &HashSet::new());
             assert_eq!((here.shots.len(), &here.shots[0].state), (1, &now));
+            if now == State::Ready {
+                assert_eq!(here.shots[0], ended);
+            }
         }
     }
 
@@ -701,12 +722,14 @@ pub mod tests {
 
     #[test]
     fn it_opens_on_the_video_that_was_being_worked_on() {
-        let at = |id: &str, created, video: Option<&str>| Shot { created, video: video.map(Into::into), ..shot(id, State::Ready) };
+        let at = |id: &str, created, video: Option<&str>| Shot { created, video: video.map(Into::into), thread: None, ..shot(id, State::Ready) };
         let videos = vec![video("a", 1), Video { created: 20, ..video("b", 1) }];
         let last = |shots| Manifest { shots, videos: videos.clone(), ..Manifest::default() }.last_video();
         assert_eq!(last(vec![at("shot-001", 10, Some("a"))]).as_deref(), Some("b"));
         assert_eq!(last(vec![at("shot-001", 30, Some("a"))]).as_deref(), Some("a"));
         assert_eq!(last(vec![at("shot-001", 30, None)]), None);
+        // A clip made in a chat does not take the studio away from its video, and from its limit.
+        assert_eq!(last(vec![at("shot-001", 30, Some("a")), Shot { thread: Some(3), ..at("shot-002", 40, None) }]).as_deref(), Some("a"));
     }
 
     #[test]

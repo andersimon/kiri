@@ -30,7 +30,7 @@ fn money(purse: Purse) -> String {
     let limit = shown(purse.limit);
     match purse.held {
         0 => t!("studio.video.money", spent = spent, limit = limit),
-        held => t!("studio.video.money_held", spent = spent, limit = limit, held = shown(held)),
+        held => t!("studio.video.money_held", spent = spent, limit = limit, held = Price { micro: held, about: purse.held_about }.shown()),
     }
     .into_owned()
 }
@@ -159,12 +159,11 @@ impl Studio {
                 )),
             };
         }
-        let name = |video: Option<&str>| {
-            let one = videos.iter().find(|one| Some(one.id.as_str()) == video);
-            one.map_or_else(|| SharedString::from(t!("studio.video.loose")), |one| one.name.clone().into())
-        };
-        let (this, open, now) = (cx.entity().downgrade(), self.video.clone(), name(self.video.as_deref()));
-        let all: Vec<_> = videos.iter().rev().map(|one| Some(one.id.clone())).chain([None]).map(|id| (name(id.as_deref()), id)).collect();
+        let loose = || SharedString::from(t!("studio.video.loose"));
+        let all = videos.iter().rev().map(|one| (SharedString::from(one.name.clone()), Some(one.id.clone())));
+        let all: Vec<_> = all.chain([(loose(), None)]).collect();
+        let now = all.iter().find(|(_, id)| *id == self.video).map_or_else(loose, |(name, _)| name.clone());
+        let (this, open) = (cx.entity().downgrade(), self.video.clone());
         let picks = Button::new("videos").ghost().small().label(now).tooltip(t!("studio.video.pick_tip")).dropdown_caret(true);
         let picks = picks.dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let menu = all.iter().fold(menu.scrollable(true).max_h(px(320.)), |menu, (name, id)| {
