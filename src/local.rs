@@ -76,10 +76,7 @@ fn follow(project: &Path, path: &Path, links: u8) -> Option<()> {
         }
         if std::fs::symlink_metadata(&so_far).ok()?.file_type().is_symlink() {
             let target = std::fs::read_link(&so_far).ok()?;
-            let target = target.to_str()?;
-            // As Windows writes where a junction goes.
-            let target = target.strip_prefix(r"\??\").or_else(|| target.strip_prefix(r"\\?\")).unwrap_or(target);
-            let target = so_far.parent()?.join(target);
+            let target = so_far.parent()?.join(leads_to(target.to_str()?)?);
             if links == 0 || !may(project, &target) {
                 return None;
             }
@@ -87,6 +84,15 @@ fn follow(project: &Path, path: &Path, links: u8) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Where a link says it goes, without the mark Windows puts before a whole path. After the mark only a drive will do:
+/// `\??\UNC\server` without it would read as a folder called `UNC` beside the link, and it is another computer.
+fn leads_to(link: &str) -> Option<&str> {
+    match link.strip_prefix(r"\??\").or_else(|| link.strip_prefix(r"\\?\")) {
+        None => Some(link),
+        Some(whole) => matches!(whole.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()).then_some(whole),
+    }
 }
 
 #[cfg(test)]
@@ -128,6 +134,18 @@ mod tests {
         let project = Path::new(r"\\home\share\project");
         assert!(written(project, "a.png").is_some());
         assert!(written(project, "../a.png").is_none() && written(project, r"\\evil\share\a.png").is_none());
+    }
+
+    #[test]
+    fn a_link_to_another_computer_is_not_taken_for_a_folder_beside_it() {
+        for bad in [r"\??\UNC\evil\share", r"\\?\UNC\evil\share", r"\??\Volume{0}\a", r"\\?\GLOBALROOT\a", r"\??\C:"] {
+            assert_eq!(leads_to(bad), None, "{bad}");
+        }
+        assert_eq!(leads_to(r"\??\C:\art"), Some(r"C:\art"));
+        assert_eq!(leads_to(r"..\art"), Some(r"..\art"));
+        // Without the mark it is left as it is, and then `may` says no.
+        assert_eq!(leads_to(r"\\evil\share"), Some(r"\\evil\share"));
+        assert!(!may(Path::new(r"C:\project"), Path::new(r"\\evil\share")));
     }
 
     #[test]
