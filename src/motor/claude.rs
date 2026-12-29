@@ -2,6 +2,7 @@
 //!
 //! Comprobado con la versión 2.1.358: las pruebas de abajo usan líneas suyas, recortadas.
 
+use crate::kept::Picture;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -11,9 +12,10 @@ use serde_json::{Value, json};
 
 use super::{
     Agente, Aparte, Capacidades, ClaseOpcion, ClasePermiso, DICHO_QUE_NO, DeQuien, DeSiempre, Encargo, Final, Imagen,
-    Lengua, Limite, Modelo, Movil, Opcion, OpcionPermiso, Orden, OrdenDeIa, Permiso, Pregunta, RESUME, Respuesta, Retoma,
-    Suceso, YA_NO_ESTA, conexiones, en_llano, permisos_claude, texto, textos,
+    Lengua, Limite, Modelo, Movil, ONLY_IF_RISKY, Opcion, OpcionPermiso, Orden, OrdenDeIa, Permiso, Pregunta, RESUME,
+    Respuesta, Retoma, Suceso, YA_NO_ESTA, conexiones, en_llano, permisos_claude, texto, textos,
 };
+use super::asks_first::ASKS_FIRST;
 use super::conexiones::CONEXION;
 use crate::agentes::donde_escribe;
 use crate::historial::dicho_por_la_persona;
@@ -31,6 +33,37 @@ const MOVIL: &str = "lup-movil";
 const SIN_MOVIL: &str = "lup-sin-movil";
 /// Y los de cuando se retira algo que se le ha escrito.
 const RETIRA: &str = "lup-retira";
+
+fn rules_on() -> Value {
+    let both = ["Bash", "PowerShell"].iter();
+    let rules: Vec<String> =
+        both.flat_map(|shell| ASKS_FIRST.iter().map(move |command| format!("{shell}({command})"))).collect();
+    json!({"subtype": "apply_flag_settings", "settings": {"permissions": {"ask": rules}}})
+}
+
+/// Lup sets no other permissions this way, so this leaves the person's own as they were.
+fn rules_off() -> Value {
+    json!({"subtype": "apply_flag_settings", "settings": {"permissions": null}})
+}
+
+fn set_mode(mode: &str) -> Value {
+    json!({"subtype": "set_permission_mode", "mode": mode})
+}
+
+/// Where "Ask only if risky" stands. Claude is told to go into `auto` only once it has said it holds the rules, and they
+/// come off only once it has said it is out. Each step keeps the number of the request it is waiting for.
+#[derive(Default)]
+enum Risky {
+    #[default]
+    Off,
+    /// The rules are on their way.
+    Rules(String),
+    /// It has them, and has been told to go into `auto`.
+    Entering(String),
+    On,
+    /// It has been told to go into another mode.
+    Leaving(String),
+}
 
 #[derive(Default)]
 pub struct Claude {
@@ -61,6 +94,11 @@ pub struct Claude {
     enlace: Option<(String, u64)>,
     /// Whether it is asked to suggest the next message after each turn.
     suggests: bool,
+    /// The chat is in "Ask only if risky" before Claude is even open.
+    starts_risky: bool,
+    risky: Risky,
+    /// The steps into and out of it that are still to be answered: what is written waits for them.
+    steps: HashSet<String>,
 }
 
 pub fn argumentos(
@@ -80,7 +118,8 @@ pub fn argumentos(
         "--permission-prompt-tool",
         "stdio",
         "--permission-mode",
-        modo,
+        // Never opened in `auto`: it goes there once it has the rules (`in_mode`).
+        if modo == ONLY_IF_RISKY { "default" } else { modo },
         // No le deja hacer nada más: es para que luego, a mitad del chat, se le pueda decir que no pregunte.
         "--allow-dangerously-skip-permissions",
         // Repite lo que se le escribe: así se ve también lo que llega desde el móvil.
@@ -113,6 +152,93 @@ impl Claude {
 
     pub fn suggesting(self, suggests: bool) -> Self {
         Self { suggests, ..self }
+    }
+
+    /// The mode the chat is in. `argumentos` opens it with all but "Ask only if risky", which is set once it is open.
+    pub fn in_mode(self, mode: &str) -> Self {
+        Self { starts_risky: mode == ONLY_IF_RISKY, ..self }
+    }
+
+    /// A step into or out of "Ask only if risky": the request, and its number.
+    fn step(&mut self, request: Value) -> (String, Value) {
+        let line = self.control(request);
+        let id = texto(&line, "request_id").to_string();
+        self.cambiando += 1;
+        self.steps.insert(id.clone());
+        (id, line)
+    }
+
+    /// The rules first. The mode follows when Claude says it has them.
+    fn enter_risky(&mut self) -> Value {
+        let (id, line) = self.step(rules_on());
+        self.risky = Risky::Rules(id);
+        line
+    }
+
+    /// The mode first. The rules come off when Claude says it has changed.
+    fn leave_risky(&mut self, mode: &str) -> Value {
+        let (id, line) = self.step(set_mode(mode));
+        self.risky = Risky::Leaving(id);
+        line
+    }
+
+    fn change_mode(&mut self, mode: &str) -> Vec<Value> {
+        if mode == ONLY_IF_RISKY {
+            return vec![self.enter_risky()];
+        }
+        if matches!(self.risky, Risky::Off) {
+            return vec![self.control(set_mode(mode))];
+        }
+        // After a plan Claude goes back to the mode it was in before it. From `auto` that would be `auto` again, by then
+        // without the rules.
+        let first = (mode == "plan").then(|| self.control(set_mode("default")));
+        first.into_iter().chain([self.leave_risky(mode)]).collect()
+    }
+
+    /// Claude's answer to one of those steps. One that a later change has overtaken moves nothing.
+    fn stepped(&mut self, id: &str, answer: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        let refused = texto(answer, "subtype") == "error";
+        let (mut events, mut lines) = (vec![], vec![]);
+        match std::mem::take(&mut self.risky) {
+            Risky::Rules(asked) | Risky::Entering(asked) if asked == id && refused => {
+                // It can't be in `auto` here: it goes to asking about everything.
+                events = vec![no_risky(), Suceso::Modo("default".into())];
+                lines.push(self.leave_risky("default"));
+            }
+            Risky::Rules(asked) if asked == id => {
+                let (next, line) = self.step(set_mode(ONLY_IF_RISKY));
+                self.risky = Risky::Entering(next);
+                lines.push(line);
+            }
+            Risky::Entering(asked) if asked == id => self.risky = Risky::On,
+            Risky::Leaving(asked) if asked == id && refused => {
+                // Still in `auto`: the rules stay.
+                self.risky = Risky::On;
+                events = vec![Suceso::Aviso(texto(answer, "error").into()), Suceso::Modo(ONLY_IF_RISKY.into())];
+            }
+            Risky::Leaving(asked) if asked == id => lines.push(self.control(rules_off())),
+            other => self.risky = other,
+        }
+        lines.extend(self.ha_cambiado());
+        (events, lines)
+    }
+
+    /// The mode Claude says it is in.
+    fn reports(&mut self, mode: &str) -> (Vec<Suceso>, Vec<Value>) {
+        let says = Suceso::Modo(mode.into());
+        match self.risky {
+            // While it is being moved, what it says is old news.
+            Risky::Rules(_) | Risky::Entering(_) | Risky::Leaving(_) => (vec![], vec![]),
+            // There without being told to, as from the phone: the rules go on at once.
+            Risky::Off if mode == ONLY_IF_RISKY => (vec![says], vec![self.enter_risky()]),
+            // Out without being told to, as on changing to a model that lacks it. From a plan it comes back.
+            Risky::On if mode != ONLY_IF_RISKY && mode != "plan" => {
+                self.risky = Risky::Off;
+                let told = (mode == "default").then(no_risky);
+                (told.into_iter().chain([says]).collect(), vec![self.control(rules_off())])
+            }
+            _ => (vec![says], vec![]),
+        }
     }
 
     fn control(&mut self, pedido: Value) -> Value {
@@ -491,7 +617,11 @@ impl Lengua for Claude {
         if self.suggests {
             hello["promptSuggestions"] = true.into();
         }
-        vec![self.como_esta(), self.control(hello), self.cuanto_lleva()]
+        let mut lines = vec![self.como_esta(), self.control(hello), self.cuanto_lleva()];
+        if std::mem::take(&mut self.starts_risky) {
+            lines.push(self.enter_risky());
+        }
+        lines
     }
 
     fn oye(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
@@ -499,6 +629,10 @@ impl Lengua for Claude {
         let sucesos = match (texto(linea, "type"), texto(linea, "subtype")) {
             ("control_response", _) => {
                 let respuesta = &linea["response"];
+                let id = texto(respuesta, "request_id");
+                if self.steps.remove(id) {
+                    return self.stepped(id, respuesta);
+                }
                 let mut sucesos = self.contestado(respuesta);
                 let Some(cambio) = self.cambios.remove(texto(respuesta, "request_id")) else {
                     return (sucesos, vec![]);
@@ -522,16 +656,18 @@ impl Lengua for Claude {
                 vec![Suceso::PermisoRetirado(texto(linea, "request_id").into())]
             }
             ("system", "init") => {
-                let sucesos = vec![
+                let mut sucesos = vec![
                     Suceso::Sesion(texto(linea, "session_id").into()),
                     Suceso::Modelo(texto(linea, "model").into()),
-                    Suceso::Modo(texto(linea, "permissionMode").into()),
                 ];
+                let (modo, mut manda) = self.reports(texto(linea, "permissionMode"));
+                sucesos.extend(modo);
                 // Recién abierta aún puede no saber desde cuándo resume, y cree que le cabe más.
-                return (sucesos, vec![self.cuanto_lleva()]);
+                manda.push(self.cuanto_lleva());
+                return (sucesos, manda);
             }
             ("system", "status") if linea["permissionMode"].is_string() => {
-                vec![Suceso::Modo(texto(linea, "permissionMode").into())]
+                return self.reports(texto(linea, "permissionMode"));
             }
             ("system", "compact_boundary") => {
                 self.ha_resumido = true;
@@ -582,8 +718,10 @@ impl Lengua for Claude {
     }
 
     fn dice(&mut self, orden: Orden) -> Vec<Value> {
-        let espera = match orden {
-            Orden::Modelo(_) | Orden::Esfuerzo(_) => false,
+        let espera = match &orden {
+            // How it is set does not wait behind a message: the steps of "Ask only if risky" would never be answered
+            // there, and an older mode would land after a newer one.
+            Orden::Modelo(_) | Orden::Esfuerzo(_) | Orden::Modo(_) => false,
             Orden::Mensaje { .. } | Orden::AMitad { .. } | Orden::Resume => self.cambiando > 0,
             // Lo que se pide después de un mensaje va después.
             _ => !self.esperan.is_empty(),
@@ -679,9 +817,7 @@ impl Claude {
                 let pedido = json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": nivel}});
                 self.cambia(pedido, Suceso::Esfuerzo(Some(nivel)))
             }
-            Orden::Modo(modo) => {
-                vec![self.control(json!({"subtype": "set_permission_mode", "mode": modo}))]
-            }
+            Orden::Modo(modo) => self.change_mode(&modo),
             Orden::Movil(Some(nombre)) => {
                 vec![self.pide(MOVIL, json!({"subtype": "remote_control", "enabled": true, "name": nombre}))]
             }
@@ -692,6 +828,10 @@ impl Claude {
             Orden::Conexiones(que) => vec![self.pide(CONEXION, que.en_su_lengua())],
         }
     }
+}
+
+fn no_risky() -> Suceso {
+    Suceso::Aviso(t!("engine.no_risky").into_owned())
 }
 
 /// Por qué no se puede seguir en el móvil, si es de lo que se sabe decir en claro.
@@ -919,11 +1059,15 @@ fn resultados(linea: &Value) -> Vec<Suceso> {
         .flat_map(|b| {
             let (id, dicho) = (texto(b, "tool_use_id"), texto_de_resultado(&b["content"]));
             let escribe = donde_escribe(&dicho).map(|donde| aparte(id, Aparte::Escribe(donde)));
-            escribe.into_iter().chain([Suceso::Resultado {
+            let images = b["content"].as_array().into_iter().flatten().filter(|part| texto(part, "type") == "image");
+            let images = images.filter_map(|part| Picture::from_base64(texto(&part["source"], "data")));
+            let pictures = crate::motor::with_images(id, images);
+            let result = Suceso::Resultado {
                 id: id.into(),
                 texto: en_claro(dicho, &linea["tool_use_result"]),
                 error: b["is_error"].as_bool().unwrap_or(false),
-            }])
+            };
+            escribe.into_iter().chain([result]).chain(pictures)
         })
         .collect()
 }
@@ -1313,6 +1457,18 @@ mod pruebas {
 
     /// Lo que cuenta la 2.1.356 de un agente, recortado.
     #[test]
+    fn the_images_a_tool_answers_with_come_apart() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        let content = json!([{"type":"text","text":"a shot"},
+            {"type":"image","source":{"type":"base64","media_type":"image/png","data":png}},
+            {"type":"image","source":{"type":"url","url":"http://x/a.png"}}]);
+        let said = json!({"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s","content":content}]}});
+        let events = oye(&mut Claude::default(), said);
+        let [Suceso::Resultado { .. }, Suceso::Pictures { id, pictures }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!((id.as_str(), pictures.len()), ("s", 1));
+    }
+
+    #[test]
     fn de_un_agente_se_sabe_que_hace_con_que_modelo_y_como_acaba() {
         let mut c = Claude::default();
         let de = |que: Aparte| Suceso::Aparte { id: "t7".into(), que };
@@ -1656,5 +1812,235 @@ mod pruebas {
             let dicho = [Suceso::Aviso("Unknown request".into()), Suceso::Rechaza(Box::new(cambio))];
             assert_eq!(oye(&mut c, no(&salen[0]["request_id"])), dicho);
         }
+    }
+
+    // "Ask only if risky": Claude's `auto` mode, never without the "ask" rules.
+
+    /// The requests in those lines, and "user" for a message.
+    fn requests(lines: &[Value]) -> Vec<Value> {
+        lines.iter().map(|line| if line["type"] == "user" { json!("user") } else { line["request"].clone() }).collect()
+    }
+
+    fn mode(mode: &str) -> Value {
+        json!({"subtype": "set_permission_mode", "mode": mode})
+    }
+
+    fn rules_off() -> Value {
+        json!({"subtype": "apply_flag_settings", "settings": {"permissions": null}})
+    }
+
+    fn write(claude: &mut Claude) -> Vec<Value> {
+        claude.dice(Orden::Mensaje { texto: "hello".into(), imagenes: vec![] })
+    }
+
+    /// Claude's answer to the request in that line: what there is to tell, and what goes back.
+    fn answer(claude: &mut Claude, line: &Value, error: Option<&str>) -> (Vec<Suceso>, Vec<Value>) {
+        let subtype = if error.is_some() { "error" } else { "success" };
+        claude.oye(&json!({"type": "control_response", "response": {
+            "subtype": subtype, "request_id": line["request_id"], "error": error}}))
+    }
+
+    fn says_it_is_in(claude: &mut Claude, mode: &str) -> (Vec<Suceso>, Vec<Value>) {
+        claude.oye(&json!({"type": "system", "subtype": "status", "status": null, "permissionMode": mode}))
+    }
+
+    /// One that is already in `auto`, with its rules.
+    fn in_auto() -> Claude {
+        let mut claude = Claude::default();
+        let rules = claude.dice(Orden::Modo("auto".into()));
+        let into = answer(&mut claude, &rules[0], None).1;
+        answer(&mut claude, &into[0], None);
+        claude
+    }
+
+    fn is_the_rules(request: &Value) -> bool {
+        request["subtype"] == "apply_flag_settings" && request["settings"]["permissions"]["ask"].is_array()
+    }
+
+    fn cant() -> Suceso {
+        Suceso::Aviso("Claude can't use \"Ask only if risky\" here, so it asks first.".into())
+    }
+
+    #[test]
+    fn the_rules_cover_deleting_and_pushing_in_both_shells() {
+        let line = Claude::default().dice(Orden::Modo("auto".into()));
+        let rules = textos(&line[0]["request"]["settings"]["permissions"]["ask"]);
+        for tool in ["Bash", "PowerShell"] {
+            for command in [
+                "git push", "git push *", "git clean *", "git reset --hard", "git reset --hard *", "git branch -D *",
+                "rm *", "rmdir *", "del *", "Remove-Item *", "gh pr merge *", "gh release *", "gh repo delete *",
+                "npm publish", "npm publish *", "cargo publish", "cargo publish *",
+            ] {
+                assert!(rules.contains(&format!("{tool}({command})")), "{tool}({command})");
+            }
+        }
+        assert!(rules.iter().all(|rule| rule.starts_with("Bash(") || rule.starts_with("PowerShell(")), "{rules:?}");
+    }
+
+    #[test]
+    fn into_auto_the_rules_go_first_and_the_mode_once_claude_has_them() {
+        let mut claude = Claude::default();
+        let rules = claude.dice(Orden::Modo("auto".into()));
+        assert!(rules.len() == 1 && is_the_rules(&rules[0]["request"]), "{rules:?}");
+        // What is written meanwhile waits for both.
+        assert!(write(&mut claude).is_empty() && claude.paciencia().is_some());
+        let into = answer(&mut claude, &rules[0], None).1;
+        assert_eq!(requests(&into), [mode("auto")]);
+        let (events, out) = answer(&mut claude, &into[0], None);
+        assert_eq!(events, []);
+        assert_eq!(requests(&out).last(), Some(&json!("user")));
+        assert_eq!(claude.paciencia(), None);
+    }
+
+    #[test]
+    fn out_of_auto_the_mode_goes_first_and_the_rules_come_off_once_claude_is_out() {
+        for to in ["default", "acceptEdits", "bypassPermissions"] {
+            let mut claude = in_auto();
+            let out = claude.dice(Orden::Modo(to.into()));
+            assert_eq!(requests(&out), [mode(to)]);
+            assert!(write(&mut claude).is_empty());
+            let lines = answer(&mut claude, &out[0], None).1;
+            let lines = requests(&lines);
+            assert_eq!((&lines[0], lines.last()), (&rules_off(), Some(&json!("user"))));
+            // And from there on, changing mode is what it always was.
+            assert_eq!(requests(&claude.dice(Orden::Modo("plan".into()))), [mode("plan")]);
+        }
+    }
+
+    #[test]
+    fn from_auto_to_a_plan_it_goes_through_asking_first() {
+        // After a plan Claude goes back to where it was: it must not be `auto`, by then without rules.
+        let mut claude = in_auto();
+        let out = claude.dice(Orden::Modo("plan".into()));
+        assert_eq!(requests(&out), [mode("default"), mode("plan")]);
+        assert!(answer(&mut claude, &out[0], None).1.is_empty());
+        assert_eq!(requests(&answer(&mut claude, &out[1], None).1)[0], rules_off());
+    }
+
+    #[test]
+    fn a_chat_already_in_auto_has_the_rules_from_the_first_message() {
+        // Never opened in `auto` itself: the rules would not be there yet.
+        let args = argumentos(Some(Retoma { sesion: "s1", hasta: None }), None, None, "auto");
+        assert!(args.windows(2).any(|two| two == ["--permission-mode", "default"]), "{args:?}");
+        assert!(!args.iter().any(|arg| arg == "auto"), "{args:?}");
+
+        let mut claude = Claude::default().in_mode("auto");
+        let hello = claude.saludo();
+        let rules = hello.iter().find(|line| is_the_rules(&line["request"])).unwrap();
+        assert!(!hello.iter().any(|line| line["request"]["subtype"] == "set_permission_mode"));
+        assert!(write(&mut claude).is_empty());
+        let into = answer(&mut claude, rules, None).1;
+        assert_eq!(requests(&into), [mode("auto")]);
+        assert_eq!(requests(&answer(&mut claude, &into[0], None).1).last(), Some(&json!("user")));
+        // In any other mode there are no rules at all.
+        for other in ["default", "acceptEdits", "plan", "bypassPermissions"] {
+            let hello = Claude::default().in_mode(other).saludo();
+            assert!(!hello.iter().any(|line| is_the_rules(&line["request"])), "{other}");
+        }
+    }
+
+    #[test]
+    fn how_much_it_thinks_is_changed_without_touching_the_rules() {
+        let mut claude = in_auto();
+        let effort = claude.dice(Orden::Esfuerzo("low".into()));
+        assert_eq!(requests(&effort), [json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": "low"}})]);
+        answer(&mut claude, &effort[0], None);
+        // Still on: leaving takes them off.
+        let out = claude.dice(Orden::Modo("default".into()));
+        assert_eq!(requests(&answer(&mut claude, &out[0], None).1)[0], rules_off());
+    }
+
+    #[test]
+    fn if_claude_says_no_to_auto_it_asks_first_and_says_so() {
+        // As the 2.1.358 says it for a model without it.
+        const NO: &str = "Cannot set permission mode to auto: auto mode unavailable for this model";
+        let mut claude = Claude::default().in_mode("auto");
+        let hello = claude.saludo();
+        assert!(write(&mut claude).is_empty());
+        let into = answer(&mut claude, hello.iter().find(|line| is_the_rules(&line["request"])).unwrap(), None).1;
+        let (events, back) = answer(&mut claude, &into[0], Some(NO));
+        assert_eq!(events, [cant(), Suceso::Modo("default".into())]);
+        assert_eq!(requests(&back), [mode("default")]);
+        let lines = requests(&answer(&mut claude, &back[0], None).1);
+        assert_eq!((&lines[0], lines.last()), (&rules_off(), Some(&json!("user"))));
+    }
+
+    #[test]
+    fn without_the_rules_it_is_never_told_to_go_into_auto() {
+        let mut claude = Claude::default();
+        let rules = claude.dice(Orden::Modo("auto".into()));
+        let (events, back) = answer(&mut claude, &rules[0], Some("Unknown request"));
+        assert_eq!(events, [cant(), Suceso::Modo("default".into())]);
+        assert_eq!(requests(&back), [mode("default")]);
+    }
+
+    #[test]
+    fn a_late_answer_does_not_take_off_rules_asked_for_again() {
+        let mut claude = in_auto();
+        let out = claude.dice(Orden::Modo("default".into()));
+        let rules = claude.dice(Orden::Modo("auto".into()));
+        assert!(!requests(&answer(&mut claude, &out[0], None).1).contains(&rules_off()));
+        assert_eq!(requests(&answer(&mut claude, &rules[0], None).1), [mode("auto")]);
+        // And the other way round: it was left before Claude had even said it was in.
+        let mut claude = Claude::default();
+        let rules = claude.dice(Orden::Modo("auto".into()));
+        let out = claude.dice(Orden::Modo("acceptEdits".into()));
+        assert!(answer(&mut claude, &rules[0], None).1.is_empty(), "it must not go into auto now");
+        assert_eq!(requests(&answer(&mut claude, &out[0], None).1)[0], rules_off());
+    }
+
+    #[test]
+    fn if_it_will_not_leave_auto_the_rules_stay() {
+        let mut claude = in_auto();
+        let out = claude.dice(Orden::Modo("acceptEdits".into()));
+        let (events, lines) = answer(&mut claude, &out[0], Some("No"));
+        assert_eq!(events, [Suceso::Aviso("No".into()), Suceso::Modo("auto".into())]);
+        assert!(!requests(&lines).contains(&rules_off()));
+    }
+
+    #[test]
+    fn when_claude_drops_auto_on_its_own_it_is_said() {
+        // What it does on changing to a model without it.
+        let mut claude = in_auto();
+        let (events, lines) = says_it_is_in(&mut claude, "default");
+        assert_eq!(events, [cant(), Suceso::Modo("default".into())]);
+        assert_eq!(requests(&lines), [rules_off()]);
+    }
+
+    #[test]
+    fn a_plan_of_its_own_keeps_the_rules_for_when_it_comes_back() {
+        let mut claude = in_auto();
+        assert_eq!(says_it_is_in(&mut claude, "plan"), (vec![Suceso::Modo("plan".into())], vec![]));
+        assert_eq!(says_it_is_in(&mut claude, "auto"), (vec![Suceso::Modo("auto".into())], vec![]));
+    }
+
+    #[test]
+    fn if_it_turns_up_in_auto_unasked_the_rules_go_on_at_once() {
+        let mut claude = Claude::default();
+        let (events, lines) = says_it_is_in(&mut claude, "auto");
+        assert_eq!(events, [Suceso::Modo("auto".into())]);
+        assert!(lines.len() == 1 && is_the_rules(&lines[0]["request"]), "{lines:?}");
+    }
+
+    #[test]
+    fn a_change_of_mode_does_not_wait_behind_a_message() {
+        for to in ["auto", "acceptEdits"] {
+            let mut claude = Claude::default();
+            claude.dice(Orden::Modelo("haiku".into()));
+            assert!(write(&mut claude).is_empty());
+            assert_eq!(claude.dice(Orden::Modo(to.into())).len(), 1, "{to}");
+        }
+    }
+
+    #[test]
+    fn what_it_says_while_it_is_being_moved_is_old_news() {
+        let mut claude = Claude::default();
+        let rules = claude.dice(Orden::Modo("auto".into()));
+        assert_eq!(says_it_is_in(&mut claude, "default"), (vec![], vec![]));
+        let into = answer(&mut claude, &rules[0], None).1;
+        assert_eq!(says_it_is_in(&mut claude, "default"), (vec![], vec![]));
+        answer(&mut claude, &into[0], None);
+        claude.dice(Orden::Modo("acceptEdits".into()));
+        assert_eq!(says_it_is_in(&mut claude, "auto"), (vec![], vec![]));
     }
 }

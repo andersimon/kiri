@@ -6,7 +6,7 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_AES_GCM_ALG_HANDLE, BCRYPT_ALG_HANDLE, BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO, BCRYPT_HMAC_SHA256_ALG_HANDLE,
-    BCRYPT_KEY_HANDLE, BCRYPT_SHA1_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptDecrypt, BCryptDestroyKey, BCryptEncrypt,
+    BCRYPT_KEY_HANDLE, BCRYPT_SHA1_ALG_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptDecrypt, BCryptDestroyKey, BCryptEncrypt,
     BCryptGenRandom, BCryptGenerateSymmetricKey, BCryptHash, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
     CryptUnprotectData,
 };
@@ -48,9 +48,7 @@ pub fn sha1(datos: &[u8]) -> [u8; 20] {
     resume(BCRYPT_SHA1_ALG_HANDLE, &[], datos)
 }
 
-#[cfg(test)]
 pub fn sha256_en_hex(datos: &[u8]) -> String {
-    use windows_sys::Win32::Security::Cryptography::BCRYPT_SHA256_ALG_HANDLE;
     resume::<32>(BCRYPT_SHA256_ALG_HANDLE, &[], datos).iter().map(|b| format!("{b:02x}")).collect()
 }
 

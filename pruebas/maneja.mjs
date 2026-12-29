@@ -13,6 +13,7 @@
 //                            en ese proyecto, y no en la carpeta que se diga
 //   proveedores {"puestos":["openrouter"]}   antes de abrir, unos proveedores de mentira (proveedores.mjs). Va la última
 //   entorno {"ANTHROPIC_API_KEY":"…"}   antes de abrir, lo que la persona tendría en las variables de Windows
+//                            with "{datos}/home" in one, a folder of its own in the script's throwaway memory
 //   pausa 800                espera
 //   hasta label:"Permitir"   espera a que salga eso, con lo mismo que entiende «find» (20 segundos como mucho)
 //   tira 8 150 calma         ocho fotos, una cada 150 ms: calma-1.png…
@@ -116,7 +117,13 @@ if (finge >= 0) {
 }
 
 const deWindows = ordenes.findIndex(orden => orden.startsWith('entorno '))
-if (deWindows >= 0) Object.assign(entorno, JSON.parse(ordenes.splice(deWindows, 1)[0].slice('entorno '.length)))
+if (deWindows >= 0) {
+  // "{datos}" is the script's own throwaway memory, wherever this is.
+  for (const [name, value] of Object.entries(JSON.parse(ordenes.splice(deWindows, 1)[0].slice('entorno '.length)))) {
+    entorno[name] = value.replace('{datos}', datos)
+    if (value.startsWith('{datos}')) mkdirSync(entorno[name], { recursive: true })
+  }
+}
 const conClave = ordenes.findIndex(orden => orden.startsWith('proveedores '))
 if (conClave >= 0) Object.assign(entorno, await proveedores(datos, JSON.parse(ordenes.splice(conClave, 1)[0].slice('proveedores '.length))))
 

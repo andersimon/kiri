@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::charla::Pieza;
 use crate::guardado::HiloGuardado;
+use crate::handoff::Line;
 use crate::lleno::Lleno;
 use crate::motor::Retoma;
 
@@ -44,11 +45,17 @@ pub struct Tramo {
     /// La siguiente no empezó de cero: sigue desde un resumen de esta, y lo lleva al principio.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sigue: bool,
+    /// The next one is a fresh session that Lup started here, with a note of this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed: Option<Line>,
+    /// It was cut from another one that is read before it, and repeats it up to this message: it shows from there on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_from: Option<String>,
 }
 
 impl Tramo {
     pub fn entero(sesion: &str) -> Self {
-        Self { sesion: sesion.into(), hasta: None, sigue: false }
+        Self { sesion: sesion.into(), hasta: None, sigue: false, refreshed: None, shown_from: None }
     }
 }
 
@@ -73,6 +80,8 @@ pub struct Vuelta {
     pub sesion: Option<String>,
     pub corte: Option<Corte>,
     pub antes: Vec<Tramo>,
+    #[serde(default)]
+    pub shown_from: Option<String>,
     pub mudado: Option<String>,
     /// Lo que se puso en el cuadro de escribir, y lo que había. Si no se ha tocado, al deshacer también vuelve.
     #[serde(default)]
@@ -98,15 +107,17 @@ impl HiloGuardado {
         let Some(Corte { hasta: Some(_), resumio: Some(resumio), .. }) = self.corte.take() else { return };
         let ya_esta = self.antes.last().is_some_and(|tramo| tramo.hasta.as_ref() == Some(&resumio));
         if let Some(sesion) = venia.filter(|_| !ya_esta) {
-            self.antes.push(Tramo { sesion, hasta: Some(resumio), sigue: true });
+            let shown_from = self.shown_from.take();
+            self.antes.push(Tramo { sesion, hasta: Some(resumio), sigue: true, refreshed: None, shown_from });
         }
     }
 
     /// Empieza de cero. Lo hablado se sigue pudiendo leer.
     pub fn empieza_otra(&mut self) {
-        let corte = self.corte.take();
+        let (corte, shown_from) = (self.corte.take(), self.shown_from.take());
         if let Some(sesion) = self.sesion.take() {
-            self.antes.push(Tramo { sesion, hasta: corte.and_then(|corte| corte.antes_de), sigue: false });
+            let hasta = corte.and_then(|corte| corte.antes_de);
+            self.antes.push(Tramo { sesion, hasta, sigue: false, refreshed: None, shown_from });
         }
     }
 
@@ -134,6 +145,7 @@ impl HiloGuardado {
             sesion: self.sesion.clone(),
             corte: self.corte.clone(),
             antes: self.antes.clone(),
+            shown_from: self.shown_from.clone(),
             mudado: self.mudado.clone(),
             cuadro: None,
             lleno: self.lleno,
@@ -144,6 +156,7 @@ impl HiloGuardado {
     pub fn deshaz(&mut self) -> Option<Vuelta> {
         let vuelta = self.vueltas.pop()?;
         (self.sesion, self.corte) = (vuelta.sesion.clone(), vuelta.corte.clone());
+        self.shown_from = vuelta.shown_from.clone();
         (self.antes, self.mudado, self.lleno) = (vuelta.antes.clone(), vuelta.mudado.clone(), vuelta.lleno);
         Some(vuelta)
     }
@@ -160,7 +173,7 @@ pub enum TurnoDeAntes {
 }
 
 pub fn turno_de_antes(piezas: &[Pieza], ix: usize) -> TurnoDeAntes {
-    let de_ahora = piezas[..ix].iter().rev().take_while(|pieza| **pieza != Pieza::DeNuevo);
+    let de_ahora = piezas[..ix].iter().rev().take_while(|pieza| !pieza.is_new_session());
     let mut habia = false;
     for pieza in de_ahora {
         if let Pieza::Persona { numero, .. } = pieza {
@@ -181,7 +194,7 @@ mod pruebas {
     use super::*;
 
     fn persona(numero: Option<&str>) -> Pieza {
-        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into) }
+        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into), kept: vec![] }
     }
 
     fn hilo(mas: Value) -> HiloGuardado {
@@ -196,7 +209,7 @@ mod pruebas {
         assert_eq!(hilo.retoma(), Some(Retoma { sesion: "a", hasta: None }));
         hilo.corte = Some(Corte { hasta: Some("m3".into()), antes_de: Some("m4".into()), resumio: Some("r".into()) });
         assert_eq!(hilo.retoma(), Some(Retoma { sesion: "a", hasta: Some("m3") }));
-        let de_antes = [Tramo { sesion: "a".into(), hasta: Some("r".into()), sigue: true }];
+        let de_antes = [Tramo { hasta: Some("r".into()), sigue: true, ..Tramo::entero("a") }];
         hilo.esta_en("b".into());
         assert_eq!((hilo.sesion.as_deref(), &hilo.corte, &hilo.antes[..]), (Some("b"), &None, &de_antes[..]));
         // Si se vuelve otra vez sin que haya vuelto a resumir, lo de antes del resumen ya se sabe dónde está.

@@ -1,0 +1,475 @@
+//! The context refresh on the screen: when it starts, the wait while the fresh session opens and the swap, and what is
+//! said about it. The session that is open is not let go until the new one is: if anything fails, the chat goes on as
+//! it was, and it is tried again after the next turn.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Sizable as _, StyledExt as _};
+use gpui_kit::*;
+use rust_i18n::t;
+use smol::channel::Receiver;
+
+use super::piezas::ANCHO;
+use super::volver::juntas;
+use super::{AvisoHilo, Conversacion, Recado, Volver, nota};
+use crate::charla::{Pieza, Toque};
+use crate::claves::Claves;
+use crate::copias::Copias;
+use crate::guardado;
+use crate::handoff::prepare::{Job, Prepared, prepare};
+use crate::handoff::when::{self, Moment, Setting, Since, What};
+use crate::handoff::{Before, History, Line, note};
+use crate::ias::{Habla, Ia};
+use crate::motor::{ClaseOpcion, Motor, Permiso, Respuesta, Suceso};
+use crate::piezas::boton;
+use crate::tema::ConTintes as _;
+use crate::volver::Tramo;
+
+/// What a new session gets to open.
+const OPENS_IN: Duration = Duration::from_secs(60);
+
+/// How the refresh stands while the chat is open.
+#[derive(Default)]
+pub(super) struct Refresh {
+    /// The last turn ended well, and nothing has been sent since.
+    ended_well: bool,
+    /// The person stopped the turn that is on.
+    stopped: bool,
+    /// The session that is open was allowed something that a new one would not know.
+    allowed: bool,
+    under_way: Option<UnderWay>,
+    /// Why it cannot be done has been said: by itself it is not said again until it works.
+    told_why: bool,
+}
+
+struct UnderWay {
+    by_hand: bool,
+    _task: Task<()>,
+}
+
+/// What the chat was like when it started: if any of it changes meanwhile, the fresh session is thrown away.
+#[derive(PartialEq)]
+struct Stamp(usize, Option<String>, PathBuf, String, Option<String>, Option<String>, Option<String>);
+
+impl Refresh {
+    pub fn stop(&mut self) {
+        self.under_way = None;
+    }
+
+    /// The session that was open is gone, and with it what it had been allowed. What it left is no turn of the next.
+    pub fn session_gone(&mut self) {
+        (self.allowed, self.ended_well, self.under_way) = (false, false, None);
+    }
+
+    pub fn stopped_by_the_person(&mut self) {
+        self.stopped = true;
+    }
+
+    /// Something is on: what the last turn left is no longer how things stand.
+    pub fn begins(&mut self) {
+        (self.ended_well, self.stopped) = (false, false);
+        self.stop();
+    }
+}
+
+impl Conversacion {
+    fn stamp(&self) -> Stamp {
+        let hilo = &self.hilo;
+        let settings = (hilo.modelo.clone(), hilo.esfuerzo.clone(), hilo.clave_de.clone());
+        Stamp(hilo.mensajes, hilo.sesion.clone(), hilo.proyecto.clone(), hilo.modo.clone(), settings.0, settings.1, settings.2)
+    }
+
+    /// Whether this AI can be refreshed: it says how full it is and can start another session. A chat that has gone
+    /// back to a point has no session of its own until something is said from there.
+    pub(super) fn refreshes(&self) -> bool {
+        let says = self.hilo.lleno.is_some() && self.hilo.ia.ficha().habla != Habla::SoloTerminal;
+        says && self.hilo.corte.is_none()
+    }
+
+    pub(super) fn moment(&self, cx: &App) -> Moment {
+        Moment {
+            can: self.refreshes(),
+            fill: self.hilo.lleno.map(|fill| fill.tanto()),
+            talked: self.charla.se_ha_hablado(),
+            ended_well: self.refresh.ended_well,
+            working: self.trabaja(),
+            waiting: !self.cola.is_empty() || !self.de_camino.vacio(),
+            asking: !self.permisos.is_empty(),
+            background: !self.de_fondo.is_empty(),
+            helpers: self.agentes.trabajando() > 0,
+            // With the chat still being read, the note would be made of part of it.
+            moving: self.de_mudanza
+                || self.waits_for_files(cx)
+                || self.cargando
+                || !matches!(self.volver, Volver::Nada | Volver::Dice { .. })
+                || self.la_estan_cambiando(cx),
+            // In Claude's app on the phone it is that session that is followed.
+            elsewhere: self.abierta_en.is_some() || self.sigue_en_el_movil(),
+            since: self.hilo.handoff.since,
+            dismissed: self.hilo.handoff.dismissed,
+        }
+    }
+
+    /// A turn has ended.
+    pub(super) fn turn_ended(&mut self, well: bool) {
+        self.refresh.ended_well = well && !std::mem::take(&mut self.refresh.stopped);
+        if self.refresh.ended_well
+            && let Some(since) = &mut self.hilo.handoff.since
+        {
+            since.turns += 1;
+        }
+    }
+
+    /// At the end of a turn that went well, and at no other moment.
+    pub(super) fn maybe_refresh(&mut self, cx: &mut Context<Self>) {
+        if self.refresh.under_way.is_none() && when::what(Setting::get(cx), &self.moment(cx)) == What::Refresh {
+            self.start_refresh(false, cx);
+        }
+        cx.notify();
+    }
+
+    /// The person asks for it, from the ring, its panel or the line.
+    pub(super) fn refresh_by_hand(&mut self, cx: &mut Context<Self>) {
+        let can = when::goes_ahead(Setting::get(cx), &self.moment(cx), true);
+        if self.refresh.under_way.is_some() || self.la_tiene_otro(cx) || !can {
+            return;
+        }
+        self.start_refresh(true, cx);
+    }
+
+    /// Whether what is under way still goes ahead: neither the chat nor the choice has changed under it.
+    fn still_goes_ahead(&self, stamp: &Stamp, cx: &App) -> bool {
+        let Some(under_way) = &self.refresh.under_way else { return false };
+        self.stamp() == *stamp && when::goes_ahead(Setting::get(cx), &self.moment(cx), under_way.by_hand)
+    }
+
+    fn start_refresh(&mut self, by_hand: bool, cx: &mut Context<Self>) {
+        let claude = (self.hilo.ia == Ia::Claude).then(|| (self.hilo.antes.clone(), self.hilo.sesion.clone()));
+        let job = Job {
+            project: self.hilo.proyecto.clone(),
+            thread: self.hilo.id,
+            pieces: self.charla.piezas.clone(),
+            claude,
+            data: guardado::sitio(),
+        };
+        let stamp = self.stamp();
+        let prepares = cx.background_spawn(async move { prepare(job) });
+        let task = cx.spawn(async move |this, cx| {
+            let prepared = prepares.await;
+            let Ok(Some((motor, events))) = this.update(cx, |this, cx| this.open_fresh(prepared.as_ref(), &stamp, cx)) else {
+                return;
+            };
+            let Ok(prepared) = prepared else { return };
+            let Ok(ready) = this.read_with(cx, |this, _| this.says_it_is_open()) else { return };
+            let timer = cx.background_executor().timer(OPENS_IN);
+            let mut held = vec![];
+            let opens = smol::future::or(wait_for(&events, ready, &mut held), async {
+                timer.await;
+                Err(None)
+            });
+            let opened = opens.await;
+            let swapped = this.update(cx, |this, cx| match opened {
+                Ok(()) => this.swap(motor, prepared, held, &stamp, cx),
+                Err(why) => {
+                    this.refresh_failed(why.unwrap_or_else(|| t!("chat.closed_halfway").into_owned()), cx);
+                    false
+                }
+            });
+            if matches!(swapped, Ok(true)) {
+                Self::hear(this, events, cx).await;
+            }
+        });
+        self.refresh.under_way = Some(UnderWay { by_hand, _task: task });
+        cx.notify();
+    }
+
+    /// With the note ready, the fresh session is opened, the one before still in its place.
+    fn open_fresh(
+        &mut self,
+        prepared: Result<&Prepared, &anyhow::Error>,
+        stamp: &Stamp,
+        cx: &mut Context<Self>,
+    ) -> Option<(Motor, Receiver<Suceso>)> {
+        if let Err(error) = prepared {
+            self.refresh_failed(format!("{error:#}"), cx);
+            return None;
+        }
+        if !self.still_goes_ahead(stamp, cx) {
+            self.refresh.stop();
+            cx.notify();
+            return None;
+        }
+        match self.builds_engine(false, cx)? {
+            Ok(opened) => Some(opened),
+            Err(why) => {
+                self.refresh_failed(why, cx);
+                None
+            }
+        }
+    }
+
+    /// What tells that a session is open: Claude says what it can do, and gives its number with the first message.
+    fn says_it_is_open(&self) -> fn(&Suceso) -> bool {
+        match self.hilo.ia.ficha().habla {
+            Habla::Claude => |event| matches!(event, Suceso::Lista(_)),
+            _ => |event| matches!(event, Suceso::Sesion(_)),
+        }
+    }
+
+    /// The fresh one takes the place of the one before, and the chat stays as it was, with one line more.
+    fn swap(&mut self, motor: Motor, prepared: Prepared, held: Vec<Suceso>, stamp: &Stamp, cx: &mut Context<Self>) -> bool {
+        if !self.still_goes_ahead(stamp, cx) {
+            self.refresh.stop();
+            cx.notify();
+            return false;
+        }
+        // This runs inside that very task, which goes on to hear the new session.
+        let Some(under_way) = self.refresh.under_way.take() else { return false };
+        let line = Line {
+            n: prepared.n,
+            before: self.hilo.lleno.map_or(0, |fill| fill.tanto()),
+            after: None,
+            checkpoint: prepared.checkpoint,
+            allowed_lost: std::mem::take(&mut self.refresh.allowed),
+            back: None,
+        };
+        let before = Before {
+            n: line.n,
+            session: self.hilo.sesion.clone(),
+            cut: self.hilo.corte.clone(),
+            fill: self.hilo.lleno,
+            unread: self.hilo.mudado.clone(),
+        };
+        self.suggestion.forget();
+        self.agentes.de_nuevo();
+        self.enviado = Recado::default();
+        self.ya_no_se_deshace(cx);
+        // What is read again from Claude's files needs the line in its place.
+        if self.hilo.ia == Ia::Claude {
+            let cut = self.hilo.corte.take();
+            if let Some(session) = self.hilo.sesion.take() {
+                let until = cut.and_then(|cut| cut.antes_de);
+                let part = Tramo { hasta: until, refreshed: Some(line.clone()), ..Tramo::entero(&session) };
+                self.hilo.antes.push(Tramo { shown_from: self.hilo.shown_from.take(), ..part });
+            }
+        }
+        (self.hilo.sesion, self.hilo.corte, self.hilo.lleno) = (None, None, None);
+        let copy = Copias::de(&self.hilo.proyecto, cx).map(nota::al_empezar_en);
+        self.hilo.mudado = juntas([copy, self.hilo.mudado.take(), Some(prepared.note)]);
+        self.hilo.handoff = History { since: Some(Since::default()), back: Some(before), ..History::default() };
+        // It renames a chat that has no name of Lup's from its own first message: nothing should change for the person.
+        if self.hilo.ia == Ia::Claude && !self.hilo.titulo.is_empty() {
+            self.hilo.titulado.get_or_insert(self.hilo.mensajes);
+        }
+        self.nueva_pieza(Pieza::Refreshed(line), cx);
+        self.empieza_otro_archivo();
+        self.motor = Some(motor);
+        self.abierta_con = self.hilo.clave_de.clone();
+        self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
+        self.se_resiste = false;
+        self.refresh.told_why = false;
+        self.refresh.ended_well = false;
+        self.escucha = under_way._task;
+        self.medidor_al_dia(false);
+        self.guarda(cx);
+        for event in held {
+            self.pasa(event, cx);
+        }
+        cx.emit(AvisoHilo::Cambia);
+        cx.notify();
+        true
+    }
+
+    /// The first reading of the session that is open: the second number of its line, and where growing counts from.
+    pub(super) fn first_reading(&mut self, fill: u8, cx: &mut Context<Self>) {
+        let Some(since) = &mut self.hilo.handoff.since else { return };
+        if since.first.is_some() {
+            return;
+        }
+        since.first = Some(fill);
+        let Some(n) = self.hilo.handoff.back.as_ref().map(|back| back.n) else { return };
+        let waits = |line: &&mut Line| line.n == n && line.back.is_none() && line.after.is_none();
+        for line in self.hilo.antes.iter_mut().filter_map(|part| part.refreshed.as_mut()).filter(waits) {
+            line.after = Some(fill);
+        }
+        let said = self.charla.piezas.iter_mut().enumerate().rev().find_map(|(ix, piece)| match piece {
+            Pieza::Refreshed(line) if waits(&line) => Some((ix, line)),
+            _ => None,
+        });
+        if let Some((ix, line)) = said {
+            line.after = Some(fill);
+            self.repinta(Toque::Cambia(ix), cx);
+            self.guarda(cx);
+        }
+        cx.emit(AvisoHilo::Cambia);
+    }
+
+    fn refresh_failed(&mut self, why: String, cx: &mut Context<Self>) {
+        let by_hand = self.refresh.under_way.take().is_some_and(|under_way| under_way.by_hand);
+        if by_hand || !std::mem::replace(&mut self.refresh.told_why, true) {
+            self.nueva_pieza(Pieza::Aviso(t!("handoff.failed", why = why).into_owned()), cx);
+            self.guarda(cx);
+        }
+        cx.notify();
+    }
+
+    /// Something has been allowed: with "always", for as long as its session lives.
+    pub(super) fn notes_what_is_allowed(&mut self, permission: &Permiso, answer: &Respuesta) {
+        let Respuesta::Opcion(id) = answer else { return };
+        let always = permission.opciones.iter().any(|one| one.id == *id && one.clase == ClaseOpcion::PermitirSiempre);
+        // Claude says where each thing goes: what it keeps in the project's settings stays, and a mode Lup remembers.
+        let gone = self.hilo.ia != Ia::Claude
+            || permission.para_contestar.as_array().is_some_and(|all| {
+                all.iter().any(|one| one["destination"] == "session" && one["type"] != "setMode")
+            });
+        self.refresh.allowed |= always && gone;
+    }
+
+    /// The person does not want to hear of it until the chat has grown quite a bit more.
+    fn not_now(&mut self, cx: &mut Context<Self>) {
+        self.hilo.handoff.dismissed = self.hilo.lleno.map(|fill| fill.tanto());
+        cx.emit(AvisoHilo::Cambia);
+        cx.notify();
+    }
+
+    /// Above the box: with "Ask me", the question, and while one asked for by hand is under way, that it is.
+    pub(super) fn refresh_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = cx.t();
+        let row = || div().h_flex().flex_wrap().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().pb_1().text_sm();
+        if let Some(under_way) = &self.refresh.under_way {
+            let said = row().text_color(t.lana_tenue()).child(t!("handoff.under_way"));
+            return under_way.by_hand.then(|| said.into_any_element());
+        }
+        let setting = Setting::get(cx);
+        if when::what(setting, &self.moment(cx)) != What::Ask {
+            return None;
+        }
+        let percent = t!("usage.percent", value = self.hilo.lleno?.tanto()).into_owned();
+        let said = div().flex_1().min_w(px(240.)).text_color(t.lana()).child(t!("handoff.ask", percent = percent));
+        let does = Button::new("refresh-from-line")
+            .small()
+            .primary()
+            .label(t!("handoff.button"))
+            .tooltip(t!("handoff.detail"))
+            .on_click(cx.listener(|this, _, _, cx| this.refresh_by_hand(cx)));
+        let close = boton("refresh-not-now", IconName::X, t!("handoff.not_now"))
+            .xsmall()
+            .on_click(cx.listener(|this, _, _, cx| this.not_now(cx)));
+        Some(row().child(said).child(does).child(close).into_any_element())
+    }
+
+    /// The word beside the ring, from the limit on: it refreshes in one click.
+    pub(super) fn refresh_word(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.refresh.under_way.is_some() || !when::possible(Setting::get(cx), &self.moment(cx)) {
+            return None;
+        }
+        let t = cx.t();
+        let word = Button::new("refresh-word")
+            .ghost()
+            .small()
+            .label(t!("handoff.word"))
+            .text_color(t.azul_letra())
+            .tooltip(t!("handoff.detail"))
+            .on_click(cx.listener(|this, _, _, cx| this.refresh_by_hand(cx)));
+        Some(div().flex_none().child(word).into_any_element())
+    }
+
+    /// The line one refresh left in the chat, and what can be done with it.
+    pub(super) fn refreshed_row(&self, ix: usize, line: &Line, cx: &mut Context<Self>) -> AnyElement {
+        let n = line.n;
+        let note = line.back.is_none().then(|| {
+            Button::new(("see-note", ix))
+                .ghost()
+                .xsmall()
+                .label(t!("handoff.see_note"))
+                .on_click(cx.listener(move |this, _, _, cx| this.see_note(n, cx)))
+        });
+        let back = self.can_go_back(line).then(|| {
+            Button::new(("go-back", ix))
+                .ghost()
+                .xsmall()
+                .label(t!("handoff.back.button"))
+                .on_click(cx.listener(move |this, _, _, cx| this.offers_going_back(n, cx)))
+        });
+        let said = div()
+            .h_flex()
+            .flex_wrap()
+            .justify_center()
+            .gap_x_2()
+            .child(self.marcado.llano(line.text(), cx))
+            .children(note)
+            .children(back);
+        let again = line.allowed_lost.then(|| {
+            let t = cx.t();
+            div().text_xs().text_center().text_color(t.lana_tenue()).child(t!("handoff.ask_again"))
+        });
+        div().v_flex().gap_1().child(super::antes::raya(said, cx)).children(again).into_any_element()
+    }
+
+    /// The note of that refresh, opened as any file of the project.
+    fn see_note(&mut self, n: u32, cx: &mut Context<Self>) {
+        let path = self.hilo.proyecto.join(note::folder(self.hilo.id, n)).join("note.md");
+        if path.is_file() {
+            cx.emit(AvisoHilo::Archivo(path, None));
+        } else {
+            // It went with the folder it was in: a copy of the project that has been taken away.
+            self.nueva_pieza(Pieza::Aviso(t!("handoff.note_gone").into_owned()), cx);
+        }
+    }
+}
+
+/// Holds what the new session says until it says it is open. An error: why it did not, if it said.
+async fn wait_for(
+    events: &Receiver<Suceso>,
+    ready: fn(&Suceso) -> bool,
+    held: &mut Vec<Suceso>,
+) -> Result<(), Option<String>> {
+    loop {
+        let Ok(event) = events.recv().await else { return Err(None) };
+        match event {
+            Suceso::Cerrado(why) => return Err(why),
+            Suceso::FinTurno { error: Some(why) } => return Err(Some(why)),
+            event => {
+                let open = ready(&event);
+                held.push(event);
+                if open {
+                    return Ok(());
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smol::channel::unbounded;
+
+    use super::wait_for;
+    use crate::motor::Suceso;
+
+    fn waited(events: Vec<Suceso>) -> (Result<(), Option<String>>, usize) {
+        let (tells, hears) = unbounded();
+        for event in events {
+            tells.try_send(event).unwrap();
+        }
+        drop(tells);
+        let ready = |event: &Suceso| matches!(event, Suceso::Sesion(_));
+        let mut held = vec![];
+        let opened = smol::block_on(wait_for(&hears, ready, &mut held));
+        (opened, held.len())
+    }
+
+    #[test]
+    fn it_takes_its_place_only_once_it_says_it_is_open() {
+        let open = Suceso::Sesion("new".into());
+        // What it says before that is kept, to be heard in its place.
+        assert_eq!(waited(vec![Suceso::Empieza, open.clone(), Suceso::Empieza]), (Ok(()), 2));
+        let why = || Some("no such model".to_string());
+        assert_eq!(waited(vec![Suceso::Cerrado(why()), open.clone()]).0, Err(why()));
+        assert_eq!(waited(vec![Suceso::FinTurno { error: why() }, open]).0, Err(why()));
+        assert_eq!(waited(vec![Suceso::Empieza]).0, Err(None));
+    }
+}

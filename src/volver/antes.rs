@@ -40,18 +40,34 @@ impl Arriba {
         (!tramos.is_empty()).then_some(Self { tramos, byte: (byte > 0).then_some(byte) })
     }
 
+    /// The last of them, the one of now, repeats another up to that message.
+    pub fn showing_from(mut self, from: Option<&str>) -> Self {
+        if self.byte.is_some()
+            && let Some(last) = self.tramos.last_mut()
+        {
+            last.shown_from = from.map(Into::into);
+        }
+        self
+    }
+
     /// Es de la conversación de ahora, y no de una de antes.
     pub fn es_de(&self, sesion: &str) -> bool {
         self.byte.is_some() && self.tramos.last().is_some_and(|tramo| tramo.sesion == sesion)
     }
 }
 
+#[cfg(test)]
 /// Lo último de una conversación, y de las de antes mientras quepa. `hasta` es el mensaje desde el que ya no se enseña.
 pub fn el_final(donde: Donde, antes: &[Tramo], sesion: &str, hasta: Option<&str>) -> Traido {
+    el_final_desde(donde, antes, sesion, hasta, None)
+}
+
+/// The same, when the one of now repeats another up to the message `from`.
+pub fn el_final_desde(donde: Donde, antes: &[Tramo], sesion: &str, hasta: Option<&str>, from: Option<&str>) -> Traido {
     let ultima = Tramo { hasta: hasta.map(Into::into), ..Tramo::entero(sesion) };
     let byte = fin_de(donde, &ultima).unwrap_or_default();
     let Some(arriba) = Arriba::de(antes, sesion, byte) else { return Traido::default() };
-    let traido = trae(donde, arriba, historial::COLA_CHARLA);
+    let traido = trae(donde, arriba.showing_from(from), historial::COLA_CHARLA);
     if byte > 0 {
         return traido;
     }
@@ -71,23 +87,28 @@ pub fn trae(donde: Donde, arriba: Arriba, tope: u64) -> Traido {
         // La que sigue tras un resumen repite lo último que se dijo antes de él.
         let sigue_a = tramos.len().checked_sub(2).map(|anterior| &tramos[anterior]).filter(|anterior| anterior.sigue);
         let ya_esta = sigue_a.is_some_and(|anterior| donde(&anterior.sesion).is_some_and(|ruta| ruta.exists()));
-        let (empieza, mut pasado) = parte(donde, &tramo.sesion, cabe, fin, ya_esta);
+        // Nothing above that is read: it is in the one before.
+        let floor = tramo.shown_from.as_deref().and_then(|number| end_of(&donde(&tramo.sesion)?, number)).unwrap_or(0);
+        let fin = fin.max(floor);
+        let (empieza, mut pasado) = parte(donde, &tramo.sesion, floor, cabe, fin, ya_esta);
         // Entre una conversación y la que empezó de cero va su raya; la que sigue tras un resumen ya trae la suya.
-        if entera && !tramo.sigue && !pasado.is_empty() {
-            pasado.push(Pasado::Suceso(Suceso::DeNuevo));
+        // One of which nothing is shown, being all in the one before, has its line all the same.
+        if entera && !tramo.sigue && (!pasado.is_empty() || floor > 0) {
+            let between = tramo.refreshed.clone().map_or(Suceso::DeNuevo, Suceso::Refreshed);
+            pasado.push(Pasado::Suceso(between));
         }
         if partes.is_empty() {
             desde = empieza;
         }
         partes.push(pasado);
         cabe = cabe.saturating_sub(fin - empieza);
-        if empieza > 0 {
+        if empieza > floor {
             byte = Some(empieza);
         } else {
             tramos.pop();
         }
         // Un trozo sin nada que leer no es un trozo: se sigue subiendo.
-        if empieza > 0 || cabe == 0 {
+        if empieza > floor || cabe == 0 {
             queda = partes.iter().any(|parte| !parte.is_empty());
             cabe = tope;
         }
@@ -98,6 +119,7 @@ pub fn trae(donde: Donde, arriba: Arriba, tope: u64) -> Traido {
         if ix == 0 {
             delante = charla.piezas.len();
         }
+        historial::keep_images(&parte);
         charla.sigue_con(parte);
     }
     charla.cierra();
@@ -106,15 +128,45 @@ pub fn trae(donde: Donde, arriba: Arriba, tope: u64) -> Traido {
 }
 
 /// Lo que cabe por encima de ese byte, y dónde empieza. Si ahí hay una sola línea enorme, se coge más.
-fn parte(donde: Donde, sesion: &str, mut cabe: u64, fin: u64, ya_esta: bool) -> (u64, Vec<Pasado>) {
-    let Some(ruta) = donde(sesion).filter(|_| fin > 0) else { return (0, vec![]) };
+fn parte(donde: Donde, sesion: &str, floor: u64, mut cabe: u64, fin: u64, ya_esta: bool) -> (u64, Vec<Pasado>) {
+    let Some(ruta) = donde(sesion).filter(|_| fin > floor) else { return (floor, vec![]) };
     loop {
-        let Some(parte) = historial::parte(&ruta, fin.saturating_sub(cabe), fin, ya_esta) else { return (0, vec![]) };
-        if parte.desde < fin || cabe >= fin {
-            return (if cabe >= fin { 0 } else { parte.desde }, parte.pasado);
+        let from = fin.saturating_sub(cabe).max(floor);
+        let Some(parte) = historial::parte(&ruta, from, fin, ya_esta) else { return (floor, vec![]) };
+        if parte.desde < fin || from == floor {
+            return (if from == floor { floor } else { parte.desde }, parte.pasado);
         }
         cabe *= 2;
     }
+}
+
+/// The line of that message, and where it ends. In a conversation cut from another, Claude gives its messages numbers
+/// of their own and writes down beside each the one it had (seen in 2.1.355); before, it left them the same.
+fn line_of(ruta: &Path, number: &str) -> Option<(Vec<u8>, u64)> {
+    let start = byte_de(ruta, number).or_else(|| byte_with(ruta, &["\"forkedFrom\":{", &format!("\"messageUuid\":\"{number}\"")]))?;
+    let mut file = BufReader::new(File::open(ruta).ok()?);
+    std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(start)).ok()?;
+    let mut line = vec![];
+    let end = start + file.read_until(b'\n', &mut line).ok()? as u64;
+    Some((line, end))
+}
+
+/// Where the line of that message ends.
+fn end_of(ruta: &Path, number: &str) -> Option<u64> {
+    line_of(ruta, number).map(|(_, end)| end)
+}
+
+/// The number a message has in that file, said by the one it had where it was cut from. What is cut from this one
+/// will be told by it.
+pub fn own_number(ruta: &Path, number: &str) -> Option<String> {
+    let line: serde_json::Value = serde_json::from_slice(&line_of(ruta, number)?.0).ok()?;
+    line["uuid"].as_str().map(Into::into)
+}
+
+/// Whether that message is in the part that is not shown, being in the one before.
+pub fn repeated(ruta: &Path, shown_from: Option<&str>, number: &str) -> bool {
+    let Some(end) = shown_from.and_then(|from| end_of(ruta, from)) else { return false };
+    byte_de(ruta, number).is_some_and(|at| at < end)
 }
 
 /// Hasta qué byte cuenta: hasta ese mensaje o, sin ninguno, entera.
@@ -126,11 +178,16 @@ fn fin_de(donde: Donde, tramo: &Tramo) -> Option<u64> {
 
 /// En qué byte empieza la línea con ese número.
 fn byte_de(ruta: &Path, numero: &str) -> Option<u64> {
-    let busca = format!("\"uuid\":\"{numero}\"");
+    byte_with(ruta, &[&format!("\"uuid\":\"{numero}\"")])
+}
+
+/// Where the first line that has all of that starts.
+fn byte_with(ruta: &Path, all: &[&str]) -> Option<u64> {
     let mut archivo = BufReader::with_capacity(1 << 20, File::open(ruta).ok()?);
     let (mut byte, mut linea) = (0, vec![]);
     while archivo.read_until(b'\n', &mut linea).ok()? > 0 {
-        if String::from_utf8_lossy(&linea).contains(&busca) {
+        let text = String::from_utf8_lossy(&linea);
+        if all.iter().all(|one| text.contains(one)) {
             return Some(byte);
         }
         byte += linea.len() as u64;
@@ -221,6 +278,64 @@ pub mod pruebas {
         // Recién vaciada, lo que se ve es todo de la de antes.
         let traido = final_(&["a"], "aún no está", None);
         assert_eq!((se_ve(&traido.piezas).as_str(), traido.delante), ("uno |", 2));
+    }
+
+    #[test]
+    fn after_going_back_the_one_cut_from_it_does_not_repeat_it() {
+        let casa = Casa::nueva("back");
+        casa.escribe("old", &[tu("1", "one"), tu("2", "two")]);
+        casa.escribe("fresh", &[tu("3", "three")]);
+        // The one cut from the old one holds its messages again, and then what is said from then on.
+        let cut = casa.escribe("cut", &[tu("1", "one"), tu("2", "two"), tu("4", "four"), tu("5", "five")]);
+        let line = |back| crate::handoff::Line { n: 1, back, ..Default::default() };
+        let antes = [
+            Tramo { refreshed: Some(line(None)), ..Tramo::entero("old") },
+            Tramo { refreshed: Some(line(Some(false))), ..Tramo::entero("fresh") },
+        ];
+        let seen = |traido: &Traido| {
+            let said = |piece: &Pieza| match piece {
+                Pieza::Refreshed(line) => if line.back.is_some() { "<".into() } else { "|".into() },
+                other => se_ve(std::slice::from_ref(other)),
+            };
+            traido.piezas.iter().map(said).collect::<Vec<_>>().join(" ")
+        };
+        let traido = el_final_desde(&casa.donde(), &antes, "cut", None, Some("2"));
+        assert_eq!(seen(&traido), "one two | three < four five");
+        assert_eq!(traido.delante, 5);
+        // Before anything is said after going back, the old one is still the one of now.
+        let traido = el_final_desde(&casa.donde(), &antes, "old", None, Some("2"));
+        assert_eq!(seen(&traido), "one two | three <");
+        // And once it is left behind it keeps being shown from there.
+        let later = [antes[0].clone(), antes[1].clone(), Tramo { shown_from: Some("2".into()), ..Tramo::entero("cut") }];
+        assert_eq!(seen(&el_final(&casa.donde(), &later, "none yet", None)), "one two | three < four five |");
+        // Started from nothing before anything was said after going back.
+        casa.escribe("new", &[tu("6", "six")]);
+        let emptied = [antes[0].clone(), antes[1].clone(), Tramo { shown_from: Some("2".into()), ..Tramo::entero("old") }];
+        assert_eq!(seen(&el_final(&casa.donde(), &emptied, "new", None)), "one two | three < | six");
+        assert!(repeated(&cut, Some("2"), "1") && repeated(&cut, Some("2"), "2"));
+        assert!(!repeated(&cut, Some("2"), "4") && !repeated(&cut, None, "1") && !repeated(&cut, Some("9"), "1"));
+    }
+
+    /// As Claude 2.1.355 writes them: the messages of the one that is cut have other numbers.
+    #[test]
+    fn one_cut_with_numbers_of_its_own_does_not_repeat_the_other_either() {
+        let copied = |number: &str, was: &str, said: &str| {
+            let mut line = tu(number, said);
+            line["forkedFrom"] = json!({"sessionId": "old", "messageUuid": was});
+            line
+        };
+        let casa = Casa::nueva("renumbered");
+        casa.escribe("old", &[tu("1", "one"), tu("2", "two")]);
+        let cut = casa.escribe("cut", &[copied("a", "1", "one"), copied("b", "2", "two"), tu("c", "four")]);
+        let antes = [Tramo::entero("old")];
+        assert_eq!(se_ve(&el_final_desde(&casa.donde(), &antes, "cut", None, Some("2")).piezas), "one two | four");
+        assert!(repeated(&cut, Some("2"), "a") && repeated(&cut, Some("2"), "b") && !repeated(&cut, Some("2"), "c"));
+        // Cut once more, its messages say the numbers they had in this one, and not in the first.
+        let own = own_number(&cut, "2").unwrap();
+        assert_eq!((own.as_str(), own_number(&cut, "b").as_deref(), own_number(&cut, "9")), ("b", Some("b"), None));
+        casa.escribe("again", &[copied("x", "a", "one"), copied("y", "b", "two"), copied("z", "c", "four"), tu("w", "five")]);
+        let traido = el_final_desde(&casa.donde(), &antes, "again", None, Some(&own));
+        assert_eq!(se_ve(&traido.piezas), "one two | four five");
     }
 
     #[test]

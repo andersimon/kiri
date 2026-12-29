@@ -1,4 +1,5 @@
-//! El globo del medidor: cuánto lleva lleno el chat, qué se puede hacer con eso y desde cuándo avisa.
+//! El globo del medidor: cuánto lleva lleno el chat, qué se puede hacer con eso, desde cuándo avisa y cuándo se le da
+//! un contexto limpio.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::StyledExt as _;
@@ -10,7 +11,9 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use crate::efectos::tendida;
+use super::medidor::level;
 use crate::flotante::{Junto, Renglon, hoja};
+use crate::handoff::when::{LIMITS, Mode, Setting};
 use crate::lleno::{Lleno, Nivel, Tope};
 use crate::piezas::{Pulsable as _, nota};
 use crate::selector::Percha;
@@ -25,6 +28,8 @@ pub struct Datos {
     pub resume: bool,
     /// Si sigue con algo de fondo.
     pub de_fondo: bool,
+    /// Whether this AI can be given a fresh session behind the same chat.
+    pub refreshes: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,6 +43,7 @@ pub enum Momento {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AvisoGlobo {
+    Refresh,
     DeNuevo,
     Resume,
     Cierra,
@@ -66,12 +72,30 @@ fn que_se_puede(datos: &Datos) -> Vec<(Renglon, AvisoGlobo)> {
         valor: "".into(),
         marcado: None,
     };
-    let mut hay = vec![(renglon(IconName::RotateCcw, t!("meter.start_over"), olvida), AvisoGlobo::DeNuevo)];
-    if datos.resume {
+    let resume = datos.resume.then(|| {
         let detalle = t!("meter.sum_up_detail");
-        hay.push((renglon(IconName::FoldVertical, t!("meter.sum_up"), detalle), AvisoGlobo::Resume));
+        (renglon(IconName::FoldVertical, t!("meter.sum_up"), detalle), AvisoGlobo::Resume)
+    });
+    if !datos.refreshes {
+        let fresh = (renglon(IconName::RotateCcw, t!("meter.start_over"), olvida), AvisoGlobo::DeNuevo);
+        return [fresh].into_iter().chain(resume).collect();
     }
-    hay
+    // What keeps the task goes first, and what forgets it, last.
+    let refresh = (renglon(IconName::RefreshCw, t!("handoff.button"), t!("handoff.detail")), AvisoGlobo::Refresh);
+    let nothing = (renglon(IconName::RotateCcw, t!("meter.from_nothing"), olvida), AvisoGlobo::DeNuevo);
+    [refresh].into_iter().chain(resume).chain([nothing]).collect()
+}
+
+/// The settings under the rows, which the arrows also reach.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Choice {
+    Refresh,
+    From,
+    Warns,
+}
+
+fn choices(datos: &Datos) -> &'static [Choice] {
+    if datos.refreshes { &[Choice::Refresh, Choice::From, Choice::Warns] } else { &[Choice::Warns] }
 }
 
 pub struct Globo {
@@ -113,8 +137,27 @@ impl Globo {
 
     fn mueve(&mut self, atras: bool, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        let ultimo = que_se_puede(&self.datos).len().saturating_sub(1);
+        // Down the rows of what can be done and on through the settings, when there are those.
+        let settings = if self.datos.refreshes { choices(&self.datos).len() } else { 0 };
+        let ultimo = (que_se_puede(&self.datos).len() + settings).saturating_sub(1);
         self.en = if atras { self.en.saturating_sub(1) } else { (self.en + 1).min(ultimo) };
+        cx.notify();
+    }
+
+    /// Which setting the arrows are on. On a row of what can be done, left and right move the warning.
+    fn on(&self) -> Option<Choice> {
+        let below = self.en.checked_sub(que_se_puede(&self.datos).len())?;
+        choices(&self.datos).get(below).copied()
+    }
+
+    fn turns(&mut self, back: bool, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        let setting = Setting::get(cx);
+        match self.on() {
+            Some(Choice::Refresh) => chooses(Setting { mode: beside(&Mode::ALL, setting.mode, back), ..setting }, cx),
+            Some(Choice::From) => chooses(Setting { limit: beside(&LIMITS, setting.limit, back), ..setting }, cx),
+            _ => mueve_el_tope(back, cx),
+        }
         cx.notify();
     }
 
@@ -152,6 +195,45 @@ fn avisa_al(tope: Tope, cx: &mut App) {
     }
 }
 
+/// For all chats, like the warning.
+fn chooses(setting: Setting, cx: &mut App) {
+    if setting != Setting::get(cx) {
+        cx.set_global(setting);
+        cx.refresh_windows();
+    }
+}
+
+/// The one next to it in its row. At the ends it stays where it is.
+fn beside<T: Copy + PartialEq>(row: &[T], now: T, back: bool) -> T {
+    let at = row.iter().position(|one| *one == now).unwrap_or(0);
+    row[if back { at.saturating_sub(1) } else { (at + 1).min(row.len() - 1) }]
+}
+
+fn name_of(mode: Mode) -> std::borrow::Cow<'static, str> {
+    match mode {
+        Mode::ByItself => t!("handoff.by_itself"),
+        Mode::AskMe => t!("handoff.ask_me"),
+        Mode::Never => t!("handoff.never"),
+    }
+}
+
+/// One of the choices of a setting: the one that is on, filled.
+fn choice(id: (&'static str, usize), name: SharedString, on: bool, cx: &App) -> Stateful<Div> {
+    let t = cx.t();
+    div()
+        .id(id)
+        .pulsable(name.clone())
+        .aria_selected(on)
+        .px(px(8.))
+        .py(px(2.))
+        .rounded(px(7.))
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .text_color(if on { t.lana() } else { t.lana_tenue() })
+        .map(|one| if on { one.bg(t.pulsado()) } else { one.hover(|one| one.text_color(t.lana())) })
+        .child(name)
+}
+
 fn mueve_el_tope(atras: bool, cx: &mut App) {
     cx.stop_propagation();
     avisa_al(Tope::puesto(cx).siguiente(atras), cx);
@@ -177,7 +259,7 @@ fn hebra(lleno: Lleno, tope: Tope, luz: Hsla, cx: &App) -> impl IntoElement + us
 impl Render for Globo {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (t, tope, lleno) = (cx.t(), Tope::puesto(cx), self.datos.lleno);
-        let nivel = lleno.nivel(tope);
+        let nivel = level(lleno, Setting::get(cx), tope);
         let bien = nivel == Nivel::Bien;
         let (luz, letra) = if bien { (t.lana_media(), t.lana()) } else { (t.azul(), t.azul_letra()) };
         let hay = que_se_puede(&self.datos);
@@ -200,38 +282,61 @@ impl Render for Globo {
             .child(cifras)
             .child(hebra(lleno, tope, luz, cx))
             .child(nota(explica(&self.datos), cx).text_sm().line_height(rems(1.3)));
-        let puesto = |(en, uno): (usize, &Tope)| {
-            let (uno, aqui) = (*uno, *uno == tope);
-            div()
-                .id(("avisa", en))
-                .pulsable(uno.nombre())
-                .px(px(8.))
-                .py(px(2.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .whitespace_nowrap()
-                .text_color(if aqui { t.lana() } else { t.lana_tenue() })
-                .map(|uno| if aqui { uno.bg(t.pulsado()) } else { uno.hover(|uno| uno.text_color(t.lana())) })
-                .child(uno.nombre())
-                .on_click(move |_, _, cx| avisa_al(uno, cx))
+        let warns = Tope::TODOS.iter().enumerate().map(|(en, uno)| {
+            let uno = *uno;
+            let one = choice(("avisa", en), uno.nombre().into(), uno == tope, cx);
+            one.on_click(move |_, _, cx| avisa_al(uno, cx)).into_any_element()
+        });
+        let warns: Vec<AnyElement> = warns.collect();
+        let setting = Setting::get(cx);
+        let (modes, limits): (Vec<AnyElement>, Vec<AnyElement>) = if self.datos.refreshes {
+            let modes = Mode::ALL.iter().enumerate().map(|(en, mode)| {
+                let mode = *mode;
+                let one = choice(("refresh", en), name_of(mode).into_owned().into(), mode == setting.mode, cx);
+                one.on_click(move |_, _, cx| chooses(Setting { mode, ..Setting::get(cx) }, cx)).into_any_element()
+            });
+            let limits = LIMITS.iter().enumerate().map(|(en, limit)| {
+                let limit = *limit;
+                let name = t!("usage.percent", value = limit).into_owned().into();
+                let one = choice(("refresh-from", en), name, limit == setting.limit, cx);
+                one.on_click(move |_, _, cx| chooses(Setting { limit, ..Setting::get(cx) }, cx)).into_any_element()
+            });
+            (modes.collect(), limits.collect())
+        } else {
+            (vec![], vec![])
         };
+        let on = self.on();
+        let row = |which: Choice, name: std::borrow::Cow<'static, str>, choices: Vec<AnyElement>| {
+            div()
+                .h_flex()
+                .flex_wrap()
+                .justify_between()
+                .gap_x(px(12.))
+                .px(px(3.))
+                .rounded(px(7.))
+                .when(on == Some(which), |row| row.bg(t.roce()))
+                .child(name.into_owned())
+                .child(div().h_flex().flex_wrap().justify_end().children(choices))
+        };
+        let refresh = self.datos.refreshes.then(|| {
+            let mode = row(Choice::Refresh, t!("handoff.setting"), modes);
+            div().v_flex().child(mode).child(row(Choice::From, t!("handoff.from"), limits))
+        });
         let pie = div()
-            .h_flex()
+            .v_flex()
             .flex_none()
-            .flex_wrap()
-            .justify_between()
-            .gap_x(px(12.))
+            .gap(px(2.))
             .mx(-MARGEN)
             .mb(-MARGEN)
             .mt(px(3.))
-            .pl(SANGRIA + MARGEN)
-            .pr(px(9.))
+            .pl(SANGRIA + MARGEN - px(3.))
+            .pr(px(6.))
             .py(px(7.))
             .border_t_1()
             .border_color(t.hebra())
             .text_sm()
-            .child(t!("meter.when_warns"))
-            .child(div().h_flex().children(Tope::TODOS.iter().enumerate().map(puesto)));
+            .children(refresh)
+            .child(row(Choice::Warns, t!("meter.when_warns"), warns));
         hoja(cx)
             .id("globo")
             .max_w(px(460.))
@@ -240,8 +345,8 @@ impl Render for Globo {
             .key_context("Input")
             .capture_action(cx.listener(|este, _: &MoveUp, _, cx| este.mueve(true, cx)))
             .capture_action(cx.listener(|este, _: &MoveDown, _, cx| este.mueve(false, cx)))
-            .capture_action(cx.listener(|_, _: &MoveLeft, _, cx| mueve_el_tope(true, cx)))
-            .capture_action(cx.listener(|_, _: &MoveRight, _, cx| mueve_el_tope(false, cx)))
+            .capture_action(cx.listener(|este, _: &MoveLeft, _, cx| este.turns(true, cx)))
+            .capture_action(cx.listener(|este, _: &MoveRight, _, cx| este.turns(false, cx)))
             .capture_action(cx.listener(|este, _: &Enter, _, cx| este.elige(cx)))
             .capture_action(cx.listener(|_, _: &Escape, _, cx| cierra(cx)))
             .capture_action(cx.listener(|_, _: &IndentInline, _, cx| cierra(cx)))
@@ -264,7 +369,8 @@ mod pruebas {
     use crate::lleno::Lleno;
 
     fn datos(momento: Momento) -> Datos {
-        Datos { lleno: Lleno::nuevo(76_000, 200_000, true).unwrap(), momento, resume: true, de_fondo: false }
+        let lleno = Lleno::nuevo(76_000, 200_000, true).unwrap();
+        Datos { lleno, momento, resume: true, de_fondo: false, refreshes: true }
     }
 
     fn se_puede(datos: Datos) -> Vec<AvisoGlobo> {
@@ -273,8 +379,15 @@ mod pruebas {
 
     #[test]
     fn solo_se_ofrece_lo_que_esa_ia_sabe_hacer() {
-        assert_eq!(se_puede(datos(Momento::Quieta)), [AvisoGlobo::DeNuevo, AvisoGlobo::Resume]);
-        assert_eq!(se_puede(Datos { resume: false, ..datos(Momento::Quieta) }), [AvisoGlobo::DeNuevo]);
+        let quiet = datos(Momento::Quieta);
+        assert_eq!(se_puede(quiet), [AvisoGlobo::Refresh, AvisoGlobo::Resume, AvisoGlobo::DeNuevo]);
+        assert_eq!(se_puede(Datos { resume: false, ..quiet }), [AvisoGlobo::Refresh, AvisoGlobo::DeNuevo]);
+        // One that cannot be refreshed stays as it was.
+        let cannot = Datos { refreshes: false, ..quiet };
+        assert_eq!(se_puede(cannot), [AvisoGlobo::DeNuevo, AvisoGlobo::Resume]);
+        assert_eq!(que_se_puede(&cannot)[0].0.nombre.as_ref(), "Start fresh here");
+        assert_eq!(que_se_puede(&quiet)[2].0.nombre.as_ref(), "Start from nothing");
+        assert_eq!(que_se_puede(&quiet)[0].0.nombre.as_ref(), "Refresh and carry on");
     }
 
     #[test]
@@ -289,7 +402,9 @@ mod pruebas {
 
     #[test]
     fn si_deja_algo_de_fondo_se_avisa_de_que_se_para() {
-        let detalle = |datos: Datos| que_se_puede(&datos)[0].0.detalle.clone();
+        let detalle = |datos: Datos| {
+            que_se_puede(&datos).into_iter().find(|one| one.1 == AvisoGlobo::DeNuevo).unwrap().0.detalle
+        };
         assert!(detalle(Datos { de_fondo: true, ..datos(Momento::Quieta) }).contains("background"));
         assert!(!detalle(datos(Momento::Quieta)).contains("background"));
     }

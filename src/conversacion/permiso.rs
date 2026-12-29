@@ -153,6 +153,7 @@ impl Conversacion {
     /// Le contesta. Antes se mira cómo están los archivos que quiere tocar: en cuanto le llegue el sí, los cambia.
     pub(super) fn responde(&mut self, permiso: Permiso, respuesta: Respuesta, cx: &App) {
         self.apunta_lo_que_se_le_deja(&permiso, &respuesta, cx);
+        self.notes_what_is_allowed(&permiso, &respuesta);
         if let Some(motor) = &self.motor {
             motor.dice(Orden::Responder { permiso, respuesta });
         }
@@ -483,7 +484,7 @@ impl Conversacion {
     fn plan(&mut self, plan: &str, cx: &mut Context<Self>) -> AnyElement {
         let estado =
             self.borrador.plan.get_or_insert_with(|| cx.new(|cx| TextViewState::markdown(plan, cx))).clone();
-        let vista = self.marcado.con_formato(&estado, plan, TextView::new(&estado), cx);
+        let vista = self.marcado.con_formato(&estado, plan, TextView::new(&estado).image_source(super::piezas::no_image), cx);
         con_barras(
             div()
                 .id("plan")
@@ -731,7 +732,7 @@ mod pruebas {
             assert_eq!(sola(NADA, &accion(herramienta, delicado)).as_deref(), Some("si"), "{herramienta}");
         }
         assert_eq!(sola(NADA, &permiso("ExitPlanMode", ClasePermiso::Plan("1. Pan".into()), false)).as_deref(), Some("si"));
-        for modo in ["default", "acceptEdits", "plan", ""] {
+        for modo in ["default", "acceptEdits", "auto", "plan", ""] {
             assert_eq!(sola(modo, &accion("Bash", false)), None, "{modo}");
         }
     }

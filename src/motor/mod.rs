@@ -5,6 +5,7 @@
 //! para que la pantalla de la conversación no sepa con cuál está hablando.
 
 pub mod acp;
+mod asks_first;
 pub mod claude;
 pub mod codex;
 pub mod conexiones;
@@ -12,6 +13,7 @@ pub mod en_llano;
 pub mod herramienta;
 pub mod permisos_claude;
 
+use crate::kept::Picture;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::claves::Entorno;
+use crate::handoff::Line;
 use crate::ias::Ia;
 use crate::lleno::Lleno;
 use crate::sistema::{self, Atadura};
@@ -41,6 +44,10 @@ pub const DICHO_QUE_NO_BEFORE: &str = "La persona ha dicho que no.";
 
 /// El modo en el que a los permisos que pida la IA contesta Lup. La palabra es la de Claude Code.
 pub const SIN_PREGUNTAR: &str = "bypassPermissions";
+
+/// Claude's mode that works without stopping but asks before deleting or pushing. The word is Claude Code's, and only
+/// Claude has it: see `claude.rs`.
+pub const ONLY_IF_RISKY: &str = "auto";
 
 /// Lo que se le escribe a Claude para que se olvide de lo hablado.
 pub const VACIA: &str = "/clear";
@@ -75,6 +82,11 @@ pub enum Suceso {
         texto: String,
         error: bool,
     },
+    /// The images the tool of that step answered with.
+    Pictures {
+        id: String,
+        pictures: Vec<Picture>,
+    },
     /// Le pasa algo a lo que ha puesto en marcha aparte: un agente, o una orden que deja de fondo. `id` es el del paso
     /// con el que lo encargó.
     Aparte {
@@ -100,6 +112,8 @@ pub enum Suceso {
     Lleno(Lleno),
     /// Ha empezado de nuevo: de lo anterior ya no se acuerda.
     DeNuevo,
+    /// Lup changed the session behind the chat here. No engine says it: it is read back with what was said.
+    Refreshed(Line),
     Modelo(String),
     /// Cuánto piensa antes de contestar. `None` es que con ese modelo no se elige.
     Esfuerzo(Option<String>),
@@ -693,6 +707,12 @@ fn cae_fuera(ruta: &str, carpeta: &str) -> bool {
     let suelta = !Path::new(ruta).is_absolute() && !ruta.starts_with(['/', '\\', '~']);
     let entera = if suelta { format!("{carpeta}/{ruta}") } else { ruta.to_string() };
     !partes(&entera).starts_with(&partes(carpeta))
+}
+
+/// The images of a step, if there were any.
+pub fn with_images(id: &str, images: impl IntoIterator<Item = Picture>) -> Option<Suceso> {
+    let pictures: Vec<Picture> = images.into_iter().take(crate::kept::AT_ONCE).collect();
+    (!pictures.is_empty()).then(|| Suceso::Pictures { id: id.into(), pictures })
 }
 
 #[cfg(test)]

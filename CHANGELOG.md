@@ -10,9 +10,20 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- A chat says which folder it works in, beside the mode and the model, and whether it is a copy. Passing over it shows the whole path; a click opens it in Windows.
+- Images open large inside Lup: click one in a chat to see it over the whole window, zoom, move through the others, copy it or save a copy. `Esc` closes it without stopping the AI.
+- Images you could not see now have small frames: those you sent, those a tool answered with and the image files an answer names. In the box, a click opens an attached image and its X removes it.
+- Drawing an answer no longer fetches anything: an image with an internet address is a link, and a path to another computer is never looked at, not even to see whether it exists.
+- While the AI works the arrow to send stays in its place, and the square is gone: stopping is said in words beside the time, `Esc twice to stop`, which you can also click. The empty box says you can write.
+- A chat that reaches 50 % is given a clean context before it fills up: the same chat, a fresh session behind it with a note of where things stood, and a checkpoint of the files. It happens at the end of a turn; in the panel of the arc you can have it ask you instead, or never. "See the note" shows what the fresh session is told.
+- "Go back", on that line, takes up the session from before, leaving the files as they are or putting them back as at the checkpoint. It shows the list first, what was made since goes to the Recycle Bin, and what is in no copy is not touched.
+- In the arc's panel, "Start fresh here" is now "Start from nothing" where a clean context can be given.
+- A new mode for Claude, between "Edit without asking" and "Never ask": "Ask only if risky" works without stopping, but asks before deleting or pushing, and Claude blocks what it finds dangerous.
+- Copying no longer closes Lup. It happened every time with `Ctrl C`, or the right button, when what was marked included a message of yours.
+- "What are you making?" has a seventh kind of work, Code, for adding to a project you already have. Like the others, for now it is only shown: it does not run.
 - As you type, grey shows how a message of yours that began the same way went on. `Tab` takes all of it, `Ctrl →` one word and `Esc` hides it. It is free, it comes from your own messages on your computer, and it can be turned off in "Writing help and titles".
 - A file you attach or name with `@` is a label in the box, with its icon and its name. Click it to open it, and one press of `Backspace` removes it whole. It stands out in the message once sent, and the AI still gets the whole path.
-- "Tidy up" only rewrites what you wrote. It no longer adds questions for you inside your own message.
+- "Tidy up" only rewrites what you wrote. It no longer adds questions for you inside your own message, and its button shows from about 20 words, where it is of use. `Ctrl E` works with shorter ones too.
 - In a chat, `↑` in the empty box brings back your earlier messages, one by one, and `↓` comes back.
 
 ## 0.4.0

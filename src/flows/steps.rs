@@ -1,4 +1,4 @@
-//! The table: the six tasks, the steps of each one, who does them and where each way of working stops.
+//! The table: the seven tasks, the steps of each one, who does them and where each way of working stops.
 
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
@@ -9,25 +9,28 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Task {
     App,
+    Code,
+    Fix,
     Web,
     Graphics,
     Video,
     Research,
-    Fix,
 }
 
 impl Task {
-    pub const ALL: [Self; 6] = [Self::App, Self::Web, Self::Graphics, Self::Video, Self::Research, Self::Fix];
+    pub const ALL: [Self; 7] =
+        [Self::App, Self::Code, Self::Fix, Self::Web, Self::Graphics, Self::Video, Self::Research];
 
     /// What its texts are filed under in `locales/`.
     fn text_key(self) -> &'static str {
         match self {
             Self::App => "app",
+            Self::Code => "code",
+            Self::Fix => "fix",
             Self::Web => "web",
             Self::Graphics => "graphics",
             Self::Video => "video",
             Self::Research => "research",
-            Self::Fix => "fix",
         }
     }
 
@@ -43,22 +46,24 @@ impl Task {
     pub fn icon(self) -> IconName {
         match self {
             Self::App => IconName::AppWindow,
+            Self::Code => IconName::CodeXml,
+            Self::Fix => IconName::Wrench,
             Self::Web => IconName::Globe,
             Self::Graphics => IconName::Palette,
             Self::Video => IconName::Clapperboard,
             Self::Research => IconName::Telescope,
-            Self::Fix => IconName::Wrench,
         }
     }
 
     pub fn steps(self) -> &'static [Step] {
         match self {
             Self::App => &APP,
+            Self::Code => &CODE,
+            Self::Fix => &FIX,
             Self::Web => &WEB,
             Self::Graphics => &GRAPHICS,
             Self::Video => &VIDEO,
             Self::Research => &RESEARCH,
-            Self::Fix => &FIX,
         }
     }
 
@@ -162,10 +167,10 @@ const fn step(key: &'static str, icon: IconName, maker: Maker, halt: Halt) -> St
 
 use Halt::{Always, Everything, KeyPoints};
 use IconName::{
-    AudioLines, AudioWaveform, Briefcase, BookOpen, CarFront, CheckCheck, DraftingCompass, Dumbbell, Eye,
-    FingerprintPattern, Footprints, Gavel, Gem, Glasses, Heart, HeartPulse, Images, LayoutGrid, Magnet, Megaphone,
-    Package, Pencil, ScanFace, Scissors, ScrollText, Shirt, SlidersHorizontal, Snowflake, Sparkles, Stethoscope,
-    Syringe, Thermometer, Volume2, Zap,
+    AudioLines, AudioWaveform, Backpack, Binoculars, Briefcase, BookOpen, CarFront, CheckCheck, DraftingCompass,
+    Dumbbell, Eye, FingerprintPattern, Flag, Footprints, Gavel, Gem, Glasses, Heart, HeartPulse, Images, LayoutGrid,
+    Magnet, Megaphone, Mountain, Package, Pencil, Route, ScanEye, ScanFace, Scissors, ScrollText, Shirt,
+    SlidersHorizontal, Snowflake, Sparkles, Stethoscope, Syringe, Thermometer, Volume2, Zap,
 };
 use Maker::{Hands, Head};
 
@@ -176,6 +181,15 @@ static APP: [Step; 6] = [
     step("app.build", Dumbbell, Hands, Everything),
     step("app.break", Zap, Head, Everything),
     step("app.try", CarFront, Hands, Always),
+];
+
+static CODE: [Step; 6] = [
+    step("code.scout", Binoculars, Head, Everything),
+    step("code.route", Route, Head, Always),
+    step("code.climb", Mountain, Hands, Everything),
+    step("code.check", Backpack, Hands, Everything),
+    step("code.review", ScanEye, Head, KeyPoints),
+    step("code.summit", Flag, Head, Always),
 ];
 
 static WEB: [Step; 6] = [
@@ -246,7 +260,7 @@ mod tests {
                 assert!(keys.insert(step.key), "repeated: {}", step.key);
             }
         }
-        assert_eq!(Task::ALL.map(|task| task.steps().len()), [6, 6, 6, 7, 5, 4]);
+        assert_eq!(Task::ALL.map(|task| task.steps().len()), [6, 6, 4, 6, 6, 7, 5]);
     }
 
     #[test]
@@ -305,13 +319,14 @@ mod tests {
     #[test]
     fn it_stops_where_the_table_says() {
         // By step number, counting from one: with "Only what matters" and with "You do it".
-        let table: [(Task, &[usize], &[usize]); 6] = [
+        let table: [(Task, &[usize], &[usize]); 7] = [
             (Task::App, &[2, 3, 6], &[2, 6]),
+            (Task::Code, &[2, 5, 6], &[2, 6]),
+            (Task::Fix, &[2, 3, 4], &[2, 4]),
             (Task::Web, &[1, 3, 6], &[1, 6]),
             (Task::Graphics, &[1, 3, 6], &[1, 6]),
             (Task::Video, &[1, 3, 7], &[1, 7]),
             (Task::Research, &[1, 4, 5], &[1, 5]),
-            (Task::Fix, &[2, 3, 4], &[2, 4]),
         ];
         for (task, matters, you_do_it) in table {
             let numbers = |way| task.stops(way).map(|n| n + 1).collect::<Vec<_>>();

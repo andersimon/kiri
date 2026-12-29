@@ -1,0 +1,28 @@
+# The refresh in four narrow columns, in white: the line, the question with "Ask me", the word and the panel.
+repositorio {"sin_guardar":true}
+memoria {"tema":"Blanco","mesa":[[1],[2],[3],[4]],"ias":{"1":"Claude"},"nuevos":[1],"lateral":false}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+click 185 875
+type llena 55
+key enter
+pausa 6000
+screenshot 01-refreshed.png
+type sigue
+key enter
+pausa 3500
+type sigue otra vez
+key enter
+pausa 3500
+click label:"This chat is at 15%. 30,000 of 200,000 tokens used"
+pausa 900
+screenshot 02-panel.png
+key down down
+key right
+key escape
+pausa 500
+type llena 66
+key enter
+pausa 4500
+screenshot 03-asks.png

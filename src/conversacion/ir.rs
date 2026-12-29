@@ -73,6 +73,8 @@ fn donde_esta(piezas: &[Pieza], sitio: &Sitio) -> Option<usize> {
 fn trae(ruta: &std::path::Path, byte: u64, tope: u64, sitio: &Sitio) -> Option<DeArriba> {
     let (antes, despues, hasta) = historial::alrededor(ruta, byte, tope)?;
     let mut charla = Charla::default();
+    historial::keep_images(&antes.pasado);
+    historial::keep_images(&despues.pasado);
     charla.sigue_con(antes.pasado);
     let primera = charla.piezas.len();
     charla.sigue_con(despues.pasado);
@@ -142,7 +144,8 @@ impl Conversacion {
                     (este.ida.desde, este.ida.delante) = (traido.desde, 0);
                 }
                 let sesion = este.hilo.sesion.as_deref().unwrap_or_default();
-                este.ida.arriba = Arriba::de(&este.hilo.antes, sesion, traido.desde);
+                let arriba = Arriba::de(&este.hilo.antes, sesion, traido.desde);
+                este.ida.arriba = arriba.map(|arriba| arriba.showing_from(este.hilo.shown_from.as_deref()));
                 este.ensena(traido.ix, parte, cx);
             })
             .ok();
@@ -254,7 +257,7 @@ mod pruebas {
     use crate::dicho::Sitio;
 
     fn persona(texto: &str) -> Pieza {
-        Pieza::Persona { texto: texto.into(), imagenes: 0, cuando: None, numero: None }
+        Pieza::Persona { texto: texto.into(), imagenes: 0, cuando: None, numero: None, kept: vec![] }
     }
 
     fn respuesta(texto: &str) -> Pieza {

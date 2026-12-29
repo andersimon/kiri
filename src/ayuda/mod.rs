@@ -371,11 +371,11 @@ mod pruebas {
         let claude = el_claude_de_verdad();
         let paso = |nombre: &str, entrada: serde_json::Value, error: bool, dice: &str| {
             let resultado = Some(crate::charla::Fin { texto: dice.into(), error });
-            Pieza::Paso(crate::charla::Paso { id: "p".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![] })
+            Pieza::Paso(crate::charla::Paso { id: "p".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![], kept: vec![] })
         };
         let respuesta = |texto: &str| Pieza::Respuesta { texto: texto.into(), acabada: true };
         let charla = [
-            Pieza::Persona { texto: "la lista de la izquierda tarda mucho con ochenta chats, arréglalo y pasa las pruebas".into(), imagenes: 0, cuando: None, numero: None },
+            Pieza::Persona { texto: "la lista de la izquierda tarda mucho con ochenta chats, arréglalo y pasa las pruebas".into(), imagenes: 0, cuando: None, numero: None, kept: vec![] },
             respuesta("Voy a medir primero."),
             paso("Bash", serde_json::json!({"command": "./compilar.sh test lateral"}), false, "ok"),
             paso("Edit", serde_json::json!({"file_path": "src/taller/lateral.rs", "old_string": "a", "new_string": "b\nc"}), false, "ok"),
@@ -469,7 +469,7 @@ mod pruebas {
     #[test]
     fn de_una_charla_solo_se_lee_lo_que_se_dijo() {
         let piezas = vec![
-            Pieza::Persona { texto: "Hola".into(), imagenes: 0, cuando: None, numero: None },
+            Pieza::Persona { texto: "Hola".into(), imagenes: 0, cuando: None, numero: None, kept: vec![] },
             Pieza::Aviso("Se ha parado".into()),
             Pieza::Respuesta { texto: "Voy".into(), acabada: true },
         ];

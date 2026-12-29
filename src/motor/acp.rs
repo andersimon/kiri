@@ -3,6 +3,8 @@
 //! La hablan Antigravity, Copilot, OpenCode, Gemini y Grok, cada una desde su propio programa. Las formas de
 //! los mensajes salen de https://agentclientprotocol.com/protocol (leído el 2026-12-26).
 
+use crate::kept::Picture;
+use crate::motor::with_images;
 use std::collections::{HashMap, VecDeque};
 use std::mem::discriminant;
 use std::time::Duration;
@@ -12,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::{
     Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, Lengua, Modelo, OpcionPermiso, Orden, OrdenDeIa,
-    PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, fuera, texto,
+    ONLY_IF_RISKY, PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, fuera, texto,
 };
 use crate::lleno::Lleno;
 
@@ -57,9 +59,10 @@ struct Elegibles {
 
 impl Elegibles {
     /// Cómo llama ella a un modo de Lup: «acceptEdits» puede ser «accept-edits». Cuando no tiene que preguntar nada le
-    /// contesta Lup, así que ella se queda preguntando.
+    /// contesta Lup, así que ella se queda preguntando. Claude's "Ask only if risky" is asking first too: an `auto` of
+    /// theirs may ask nothing.
     fn a_su_manera(&self, modo: &str) -> String {
-        let modo = if modo == SIN_PREGUNTAR { "default" } else { modo };
+        let modo = if [SIN_PREGUNTAR, ONLY_IF_RISKY].contains(&modo) { "default" } else { modo };
         self.modos.iter().find(|suyo| mismo_modo(suyo, modo)).cloned().unwrap_or_else(|| modo.into())
     }
 }
@@ -694,10 +697,11 @@ fn traduce(llamada: &Value) -> (String, Value) {
     (nombre.to_string(), entrada)
 }
 
-fn resultado(novedad: &Value) -> Option<Suceso> {
+/// How it ended, and the images it answered with.
+fn resultado(novedad: &Value) -> Vec<Suceso> {
     let estado = texto(novedad, "status");
     if !matches!(estado, "completed" | "failed") {
-        return None;
+        return vec![];
     }
     let trozos: Vec<&str> = novedad["content"]
         .as_array()
@@ -707,11 +711,12 @@ fn resultado(novedad: &Value) -> Option<Suceso> {
         .map(|c| texto(&c["content"], "text"))
         .filter(|t| !t.is_empty())
         .collect();
-    Some(Suceso::Resultado {
-        id: texto(novedad, "toolCallId").into(),
-        texto: trozos.join("\n"),
-        error: estado == "failed",
-    })
+    let id = texto(novedad, "toolCallId");
+    let parts = novedad["content"].as_array().into_iter().flatten().map(|c| &c["content"]);
+    let parts = parts.filter(|part| texto(part, "type") == "image");
+    let images = parts.filter_map(|part| Picture::from_base64(texto(part, "data")));
+    let result = Suceso::Resultado { id: id.into(), texto: trozos.join("\n"), error: estado == "failed" };
+    [result].into_iter().chain(with_images(id, images)).collect()
 }
 
 #[cfg(test)]
@@ -728,6 +733,13 @@ mod pruebas {
         assert_eq!(pide[0]["method"], "session/new");
         acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
         acp
+    }
+
+    #[test]
+    fn the_images_of_a_tool_come_apart() {
+        let content = json!([{"type":"content","content":{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","mimeType":"image/png"}}]);
+        let events = resultado(&json!({"toolCallId":"c","status":"completed","content":content}));
+        assert!(matches!(&events[..], [Suceso::Resultado { .. }, Suceso::Pictures { pictures, .. }] if pictures.len() == 1));
     }
 
     #[test]
@@ -1145,5 +1157,12 @@ mod pruebas {
         assert_eq!(pide, (Some("nivel"), Some("high")));
         let (s, _) = acp.oye(&json!({"id":r[0]["id"],"result":{"configOptions":opciones("high")}}));
         assert_eq!(s, [Suceso::Esfuerzo(Some("high".into()))]);
+    }
+
+    #[test]
+    fn an_auto_of_its_own_is_not_taken_for_claudes() {
+        // Theirs may ask nothing: Claude's "Ask only if risky" is asking first here.
+        let theirs = Elegibles { modos: vec!["default".into(), "auto".into()], ..Default::default() };
+        assert_eq!(theirs.a_su_manera("auto"), "default");
     }
 }

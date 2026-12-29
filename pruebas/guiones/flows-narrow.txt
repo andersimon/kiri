@@ -15,12 +15,19 @@ pausa 500
 screenshot 04-video-bottom.png
 scroll 480 600 0 6000
 pausa 500
-# The other five tasks, each from the bottom of the page, and back up to the chips.
+# The other six tasks, each from the bottom of the page, and back up to the chips.
 click label:"App"
 pausa 900
 scroll 480 600 0 -4000
 pausa 500
 screenshot 05-app.png
+scroll 480 600 0 6000
+pausa 500
+click label:"Code"
+pausa 900
+scroll 480 600 0 -4000
+pausa 500
+screenshot 05b-code.png
 scroll 480 600 0 6000
 pausa 500
 click label:"Website"

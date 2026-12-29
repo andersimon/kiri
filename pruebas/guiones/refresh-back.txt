@@ -1,0 +1,38 @@
+# Going back from the line of a refresh, with the fake Claude: the card with what would change, the files back, what
+# the session from before is told, and how it reads after reopening. The files that go away go to the memory's "papelera".
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+type primero: la carta de otoño
+key enter
+pausa 3500
+type llena 55
+key enter
+pausa 6000
+type despues: cambia el horario
+key enter
+pausa 3500
+escribe notas.txt Esto es nuevo.
+escribe inventado.md Hecho después.
+escribe .env CLAVE=inventada
+quita viejo.txt
+click label:"Go back"
+pausa 2500
+screenshot 01-card.png
+click label:"Go back, files too"
+pausa 5000
+screenshot 02-back.png
+enseña notas.txt
+enseña viejo.txt
+no está inventado.md
+dice .env CLAVE=inventada
+type y ahora seguimos
+key enter
+pausa 4000
+ha oído
+screenshot 03-carry-on.png
+reabre
+pausa 4000
+screenshot 04-reopened.png

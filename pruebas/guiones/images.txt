@@ -1,0 +1,27 @@
+# Images not seen before: those a tool answers with and the files an answer names get small frames, and no address of the
+# internet is ever asked for. Then Lup is opened again: they are still there.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+escribe answer.md Here they are: ![the loaf](http://127.0.0.1:48917/a.png) and <img src="http://127.0.0.1:48917/b.png">, data ![inline](data:image/png;base64,iVBORw0KGgo=), [a page](http://127.0.0.1:48917/c.png).\n\nOn the disk: `a1.png`, ![two](a2.png), [three](a3.png), `a4.png`, `a5.png`, `a6.png`, `a7.png`, `a8.png`, `a1.png`, `missing.png` and `\\\\127.0.0.1\\share\\a.png`.
+sigue no-fetch.mjs
+sigue sent-images.mjs
+scroll 800 400 0 -3000
+pausa 800
+screenshot 02-end.png
+reabre
+pausa 3000
+screenshot 03-again.png
+click 644 538
+pausa 900
+screenshot 04-viewer.png
+key left
+pausa 900
+screenshot 05-sent.png
+key escape
+pausa 500
+scroll 800 400 0 3000
+pausa 700
+screenshot 06-top.png
+cierra

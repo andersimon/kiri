@@ -14,7 +14,8 @@ use serde_json::Value;
 
 use crate::sistema;
 use crate::motor::claude::{como_se_escribe, ocupa, texto_de_resultado};
-use crate::motor::{Suceso, VACIA, herramienta::recorta, texto};
+use crate::kept::Picture;
+use crate::motor::{Suceso, VACIA, herramienta::recorta, texto, with_images};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vieja {
@@ -26,7 +27,7 @@ pub struct Vieja {
 /// Un mensaje de antes: lo que dijo la persona o lo que hizo la IA.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pasado {
-    Persona { texto: String, imagenes: usize },
+    Persona { texto: String, imagenes: usize, pictures: Vec<Picture> },
     Suceso(Suceso),
 }
 
@@ -381,11 +382,13 @@ fn lee_filas(filas: impl Iterator<Item = Value>) -> Vec<Pasado> {
                 let Some(contenido) = escrito_en(&fila) else { continue };
                 for bloque in contenido.as_array().into_iter().flatten() {
                     if texto(bloque, "type") == "tool_result" {
+                        let id = texto(bloque, "tool_use_id");
                         pasado.push(Pasado::Suceso(Suceso::Resultado {
-                            id: texto(bloque, "tool_use_id").into(),
+                            id: id.into(),
                             texto: texto_de_resultado(&bloque["content"]),
                             error: bloque["is_error"] == true,
                         }));
+                        pasado.extend(with_images(id, images_in(&bloque["content"])).map(Pasado::Suceso));
                     }
                 }
                 let (dicho, imagenes) = dicho_por_la_persona(contenido);
@@ -396,7 +399,8 @@ fn lee_filas(filas: impl Iterator<Item = Value>) -> Vec<Pasado> {
                     "/compact" => {}
                     "" if imagenes == 0 => {}
                     _ => {
-                        pasado.push(Pasado::Persona { texto: dicho, imagenes });
+                        let pictures = images_in(contenido).take(crate::kept::AT_ONCE).collect();
+                        pasado.push(Pasado::Persona { texto: dicho, imagenes, pictures });
                         // De lo que se escribe con ella trabajando no se guarda cómo estaba todo.
                         let numero = fila["uuid"].as_str().filter(|_| texto(&fila, "type") == "user");
                         pasado.extend(numero.map(|suyo| Pasado::Suceso(Suceso::Numero(suyo.into()))));
@@ -426,6 +430,24 @@ fn lee_filas(filas: impl Iterator<Item = Value>) -> Vec<Pasado> {
         }
     }
     pasado
+}
+
+/// The images among those blocks, as Claude writes them down.
+fn images_in(content: &Value) -> impl Iterator<Item = Picture> + '_ {
+    let images = content.as_array().into_iter().flatten().filter(|block| texto(block, "type") == "image");
+    images.filter_map(|block| Picture::from_base64(texto(&block["source"], "data")))
+}
+
+/// Writes down the images of what was read, so that the chat can show them. Not on the screen's thread.
+pub fn keep_images(past: &[Pasado]) {
+    for one in past {
+        match one {
+            Pasado::Persona { pictures, .. } | Pasado::Suceso(Suceso::Pictures { pictures, .. }) => {
+                pictures.iter().for_each(|picture| _ = crate::kept::keep(picture));
+            }
+            Pasado::Suceso(_) => {}
+        }
+    }
 }
 
 /// Lo que escribió la persona, sin las notas que el programa mete en medio.
@@ -490,13 +512,27 @@ mod pruebas {
 esto no es json"#;
 
     #[test]
+    fn the_images_of_a_saved_chat_come_back_with_it() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        let image = serde_json::json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":png}});
+        let sent = serde_json::json!({"type":"user","message":{"content":[image, {"type":"text","text":"look"}]}});
+        let result = serde_json::json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":[image]}]}});
+        let past = lee(&format!("{sent}\n{result}"));
+        assert!(matches!(&past[0], Pasado::Persona { pictures, .. } if pictures.len() == 1), "{past:?}");
+        assert!(past.iter().any(|one| matches!(one, Pasado::Suceso(Suceso::Pictures { id, .. }) if id == "t")));
+        let mut charla = crate::charla::Charla::default();
+        charla.sigue_con(past);
+        assert!(matches!(&charla.piezas[0], crate::charla::Pieza::Persona { kept, .. } if kept.len() == 1));
+    }
+
+    #[test]
     fn lee_solo_lo_que_se_dijo() {
         let p = lee(CHARLA);
         assert_eq!(p.len(), 6, "{p:#?}");
-        assert_eq!(p[0], Pasado::Persona { texto: "hola".into(), imagenes: 0 });
+        assert_eq!(p[0], Pasado::Persona { texto: "hola".into(), imagenes: 0, pictures: vec![] });
         assert_eq!(p[1], Pasado::Suceso(Suceso::Texto("Voy.".into())));
         assert!(matches!(&p[4], Pasado::Suceso(Suceso::Resultado { texto, error: false, .. }) if texto == "uno"));
-        assert_eq!(p[5], Pasado::Persona { texto: "mira esto".into(), imagenes: 1 });
+        assert_eq!(p[5], Pasado::Persona { texto: "mira esto".into(), imagenes: 1, pictures: vec![] });
     }
 
     #[test]
@@ -522,7 +558,7 @@ esto no es json"#;
 
     #[test]
     fn lo_que_se_manda_con_la_ia_trabajando_tambien_se_dijo() {
-        let persona = |texto: &str, imagenes| Pasado::Persona { texto: texto.into(), imagenes };
+        let persona = |texto: &str, imagenes| Pasado::Persona { texto: texto.into(), imagenes, pictures: vec![] };
         let suelto = en_cola(json!("y que sea azul"), "prompt", "human");
         assert_eq!(lee(&suelto.to_string()), [persona("y que sea azul", 0)]);
         let con_foto = json!([{"type": "image", "source": {}}, {"type": "text", "text": "así"}]);
@@ -567,7 +603,7 @@ esto no es json"#;
         let dice = |texto: &str| format!("{}\n", json!({"type": "user", "message": {"content": texto}}));
         let (uno, dos, tres) = (dice("uno"), dice("dos"), dice("tres"));
         std::fs::write(&ruta, format!("{uno}{dos}{tres}")).unwrap();
-        let persona = |texto: &str| Pasado::Persona { texto: texto.into(), imagenes: 0 };
+        let persona = |texto: &str| Pasado::Persona { texto: texto.into(), imagenes: 0, pictures: vec![] };
         let (byte, largo) = (uno.len() as u64, (uno.len() + dos.len() + tres.len()) as u64);
         let (antes, despues, hasta) = alrededor(&ruta, byte, largo).unwrap();
         assert_eq!(antes, Parte { desde: 0, pasado: vec![persona("uno")] });
@@ -587,7 +623,7 @@ esto no es json"#;
 {"type":"user","message":{"content":"<command-name>/compact</command-name>"}}"#;
         assert_eq!(lee(vaciada), [
             Pasado::Suceso(Suceso::DeNuevo),
-            Pasado::Persona { texto: "hola".into(), imagenes: 0 },
+            Pasado::Persona { texto: "hola".into(), imagenes: 0, pictures: vec![] },
         ]);
         // Sin nada encima no sale ni la raya.
         assert_eq!(crate::charla::Charla::de_antes(lee(vaciada)).piezas.len(), 1);
@@ -599,7 +635,7 @@ esto no es json"#;
 {"type":"attachment","uuid":"m2","attachment":{"type":"queued_command","prompt":"y otra","commandMode":"prompt"}}
 {"type":"system","subtype":"compact_boundary","uuid":"r"}
 {"type":"user","uuid":"m3","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"content":"Se saludó."}}"#;
-        let persona = |texto: &str| Pasado::Persona { texto: texto.into(), imagenes: 0 };
+        let persona = |texto: &str| Pasado::Persona { texto: texto.into(), imagenes: 0, pictures: vec![] };
         assert_eq!(lee(guardado), [
             persona("hola"),
             Pasado::Suceso(Suceso::Numero("m1".into())),
@@ -629,7 +665,7 @@ esto no es json"#;
     #[test]
     fn un_ayudante_nombrado_se_lee_como_se_escribio() {
         let guardado = r#"{"type":"user","message":{"content":"@agent-panadero haz pan"}}"#;
-        assert_eq!(lee(guardado), [Pasado::Persona { texto: "@panadero haz pan".into(), imagenes: 0 }]);
+        assert_eq!(lee(guardado), [Pasado::Persona { texto: "@panadero haz pan".into(), imagenes: 0, pictures: vec![] }]);
         let ultimo = r#"{"type":"last-prompt","lastPrompt":"@agent-panadero haz pan"}"#;
         assert_eq!(titulos(ultimo)[2].as_deref(), Some("@panadero haz pan"));
     }

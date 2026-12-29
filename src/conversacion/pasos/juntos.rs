@@ -165,7 +165,7 @@ mod pruebas {
     use crate::charla::Fin;
 
     fn paso(nombre: &str, entrada: Value) -> Pieza {
-        Pieza::Paso(Paso { id: nombre.into(), nombre: nombre.into(), entrada, resultado: None, ayudante: vec![] })
+        Pieza::Paso(Paso { id: nombre.into(), nombre: nombre.into(), entrada, resultado: None, ayudante: vec![], kept: vec![] })
     }
 
     fn lee(ruta: &str) -> Pieza {

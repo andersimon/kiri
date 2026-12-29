@@ -1,0 +1,44 @@
+# The images the person sent: small under the message and, going back to it, in the box, where a click opens one large
+# and the X takes it out. With positions, so at TAM=3200x2000.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+escribe answer.md Here they are: ![the loaf](http://127.0.0.1:48917/a.png) and <img src="http://127.0.0.1:48917/b.png">, data ![inline](data:image/png;base64,iVBORw0KGgo=), [a page](http://127.0.0.1:48917/c.png).\n\nOn the disk: `a1.png`, ![two](a2.png), [three](a3.png), `a4.png`, `a5.png`, `a6.png`, `a7.png`, `a8.png`, `a1.png`, `missing.png` and `\\\\127.0.0.1\\share\\a.png`.
+sigue no-fetch.mjs
+sigue sent-images.mjs
+scroll 800 400 0 -3000
+pausa 800
+screenshot 02-end.png
+reabre
+pausa 3000
+screenshot 03-again.png
+click 644 538
+pausa 900
+screenshot 04-viewer.png
+key left
+pausa 900
+screenshot 05-sent.png
+key escape
+pausa 500
+scroll 800 400 0 3000
+pausa 700
+screenshot 06-top.png
+move 800 150
+pausa 600
+screenshot 07-hover.png
+click 1110 98
+pausa 2500
+screenshot 08-go-back.png
+click 593 823
+pausa 3000
+screenshot 09-box.png
+click 565 878
+pausa 900
+screenshot 10-from-box.png
+key escape
+pausa 500
+click 584 856
+pausa 500
+screenshot 11-removed.png
+cierra

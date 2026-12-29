@@ -3,6 +3,8 @@
 //! Una línea de JSON por mensaje, sin la cabecera «jsonrpc». Las formas salen de los tipos que
 //! escribe el propio programa (`codex app-server generate-ts`, versión 0.180.0).
 
+use crate::kept::Picture;
+use crate::motor::with_images;
 use std::collections::HashMap;
 
 use rust_i18n::t;
@@ -275,7 +277,29 @@ impl Codex {
                 vec![herramienta(&nombre, cosa["arguments"].clone())]
             }
             ("webSearch", false) => vec![herramienta("WebSearch", json!({"query": cosa["query"]}))],
-            ("mcpToolCall" | "webSearch", true) => vec![fin(String::new())],
+            ("mcpToolCall", true) => {
+                let parts = cosa["result"]["content"].as_array().into_iter().flatten();
+                let parts = parts.filter(|part| texto(part, "type") == "image");
+                let images = parts.filter_map(|part| Picture::from_base64(texto(part, "data")));
+                [fin(String::new())].into_iter().chain(with_images(&id, images)).collect()
+            }
+            // What it draws itself. It comes whole, in base64.
+            ("imageGeneration", false) => vec![herramienta("image_generation", json!({}))],
+            ("imageGeneration", true) => {
+                let asked = json!({"description": cosa["revisedPrompt"]});
+                let images = with_images(&id, Picture::from_base64(texto(cosa, "result")));
+                [herramienta("image_generation", asked), fin(String::new())].into_iter().chain(images).collect()
+            }
+            // An image of the disk it looks at: as reading it.
+            ("imageView", true) => vec![herramienta("Read", json!({"file_path": cosa["path"]})), fin(String::new())],
+            ("dynamicToolCall", true) => {
+                let parts = cosa["contentItems"].as_array().into_iter().flatten();
+                let parts = parts.filter(|part| texto(part, "type") == "inputImage");
+                let data = parts.filter_map(|part| texto(part, "imageUrl").strip_prefix("data:")?.split_once(";base64,"));
+                let images = data.filter_map(|(_, data)| Picture::from_base64(data));
+                [fin(String::new())].into_iter().chain(with_images(&id, images)).collect()
+            }
+            ("webSearch", true) => vec![fin(String::new())],
             ("contextCompaction", true) => {
                 vec![Suceso::Resumido(String::new())]
             }
@@ -640,6 +664,19 @@ mod pruebas {
     }
 
     #[test]
+    fn a_drawn_image_and_those_of_a_tool_come_apart() {
+        let mut c = Codex::nueva("C:\\x", None, None, "default");
+        let done = |item: Value| json!({"method":"item/completed","params":{"item":item}});
+        let drawn = json!({"type":"imageGeneration","id":"g","status":"completed","revisedPrompt":"a loaf","result":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="});
+        let (events, _) = c.oye(&done(drawn));
+        assert!(matches!(events.last(), Some(Suceso::Pictures { id, pictures }) if id == "g" && pictures.len() == 1), "{events:?}");
+        let content = json!([{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","mimeType":"image/png"}]);
+        let called = json!({"type":"mcpToolCall","id":"m","status":"completed","result":{"content":content}});
+        let (events, _) = c.oye(&done(called));
+        assert!(matches!(events.last(), Some(Suceso::Pictures { id, .. }) if id == "m"), "{events:?}");
+    }
+
+    #[test]
     fn con_un_modelo_elegido_no_dice_que_ese_sea_el_de_siempre() {
         let mut c = Codex::nueva("C:\\x", None, Some("gpt-6".into()), "default");
         c.saludo();
@@ -976,5 +1013,10 @@ mod pruebas {
         assert!(c.dice(Orden::Interrumpir).is_empty());
         assert_eq!(c.oye(&json!({"method":"turn/started","params":{"turn":{"id":"t9"}}})).0, [Suceso::Empieza]);
         assert_eq!(c.dice(Orden::Interrumpir)[0]["params"], json!({"threadId":"h1","turnId":"t9"}));
+    }
+
+    #[test]
+    fn claudes_ask_only_if_risky_is_asking_first_here() {
+        assert_eq!(normas("auto"), normas("default"));
     }
 }

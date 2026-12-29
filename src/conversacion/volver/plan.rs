@@ -15,6 +15,7 @@ use crate::guardado::HiloGuardado;
 use crate::historial;
 use crate::motor::herramienta::{Clase, describe};
 use crate::piezas::ruta_corta;
+use crate::volver::antes::{own_number, repeated};
 use crate::volver::copia::Copia;
 use crate::volver::diario::los_que_nombra;
 use crate::volver::programa::{AQuien, NoVuelve};
@@ -43,6 +44,7 @@ pub struct Plan {
     pub sesion: String,
     pub corte: Corte,
     pub antes: Vec<Tramo>,
+    pub shown_from: Option<String>,
     pub imagenes: Vec<Adjunto>,
     pub archivos: Vec<Archivo>,
     /// Quién los devuelve. Sin nadie, no hay archivos que devolver, y se dice por qué.
@@ -70,6 +72,7 @@ impl Plan {
             sesion: hilo.sesion.clone().unwrap_or_default(),
             corte,
             antes: hilo.antes.clone(),
+            shown_from: hilo.shown_from.clone(),
             imagenes: vec![],
             archivos: vec![],
             quien: None,
@@ -201,16 +204,27 @@ fn los_que_ha_cambiado(piezas: &[Pieza], proyecto: &Path) -> Vec<PathBuf> {
 }
 
 /// En cuál de sus conversaciones está ese mensaje, las que hay antes de esa, y lo que apuntó Claude de él.
-pub fn donde_esta(hilo: &HiloGuardado, numero: &str) -> Option<(String, Vec<Tramo>, Punto)> {
-    let mira = |sesion: &str| punto::lee(&historial::archivo_de(&hilo.proyecto, sesion)?, numero);
+pub fn donde_esta(hilo: &HiloGuardado, numero: &str) -> Option<(String, Vec<Tramo>, Option<String>, Punto)> {
+    // What one repeats of the one before is looked for there, where it is shown.
+    let mira = |sesion: &str, shown_from: &Option<String>| {
+        let path = historial::archivo_de(&hilo.proyecto, sesion)?;
+        let punto = punto::lee(&path, numero).filter(|_| !repeated(&path, shown_from.as_deref(), numero))?;
+        Some((shows_from(&path, shown_from.as_deref()), punto))
+    };
     if let Some(sesion) = &hilo.sesion
-        && let Some(punto) = mira(sesion)
+        && let Some((shown_from, punto)) = mira(sesion, &hilo.shown_from)
     {
-        return Some((sesion.clone(), hilo.antes.clone(), punto));
+        return Some((sesion.clone(), hilo.antes.clone(), shown_from, punto));
     }
     hilo.antes.iter().enumerate().rev().find_map(|(ix, tramo)| {
-        Some((tramo.sesion.clone(), hilo.antes[..ix].to_vec(), mira(&tramo.sesion)?))
+        let (shown_from, punto) = mira(&tramo.sesion, &tramo.shown_from)?;
+        Some((tramo.sesion.clone(), hilo.antes[..ix].to_vec(), shown_from, punto))
     })
+}
+
+/// From which message a conversation shows, by the number it has in it: what is cut from it will know it by that one.
+pub fn shows_from(path: &Path, shown_from: Option<&str>) -> Option<String> {
+    shown_from.map(|from| own_number(path, from).unwrap_or_else(|| from.into()))
 }
 
 /// Las que llevaba un mensaje, otra vez en el cuadro.
@@ -223,10 +237,11 @@ pub fn adjuntos(imagenes: &[(String, Vec<u8>)]) -> Vec<Adjunto> {
 
 /// Lo mira todo sin tocar nada. Tarda lo que tarda Claude en abrirse: medio segundo.
 pub fn piensa(hilo: &HiloGuardado, numero: &str, texto: String, se_van: usize, claude: PathBuf) -> Result<Plan, String> {
-    let (sesion, antes, punto) = donde_esta(hilo, numero).ok_or_else(ya_no)?;
+    let (sesion, antes, shown_from, punto) = donde_esta(hilo, numero).ok_or_else(ya_no)?;
     let corte = Corte { hasta: punto.hasta.clone(), antes_de: Some(numero.into()), resumio: punto.resumio.clone() };
     let mut plan = Plan {
         antes,
+        shown_from,
         imagenes: adjuntos(&punto.imagenes),
         hecho: punto.hecho,
         sin_archivos: None,
@@ -325,6 +340,7 @@ mod pruebas {
                 entrada: json!({"file_path": ruta}),
                 resultado: Some(crate::charla::Fin { texto: String::new(), error }),
                 ayudante: vec![],
+                kept: vec![],
             })
         };
         let piezas = [paso("a.md", false), paso("no quiso.md", true), paso("Edita a.md", false)];

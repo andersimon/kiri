@@ -1,6 +1,7 @@
 //! El pie de la conversación: lo que haya que decir, lo que espera turno, el sitio de la hebra y el cuadro de
 //! escribir.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -32,11 +33,12 @@ use crate::ias::{Habla, Ia};
 use crate::esquema::CONTEXTO as EN_EL_ESQUEMA;
 use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
-use crate::motor::{ClasePermiso, Imagen, VACIA, lee_a_mitad};
+use crate::motor::{ClasePermiso, Imagen, ONLY_IF_RISKY, VACIA, lee_a_mitad};
 use crate::piezas::{boton, duracion};
 use crate::sugerencias::ahead::{first_word, to_walk};
 use crate::sugerencias::{Gris, named, nombrado, typed};
 use crate::tema::ConTintes as _;
+use crate::viewer::{Shown, Source, openable};
 
 /// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
 pub type Modo = (&'static str, &'static str, &'static str, IconName);
@@ -44,22 +46,23 @@ pub type Modo = (&'static str, &'static str, &'static str, IconName);
 pub use crate::motor::SIN_PREGUNTAR;
 
 const PREGUNTA_ANTES: Modo = ("default", "mode.ask.name", "mode.ask.detail", IconName::Hand);
+const EDITS: Modo = ("acceptEdits", "mode.edits.name", "mode.edits.detail", IconName::PencilLine);
+const RISKY: Modo = (ONLY_IF_RISKY, "mode.risky.name", "mode.risky.detail", IconName::ShieldCheck);
+const PLAN: Modo = ("plan", "mode.plan.name", "mode.plan.detail", IconName::Map);
 const NO_PREGUNTA: Modo = (SIN_PREGUNTAR, "mode.never.name", "mode.never.detail", IconName::ShieldOff);
 
 /// Cuánta mano se le da. Las palabras son las de Claude Code; Codex las traduce a las suyas.
-const MODOS: [Modo; 4] = [
-    PREGUNTA_ANTES,
-    ("acceptEdits", "mode.edits.name", "mode.edits.detail", IconName::PencilLine),
-    ("plan", "mode.plan.name", "mode.plan.detail", IconName::Map),
-    NO_PREGUNTA,
-];
+const MODOS: [Modo; 4] = [PREGUNTA_ANTES, EDITS, PLAN, NO_PREGUNTA];
+/// Claude has one more, which the others can't follow.
+const CLAUDES: [Modo; 5] = [PREGUNTA_ANTES, EDITS, RISKY, PLAN, NO_PREGUNTA];
 /// De las demás no se sabe si entienden esas palabras. Lo que sí se puede es contestarles que sí a todo.
 const SI_PREGUNTA_O_NO: [Modo; 2] = [PREGUNTA_ANTES, NO_PREGUNTA];
 
 /// Entre cuáles se elige con esa IA.
 pub fn modos(ia: Ia) -> &'static [Modo] {
     match ia.ficha().habla {
-        Habla::Claude | Habla::Codex => &MODOS,
+        Habla::Claude => &CLAUDES,
+        Habla::Codex => &MODOS,
         // Habla la lengua común, y además tiene los mismos modos con casi los mismos nombres.
         Habla::Comun(_) if ia == Ia::Antigravity => &MODOS,
         Habla::Comun(_) => &SI_PREGUNTA_O_NO,
@@ -78,7 +81,7 @@ pub fn modos_de(ias: &[Ia]) -> &'static [Modo] {
 }
 
 pub fn modo_con(valor: &str) -> &'static Modo {
-    MODOS.iter().find(|modo| modo.0 == valor).unwrap_or(&MODOS[0])
+    CLAUDES.iter().find(|modo| modo.0 == valor).unwrap_or(&CLAUDES[0])
 }
 
 /// El que de verdad tendrá esa IA si se elige este: si no lo entiende, pregunta antes.
@@ -156,15 +159,35 @@ impl Adjunto {
         }
     }
 
-    pub fn miniatura(&self, ix: usize, cx: &App) -> Stateful<Div> {
-        div()
-            .id(("adjunto", ix))
+    /// The small one of the box: a click opens it large, and the X in its corner takes it out.
+    pub fn miniatura(
+        &self,
+        ix: usize,
+        open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        cx: &App,
+    ) -> Div {
+        let name = t!("chat.one_image");
+        let small = openable(("adjunto", ix), &name, cx)
             .size(px(52.))
-            .rounded(px(7.))
             .overflow_hidden()
-            .border_1()
-            .border_color(cx.t().hebra())
             .child(img(self.0.clone()).size_full().object_fit(ObjectFit::Cover))
+            .on_click(open);
+        let cross = Button::new(("remove-image", ix))
+            .xsmall()
+            .icon(Icon::new(IconName::X))
+            .tooltip(t!("viewer.remove"))
+            .accessibility_label(t!("viewer.remove"))
+            .on_click(remove);
+        // Without it, a press on the X is also one on the small one under it, which opens what is left.
+        let cross = div().absolute().top_0().right_0().occlude().child(cross);
+        div().relative().flex_none().pt_1().pr_1().child(small).child(cross)
+    }
+
+    /// Those of a box, to be gone through in the viewer.
+    pub fn shown(all: &[Self]) -> Vec<Shown> {
+        let name = SharedString::from(t!("chat.one_image"));
+        all.iter().map(|one| Shown { name: name.clone(), from: Source::Memory(one.0.clone()), small: None }).collect()
     }
 }
 
@@ -549,6 +572,16 @@ impl Conversacion {
         const LADOS: Pixels = px(66.);
         let ancho = self.hueco.map_or(ANCHO, |hueco| hueco.size.width).min(ANCHO + LADOS) - LADOS;
         let con_agentes = !self.sabe(cx).agentes.is_empty();
+        // While it works, that one can write, if it fits.
+        if self.trabaja() {
+            let writes = SharedString::from(match lee_a_mitad(self.hilo.ia) {
+                true => t!("chat.box.write_reading"),
+                false => t!("chat.box.write_when_done"),
+            });
+            if ancho_en_un_cuadro(&writes, window) <= ancho {
+                return writes;
+            }
+        }
         let dice = t!("chat.box.write_to", ai = self.hilo.ia.nombre());
         invita(&dice, &crate::i18n::current(), con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
     }
@@ -586,6 +619,7 @@ impl Conversacion {
             .children(self.sin_leer(cx))
             .children(self.tarjeta_de_ordenar(cx))
             .children(self.tarjeta_de_volver(cx))
+            .children(self.refresh_line(cx))
             .child(self.sitio_de_la_hebra(cx))
             .child(
                 div()
@@ -603,18 +637,16 @@ impl Conversacion {
                             .when(!self.adjuntos.is_empty(), |caja| {
                                 caja.child(div().h_flex().flex_wrap().gap_2().px_3().pt_3().children(
                                     self.adjuntos.iter().enumerate().map(|(ix, adjunto)| {
-                                        adjunto
-                                            .miniatura(ix, cx)
-                                            .cursor_pointer()
-                                            .tooltip(|window, cx| {
-                                                Tooltip::new(t!("chat.box.remove_image").into_owned()).build(window, cx)
-                                            })
-                                            .on_click(cx.listener(move |este, _, _, cx| {
-                                                if ix < este.adjuntos.len() {
-                                                    este.adjuntos.remove(ix);
-                                                    cx.notify();
-                                                }
-                                            }))
+                                        let open = cx.listener(move |este, _, window, cx| {
+                                            este.show_viewer(Adjunto::shown(&este.adjuntos), ix, window, cx);
+                                        });
+                                        let remove = cx.listener(move |este, _, _, cx| {
+                                            if ix < este.adjuntos.len() {
+                                                este.adjuntos.remove(ix);
+                                                cx.notify();
+                                            }
+                                        });
+                                        adjunto.miniatura(ix, open, remove, cx)
                                     }),
                                 ))
                             })
@@ -624,7 +656,7 @@ impl Conversacion {
                                     move |cosa, _, cx| este.update(cx, |este, cx| este.pega(cosa, cx)).unwrap_or(false)
                                 })).children(grey),
                             )
-                            .child(self.mandos(cx)),
+                            .child(self.mandos(window, cx)),
                     ),
             )
     }
@@ -676,18 +708,84 @@ impl Conversacion {
         Some(fila.child(dicho).child(para).into_any_element())
     }
 
-    /// Lo que lleva o lo que ha tardado, junto al botón de parar o de mandar.
-    fn tiempo(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+    /// How long it has been going, or how long the answer took.
+    fn tiempo(&self) -> Option<(SharedString, Cow<'static, str>)> {
         let (segundos, explica) = match (self.estado, self.desde) {
             (Estado::Trabaja, Some(desde)) => (desde.elapsed().as_secs(), t!("chat.box.working_time")),
             (_, None) => (self.tardo?, t!("chat.box.answer_time")),
             _ => return None,
         };
-        let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(cx.t().lana_tenue());
-        Some(cifra.child(duracion(segundos)).tooltip(move |window, cx| Tooltip::new(explica.clone().into_owned()).build(window, cx)))
+        Some((duracion(segundos).into(), explica))
     }
 
-    fn mandos(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The room left of the buttons on the right: the time and, while it works, how to stop it. It takes what the mode,
+    /// the model and the fullness leave, and says as much as fits in it.
+    fn junto_a_los_botones(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        /// What a small button and the time add around their words, with a hair to spare.
+        const AIRE: Pixels = px(18.);
+        const AIRE_CIFRA: Pixels = px(10.);
+        let t = cx.t();
+        let libre = self.hueco_dicho;
+        let pide = |texto: &SharedString| ancho_en_un_cuadro(texto, window) + AIRE;
+        let pide_cifra = |texto: &SharedString| ancho_en_un_cuadro(texto, window) + AIRE_CIFRA;
+        let cabe = |ancho: Pixels| libre.is_none_or(|libre| ancho <= libre);
+        let este = cx.entity().downgrade();
+        let mide = move |hueco: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+            este.update(cx, |este, cx| {
+                if este.hueco_dicho != Some(hueco.size.width) {
+                    este.hueco_dicho = Some(hueco.size.width);
+                    cx.on_next_frame(window, |_, _, cx| cx.notify());
+                }
+            })
+            .ok();
+        };
+        let hueco = div()
+            .relative()
+            .h_flex()
+            .flex_1()
+            .justify_end()
+            .child(canvas(mide, |_, _, _, _| {}).absolute().size_full());
+        // After one Esc, asking for the second takes the place of it all, and is said even if it has to push.
+        if let Some(Target::Stop(_)) = self.waiting_for_esc() {
+            let otra = div().flex_none().px_1().text_sm().text_color(t.lana()).child(t!("chat.box.esc_again"));
+            return hueco.child(otra);
+        }
+        let tiempo = self.tiempo();
+        let cifra = |(dicho, explica): (SharedString, Cow<'static, str>)| {
+            let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(t.lana_tenue());
+            cifra.child(dicho).tooltip(move |window, cx| Tooltip::new(explica.clone().into_owned()).build(window, cx))
+        };
+        if !self.trabaja() {
+            return hueco.min_w_0().children(tiempo.filter(|(dicho, _)| cabe(pide_cifra(dicho))).map(cifra));
+        }
+        let para = |dicho: SharedString| {
+            Button::new("para")
+                .ghost()
+                .small()
+                .flex_none()
+                .cursor_pointer()
+                .text_color(t.lana_tenue())
+                .label(dicho)
+                .tooltip(t!("chat.box.stop"))
+                .accessibility_label(t!("chat.box.stop"))
+                .on_click(cx.listener(|este, _, _, cx| este.para(cx)))
+        };
+        let corto = SharedString::from(t!("chat.box.stop_word"));
+        let hueco = hueco.min_w(pide(&corto));
+        // With a request in front, Esc twice says no to it: it does not stop.
+        let como = self.permisos.is_empty().then(|| SharedString::from(t!("chat.box.stop_hint")));
+        let entero = como.map(|como| match &tiempo {
+            Some((dicho, _)) => SharedString::from(format!("{dicho} · {como}")),
+            None => como,
+        });
+        if let Some(entero) = entero.filter(|entero| cabe(pide(entero))) {
+            return hueco.child(para(entero));
+        }
+        let tiempo = tiempo.filter(|(dicho, _)| cabe(pide_cifra(dicho) + pide(&corto)));
+        hueco.children(tiempo.map(cifra)).child(para(corto))
+    }
+
+    fn mandos(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let trabaja = self.trabaja();
         let vacio = self.entrada.read(cx).value().trim().is_empty() && self.adjuntos.is_empty();
         div()
@@ -698,36 +796,20 @@ impl Conversacion {
             .pt_1()
             .child(
                 a_la_izquierda()
+                    .flex_initial()
+                    .child(self.which_folder(cx))
                     .children(self.cuanta_mano(cx))
                     .child(self.con_quien(cx))
                     .children(self.cuanto_lleva(cx)),
             )
-            // The hint takes the place of the time: the buttons on the right stay where they are.
-            .children(match self.waiting_for_esc() {
-                Some(Target::Stop(_)) => Some(
-                    div()
-                        .flex_none()
-                        .px_1()
-                        .text_sm()
-                        .text_color(cx.t().lana())
-                        .child(t!("chat.box.esc_again"))
-                        .into_any_element(),
-                ),
-                _ => self.tiempo(cx).map(IntoElement::into_any_element),
-            })
+            .child(self.junto_a_los_botones(window, cx))
             .children(self.boton_de_ordenar(cx))
             .children(self.boton_del_movil(cx))
             .child(
                 boton("adjunta", IconName::Paperclip, t!("chat.box.attach_tip"))
                     .on_click(cx.listener(|este, _, window, cx| este.elige_archivos(window, cx))),
             )
-            .when(trabaja, |fila| {
-                fila.child(
-                    boton("para", IconName::Square, t!("chat.box.stop"))
-                        .on_click(cx.listener(|este, _, _, cx| este.para(cx))),
-                )
-            })
-            .when(!trabaja || !vacio, |fila| {
+            .child({
                 let nombre = match trabaja {
                     true if lee_a_mitad(self.hilo.ia) => t!("chat.box.send_reading"),
                     true => t!("chat.box.send_when_done"),
@@ -737,15 +819,14 @@ impl Conversacion {
                     true => t!("chat.box.send_hint", send = nombre),
                     false => nombre.clone(),
                 };
-                fila.child(
-                    Button::new("manda").primary()
-                        .small()
-                        .icon(Icon::new(IconName::ArrowUp))
-                        .tooltip(explica)
-                        .accessibility_label(nombre)
-                        .disabled(vacio || self.abierta_en.is_some())
-                        .on_click(cx.listener(|este, _, window, cx| este.envia(false, window, cx))),
-                )
+                Button::new("manda")
+                    .primary()
+                    .small()
+                    .icon(Icon::new(IconName::ArrowUp))
+                    .tooltip(explica)
+                    .accessibility_label(nombre)
+                    .disabled(vacio || self.abierta_en.is_some())
+                    .on_click(cx.listener(|este, _, window, cx| este.envia(false, window, cx)))
             })
     }
 }
@@ -794,8 +875,9 @@ fn orden_de(tecla: &Keystroke) -> Option<Box<dyn Action>> {
 mod pruebas {
     use gpui_kit::{KeyDownEvent, Keystroke, Modifiers, SharedString, px};
 
-    use super::{Letra, invita, letra_de, orden_de, sin_mandar};
+    use super::{Letra, invita, letra_de, modo_con, modo_para, modos, orden_de, sin_mandar};
     use crate::conversacion::Recado;
+    use crate::ias::Ia;
 
     fn tecla(cual: &str, letra: Option<&str>, modifiers: Modifiers, rara: bool) -> KeyDownEvent {
         KeyDownEvent {
@@ -842,5 +924,17 @@ mod pruebas {
         for (tecla, pasa) in [("enter", true), ("ctrl-v", true), ("ctrl-c", false), ("v", false), ("escape", false)] {
             assert_eq!(orden_de(&Keystroke::parse(tecla).unwrap()).is_some(), pasa, "{tecla}");
         }
+    }
+
+    #[test]
+    fn ask_only_if_risky_is_claudes_alone_and_elsewhere_it_asks_first() {
+        let values = |ia| modos(ia).iter().map(|mode| mode.0).collect::<Vec<_>>();
+        assert_eq!(values(Ia::Claude), ["default", "acceptEdits", "auto", "plan", "bypassPermissions"]);
+        for ia in Ia::TODAS.into_iter().filter(|ia| *ia != Ia::Claude) {
+            assert!(!values(ia).contains(&"auto"), "{ia:?}");
+            assert_eq!(modo_para(ia, "auto"), "default", "{ia:?}");
+        }
+        assert_eq!(modo_para(Ia::Claude, "auto"), "auto");
+        assert_eq!(modo_con("auto").1, "mode.risky.name");
     }
 }

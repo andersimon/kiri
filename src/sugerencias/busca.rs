@@ -900,6 +900,7 @@ mod pruebas {
         // Al empezar se añade. La que ya está no sale: un Intro la quitaría.
         let todo = Todo::al_empezar();
         assert_eq!(todo.primera("/codex").ve.detalle, "Add it");
+        // Nor does a mode by what it says of Claude: an Intro would change what is done without asking.
         assert!(todo.nombres("/claude").is_empty());
     }
 
@@ -926,7 +927,8 @@ mod pruebas {
     fn el_modo_se_elige_en_la_misma_lista() {
         let todo = Todo::en_un_hilo();
         let modos = todo.sale("/modo ", None);
-        assert_eq!((modos[0].cosas.len(), modos[0].cosas[2].ve.marcado), (4, Some(true)));
+        assert_eq!((modos[0].cosas.len(), modos[0].cosas[3].ve.marcado), (5, Some(true)));
+        assert_eq!(todo.primera("/mode risky").hace, Hace::Elige(Elegido::Modo("auto")));
         assert_eq!(todo.primera("/modo planea").hace, Hace::Elige(Elegido::Modo("plan")));
         // Si no casa ninguno se ven todos.
         assert_eq!(todo.nombres("/modo zzz"), todo.nombres("/modo "));

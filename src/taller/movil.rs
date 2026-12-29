@@ -443,6 +443,8 @@ mod pruebas {
     fn desde_el_movil_no_se_empieza_nada_que_no_pregunte() {
         assert_eq!(modo_desde_fuera(SIN_PREGUNTAR), "default");
         assert_eq!(modo_desde_fuera("plan"), "plan");
+        // It does ask: before deleting or pushing.
+        assert_eq!(modo_desde_fuera("auto"), "auto");
     }
 
     #[test]

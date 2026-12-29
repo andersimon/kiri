@@ -7,13 +7,13 @@ hasta label:"Catch me up"
 pausa 700
 type ponlo todo igual que en la tienda, y mira tambien el horario de la puerta
 pausa 500
-click label:"Tidy up"
+key secondary-e
 pausa 2400
 screenshot 01-las-dos.png
 key escape
 pausa 400
 screenshot 02-una-menos.png
-click label:"Tidy up"
+key secondary-e
 pausa 2400
 screenshot 03-puesta.png
 key enter

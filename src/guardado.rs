@@ -21,6 +21,8 @@ use crate::ayuda::Ayuda;
 use crate::charla::Pieza;
 use crate::claves::Proveedor;
 use crate::flows::ProjectFlow;
+use crate::handoff::History;
+use crate::handoff::when::Setting;
 use crate::ias::Ia;
 use crate::lleno::{Lleno, Tope};
 use crate::pestanas::Juntos;
@@ -52,6 +54,9 @@ pub struct Memoria {
     /// Desde qué tanto por ciento avisa de que un chat se llena.
     #[serde(deserialize_with = "si_se_conoce")]
     pub avisa_al: Tope,
+    /// Whether a chat that fills up is given a fresh context, and from how full.
+    #[serde(deserialize_with = "si_se_conoce")]
+    pub refresh: Setting,
     /// Lo que el lobo hace solo, si se le ha dicho.
     pub ayuda: Ayuda,
     /// Los proveedores a los que se va con una clave. Cada clave, en el Administrador de credenciales de Windows.
@@ -87,6 +92,7 @@ impl Default for Memoria {
             gustos: vec![],
             modo: "default".into(),
             avisa_al: Tope::default(),
+            refresh: Setting::default(),
             ayuda: Ayuda::default(),
             proveedores: vec![],
             borrador: String::new(),
@@ -175,6 +181,12 @@ pub struct HiloGuardado {
     /// Dónde trabaja ahora, si la IA aún no lo sabe: lo que hay que decirle con el próximo mensaje.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mudado: Option<String>,
+    /// The session of now was cut from one that is read before it: it shows from this message on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_from: Option<String>,
+    /// How its context refreshes stand.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "History::is_empty")]
+    pub handoff: History,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -468,7 +480,7 @@ mod pruebas {
             clave_de: Some("openrouter".into()), modo: "plan".into(), cuando: 9, borrador: "Y también".into(),
             antes: vec![Tramo::entero("r")], lleno: Lleno::nuevo(76_000, 200_000, true),
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
-            mudado: Some("Ahora estás en otra carpeta.".into()),
+            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None,
         });
         memoria.avisa_al = Tope(None);
         memoria.ayuda = Ayuda { pasos: true, encargo: Some("En verso".into()), veces: 3, ..Ayuda::default() };
