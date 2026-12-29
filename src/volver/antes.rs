@@ -140,13 +140,27 @@ fn parte(donde: Donde, sesion: &str, floor: u64, mut cabe: u64, fin: u64, ya_est
     }
 }
 
-/// Where the line with that number ends.
-fn end_of(ruta: &Path, number: &str) -> Option<u64> {
-    let start = byte_de(ruta, number)?;
+/// The line of that message, and where it ends. In a conversation cut from another, Claude gives its messages numbers
+/// of their own and writes down beside each the one it had (seen in 2.1.355); before, it left them the same.
+fn line_of(ruta: &Path, number: &str) -> Option<(Vec<u8>, u64)> {
+    let start = byte_de(ruta, number).or_else(|| byte_with(ruta, &["\"forkedFrom\":{", &format!("\"messageUuid\":\"{number}\"")]))?;
     let mut file = BufReader::new(File::open(ruta).ok()?);
     std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(start)).ok()?;
     let mut line = vec![];
-    Some(start + file.read_until(b'\n', &mut line).ok()? as u64)
+    let end = start + file.read_until(b'\n', &mut line).ok()? as u64;
+    Some((line, end))
+}
+
+/// Where the line of that message ends.
+fn end_of(ruta: &Path, number: &str) -> Option<u64> {
+    line_of(ruta, number).map(|(_, end)| end)
+}
+
+/// The number a message has in that file, said by the one it had where it was cut from. What is cut from this one
+/// will be told by it.
+pub fn own_number(ruta: &Path, number: &str) -> Option<String> {
+    let line: serde_json::Value = serde_json::from_slice(&line_of(ruta, number)?.0).ok()?;
+    line["uuid"].as_str().map(Into::into)
 }
 
 /// Whether that message is in the part that is not shown, being in the one before.
@@ -164,11 +178,16 @@ fn fin_de(donde: Donde, tramo: &Tramo) -> Option<u64> {
 
 /// En qué byte empieza la línea con ese número.
 fn byte_de(ruta: &Path, numero: &str) -> Option<u64> {
-    let busca = format!("\"uuid\":\"{numero}\"");
+    byte_with(ruta, &[&format!("\"uuid\":\"{numero}\"")])
+}
+
+/// Where the first line that has all of that starts.
+fn byte_with(ruta: &Path, all: &[&str]) -> Option<u64> {
     let mut archivo = BufReader::with_capacity(1 << 20, File::open(ruta).ok()?);
     let (mut byte, mut linea) = (0, vec![]);
     while archivo.read_until(b'\n', &mut linea).ok()? > 0 {
-        if String::from_utf8_lossy(&linea).contains(&busca) {
+        let text = String::from_utf8_lossy(&linea);
+        if all.iter().all(|one| text.contains(one)) {
             return Some(byte);
         }
         byte += linea.len() as u64;
@@ -295,6 +314,28 @@ pub mod pruebas {
         assert_eq!(seen(&el_final(&casa.donde(), &emptied, "new", None)), "one two | three < | six");
         assert!(repeated(&cut, Some("2"), "1") && repeated(&cut, Some("2"), "2"));
         assert!(!repeated(&cut, Some("2"), "4") && !repeated(&cut, None, "1") && !repeated(&cut, Some("9"), "1"));
+    }
+
+    /// As Claude 2.1.355 writes them: the messages of the one that is cut have other numbers.
+    #[test]
+    fn one_cut_with_numbers_of_its_own_does_not_repeat_the_other_either() {
+        let copied = |number: &str, was: &str, said: &str| {
+            let mut line = tu(number, said);
+            line["forkedFrom"] = json!({"sessionId": "old", "messageUuid": was});
+            line
+        };
+        let casa = Casa::nueva("renumbered");
+        casa.escribe("old", &[tu("1", "one"), tu("2", "two")]);
+        let cut = casa.escribe("cut", &[copied("a", "1", "one"), copied("b", "2", "two"), tu("c", "four")]);
+        let antes = [Tramo::entero("old")];
+        assert_eq!(se_ve(&el_final_desde(&casa.donde(), &antes, "cut", None, Some("2")).piezas), "one two | four");
+        assert!(repeated(&cut, Some("2"), "a") && repeated(&cut, Some("2"), "b") && !repeated(&cut, Some("2"), "c"));
+        // Cut once more, its messages say the numbers they had in this one, and not in the first.
+        let own = own_number(&cut, "2").unwrap();
+        assert_eq!((own.as_str(), own_number(&cut, "b").as_deref(), own_number(&cut, "9")), ("b", Some("b"), None));
+        casa.escribe("again", &[copied("x", "a", "one"), copied("y", "b", "two"), copied("z", "c", "four"), tu("w", "five")]);
+        let traido = el_final_desde(&casa.donde(), &antes, "again", None, Some(&own));
+        assert_eq!(se_ve(&traido.piezas), "one two | four five");
     }
 
     #[test]

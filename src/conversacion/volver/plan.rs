@@ -15,7 +15,7 @@ use crate::guardado::HiloGuardado;
 use crate::historial;
 use crate::motor::herramienta::{Clase, describe};
 use crate::piezas::ruta_corta;
-use crate::volver::antes::repeated;
+use crate::volver::antes::{own_number, repeated};
 use crate::volver::copia::Copia;
 use crate::volver::diario::los_que_nombra;
 use crate::volver::programa::{AQuien, NoVuelve};
@@ -208,17 +208,23 @@ pub fn donde_esta(hilo: &HiloGuardado, numero: &str) -> Option<(String, Vec<Tram
     // What one repeats of the one before is looked for there, where it is shown.
     let mira = |sesion: &str, shown_from: &Option<String>| {
         let path = historial::archivo_de(&hilo.proyecto, sesion)?;
-        punto::lee(&path, numero).filter(|_| !repeated(&path, shown_from.as_deref(), numero))
+        let punto = punto::lee(&path, numero).filter(|_| !repeated(&path, shown_from.as_deref(), numero))?;
+        Some((shows_from(&path, shown_from.as_deref()), punto))
     };
     if let Some(sesion) = &hilo.sesion
-        && let Some(punto) = mira(sesion, &hilo.shown_from)
+        && let Some((shown_from, punto)) = mira(sesion, &hilo.shown_from)
     {
-        return Some((sesion.clone(), hilo.antes.clone(), hilo.shown_from.clone(), punto));
+        return Some((sesion.clone(), hilo.antes.clone(), shown_from, punto));
     }
     hilo.antes.iter().enumerate().rev().find_map(|(ix, tramo)| {
-        let punto = mira(&tramo.sesion, &tramo.shown_from)?;
-        Some((tramo.sesion.clone(), hilo.antes[..ix].to_vec(), tramo.shown_from.clone(), punto))
+        let (shown_from, punto) = mira(&tramo.sesion, &tramo.shown_from)?;
+        Some((tramo.sesion.clone(), hilo.antes[..ix].to_vec(), shown_from, punto))
     })
+}
+
+/// From which message a conversation shows, by the number it has in it: what is cut from it will know it by that one.
+pub fn shows_from(path: &Path, shown_from: Option<&str>) -> Option<String> {
+    shown_from.map(|from| own_number(path, from).unwrap_or_else(|| from.into()))
 }
 
 /// Las que llevaba un mensaje, otra vez en el cuadro.

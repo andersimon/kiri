@@ -663,7 +663,7 @@ impl Conversacion {
                     let ruta = crate::historial::archivo_de(&base.proyecto, &sesion)?;
                     let (ultimo, resumio) = punto::el_ultimo(&ruta)?;
                     let corte = Corte { hasta: Some(ultimo), antes_de: None, resumio };
-                    (sesion, base.antes.clone(), base.shown_from.clone(), corte, vec![])
+                    (sesion, base.antes.clone(), plan::shows_from(&ruta, base.shown_from.as_deref()), corte, vec![])
                 }
             };
             let mudado = lo_que_ha_de_saber(&corte, al_empezar, base.mudado.clone());
