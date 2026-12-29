@@ -465,6 +465,7 @@ top_bar:
   home: "Back to the start (Alt+Home)"
   change_folder: "Change folder"
 sidebar:
+  focus_view: "Focus view"
   threads: "Threads"
   files: "Files"
   search: "Search"
@@ -612,6 +613,9 @@ palette:
     folder: "folder project"
     copies: "git worktree branches remove keep"
   command:
+    focus_view:
+      name: "Focus view"
+      words: "focus quiet hide steps only answers"
     home:
       name: "Back to the start"
       words: "start beginning home house logo front"
@@ -1609,6 +1613,16 @@ suggest:
   follow: "Carry on with it alongside, in another thread"
 own:
   freeze_not_yet: "Locking a folder is not ready yet."
+focus:
+  one_step: "1 step"
+  steps: "%{count} steps"
+  one_file: "1 file changed"
+  files: "%{count} files changed"
+  notes: "Thinking and notes"
+  working: "Working"
+  writing: "Writing"
+  open: "%{said}. Open this turn"
+  fold: "%{said}. Fold this turn"
 recycle:
   link: "It's a link to somewhere else, and there's no telling what Windows would do with what's there. Delete it from File Explorer."
   off: "The Recycle Bin is turned off for this disk in Windows, and it would be deleted for good."

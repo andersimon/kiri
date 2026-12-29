@@ -41,6 +41,7 @@ pub enum Mando {
     TemaBlanco,
     TemaSistema,
     TextSize,
+    FocusView,
     CierraHueco,
 }
 

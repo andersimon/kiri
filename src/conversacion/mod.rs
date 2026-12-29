@@ -91,6 +91,7 @@ pub use desde_fuera::nombre_del_estado;
 pub use hojas::Hoja;
 pub use pasos::sitio_de;
 pub use permiso::Tecla;
+pub use pasos::turns::FocusView;
 
 pub use permiso::{Dejar, Permitir};
 pub use retrato::{AgenteAnterior, AgenteSiguiente, Retrato, Suyo};
@@ -160,6 +161,8 @@ pub struct Conversacion {
     marcado: Marcado,
     /// Los pasos seguidos que se juntan en una línea, y las imágenes que han salido en ellos.
     tandas: pasos::Tandas,
+    /// The turns opened whole in the focus view.
+    turns: pasos::turns::Opened,
     miniaturas: pasos::Miniaturas,
     /// The image open large, if there is one.
     viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
@@ -251,7 +254,7 @@ pub struct Conversacion {
     volver: Volver,
     /// Quien apunta cómo estaban los archivos. Se pone la primera vez que hace falta.
     apuntador: Option<volver::Apuntador>,
-    _oyen: [Subscription; 9],
+    _oyen: [Subscription; 10],
 }
 
 impl EventEmitter<AvisoHilo> for Conversacion {}
@@ -300,6 +303,7 @@ impl Conversacion {
         // Al encender o apagar algo de lo que hace el lobo, su botón sale o se va.
         let mira_ayuda = cx.observe_global::<Ayuda>(|_, cx| cx.notify());
         let mira_archivos = cx.observe_global::<Restoring>(Self::files_are_back);
+        let watches_focus = cx.observe_global::<FocusView>(Self::measure_all);
         back::joins(cx);
         let de_antes = hilo.sesion.is_some() || !hilo.antes.is_empty() || guardado::hay_charla(&guardado::sitio(), hilo.id);
         Listas::recuerda(hilo.ia, &hilo.proyecto, cx);
@@ -313,6 +317,7 @@ impl Conversacion {
             abiertas: HashSet::new(),
             marcado: Marcado::nuevo(cx, Self::dibuja),
             tandas: pasos::Tandas::default(),
+            turns: Default::default(),
             miniaturas: pasos::Miniaturas::default(),
             viewer: None,
             hojas: hojas::Hojas::default(),
@@ -371,7 +376,7 @@ impl Conversacion {
             apuntador: None,
             _oyen: [
                 oye_entrada, mira_listas, mira_cuentas, mira_claves, oye_sugerencias, oye_preparador, mira_preparador,
-                mira_ayuda, mira_archivos,
+                mira_ayuda, mira_archivos, watches_focus,
             ],
             hilo,
         };
@@ -876,6 +881,7 @@ impl Conversacion {
                 self.lista.update(cx, |lista, cx| {
                     lista.remeasure_items(ix..ix + 1, cx);
                 });
+                self.measure_changed_turn(ix, cx);
             }
         }
         cx.notify();

@@ -11,6 +11,8 @@ pub mod imagen;
 mod juntos;
 mod leido;
 mod terminal;
+mod turn_line;
+pub mod turns;
 mod web;
 
 use gpui_kit::assets::IconName;
@@ -79,6 +81,7 @@ impl Conversacion {
 
     /// Ha llegado algo nuevo, o se ha acabado: la última tanda puede haberse juntado o plegado.
     pub(super) fn remide_las_tandas(&mut self, cx: &mut Context<Self>) {
+        self.measure_last_turns(cx);
         self.repasa_las_tandas();
         let Some(desde) = self.tandas.de_las_ultimas() else { return };
         let cuantas = self.la_charla().piezas.len();

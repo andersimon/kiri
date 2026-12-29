@@ -476,6 +476,7 @@ impl Conversacion {
         self.charla = Charla::con(piezas);
         self.textos.clear();
         self.abiertas.retain(|ix| *ix < cuantas);
+        self.turns.keep_before(cuantas);
         self.lista.update(cx, |lista, cx| {
             lista.reset(cuantas, cx);
             lista.scroll_to_end(cx);

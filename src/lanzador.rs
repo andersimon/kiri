@@ -35,6 +35,8 @@ use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
 use crate::logos::Casa;
 use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
+use crate::conversacion::FocusView;
+use crate::own_commands::Own;
 use crate::motor::Capacidades;
 use crate::piezas::{Pulsable as _, hace_en, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
@@ -416,6 +418,12 @@ impl Lanzador {
     }
 
     fn empieza(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let own = Own::typed(self.entrada.read(cx).value().trim()).filter(|_| self.adjuntos.is_empty());
+        // The focus view is for the whole app: it starts no chat.
+        if own == Some(Own::Focus) {
+            self.vacia(window, cx);
+            return FocusView::switch(cx);
+        }
         if !self.puede(cx) {
             return;
         }
@@ -424,7 +432,8 @@ impl Lanzador {
             return cx.notify();
         }
         let texto = self.entrada.read(cx).value().trim().to_string();
-        if let Some(project) = &self.proyecto {
+        // Lup's own are not messages: they are not offered again in grey.
+        if let Some(project) = self.proyecto.as_ref().filter(|_| own.is_none()) {
             Sent::add(project, &texto, cx);
         }
         let recado = Recado { texto, adjuntos: self.adjuntos.clone() };

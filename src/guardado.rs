@@ -65,6 +65,8 @@ pub struct Memoria {
     /// Lo mismo que el de un hilo, pero de lo que aún no se había empezado.
     pub borrador: String,
     pub lateral: bool,
+    /// Of each turn, only what was asked and what came of it.
+    pub focus_view: bool,
     /// Que en el perfil de Discord salga que se está con Lup.
     pub discord: bool,
     /// La última vez que se empezó con varias se quitó lo de darle a cada una su copia del proyecto.
@@ -97,6 +99,7 @@ impl Default for Memoria {
             proveedores: vec![],
             borrador: String::new(),
             lateral: true,
+            focus_view: false,
             discord: true,
             sin_copias: false,
             con_claves: vec![],
