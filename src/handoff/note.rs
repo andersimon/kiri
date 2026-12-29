@@ -40,17 +40,20 @@ pub struct Note {
 }
 
 /// What the session from before a refresh is told when the chat goes back to it. `kept` are the files that could not be
-/// put back, and nothing there means that none went back.
-pub fn back_note(folder: &Path, kept: Option<&[String]>) -> String {
+/// put back, and nothing there means that none went back. `more`: how many beyond those.
+pub fn back_note(folder: &Path, kept: Option<&[String]>, more: usize) -> String {
     let files = match kept {
         None => "The files have not been put back: they may have changes you do not remember making, so look before \
                  relying on what you remember of them."
             .into(),
         Some([]) => "The files of the project have been put back as they were then.".into(),
-        Some(kept) => format!(
-            "The files of the project have been put back as they were then, except these, left as they are: {}.",
-            kept.join(", ")
-        ),
+        Some(kept) => {
+            let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+            format!(
+                "The files of the project have been put back as they were then, except these, left as they are: {}{rest}.",
+                kept.join(", ")
+            )
+        }
     };
     format!(
         "The person took this chat back to this session, as it was before its context was refreshed. What was said \
@@ -246,15 +249,31 @@ pub fn write(project: &Path, thread: u64, n: u32, whole: &str, said: &[String]) 
     if above.into_iter().any(|above| fs::symlink_metadata(above).is_ok_and(|about| about.is_symlink())) {
         return Err(io::Error::other("a folder of .lup leads elsewhere"));
     }
-    fs::create_dir_all(&here)?;
     let ignore = project.join(".lup").join("handoff").join(".gitignore");
-    if !ignore.exists() {
-        fs::write(ignore, "*\n")?;
+    // Nor to one of its files.
+    for file in [&ignore, &here.join("note.md"), &here.join("said.md")] {
+        if fs::symlink_metadata(file).is_ok_and(|about| about.is_symlink()) {
+            return Err(io::Error::other("a file of .lup leads elsewhere"));
+        }
+    }
+    fs::create_dir_all(&here)?;
+    if !fs::read_to_string(&ignore).is_ok_and(|says| says.trim_end() == "*") {
+        put(&ignore, "*\n")?;
     }
     let numbered = said.iter().enumerate().map(|(ix, said)| format!("## {}\n\n{said}\n", ix + 1));
     let said = format!("# What the person has written in this chat\n\n{}", numbered.collect::<Vec<_>>().join("\n"));
-    fs::write(here.join("note.md"), whole)?;
-    fs::write(here.join("said.md"), said)
+    put(&here.join("note.md"), whole)?;
+    put(&here.join("said.md"), &said)
+}
+
+/// Writes a new file in the place of that name: one that is a second name of a file elsewhere is not written through.
+fn put(path: &Path, text: &str) -> io::Result<()> {
+    let beside = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let done = fs::write(&beside, text).and_then(|()| fs::rename(&beside, path));
+    if done.is_err() {
+        fs::remove_file(&beside).ok();
+    }
+    done
 }
 
 #[cfg(test)]

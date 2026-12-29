@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::{Change, Plan, Stays, Stop, apply, bad_name, folded, plan};
 use crate::handoff::checkpoint::tests::{git, made};
-use crate::handoff::checkpoint::{Checkpoint, TOO_BIG, Why};
+use crate::handoff::checkpoint::{Checkpoint, Shelf, TOO_BIG, Why, take};
 use crate::repo::en_bruto;
 use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
 
@@ -639,5 +639,162 @@ fn names_are_taken_for_one_as_windows_takes_them() {
         fs::write(here.join(one), "x").unwrap();
         let same_to_windows = here.join(other).exists();
         assert_eq!(folded(one) == folded(other), same_to_windows, "{one} and {other}");
+    }
+}
+
+#[test]
+fn two_names_that_windows_takes_for_one_stay_and_the_rest_goes_back() {
+    let base = repo_de_usar_y_tirar("back-collide");
+    pon(&base, "readme.md", "one\n");
+    guarda_todo(&base, "first");
+    let blob = git(&base, &["rev-parse", "HEAD:readme.md"]);
+    git(&base, &["update-index", "--add", "--cacheinfo", &format!("100644,{blob},README.md")]);
+    git(&base, &["commit", "-q", "-m", "both"]);
+    pon(&base, "readme.md", "two\n");
+    let target = made(&base);
+    pon(&base, "readme.md", "three\n");
+    pon(&base, "other.md", "new\n");
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [("other.md", Change::Recycled)]);
+    assert_eq!(stays(&found), [("README.md", Stays::SameName), ("readme.md", Stays::SameName)]);
+    go(&found, &Bin::new("collide")).unwrap();
+    assert_eq!(says(&base, "readme.md").as_deref(), Some("three\n"));
+}
+
+fn attributes(path: &Path) -> u32 {
+    use std::os::windows::fs::MetadataExt as _;
+    fs::metadata(path).unwrap().file_attributes()
+}
+
+fn attrib(path: &Path, what: &str) {
+    assert!(std::process::Command::new("attrib").arg(what).arg(path).status().unwrap().success());
+}
+
+fn read_only(path: &Path, on: bool) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(on);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+#[test]
+fn what_is_read_only_stays_and_the_rest_goes_back() {
+    let base = repo_de_usar_y_tirar("back-read-only");
+    for file in ["held.md", "free.md", "same.md"] {
+        pon(&base, file, "one\n");
+    }
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    pon(&base, "held.md", "two\n");
+    pon(&base, "free.md", "two\n");
+    pon(&base, "made.md", "new\n");
+    for file in ["held.md", "made.md", "same.md"] {
+        read_only(&base.join(file), true);
+    }
+    let found = look(&base, &target);
+    let seen = (steps(&found), stays(&found));
+    let result = go(&found, &Bin::new("read-only"));
+    for file in ["held.md", "made.md", "same.md"] {
+        read_only(&base.join(file), false);
+    }
+    assert_eq!(seen.0, [("free.md", Change::Rewritten)]);
+    assert_eq!(seen.1, [("held.md", Stays::ReadOnly), ("made.md", Stays::ReadOnly)]);
+    assert_eq!(result, Ok(()));
+    assert_eq!((says(&base, "held.md").as_deref(), says(&base, "free.md").as_deref()), (Some("two\n"), Some("one\n")));
+}
+
+#[test]
+fn what_another_program_has_locked_is_left_out_and_the_checkpoint_is_still_made() {
+    let base = repo_de_usar_y_tirar("back-locked");
+    pon(&base, "data.db", "one\n");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let lock = || fs::File::options().read(true).write(true).share_mode(0).open(base.join("data.db")).unwrap();
+    let held = lock();
+    let target = take(&base, 7, Shelf::Refresh, 0, PLENTY).unwrap().unwrap();
+    assert_eq!(target.left_out, [("data.db".to_string(), Why::Unread)]);
+    drop(held);
+    // And the other way round: held when it was made, locked when going back.
+    let target = made(&base);
+    pon(&base, "data.db", "two\n");
+    pon(&base, "menu.md", "rye\n");
+    let held = lock();
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [("menu.md", Change::Rewritten)]);
+    assert_eq!(stays(&found), [("data.db", Stays::NotInIt(Why::Unread))]);
+    go(&found, &Bin::new("locked")).unwrap();
+    drop(held);
+    assert_eq!((says(&base, "data.db").as_deref(), says(&base, "menu.md").as_deref()), (Some("two\n"), Some("bread\n")));
+}
+
+/// Git's name for what a file says, without keeping it.
+fn name_of(base: &Path, path: &str) -> String {
+    git(base, &["hash-object", "--no-filters", path])
+}
+
+#[test]
+fn a_file_over_the_limit_that_git_does_not_have_is_not_written_into_it() {
+    let base = repo_de_usar_y_tirar("back-big");
+    let big = |path: &str, first: u8| {
+        let mut bytes = vec![0; TOO_BIG as usize + 1];
+        bytes[0] = first;
+        fs::write(base.join(path), bytes).unwrap();
+    };
+    big("kept.bin", 1);
+    pon(&base, "large.bin", "small, as a pointer of LFS is\n");
+    guarda_todo(&base, "first");
+    big("large.bin", 2);
+    let target = made(&base);
+    assert_eq!(target.left_out, [("large.bin".to_string(), Why::TooBig)]);
+    let name = name_of(&base, "large.bin");
+    assert!(en_bruto(&base, &["cat-file", "-e", &name], b"").is_err(), "it was written into git");
+    // The one git already holds is held.
+    assert!(crate::handoff::checkpoint::tests::held(&base, &target).contains(&"kept.bin".to_string()));
+    big("large.bin", 3);
+    let found = look(&base, &target);
+    assert!(found.steps.is_empty(), "{:?}", steps(&found));
+    assert!(en_bruto(&base, &["cat-file", "-e", &name_of(&base, "large.bin")], b"").is_err());
+}
+
+#[test]
+fn a_commit_between_the_list_and_the_yes_is_a_change() {
+    let base = repo_de_usar_y_tirar("back-commit-between");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    pon(&base, "menu.md", "rye\n");
+    let target = made(&base);
+    pon(&base, "menu.md", "wheat\n");
+    let found = look(&base, &target);
+    guarda_todo(&base, "since");
+    let bin = Bin::new("commit-between");
+    assert_eq!(go(&found, &bin), Err(Stop::Changed));
+    assert_eq!(says(&base, "menu.md").as_deref(), Some("wheat\n"));
+}
+
+#[test]
+fn hidden_and_system_files_come_back_as_they_were() {
+    const HIDDEN: u32 = 2;
+    const SYSTEM: u32 = 4;
+    let base = repo_de_usar_y_tirar("back-hidden");
+    for file in ["changed.md", "deleted.md", "system.md"] {
+        pon(&base, file, "one\n");
+    }
+    guarda_todo(&base, "first");
+    attrib(&base.join("changed.md"), "+h");
+    attrib(&base.join("deleted.md"), "+h");
+    attrib(&base.join("system.md"), "+s");
+    let target = made(&base);
+    for file in ["changed.md", "system.md"] {
+        attrib(&base.join(file), "-h");
+        attrib(&base.join(file), "-s");
+        pon(&base, file, "two\n");
+    }
+    attrib(&base.join("changed.md"), "+h");
+    attrib(&base.join("system.md"), "+s");
+    attrib(&base.join("deleted.md"), "-h");
+    fs::remove_file(base.join("deleted.md")).unwrap();
+    go(&look(&base, &target), &Bin::new("hidden")).unwrap();
+    for (file, has) in [("changed.md", HIDDEN), ("deleted.md", HIDDEN), ("system.md", SYSTEM)] {
+        assert_eq!(says(&base, file).as_deref(), Some("one\n"), "{file}");
+        assert_eq!(attributes(&base.join(file)) & (HIDDEN | SYSTEM), has, "{file}");
     }
 }

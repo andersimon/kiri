@@ -129,3 +129,56 @@ fn a_folder_that_leads_elsewhere_is_not_written_into() {
     assert_eq!(fs::read_dir(&*elsewhere).unwrap().count(), 0);
     fs::remove_dir(&link).unwrap();
 }
+
+#[test]
+fn going_back_names_what_stayed_and_counts_the_rest() {
+    let folder = std::path::Path::new("C:\\bakery");
+    let kept = ["a.md".to_string(), "b.md".to_string()];
+    let told = super::back_note(folder, Some(&kept), 5);
+    assert!(told.contains("a.md, b.md and 5 more."), "{told}");
+    assert!(super::back_note(folder, Some(&kept), 0).contains("a.md, b.md."));
+}
+
+#[test]
+fn the_folder_of_the_notes_ignores_itself_again_and_is_never_reached_through_a_link() {
+    let project = crate::repo::pruebas::Carpeta::nueva("handoff-ignore");
+    let ignore = project.join(".lup").join("handoff").join(".gitignore");
+    let write = || super::write(&project, 1, 1, "note", &[]);
+    write().unwrap();
+    for spoilt in ["", "!said.md\n", "nothing\n"] {
+        std::fs::write(&ignore, spoilt).unwrap();
+        write().unwrap();
+        assert_eq!(std::fs::read_to_string(&ignore).unwrap(), "*\n", "after {spoilt:?}");
+    }
+    let outside = crate::repo::pruebas::Carpeta::nueva("handoff-ignore-out");
+    let theirs = outside.join("theirs");
+    // A second name of a file of theirs: what is written takes its place, and theirs stays as it was.
+    for name in [ignore.clone(), project.join(".lup/handoff/1/1/said.md")] {
+        std::fs::write(&theirs, "their own\n").unwrap();
+        std::fs::remove_file(&name).unwrap();
+        std::fs::hard_link(&theirs, &name).unwrap();
+        write().unwrap();
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "their own\n", "{}", name.display());
+    }
+    // A way out to another folder, where a file should be: nothing is written at all.
+    std::fs::remove_file(&ignore).unwrap();
+    let way_out = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&ignore).arg(&*outside).output();
+    assert!(way_out.unwrap().status.success());
+    let refused = write().is_err();
+    std::fs::remove_dir(&ignore).unwrap();
+    assert!(refused);
+    write().unwrap();
+    for name in [ignore.clone(), project.join(".lup/handoff/1/1/said.md")] {
+        std::fs::write(&theirs, "their own\n").unwrap();
+        std::fs::remove_file(&name).unwrap();
+        // Making one needs Windows' developer mode: without it there is nothing to try here.
+        if std::os::windows::fs::symlink_file(&theirs, &name).is_err() {
+            eprintln!("no file links on this computer: not tried");
+            return;
+        }
+        assert!(write().is_err(), "{}", name.display());
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "their own\n");
+        std::fs::remove_file(&name).unwrap();
+        write().unwrap();
+    }
+}

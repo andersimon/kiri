@@ -81,3 +81,24 @@ fn git_says_the_branch_and_what_changed_also_what_is_new() {
     let folder = Carpeta::nueva("handoff-state-no-git");
     assert_eq!(from_git(&folder, Duration::from_secs(20)), (None, String::new()));
 }
+
+/// As Claude writes a conversation cut from another: numbers of its own, and beside each the one it had.
+#[test]
+fn what_was_said_is_not_said_again_in_the_ones_cut_from_it() {
+    let house = Casa::nueva("handoff-fork");
+    let copied = |number: &str, was: &str, said: &str| {
+        let mut line = tu(number, said);
+        line["forkedFrom"] = json!({"sessionId": "old", "messageUuid": was});
+        line
+    };
+    house.escribe("old", &[tu("1", "one"), tu("2", "two")]);
+    house.escribe("fresh", &[tu("3", "three")]);
+    house.escribe("cut", &[copied("a", "1", "one"), copied("b", "2", "two"), tu("c", "four")]);
+    // And one cut from that one, which knows them by the numbers they had there.
+    house.escribe("again", &[copied("d", "a", "one"), copied("e", "b", "two"), copied("f", "c", "four"), tu("g", "five")]);
+    let file = |session: &str| Some(house.sitio().join(format!("{session}.jsonl")));
+    let line = crate::handoff::Line { n: 1, ..Default::default() };
+    let part = |session: &str| Tramo { refreshed: Some(line.clone()), ..Tramo::entero(session) };
+    let before = [part("old"), part("fresh"), part("cut")];
+    assert_eq!(from_files(&file, &before, Some("again")).0, ["one", "two", "three", "four", "five"]);
+}

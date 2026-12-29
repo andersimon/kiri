@@ -173,12 +173,12 @@ impl Conversacion {
     }
 
     /// Está en algo, espera un permiso o se están llevando sus cambios a otra carpeta.
-    fn no_se_toca(&self) -> bool {
-        self.trabaja() || !self.permisos.is_empty() || self.de_mudanza
+    fn no_se_toca(&self, cx: &App) -> bool {
+        self.trabaja() || !self.permisos.is_empty() || self.de_mudanza || self.waits_for_files(cx)
     }
 
     fn para_el_globo(&self, cx: &App) -> Option<Datos> {
-        let momento = if self.no_se_toca() {
+        let momento = if self.no_se_toca(cx) {
             Momento::Ocupada
         } else if self.charla.se_ha_hablado() {
             Momento::Quieta
@@ -231,7 +231,7 @@ impl Conversacion {
 
     /// Otra conversación en el mismo chat. La de antes no se borra: Claude la tiene en su lista, como todas.
     fn empieza_de_nuevo(&mut self, cx: &mut Context<Self>) {
-        if self.no_se_toca() {
+        if self.no_se_toca(cx) {
             return;
         }
         self.suelta_el_motor();
@@ -261,7 +261,7 @@ impl Conversacion {
     }
 
     fn resume(&mut self, cx: &mut Context<Self>) {
-        if self.no_se_toca() || self.la_tiene_otro(cx) {
+        if self.no_se_toca(cx) || self.la_tiene_otro(cx) {
             return;
         }
         // Si falla no hay mensaje que volver a mandar.
@@ -273,7 +273,7 @@ impl Conversacion {
 
     /// Le manda algo que tiene que hacer: hasta que diga que ha acabado, está en ello.
     pub(super) fn le_manda(&mut self, orden: Orden, cx: &mut Context<Self>) -> bool {
-        if !self.arranca(cx) {
+        if self.waits_for_files(cx) || !self.arranca(cx) {
             self.pasa_a(self.como_se_queda(), cx);
             return false;
         }

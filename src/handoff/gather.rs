@@ -122,9 +122,12 @@ impl Read {
                 }
             }
         }
+        // One cut from another holds its messages again, under numbers of its own, each with the one it had beside.
+        let numbers = [row["uuid"].as_str(), row["forkedFrom"]["messageUuid"].as_str()];
+        let again = numbers.iter().flatten().any(|number| self.seen.contains(*number));
+        self.seen.extend(numbers.iter().flatten().map(|number| number.to_string()));
         for said in dichos(row).into_iter().filter(|said| said.es_tuyo) {
             let text = como_se_escribe(&said.texto).trim().to_string();
-            let again = row["uuid"].as_str().is_some_and(|uuid| !self.seen.insert(uuid.into()));
             if !again && !text.is_empty() && !bare_command(&text) {
                 self.said.push(text);
             }

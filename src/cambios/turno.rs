@@ -194,11 +194,6 @@ impl Turnos {
         cx.try_global::<Self>()?.turnos.iter().find(|turno| turno.hilo == hilo)
     }
 
-    /// Whether a chat other than `but` is in the middle of a turn somewhere in that repository.
-    pub fn busy(root: &Path, but: u64, cx: &App) -> bool {
-        cx.try_global::<Self>().is_some_and(|all| in_the_middle(&all.turnos, root, but))
-    }
-
     /// Los de un repositorio, el último delante.
     pub fn de(raiz: &Path, cx: &App) -> Vec<Turno> {
         let todos = cx.try_global::<Self>().map_or(&[][..], |este| &este.turnos);
@@ -272,16 +267,6 @@ impl Turnos {
     }
 }
 
-fn in_the_middle(turns: &[Turno], root: &Path, but: u64) -> bool {
-    let root = para_comparar(&root.to_string_lossy());
-    let within = |folder: &Path| {
-        let folder = para_comparar(&folder.to_string_lossy());
-        folder.strip_prefix(&root).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    };
-    // Its repository may not be known yet: then, by the folder it works in.
-    turns.iter().any(|turn| turn.hilo != but && turn.acabo.is_none() && turn.raiz.as_deref().map_or(within(&turn.carpeta), within))
-}
-
 #[cfg(test)]
 mod pruebas {
     use std::path::PathBuf;
@@ -295,22 +280,6 @@ mod pruebas {
 
     fn turno(raiz: &str) -> Turno {
         Turno { hilo: 1, carpeta: PathBuf::from(raiz), raiz: Some(PathBuf::from(raiz)), ..Turno::default() }
-    }
-
-    #[test]
-    fn another_chat_at_work_in_the_repository_is_seen() {
-        let root = std::path::Path::new(r"C:\bakery");
-        let working = Turno { hilo: 2, ..turno(r"c:\Bakery") };
-        let at_work = |turns: &[Turno]| super::in_the_middle(turns, root, 1);
-        assert!(at_work(std::slice::from_ref(&working)));
-        assert!(at_work(&[Turno { raiz: None, carpeta: PathBuf::from(r"C:\bakery\web"), ..working.clone() }]));
-        for not in [
-            Turno { hilo: 1, ..working.clone() },
-            Turno { acabo: Some(3), ..working.clone() },
-            Turno { hilo: 2, ..turno(r"C:\bakery-copy") },
-        ] {
-            assert!(!at_work(std::slice::from_ref(&not)), "{not:?}");
-        }
     }
 
     #[test]

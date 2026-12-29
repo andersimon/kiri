@@ -102,6 +102,7 @@ impl Conversacion {
             helpers: self.agentes.trabajando() > 0,
             // With the chat still being read, the note would be made of part of it.
             moving: self.de_mudanza
+                || self.waits_for_files(cx)
                 || self.cargando
                 || !matches!(self.volver, Volver::Nada | Volver::Dice { .. })
                 || self.la_estan_cambiando(cx),
@@ -258,7 +259,7 @@ impl Conversacion {
         (self.hilo.sesion, self.hilo.corte, self.hilo.lleno) = (None, None, None);
         let copy = Copias::de(&self.hilo.proyecto, cx).map(nota::al_empezar_en);
         self.hilo.mudado = juntas([copy, self.hilo.mudado.take(), Some(prepared.note)]);
-        self.hilo.handoff = History { since: Some(Since::default()), dismissed: None, back: Some(before) };
+        self.hilo.handoff = History { since: Some(Since::default()), back: Some(before), ..History::default() };
         // It renames a chat that has no name of Lup's from its own first message: nothing should change for the person.
         if self.hilo.ia == Ia::Claude && !self.hilo.titulo.is_empty() {
             self.hilo.titulado.get_or_insert(self.hilo.mensajes);

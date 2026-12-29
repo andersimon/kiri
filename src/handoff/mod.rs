@@ -3,6 +3,7 @@
 //! here; the screen's part is in `conversacion/refresh.rs`.
 
 pub mod back;
+pub mod busy;
 pub mod checkpoint;
 pub mod gather;
 mod git;
@@ -94,6 +95,8 @@ pub struct History {
     pub dismissed: Option<u8>,
     /// What the last refresh left behind.
     pub back: Option<Before>,
+    /// The note of that refresh has gone, in a turn that ended well.
+    pub read: bool,
 }
 
 impl History {
@@ -103,10 +106,9 @@ impl History {
 }
 
 impl HiloGuardado {
-    /// Whether the note a fresh session starts with may still be waiting to be read: no turn of it has ended well.
+    /// Whether the note a fresh session starts with is still waiting to be read. A turn with a command does not carry it.
     pub fn note_unread(&self) -> bool {
-        let fresh = self.handoff.back.is_some() && self.handoff.since.is_some_and(|since| since.turns == 0);
-        self.mudado.is_some() && fresh
+        self.mudado.is_some() && self.handoff.back.is_some() && !self.handoff.read
     }
 
     /// The session from before the last refresh takes the place of the one of now. `until` is where Claude's is cut to
@@ -181,7 +183,7 @@ mod tests {
         chat.antes = vec![Tramo { refreshed: Some(line), ..Tramo::entero("old") }];
         chat.sesion = fresh.map(Into::into);
         chat.mudado = Some("the note of the refresh".into());
-        chat.handoff = History { since: Some(Since::default()), dismissed: None, back: Some(back) };
+        chat.handoff = History { since: Some(Since::default()), back: Some(back), ..History::default() };
         chat
     }
 
@@ -209,6 +211,16 @@ mod tests {
         assert_eq!((chat.shown_from.as_deref(), chat.antes.len()), (Some("m9"), 2));
         chat.empieza_otra();
         assert_eq!((chat.antes[2].shown_from.as_deref(), chat.shown_from), (Some("m9"), None));
+    }
+
+    #[test]
+    fn a_turn_that_was_a_command_has_not_read_the_note() {
+        let mut chat = refreshed("Claude", Some("fresh"));
+        // The first thing after the refresh was "/compact": the turn went well and the note did not go.
+        chat.handoff.since = Some(Since { turns: 1, first: Some(4) });
+        assert!(chat.note_unread());
+        goes_back(&mut chat, Some("m9"));
+        assert_eq!(chat.mudado.as_deref(), Some("in a copy\n\nyou went back"));
     }
 
     #[test]

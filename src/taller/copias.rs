@@ -10,6 +10,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{Puesto, Taller, Vivo, enumera, pregunta, que_se_corta};
+use crate::handoff::busy::Restoring;
 use crate::cambios::archivos;
 use crate::conversacion::Recado;
 use crate::copias::{self, Copia, Copias, Dentro, Hecho, NoSePuede};
@@ -68,6 +69,11 @@ impl EnMarcha {
     fn quita() -> Self {
         Self { mueve: None, si_se_cierra: t!("copy_work.removing").into_owned() }
     }
+}
+
+/// Whether files of those copies, or of the folder they are copies of, are going back to a checkpoint.
+fn going_back(copies: &[Copia], cx: &App) -> bool {
+    copies.iter().any(|copy| Restoring::covers(&copy.proyecto, cx) || Restoring::covers(&copy.raiz, cx))
 }
 
 impl Taller {
@@ -178,6 +184,9 @@ impl Taller {
 
     /// Por qué ahora no se puede mover nada de esas copias, si no se puede.
     fn pega_en(&self, copias: &[Copia], cx: &App) -> Option<String> {
+        if going_back(copias, cx) {
+            return Some(t!("handoff.back.restoring").into_owned());
+        }
         let ocupado = copias.iter().flat_map(|copia| self.hilos_de(copia)).find(|hilo| self.ocupado(hilo.id, cx));
         if let Some(hilo) = ocupado {
             return Some(t!("copy_work.still_on_it", ai = hilo.ia.nombre()).into_owned());
@@ -426,6 +435,9 @@ impl Taller {
         if self.moviendo.is_some() || copias.is_empty() {
             return;
         }
+        if going_back(&copias, cx) {
+            return window.push_notification(Notification::info(t!("handoff.back.restoring")), cx);
+        }
         let ocupado = copias.iter().flat_map(|copia| self.hilos_de(copia)).find(|hilo| self.ocupado(hilo.id, cx));
         if let Some(hilo) = ocupado {
             let dicho = t!("copy_work.still_working", ai = hilo.ia.nombre());
@@ -479,7 +491,7 @@ impl Taller {
     fn quita_las_copias(&mut self, vistas: Vec<(Dentro, Copia)>, window: &mut Window, cx: &mut Context<Self>) {
         let copias: Vec<Copia> = vistas.iter().map(|(_, copia)| copia.clone()).collect();
         let ocupada = copias.iter().flat_map(|copia| self.hilos_de(copia)).any(|hilo| self.ocupado(hilo.id, cx));
-        if self.moviendo.is_some() || ocupada {
+        if self.moviendo.is_some() || ocupada || going_back(&copias, cx) {
             return;
         }
         self.cierra_lo_que_es_de(&copias, window, cx);

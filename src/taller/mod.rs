@@ -56,6 +56,7 @@ use crate::hilo::Estado;
 use crate::historial::Vieja;
 use crate::ias::{Ia, Instaladas};
 use crate::lanzador::{AvisoLanzador, Lanzador};
+use crate::handoff::busy::Restoring;
 use crate::handoff::when::Setting;
 use crate::lleno::Tope;
 use crate::mesa::{Donde, Mesa, reparte};
@@ -1422,6 +1423,11 @@ impl Taller {
     }
 
     fn puede_cerrarse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Closing now would leave the files half way back. It is a moment.
+        if Restoring::any(cx) {
+            window.push_notification(Notification::info(t!("handoff.back.closing")), cx);
+            return false;
+        }
         let Some(detalle) = self.lo_que_se_corta(cx).filter(|_| !self.se_puede_cerrar) else {
             // Si no se ha podido guardar y aún no lo sabe, se queda abierta para que lo vea.
             return !self.se_despide(cx);
@@ -1432,7 +1438,7 @@ impl Taller {
                 este.se_puede_cerrar = !este.se_despide(cx);
                 este.se_puede_cerrar
             });
-            if cierra.unwrap_or(true) {
+            if cierra.unwrap_or(true) && !Restoring::any(cx) {
                 window.remove_window();
             }
         });

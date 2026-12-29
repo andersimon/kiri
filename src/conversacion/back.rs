@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::fs;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
@@ -14,10 +15,10 @@ use rust_i18n::t;
 use super::volver::tarjeta::caja;
 use super::volver::RECIEN;
 use super::{AvisoHilo, Conversacion, Recado, Volver, nota};
-use crate::cambios::Turnos;
 use crate::charla::Pieza;
 use crate::copias::Copias;
 use crate::handoff::back::{self, Change, Plan, Stays, Stop};
+use crate::handoff::busy::{self, InTheWay, Restoring};
 use crate::handoff::checkpoint::{Checkpoint, Why};
 use crate::handoff::{Before, Line, note, prepare};
 use crate::ias::Ia;
@@ -32,6 +33,33 @@ const DOES: Duration = Duration::from_secs(120);
 /// The most files that are listed one by one, and that the AI is told of.
 const ROWS: usize = 300;
 const TOLD: usize = 30;
+
+/// Every chat there is, to ask whether any is at work where files are going back.
+#[derive(Default)]
+struct Chats(Vec<WeakEntity<Conversacion>>);
+
+impl Global for Chats {}
+
+/// A chat that has just been made.
+pub(super) fn joins(cx: &mut Context<Conversacion>) {
+    let me = cx.weak_entity();
+    let chats = &mut cx.default_global::<Chats>().0;
+    chats.retain(|one| one.upgrade().is_some());
+    chats.push(me);
+}
+
+/// The folder of every other chat, and whether it is at a turn, in background work or with helpers.
+fn the_others(cx: &Context<Conversacion>) -> Vec<(PathBuf, bool)> {
+    let me = cx.entity_id();
+    let all = cx.try_global::<Chats>().map(|chats| chats.0.iter()).into_iter().flatten();
+    all.filter(|one| one.entity_id() != me)
+        .filter_map(|one| one.upgrade())
+        .map(|one| {
+            let chat = one.read(cx);
+            (chat.hilo.proyecto.clone(), chat.ocupada() || chat.agentes.trabajando() > 0)
+        })
+        .collect()
+}
 
 /// What going back would do, as it was found.
 pub(super) struct Offer {
@@ -51,6 +79,8 @@ fn reason(why: Stays) -> Cow<'static, str> {
         Stays::InTheWay => t!("handoff.back.in_the_way"),
         Stays::BadName => t!("handoff.back.bad_name"),
         Stays::InTheCommit => t!("handoff.back.in_the_commit"),
+        Stays::SameName => t!("handoff.back.same_name"),
+        Stays::ReadOnly => t!("handoff.back.read_only"),
         Stays::NotInIt(Why::TooBig) => t!("handoff.back.too_big"),
         Stays::NotInIt(Why::Secret) => t!("handoff.back.secret"),
         Stays::NotInIt(Why::Unread) => t!("handoff.back.unread"),
@@ -88,6 +118,7 @@ impl Conversacion {
             || self.agentes.trabajando() > 0
             || self.de_mudanza
             || self.cargando
+            || Restoring::covers(&self.hilo.proyecto, cx)
             || self.abierta_en.is_some()
             || self.la_estan_cambiando(cx);
         if busy {
@@ -163,10 +194,15 @@ impl Conversacion {
         self.entrada.update(cx, |input, cx| input.focus(window, cx));
         let Offer { files, until, .. } = *offer;
         let Some(plan) = files.ok().filter(|_| with_files) else { return self.takes_up(back, until, None, cx) };
-        if Turnos::busy(plan.root(), self.hilo.id, cx) {
-            return self.say_of_going_back(t!("handoff.back.others").into_owned(), false, cx);
+        match busy::in_the_way(plan.project(), &self.hilo.proyecto, plan.root(), &the_others(cx)) {
+            Some(InTheWay::Moved) => return self.say_of_going_back(t!("handoff.back.moved").into_owned(), false, cx),
+            Some(InTheWay::Others) => return self.say_of_going_back(t!("handoff.back.others").into_owned(), false, cx),
+            None => {}
         }
         self.suelta_el_motor();
+        let root = plan.root().to_path_buf();
+        self.restoring = true;
+        Restoring::starts(&root, cx);
         self.volver = Volver::EnEllo(t!("back.returning").into_owned());
         self.de_mudanza = true;
         cx.notify();
@@ -177,13 +213,15 @@ impl Conversacion {
         });
         cx.spawn(async move |this, cx| {
             let (plan, done) = does.await;
-            this.update(cx, |this, cx| {
-                this.de_mudanza = false;
+            // All in one go: what waited for the files is sent once the chat is where it ends up.
+            let told = this.update(cx, |this, cx| {
+                (this.de_mudanza, this.restoring) = (false, false);
                 this.volver = Volver::Nada;
                 match done {
                     Ok(()) => {
                         let kept = plan.stays.iter().take(TOLD).map(|(path, _)| path.clone()).collect();
-                        this.takes_up(back, until, Some(kept), cx);
+                        let more = plan.stays.len().saturating_sub(TOLD);
+                        this.takes_up(back, until, Some((kept, more)), cx);
                     }
                     // The chat stays as it was.
                     Err(stop) => {
@@ -191,15 +229,19 @@ impl Conversacion {
                         this.say_of_going_back(said(stop), true, cx);
                     }
                 }
-            })
-            .ok();
+                Restoring::ends(&root, cx);
+            });
+            // The chat was taken away meanwhile.
+            if told.is_err() {
+                cx.update(|cx| Restoring::ends(&root, cx));
+            }
         })
         .detach();
     }
 
     /// The session from before the refresh takes the place of the one of now. `kept`: the files went back, all but
-    /// those.
-    fn takes_up(&mut self, back: Before, until: Option<String>, kept: Option<Vec<String>>, cx: &mut Context<Self>) {
+    /// those, and how many more.
+    fn takes_up(&mut self, back: Before, until: Option<String>, kept: Option<(Vec<String>, usize)>, cx: &mut Context<Self>) {
         let waits = |line: &&Line| line.n == back.n && line.back.is_none();
         let on_screen = self.charla.piezas.iter().rev().find_map(|piece| match piece {
             Pieza::Refreshed(line) => Some(line).filter(waits),
@@ -215,7 +257,11 @@ impl Conversacion {
         self.a_lo_hablado(cx);
         self.ya_no_se_deshace(cx);
         let copy = Copias::de(&self.hilo.proyecto, cx).map(nota::al_empezar_en);
-        let told = note::back_note(&self.hilo.proyecto, kept.as_deref());
+        let told = note::back_note(
+            &self.hilo.proyecto,
+            kept.as_ref().map(|kept| kept.0.as_slice()),
+            kept.as_ref().map_or(0, |kept| kept.1),
+        );
         self.hilo.take_up(back, until, &line, copy, told);
         (self.desde, self.tardo) = (None, None);
         self.nueva_pieza(Pieza::Refreshed(line), cx);

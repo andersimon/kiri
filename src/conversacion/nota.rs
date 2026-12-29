@@ -24,6 +24,8 @@ impl Nota {
     pub fn acaba_el_turno(&mut self, bien: bool, hilo: &mut HiloGuardado) {
         if std::mem::take(&mut self.va) && bien {
             hilo.mudado = None;
+            // If the note of a refresh was waiting, it has gone with that one.
+            hilo.handoff.read = hilo.handoff.back.is_some();
         }
     }
 }
@@ -108,6 +110,22 @@ mod pruebas {
         assert_eq!(nota.delante_de("/compact", &hilo), "/compact");
         nota.acaba_el_turno(true, &mut hilo);
         assert!(nota.delante_de("sigue", &hilo).contains("Y ahora en otra."));
+    }
+
+    #[test]
+    fn the_note_of_a_refresh_is_read_when_it_has_gone_in_a_turn_that_ended_well() {
+        let (mut note, mut chat) = (Nota::default(), hilo(Ia::Claude, Some("the note")));
+        chat.handoff.back = Some(Default::default());
+        for (said, well) in [("/compact", true), ("go on", false)] {
+            note.delante_de(said, &chat);
+            note.acaba_el_turno(well, &mut chat);
+            assert!(chat.note_unread(), "{said}");
+        }
+        note.delante_de("go on", &chat);
+        note.acaba_el_turno(true, &mut chat);
+        // What waits afterwards is not that note.
+        chat.mudado = Some("you have moved".into());
+        assert!(!chat.note_unread());
     }
 
     #[test]

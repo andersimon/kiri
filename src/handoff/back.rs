@@ -3,16 +3,18 @@
 //! it is, and so is all that is outside the folder of the project. HEAD, the branch, the index, the stash and the hooks
 //! are not touched.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
+use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use rust_i18n::t;
+use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_ARCHIVE, SetFileAttributesW};
 
-use super::checkpoint::{self, Checkpoint, Shelf, Why, hashes};
+use super::checkpoint::{self, Checkpoint, Shelf, Why, hashes, marks};
 use super::folded;
 use super::git::{self, Git};
 use crate::guardado::insiste;
@@ -44,6 +46,10 @@ pub enum Stays {
     NotInIt(Why),
     /// It was in the last commit when the checkpoint was made, though not on the disk.
     InTheCommit,
+    /// Git follows two names that Windows takes for one file.
+    SameName,
+    /// It is read-only.
+    ReadOnly,
 }
 
 /// One thing to do to one file.
@@ -55,6 +61,8 @@ pub struct Step {
     /// The contents there now and the ones wanted, by git's names for them.
     from: Option<String>,
     to: Option<String>,
+    /// The Hidden and System marks it has, or had, to keep them.
+    marks: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +82,11 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The folder of the project it was made for.
+    pub fn project(&self) -> &Path {
+        &self.project
+    }
+
     /// The top folder of the repository it is about.
     pub fn root(&self) -> &Path {
         &self.target.root
@@ -136,7 +149,7 @@ fn look(project: &Path, thread: u64, target: &Checkpoint, shelf: Shelf, budget: 
 pub fn apply(seen: &Plan, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
     // How they are now is saved first, where it is kept: it is what "halfway" names.
     let again = look(&seen.project, seen.thread, &seen.target, Shelf::BeforeBack, budget)?;
-    if again.steps != seen.steps || again.stays != seen.stays {
+    if again.steps != seen.steps || again.stays != seen.stays || again.head_moved != seen.head_moved {
         return Err(Stop::Changed);
     }
     let root = git::root(&seen.project)?.ok_or(Stop::NoGit)?;
@@ -283,7 +296,7 @@ fn compare(
     let differ: Vec<&str> =
         then.iter().filter(|(path, name)| is.get(*path) != Some(name)).map(|(path, _)| path.as_str()).collect();
     let outside = made.iter().chain(&differ).filter(|path| !inside(path)).count();
-    let made: BTreeSet<&str> = made.into_iter().filter(|path| ours(path)).collect();
+    let mut made: BTreeSet<&str> = made.into_iter().filter(|path| ours(path)).collect();
     let mut wanted: BTreeSet<&str> = differ.into_iter().filter(|path| ours(path)).collect();
     // One made since with the name of one from then in other capitals is the same file to Windows: it goes, and the one
     // from then is written again.
@@ -291,6 +304,26 @@ fn compare(
     wanted.extend(then.keys().map(String::as_str).filter(|path| ours(path) && goes.contains_key(&folded(path))));
 
     let mut stays: BTreeMap<String, Stays> = BTreeMap::new();
+    // Two names that git follows and Windows takes for one file: neither is touched.
+    let mut doubled: HashSet<String> = HashSet::new();
+    for tree in [then, is] {
+        let mut seen = HashSet::new();
+        doubled.extend(tree.keys().map(|path| folded(path)).filter(|path| !seen.insert(path.clone())));
+    }
+    let both: BTreeSet<&str> = then.keys().chain(is.keys()).map(String::as_str).filter(|path| ours(path)).collect();
+    let differs: HashSet<String> =
+        both.iter().filter(|path| then.get(**path) != is.get(**path)).map(|path| folded(path)).collect();
+    for path in both.iter().filter(|path| doubled.contains(&folded(path)) && differs.contains(&folded(path))) {
+        stays.insert(path.to_string(), Stays::SameName);
+    }
+    made.retain(|path| !doubled.contains(&folded(path)));
+    wanted.retain(|path| !doubled.contains(&folded(path)));
+    // What the copy made now could not hold is not to be touched either.
+    for (path, why) in &now.left_out {
+        if matches!(why, Why::TooBig | Why::Unread) && (made.contains(path.as_str()) || wanted.contains(path.as_str())) {
+            stays.insert(path.clone(), Stays::NotInIt(*why));
+        }
+    }
     for path in made.iter().chain(&wanted) {
         if let Some(why) = refused(root, path) {
             stays.insert(path.to_string(), why);
@@ -311,6 +344,7 @@ fn compare(
         }
         match disk(&at(root, path)) {
             Disk::Nothing => {}
+            Disk::File if read_only(&at(root, path)) => _ = stays.insert(path.into(), Stays::ReadOnly),
             Disk::File if is.get(path) == there.get(path) => recycled.push(path),
             Disk::File => _ = stays.insert(path.into(), Stays::NotSaved),
             _ => _ = stays.insert(path.into(), Stays::InTheWay),
@@ -325,7 +359,8 @@ fn compare(
         }
         let twin = goes.get(&folded(path)).copied();
         let step = |change, from: Option<&String>| {
-            Some(Step { path: path.into(), change, from: from.cloned(), to: then.get(path).cloned() })
+            let marks = marks_of(root, target, path);
+            Some(Step { path: path.into(), change, from: from.cloned(), to: then.get(path).cloned(), marks })
         };
         let found = match disk(&at(root, path)) {
             Disk::Nothing => {
@@ -341,6 +376,7 @@ fn compare(
                 Some(twin) if is.get(twin) == there.get(path) => Ok(step(Change::Returns, None)),
                 Some(_) => Err(Stays::NotSaved),
                 None if then.get(path) == there.get(path) => Ok(None),
+                None if is.get(path) == there.get(path) && read_only(&at(root, path)) => Err(Stays::ReadOnly),
                 None if is.get(path) == there.get(path) => Ok(step(Change::Rewritten, there.get(path))),
                 None => Err(Stays::NotSaved),
             },
@@ -365,7 +401,8 @@ fn compare(
             stays.insert(path.into(), Stays::InTheWay);
         } else {
             let from = there.get(path).cloned();
-            steps.push(Step { path: path.into(), change: Change::Recycled, from, to: None });
+            let marks = marks_of(root, target, path);
+            steps.push(Step { path: path.into(), change: Change::Recycled, from, to: None, marks });
         }
     }
     steps.extend(written);
@@ -386,6 +423,16 @@ fn compare(
         }
     }
     Ok(Compared { steps, stays: stays.into_iter().collect(), outside })
+}
+
+fn read_only(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|about| about.permissions().readonly())
+}
+
+/// The marks of the file that is there, or, if there is none, the ones it had when the checkpoint was made.
+fn marks_of(root: &Path, target: &Checkpoint, path: &str) -> u32 {
+    let then = || target.attributes.iter().find(|(one, _)| one == path).map_or(0, |one| one.1);
+    fs::symlink_metadata(at(root, path)).map_or_else(|_| then(), |about| marks(&about))
 }
 
 /// The contents git keeps under each of those names.
@@ -412,10 +459,23 @@ fn says(path: &Path, bytes: &[u8]) -> bool {
     fs::read(path).is_ok_and(|there| there == bytes)
 }
 
+/// Puts its Hidden and System marks on a file.
+fn mark(path: &Path, marks: u32) -> io::Result<()> {
+    if marks == 0 {
+        return Ok(());
+    }
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the name ends in zero.
+    let done = unsafe { SetFileAttributesW(path.as_ptr(), marks | FILE_ATTRIBUTE_ARCHIVE) };
+    if done == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
 /// Writes it whole or not at all: beside it first, and then in its place.
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn put(path: &Path, bytes: &[u8], marks: u32) -> io::Result<()> {
     let beside = path.with_file_name(format!(".lup-back-{}.tmp", uuid::Uuid::new_v4()));
-    let done = fs::write(&beside, bytes).and_then(|()| insiste(10, || fs::rename(&beside, path)));
+    let done = fs::write(&beside, bytes)
+        .and_then(|()| mark(&beside, marks))
+        .and_then(|()| insiste(10, || fs::rename(&beside, path)));
     if done.is_err() {
         fs::remove_file(&beside).ok();
     }
@@ -475,7 +535,7 @@ fn one(
         None => clear(&path).map_err(failed)?,
     }
     match &step.to {
-        Some(to) => put(&path, &contents[to]).map_err(failed),
+        Some(to) => put(&path, &contents[to], step.marks).map_err(failed),
         None => Ok(()),
     }
 }
@@ -487,11 +547,11 @@ fn undo(root: &Path, done: &[Step], contents: &HashMap<String, Vec<u8>>, why: St
         let path = at(root, &step.path);
         let back = match (&step.from, &step.to) {
             (from, Some(to)) if says(&path, &contents[to]) => match from {
-                Some(from) => put(&path, &contents[from]),
+                Some(from) => put(&path, &contents[from], step.marks),
                 // It was put there just now, and it is in the checkpoint.
                 None => fs::remove_file(&path).inspect(|()| remove_emptied(&path, root)),
             },
-            (Some(from), None) => clear(&path).and_then(|()| put(&path, &contents[from])),
+            (Some(from), None) => clear(&path).and_then(|()| put(&path, &contents[from], step.marks)),
             _ => Err(io::ErrorKind::Other.into()),
         };
         if back.is_err() {

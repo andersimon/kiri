@@ -58,6 +58,7 @@ use crate::copias::Copias;
 use crate::cuentas::{Cuentas, Paso};
 use crate::efectos::Viva;
 use crate::guardado::{self, Gusto, HiloGuardado};
+use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
 use crate::historial;
 use crate::ias::{Habla, Ia, Instaladas};
@@ -240,11 +241,15 @@ pub struct Conversacion {
     de_todos_modos: bool,
     /// Se están llevando sus cambios de una carpeta a otra: hasta que acabe no se manda nada.
     de_mudanza: bool,
+    /// The files are going back from this chat.
+    restoring: bool,
+    /// A message waits because files it would see are going back.
+    held: bool,
     /// Lo que se está enseñando de volver atrás.
     volver: Volver,
     /// Quien apunta cómo estaban los archivos. Se pone la primera vez que hace falta.
     apuntador: Option<volver::Apuntador>,
-    _oyen: [Subscription; 8],
+    _oyen: [Subscription; 9],
 }
 
 impl EventEmitter<AvisoHilo> for Conversacion {}
@@ -291,6 +296,8 @@ impl Conversacion {
         let mira_preparador = cx.observe(&preparador, |_, _, cx| cx.notify());
         // Al encender o apagar algo de lo que hace el lobo, su botón sale o se va.
         let mira_ayuda = cx.observe_global::<Ayuda>(|_, cx| cx.notify());
+        let mira_archivos = cx.observe_global::<Restoring>(Self::files_are_back);
+        back::joins(cx);
         let de_antes = hilo.sesion.is_some() || !hilo.antes.is_empty() || guardado::hay_charla(&guardado::sitio(), hilo.id);
         Listas::recuerda(hilo.ia, &hilo.proyecto, cx);
         let lista = cx.new(|cx| MessageScrollerState::new(0, cx));
@@ -355,9 +362,14 @@ impl Conversacion {
             abierta_en: None,
             de_todos_modos: false,
             de_mudanza: false,
+            restoring: false,
+            held: false,
             volver: Volver::default(),
             apuntador: None,
-            _oyen: [oye_entrada, mira_listas, mira_cuentas, mira_claves, oye_sugerencias, oye_preparador, mira_preparador, mira_ayuda],
+            _oyen: [
+                oye_entrada, mira_listas, mira_cuentas, mira_claves, oye_sugerencias, oye_preparador, mira_preparador,
+                mira_ayuda, mira_archivos,
+            ],
             hilo,
         };
         if de_antes {
@@ -413,7 +425,32 @@ impl Conversacion {
 
     /// Si cerrarla ahora cortaría algo: está en ello, espera una respuesta o tiene cosas de fondo.
     pub fn ocupada(&self) -> bool {
-        self.trabaja() || !self.permisos.is_empty() || !self.de_fondo.is_empty()
+        self.trabaja() || !self.permisos.is_empty() || !self.de_fondo.is_empty() || self.restoring
+    }
+
+    /// Whether files this chat works with are going back: nothing is sent to its AI meanwhile.
+    fn waits_for_files(&self, cx: &App) -> bool {
+        Restoring::covers(&self.hilo.proyecto, cx)
+    }
+
+    /// Said by another chat that they are: what is written stays in the box.
+    fn says_files_are_going_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let waits = self.waits_for_files(cx);
+        if waits && !self.restoring {
+            self.volver = Volver::Dice { que: t!("handoff.back.restoring").into_owned(), mal: false };
+            cx.notify();
+        }
+        waits
+    }
+
+    fn files_are_back(&mut self, cx: &mut Context<Self>) {
+        if !self.held || self.waits_for_files(cx) || self.trabaja() || self.de_mudanza {
+            return;
+        }
+        self.held = false;
+        if let Some(first) = self.cola.pop_front() {
+            self.manda(first, cx);
+        }
     }
 
     /// Cómo se ve desde fuera. Con agentes en marcha sigue trabajando, aunque ella haya acabado de hablar.
@@ -853,7 +890,7 @@ impl Conversacion {
 
     /// Lo que hay en el cuadro. Con `ya`, si está trabajando lo deja y contesta.
     fn envia(&mut self, ya: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.de_mudanza || self.la_tiene_otro(cx) {
+        if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
             return;
         }
         let texto = self.entrada.read(cx).value().trim().to_string();
@@ -900,6 +937,11 @@ impl Conversacion {
     }
 
     fn manda(&mut self, recado: Recado, cx: &mut Context<Self>) {
+        if self.waits_for_files(cx) {
+            self.cola.push_front(recado);
+            self.held = true;
+            return self.pasa_a(self.como_se_queda(), cx);
+        }
         self.suelta_si_paga_de_otra_manera(cx);
         self.suggestion.forget();
         self.empieza_su_turno(cx);
@@ -928,7 +970,7 @@ impl Conversacion {
 
     /// Vuelve a intentar lo último que no llegó a nada.
     fn repite(&mut self, cx: &mut Context<Self>) {
-        if self.de_mudanza || self.la_tiene_otro(cx) {
+        if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
             return;
         }
         let recado = std::mem::take(&mut self.enviado);
@@ -1002,7 +1044,7 @@ impl Conversacion {
     /// Suelta el programa de la IA, que tiene abierta su carpeta, y deja de mandar hasta que se diga dónde sigue.
     /// Solo si no está en nada.
     pub fn empieza_la_mudanza(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.ocupada() {
+        if self.ocupada() || self.waits_for_files(cx) {
             return false;
         }
         self.suelta_el_motor();

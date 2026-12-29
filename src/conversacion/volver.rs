@@ -235,7 +235,7 @@ impl Conversacion {
             return;
         }
         let Some(Pieza::Persona { texto, numero: Some(numero), .. }) = self.charla.piezas.get(ix).cloned() else { return };
-        if self.ocupada() {
+        if self.ocupada() || self.waits_for_files(cx) {
             return self.dice_de_volver(t!("back.busy"), cx);
         }
         let se_van = self.charla.piezas[ix..].iter().filter(|pieza| matches!(pieza, Pieza::Persona { .. })).count();
@@ -343,7 +343,7 @@ impl Conversacion {
     /// Ya ha visto lo que va a pasar y ha elegido.
     fn vuelve(&mut self, que: Que, window: &mut Window, cx: &mut Context<Self>) {
         let listo = matches!(&self.volver, Volver::Ensena(plan) if plan.desde.is_some_and(|desde| desde.elapsed() >= RECIEN));
-        if !listo || self.ocupada() || self.de_mudanza {
+        if !listo || self.ocupada() || self.de_mudanza || self.waits_for_files(cx) {
             return;
         }
         let Volver::Ensena(plan) = std::mem::take(&mut self.volver) else { return };
@@ -507,7 +507,8 @@ impl Conversacion {
     // Deshacer
 
     fn deshace_la_vuelta(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(vuelta) = self.hilo.vueltas.last().cloned().filter(|_| !self.ocupada() && !self.de_mudanza) else { return };
+        let free = !self.ocupada() && !self.de_mudanza && !self.waits_for_files(cx);
+        let Some(vuelta) = self.hilo.vueltas.last().cloned().filter(|_| free) else { return };
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();
         self.volver = Volver::EnEllo(t!("back.undoing").into_owned());

@@ -8,10 +8,12 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
+use std::os::windows::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
 
 use super::folded;
 use super::git::{self, Git};
@@ -72,6 +74,9 @@ pub struct Checkpoint {
     pub left_out: Vec<(String, Why)>,
     /// What git ignored then, a whole folder as one: it was there, so going back leaves it alone.
     pub ignored: Vec<String>,
+    /// Those that were Hidden or System, with which.
+    #[serde(default)]
+    pub attributes: Vec<(String, u32)>,
 }
 
 impl Checkpoint {
@@ -99,9 +104,18 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
     let Some(root) = git::root(folder)? else { return Ok(None) };
     let git = Git { folder: &root, index: None, until };
     let head = git.line(&["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok().filter(|head| !head.is_empty());
-    let Listed { files, left_out } = list(&git, head.as_deref())?;
+    let Listed { mut files, mut left_out, attributes } = list(&git, head.as_deref())?;
     let ignored = git.pieces(&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?;
-    let tree = write_tree(&git, &files)?;
+    let tree = match write_tree(&git, &files) {
+        Ok(tree) => tree,
+        Err(_) => {
+            // One that another program has locked stops git: it is left out, and the rest are kept.
+            let (read, unread): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| can_read(&root.join(&file.0)));
+            left_out.extend(unread.into_iter().map(|file| (file.0, Why::Unread)));
+            files = read;
+            write_tree(&git, &files)?
+        }
+    };
     let same_as_head = match &head {
         Some(head) => git.line(&["rev-parse", &format!("{head}^{{tree}}")])? == tree,
         None => false,
@@ -124,7 +138,7 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
         }
         git.run(&["update-ref", "-d", &format!("{}{old}", shelf.of(thread))], b"").ok();
     }
-    Ok(Some(Checkpoint { n, commit, root, head, left_out, ignored }))
+    Ok(Some(Checkpoint { n, commit, root, head, left_out, ignored, attributes }))
 }
 
 /// The numbers there are of that thread, from the lowest, each with when its commit was made.
@@ -145,6 +159,17 @@ struct Listed {
     /// Each with the mode git gives it.
     files: Vec<(String, String)>,
     left_out: Vec<(String, Why)>,
+    attributes: Vec<(String, u32)>,
+}
+
+/// Whether all of it can be read.
+fn can_read(path: &Path) -> bool {
+    fs::File::open(path).and_then(|mut file| std::io::copy(&mut file, &mut std::io::sink())).is_ok()
+}
+
+/// Its Hidden and System marks.
+pub(super) fn marks(about: &fs::Metadata) -> u32 {
+    about.file_attributes() & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
 }
 
 /// What goes in: all that git follows or does not ignore, as it is on disk now.
@@ -168,7 +193,8 @@ fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
     let skipped: HashSet<&str> = marked.iter().filter_map(|line| line.strip_prefix("S ").or(line.strip_prefix("s "))).collect();
     let new = git.pieces(&["ls-files", "-z", "--others", "--exclude-standard"])?;
     let new = new.into_iter().map(|path| (path, "100644".to_string()));
-    let (mut files, mut left_out) = (vec![], vec![]);
+    let tracked: HashSet<String> = followed.iter().map(|file| file.0.clone()).collect();
+    let (mut files, mut left_out, mut attributes, mut large) = (vec![], vec![], vec![], vec![]);
     let mut folders = Folders::new(git.folder);
     for (path, mode) in followed.into_iter().chain(new) {
         // Another project inside: git gives a new one as a folder, and one it follows as a single entry.
@@ -194,17 +220,38 @@ fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
         if about.is_dir() {
             continue;
         }
+        if marks(&about) != 0 {
+            attributes.push((path.clone(), marks(&about)));
+        }
         if about.is_symlink() || folders.behind_a_link(&path) {
             left_out.push((path, Why::Link));
         } else if !in_head.contains(&path) && looks_secret(&path) {
             left_out.push((path, Why::Secret));
-        } else if !in_head.contains(&path) && about.len() > TOO_BIG {
-            left_out.push((path, Why::TooBig));
-        } else {
+        } else if about.len() <= TOO_BIG {
             files.push((path, mode));
+        } else if !in_head.contains(&path) && !tracked.contains(&path) {
+            left_out.push((path, Why::TooBig));
+        } else if can_read(&git.folder.join(&path)) {
+            large.push((path, mode));
+        } else {
+            left_out.push((path, Why::Unread));
         }
     }
-    Ok(Listed { files, left_out })
+    // A large one that git follows goes in only if git already holds just what it says: nothing that size is written.
+    let paths: Vec<&str> = large.iter().map(|file| file.0.as_str()).collect();
+    let names = hashes(git, &paths, false)?;
+    if !names.is_empty() {
+        let asked: String = names.iter().map(|name| format!("{name}\n")).collect();
+        let said = git.run(&["cat-file", "--batch-check"], asked.as_bytes())?;
+        for (file, answer) in large.into_iter().zip(String::from_utf8_lossy(&said).lines()) {
+            if answer.ends_with(" missing") {
+                left_out.push((file.0, Why::TooBig));
+            } else {
+                files.push(file);
+            }
+        }
+    }
+    Ok(Listed { files, left_out, attributes })
 }
 
 /// Which folders of the project are a way out to somewhere else.
