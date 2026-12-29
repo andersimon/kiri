@@ -19,6 +19,7 @@ mod ir;
 mod medidor;
 mod movil;
 mod nota;
+mod own;
 mod ordenar;
 mod pasos;
 pub use pasos::imagen;
@@ -79,6 +80,7 @@ use crate::sugerencias::typed::Typed;
 use crate::sugerencias::{Contexto, Elegido, Sugerencias};
 use crate::tema::ConTintes as _;
 
+use crate::own_commands::Own;
 use medidor::Medidor;
 use nota::Nota;
 use refresh::Refresh;
@@ -288,6 +290,7 @@ impl Conversacion {
                 este.pon_modelo(&gusto, cx);
             }
             Elegido::Ia(ia) => este.sigue_con(*ia, cx),
+            Elegido::Own(own) => este.run_own(own.clone(), cx),
             Elegido::Modelos(pide) => este.abre(Cual::Modelo(este.hilo.ia), pide, window, cx),
             Elegido::Ias(pide) => este.abre(Cual::Otras, pide, window, cx),
         });
@@ -883,6 +886,10 @@ impl Conversacion {
 
     /// Manda algo desde fuera (el lanzador), sin pasar por el cuadro de escribir.
     pub fn encarga(&mut self, recado: Recado, cx: &mut Context<Self>) {
+        // From the box that starts a chat: each one that opens does its own.
+        if let Some(own) = Own::typed(&recado.texto).filter(|_| recado.adjuntos.is_empty()) {
+            return self.run_own(own, cx);
+        }
         if !recado.vacio() {
             self.manda(recado, cx);
         }
@@ -890,10 +897,15 @@ impl Conversacion {
 
     /// Lo que hay en el cuadro. Con `ya`, si está trabajando lo deja y contesta.
     fn envia(&mut self, ya: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let texto = self.entrada.read(cx).value().trim().to_string();
+        // Lup's own are done whatever keeps a message from going.
+        if let Some(own) = Own::typed(&texto).filter(|_| self.adjuntos.is_empty()) {
+            self.vacia_el_cuadro(window, cx);
+            return self.run_own(own, cx);
+        }
         if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
             return;
         }
-        let texto = self.entrada.read(cx).value().trim().to_string();
         let recado = Recado { texto, adjuntos: std::mem::take(&mut self.adjuntos) };
         if recado.vacio() {
             if ya {

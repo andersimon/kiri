@@ -166,6 +166,8 @@ impl Lanzador {
         let sugerencias = cx.new(|cx| Sugerencias::nueva(&entrada, contexto, cx));
         let _oye_sugerencias = cx.subscribe_in(&sugerencias, window, |este, _, elegido, window, cx| match elegido {
             Elegido::Ia(ia) => este.elige(*ia, window, cx),
+            // Not offered here: there is no chat yet to do it.
+            Elegido::Own(_) => {}
             Elegido::Modo(modo) => este.pon_modo(modo, cx),
             Elegido::Modelo(valor) => {
                 if let Some(ia) = este.la_que_elige_modelo(cx) {
