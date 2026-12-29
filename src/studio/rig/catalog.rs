@@ -10,6 +10,7 @@ use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use super::super::price;
+use super::lease::per_hour;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Catalog {
@@ -157,7 +158,7 @@ pub struct Sum<'a> {
     /// The highest of its parts, not their sum: they run one after another.
     pub min_vram_gb: u32,
     pub gpu: Option<&'a Gpu>,
-    /// What the card costs an hour. The disk is apart: `runpod::disk_per_hour_micro`.
+    /// What an hour costs: the card and the disk. The card alone is `gpu.per_hour_micro()`.
     pub per_hour_micro: Option<u64>,
     /// The strictest of its parts. None if one of them is not known and none says no.
     pub commercial: Option<Commercial>,
@@ -281,7 +282,7 @@ impl Catalog {
         if sum.gpu.is_none() {
             sum.notices.push(Notice::NoCard);
         }
-        sum.per_hour_micro = sum.gpu.and_then(Gpu::per_hour_micro);
+        sum.per_hour_micro = sum.gpu.and_then(Gpu::per_hour_micro).map(|card| per_hour(card, sum.disk_gb));
         sum
     }
 }
@@ -321,7 +322,7 @@ mod tests {
         let sum = catalog.sum(&rig("film", &["upscaler"]));
         // 38.1 + 20 + 8.84, up to the whole gigabyte.
         assert_eq!((sum.disk_gb, sum.prep_minutes, sum.min_vram_gb), (67, 9, 48));
-        assert_eq!((sum.gpu.unwrap().id.as_str(), sum.per_hour_micro), ("mid", Some(590_000)), "the cheapest that fits");
+        assert_eq!((sum.gpu.unwrap().id.as_str(), sum.per_hour_micro), ("mid", Some(599_306)), "the cheapest that fits, with its disk");
         assert_eq!((sum.commercial, sum.unknown.len()), (Some(Commercial::Conditions), 0));
         assert!(sum.notices.is_empty(), "{:?}", sum.notices);
     }
