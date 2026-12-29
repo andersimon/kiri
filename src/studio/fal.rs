@@ -33,6 +33,12 @@ fn body(request: &Request) -> (&'static str, Value) {
         "seed": seed,
     });
     body[if turbo { "generate_audio" } else { "audio" }] = true.into();
+    // Both rewrite the words by themselves unless told not to, and then a master would not be made from those of its draft.
+    if turbo {
+        body["prompt_expansion_mode"] = "disabled".into();
+    } else {
+        body["enable_prompt_expansion"] = false.into();
+    }
     let aspect = match shape {
         Shape::Wide => "16:9",
         Shape::Tall => "9:16",
@@ -217,7 +223,7 @@ mod tests {
             assert!(once.contains(header), "{header}");
         }
         let body: Value = serde_json::from_str(once.split_once("\r\n\r\n").unwrap().1).unwrap();
-        assert_eq!(body, json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "480p", "seed": 7, "audio": true, "aspect_ratio": "16:9"}));
+        assert_eq!(body, json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "480p", "seed": 7, "audio": true, "enable_prompt_expansion": false, "aspect_ratio": "16:9"}));
     }
 
     #[test]
@@ -228,6 +234,7 @@ mod tests {
         assert!(sent.get("aspect_ratio").is_none(), "the clip takes the shape of its first picture");
         let (which, sent) = body(&request("h3-max-turbo", Provider::Fal, frames(None)));
         assert_eq!((which, &sent["image_url"], &sent["resolution"], &sent["generate_audio"]), ("image-to-video", &json!("data:1"), &json!("480P"), &json!(true)));
+        assert_eq!(sent["prompt_expansion_mode"], "disabled", "the words are the person's");
         let (which, sent) = body(&request("wan-3.0", Provider::Fal, Pictures::Cast(vec!["data:1".into()])));
         assert_eq!((which, &sent["reference_image_urls"]), ("reference-to-video", &json!(["data:1"])));
     }

@@ -126,6 +126,8 @@ pub struct Model {
     /// In letters.
     pub longest_prompt: usize,
     pub naming: Naming,
+    /// It rewrites the words by itself, and there is no way to tell it not to. The others are told not to.
+    pub rewrites: bool,
     pub routes: &'static [Route],
 }
 
@@ -149,6 +151,7 @@ pub static MODELS: [Model; 4] = [
         step: 1,
         longest_prompt: 20_000,
         naming: Naming::Words,
+        rewrites: false,
         routes: &[
             Route {
                 provider: Provider::Fal,
@@ -176,6 +179,7 @@ pub static MODELS: [Model; 4] = [
         step: 1,
         longest_prompt: 7_000,
         naming: Naming::Words,
+        rewrites: false,
         routes: &[
             Route {
                 provider: Provider::Fal,
@@ -204,6 +208,7 @@ pub static MODELS: [Model; 4] = [
         step: 1,
         longest_prompt: 50_000,
         naming: Naming::At,
+        rewrites: false,
         routes: &[Route {
             provider: Provider::Runware,
             at: "bytedance:seedance@2.6-flash",
@@ -221,6 +226,7 @@ pub static MODELS: [Model; 4] = [
         step: 2,
         longest_prompt: 3_000,
         naming: Naming::Words,
+        rewrites: true,
         routes: &[Route {
             provider: Provider::Runware,
             at: "google:3@3",

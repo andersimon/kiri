@@ -684,6 +684,8 @@ impl ShotCard {
             div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(shoot).into_any_element()
         };
         let master_of = self.order.master_of.as_ref().map(|id| quiet(t!("studio.master_of", shot = id), cx));
+        let rewrites = Model::of(self.order.model).filter(|model| model.rewrites);
+        let rewrites = rewrites.map(|model| quiet(t!("studio.rewrites", model = model.name), cx));
         let wrong = self.wrong.clone().map(|wrong| wrong_line(wrong, cx));
         let foot = div().v_flex().flex_none().gap_2().children(wrong).child(foot).into_any_element();
         let body = div()
@@ -701,6 +703,7 @@ impl ShotCard {
                     .child(Textarea::new(&self.prompt).appearance(false)),
             )
             .children(master_of)
+            .children(rewrites)
             .child(self.pictures(cx));
         (body, foot)
     }

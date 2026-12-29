@@ -2572,6 +2572,7 @@ studio:
   ends_here: "Acaba aquí"
   not_in_cast: "No están en el reparto: %{names}"
   master_of: "Definitivo de %{shot}, con la misma semilla, imágenes y palabras. Se parecerá, no será idéntico."
+  rewrites: "%{model} reescribe tus palabras por su cuenta antes de hacer el clip, y eso no se puede quitar."
   shoot: "Rodar"
   shoot_for: "Rodar, %{price}"
   leaving: "Mandándolo"

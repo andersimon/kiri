@@ -2573,6 +2573,7 @@ studio:
   ends_here: "Ends here"
   not_in_cast: "Not in the cast: %{names}"
   master_of: "Master of %{shot}, with the same seed, pictures and words. It will look alike, not identical."
+  rewrites: "%{model} rewrites your words by itself before making the clip, and that cannot be turned off."
   shoot: "Shoot"
   shoot_for: "Shoot, %{price}"
   leaving: "Sending it"

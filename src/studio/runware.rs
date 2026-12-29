@@ -35,7 +35,10 @@ fn body(request: &Request) -> Value {
     // Sound is said wherever there is a switch for it: at some it has a price of its own.
     match (model.id, model.naming) {
         ("veo-3.1-fast", _) => task["providerSettings"] = json!({"google": {"generateAudio": true}}),
-        ("wan-3.0", _) | (_, Naming::At) => task["settings"] = json!({"audio": true}),
+        // These two rewrite the words by themselves unless told not to: a master would not be made from those of its draft.
+        ("wan-3.0", _) => task["settings"] = json!({"audio": true, "promptExtend": false}),
+        ("h3-max-turbo", _) => task["settings"] = json!({"promptExpansion": "disabled"}),
+        (_, Naming::At) => task["settings"] = json!({"audio": true}),
         _ => {}
     }
     match pictures {
@@ -258,6 +261,15 @@ mod tests {
         assert!(heard[0].contains("Authorization: Bearer invented-key-1234567890\r\n"));
         let task: Value = serde_json::from_str(heard[0].split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!((&task[0]["taskUUID"], &task[0]["width"], &task[0]["seed"]), (&json!(JOB), &json!(832), &json!(7)));
+    }
+
+    #[test]
+    fn the_words_are_the_persons_wherever_that_can_be_asked_for() {
+        let settings = |model| body(&request(model, Provider::Runware, Pictures::None))[0]["settings"].clone();
+        assert_eq!(settings("wan-3.0"), json!({"audio": true, "promptExtend": false}));
+        assert_eq!(settings("h3-max-turbo"), json!({"promptExpansion": "disabled"}));
+        // Its schema takes no other answer than yes, so the card says it.
+        assert_eq!(MODELS.iter().filter(|model| model.rewrites).map(|model| model.id).collect::<Vec<_>>(), ["veo-3.1-fast"]);
     }
 
     #[test]
