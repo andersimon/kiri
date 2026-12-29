@@ -194,7 +194,7 @@ mod pruebas {
     use super::*;
 
     fn persona(numero: Option<&str>) -> Pieza {
-        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into) }
+        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into), kept: vec![] }
     }
 
     fn hilo(mas: Value) -> HiloGuardado {

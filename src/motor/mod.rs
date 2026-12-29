@@ -13,6 +13,7 @@ pub mod en_llano;
 pub mod herramienta;
 pub mod permisos_claude;
 
+use crate::kept::Picture;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -80,6 +81,11 @@ pub enum Suceso {
         id: String,
         texto: String,
         error: bool,
+    },
+    /// The images the tool of that step answered with.
+    Pictures {
+        id: String,
+        pictures: Vec<Picture>,
     },
     /// Le pasa algo a lo que ha puesto en marcha aparte: un agente, o una orden que deja de fondo. `id` es el del paso
     /// con el que lo encargó.
@@ -701,6 +707,12 @@ fn cae_fuera(ruta: &str, carpeta: &str) -> bool {
     let suelta = !Path::new(ruta).is_absolute() && !ruta.starts_with(['/', '\\', '~']);
     let entera = if suelta { format!("{carpeta}/{ruta}") } else { ruta.to_string() };
     !partes(&entera).starts_with(&partes(carpeta))
+}
+
+/// The images of a step, if there were any.
+pub fn with_images(id: &str, images: impl IntoIterator<Item = Picture>) -> Option<Suceso> {
+    let pictures: Vec<Picture> = images.into_iter().take(crate::kept::AT_ONCE).collect();
+    (!pictures.is_empty()).then(|| Suceso::Pictures { id: id.into(), pictures })
 }
 
 #[cfg(test)]

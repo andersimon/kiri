@@ -33,6 +33,8 @@ mod lanzador;
 mod listas;
 mod lleno;
 mod logos;
+mod kept;
+mod local;
 mod marca;
 mod marcar;
 mod mesa;
@@ -52,6 +54,7 @@ mod tema;
 mod terminal;
 mod tu_sistema;
 mod ventana;
+mod viewer;
 mod volver;
 
 use std::path::PathBuf;
@@ -114,6 +117,7 @@ fn main() {
         cx.bind_keys(archivo::teclas());
         cx.bind_keys(tu_sistema::teclas());
         cx.bind_keys(esquema::teclas());
+        cx.bind_keys(viewer::keys());
         cx.bind_keys([
             KeyBinding::new("ctrl-enter", conversacion::Permitir, Some("Conversacion")),
             // Only where a request is written: not in the terminal nor in the editor.

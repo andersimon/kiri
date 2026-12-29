@@ -14,12 +14,14 @@ mod enlaces;
 mod globo;
 mod ha_cambiado;
 mod hojas;
+mod images;
 mod ir;
 mod medidor;
 mod movil;
 mod nota;
 mod ordenar;
 mod pasos;
+pub use pasos::imagen;
 mod pago;
 mod permiso;
 mod piezas;
@@ -156,6 +158,8 @@ pub struct Conversacion {
     /// Los pasos seguidos que se juntan en una línea, y las imágenes que han salido en ellos.
     tandas: pasos::Tandas,
     miniaturas: pasos::Miniaturas,
+    /// The image open large, if there is one.
+    viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
     /// Si en su sitio se ve lo hablado o el esquema de sus agentes.
     hojas: hojas::Hojas,
     lista: Entity<MessageScrollerState>,
@@ -164,6 +168,8 @@ pub struct Conversacion {
     /// El hilo de la conversación, dibujado, y el hueco en el que está, desde que se coloca por primera vez.
     hebra: Entity<Viva>,
     hueco: Option<Bounds<Pixels>>,
+    /// The room the time and the way to stop have, left of the buttons of the box.
+    hueco_dicho: Option<Pixels>,
     entrada: Entity<TextareaState>,
     /// Lo que dice el cuadro cuando está vacío.
     dice: SharedString,
@@ -298,11 +304,13 @@ impl Conversacion {
             marcado: Marcado::nuevo(cx, Self::dibuja),
             tandas: pasos::Tandas::default(),
             miniaturas: pasos::Miniaturas::default(),
+            viewer: None,
             hojas: hojas::Hojas::default(),
             lista,
             ida: ir::Ida::default(),
             hebra,
             hueco: None,
+            hueco_dicho: None,
             entrada,
             dice: "".into(),
             adjuntos: vec![],
@@ -605,6 +613,7 @@ impl Conversacion {
         let suceso = self.si_es_de_la_clave(suceso, cx);
         Turnos::hace(self.hilo.id, &suceso, cx);
         self.apunta_lo_que_hace(&suceso, cx);
+        images::write_down(&suceso);
         let toque = self.charla.aplica(&suceso);
         if toque != Toque::Nada {
             self.hebra.update(cx, |hebra, cx| hebra.llega(cx));
@@ -897,6 +906,7 @@ impl Conversacion {
         self.cuenta_un_mensaje(&recado.texto);
         self.hilo.cuando = ahora();
         let toque = self.charla.persona(recado.texto.clone(), recado.adjuntos.len());
+        self.keep_sent(toque, &recado.adjuntos);
         self.empieza_a_apuntar(cx);
         self.repinta(toque, cx);
         self.guarda(cx);
@@ -1066,6 +1076,7 @@ impl Render for Conversacion {
             .children(self.globo_abierto(cx))
             .children(self.movil_abierto(cx))
             .children(self.marcado.aviso(cx))
+            .children(self.viewer.as_ref().map(|(viewer, _)| deferred(viewer.clone()).with_priority(2)))
     }
 }
 

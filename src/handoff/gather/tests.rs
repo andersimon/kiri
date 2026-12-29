@@ -11,7 +11,7 @@ use crate::volver::Tramo;
 use crate::volver::antes::pruebas::{Casa, tu};
 
 fn me(text: &str) -> Pieza {
-    Pieza::Persona { texto: text.into(), imagenes: 0, cuando: None, numero: None }
+    Pieza::Persona { texto: text.into(), imagenes: 0, cuando: None, numero: None, kept: vec![] }
 }
 
 fn you(text: &str) -> Pieza {
@@ -21,7 +21,7 @@ fn you(text: &str) -> Pieza {
 fn plan(text: &str, approved: bool) -> Pieza {
     let resultado = Some(Fin { texto: String::new(), error: !approved });
     let entrada = json!({"plan": text});
-    Pieza::Paso(Paso { id: text.into(), nombre: "ExitPlanMode".into(), entrada, resultado, ayudante: vec![] })
+    Pieza::Paso(Paso { id: text.into(), nombre: "ExitPlanMode".into(), entrada, resultado, ayudante: vec![], kept: vec![] })
 }
 
 #[test]

@@ -423,6 +423,10 @@ mod tests {
         "deny always",
         // The frame a drawing is put in.
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {ancho_suyo} {alto_suyo}\">{dentro}</svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {wide} {tall}\">{inside}</svg>",
+        // The name of the keys of the image viewer, and the folder of Windows where a copy is offered to be saved.
+        "Viewer",
+        "Downloads",
         // Written in the message box and sent to the AI as it is: in English in every language.
         "{} (lines {desde} to {hasta})",
         // The context refresh's checkpoints: what git says when it does not get there, which only reaches a log of the

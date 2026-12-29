@@ -7,7 +7,7 @@
 mod buscado;
 mod codigo;
 mod colores;
-mod imagen;
+pub mod imagen;
 mod juntos;
 mod leido;
 mod terminal;
@@ -28,6 +28,7 @@ use crate::motor::texto;
 use crate::piezas::{Pulsable as _, boton, ruta_corta};
 use crate::tema::ConTintes as _;
 use imagen::DeDonde;
+use crate::viewer::openable;
 pub(super) use imagen::Miniaturas;
 pub(super) use juntos::Tandas;
 use juntos::{Familia, Tanda};
@@ -59,7 +60,9 @@ impl Conversacion {
         // Una orden que falla no se esconde nunca.
         let falla = tanda.familia == Familia::Ordenes
             && matches!(&self.la_charla().piezas[ix], Pieza::Paso(paso) if ha_fallado(paso));
-        (Some(tanda).filter(|tanda| tanda.primero == ix), abierta || ahora || falla)
+        // Nor is one that has images to be seen.
+        let images = matches!(&self.la_charla().piezas[ix], Pieza::Paso(paso) if !paso.kept.is_empty());
+        (Some(tanda).filter(|tanda| tanda.primero == ix), abierta || ahora || falla || images)
     }
 
     fn repasa_las_tandas(&mut self) {
@@ -157,6 +160,14 @@ fn ruta_de(paso: &Paso) -> &str {
 impl Conversacion {
     /// Cada clase de paso, a su manera. Lo que no tiene una, con su línea de siempre.
     pub(super) fn paso(&mut self, ix: usize, paso: &Paso, cx: &mut Context<Self>) -> AnyElement {
+        let step = self.step_box(ix, paso, cx);
+        match self.result_frames(ix, paso, cx) {
+            Some(frames) => div().v_flex().gap_1p5().child(step).child(frames).into_any_element(),
+            None => step,
+        }
+    }
+
+    fn step_box(&mut self, ix: usize, paso: &Paso, cx: &mut Context<Self>) -> AnyElement {
         match describe(&paso.nombre, &paso.entrada).clase {
             Clase::Web => self.de_internet(ix, paso, cx),
             Clase::Busqueda => self.buscado(ix, paso, cx),
@@ -277,8 +288,7 @@ impl Conversacion {
 
     /// Lleva al archivo entero. Sale al pasar por encima: en cada paso, sería ruido.
     fn abre_el_archivo(&self, ix: usize, ruta: &str, cx: &mut Context<Self>) -> Option<Div> {
-        let ruta = self.hilo.proyecto.join(ruta);
-        ruta.is_file().then(|| {
+        crate::local::file(&self.hilo.proyecto, ruta).map(|ruta| {
             div().flex_none().opacity(0.).group_hover("paso", |boton| boton.opacity(1.)).child(
                 boton(("abre", ix), IconName::SquareArrowOutUpRight, t!("step.open_file")).xsmall().on_click(cx.listener(
                     move |_, _, _, cx| {
@@ -308,17 +318,18 @@ impl Conversacion {
         let ruta = ruta_de(paso).to_string();
         let nombre = crate::motor::herramienta::nombre_de_archivo(&ruta);
         let esta = paso.resultado.as_ref().is_some_and(|fin| !fin.error);
-        let mini = esta.then(|| self.miniatura(&paso.id, |este| DeDonde::Archivo(este.hilo.proyecto.join(&ruta)), cx)).flatten();
+        let mini = esta.then(|| self.miniatura(ix, &paso.id, |este| DeDonde::Archivo(este.hilo.proyecto.join(&ruta)), cx)).flatten();
         let abre = self.abre_el_archivo(ix, &ruta, cx);
         self.ventanita(cx)
-            .child(self.cabeza(ix, paso, IconName::Image, false, (&t!("step.looks"), nombre, self.carpeta_de(&ruta)), cx).children(abre))
-            .children(mini.map(|mini| self.marco_de(&mini, cx)))
+            .child(self.cabeza(ix, paso, IconName::Image, false, (&t!("step.looks"), nombre.clone(), self.carpeta_de(&ruta)), cx).children(abre))
+            .children(mini.map(|mini| self.marco_de(&paso.id, &nombre, &mini, cx)))
             .into_any_element()
     }
 
     /// La imagen, lista, o nada mientras se abre. La primera vez la pide.
-    fn miniatura(
+    pub(super) fn miniatura(
         &mut self,
+        ix: usize,
         id: &str,
         de: impl FnOnce(&Self) -> DeDonde,
         cx: &mut Context<Self>,
@@ -334,8 +345,7 @@ impl Conversacion {
             este.update(cx, |este, cx| {
                 let Some(mini) = mini else { return };
                 este.miniaturas.0.insert(id.clone(), Some(mini));
-                let suya = |pieza: &Pieza| matches!(pieza, Pieza::Paso(paso) if paso.id == id);
-                if let Some(ix) = este.la_charla().piezas.iter().rposition(suya) {
+                if ix < este.la_charla().piezas.len() {
                     este.la_lista().clone().update(cx, |lista, cx| {
                         lista.remeasure_items(ix..ix + 1, cx);
                     });
@@ -348,24 +358,30 @@ impl Conversacion {
         None
     }
 
-    fn marco_de(&self, mini: &imagen::Miniatura, cx: &App) -> Div {
-        let t = cx.t();
+    /// The small frame, with what the real one measures. A click, `Enter` or the space bar open it large.
+    fn marco_de(&self, key: &str, name: &str, mini: &imagen::Miniatura, cx: &mut Context<Self>) -> Div {
+        let tenue = cx.t().lana_tenue();
+        let frame = self.frame(key, name, mini, cx);
         div()
             .h_flex()
             .items_end()
             .gap_3()
             .px_3()
             .pb_3()
-            .child(
-                img(mini.imagen.clone())
-                    .w(px(mini.ancho))
-                    .h(px(mini.alto))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(t.hebra()),
-            )
-            .child(div().text_xs().text_color(t.lana_tenue()).child(format!("{} × {}", mini.mide.0, mini.mide.1)))
+            .child(frame)
+            .child(div().text_xs().text_color(tenue).child(format!("{} × {}", mini.mide.0, mini.mide.1)))
+    }
+
+    /// The small one itself, which opens the large one.
+    pub(super) fn frame(&self, key: &str, name: &str, mini: &imagen::Miniatura, cx: &mut Context<Self>) -> Stateful<Div> {
+        let key = key.to_string();
+        openable(SharedString::from(format!("image-{key}")), name, cx)
+            .child(img(mini.imagen.clone()).w(px(mini.ancho)).h(px(mini.alto)).rounded(px(5.)))
+            .on_click(cx.listener(move |este, _, window, cx| {
+                if !este.marcado.ha_arrastrado() {
+                    este.see(&key, window, cx);
+                }
+            }))
     }
 
     // -----------------------------------------------------------------------------------------

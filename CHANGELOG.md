@@ -10,6 +10,10 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Images open large inside Lup: click one in a chat to see it over the whole window, zoom, move through the others, copy it or save a copy. `Esc` closes it without stopping the AI.
+- Images you could not see now have small frames: those you sent, those a tool answered with and the image files an answer names. In the box, a click opens an attached image and its X removes it.
+- Drawing an answer no longer fetches anything: an image with an internet address is a link, and a path to another computer is never looked at, not even to see whether it exists.
+- While the AI works the arrow to send stays in its place, and the square is gone: stopping is said in words beside the time, `Esc twice to stop`, which you can also click. The empty box says you can write.
 - A chat that reaches 50 % is given a clean context before it fills up: the same chat, a fresh session behind it with a note of where things stood, and a checkpoint of the files. It happens at the end of a turn; in the panel of the arc you can have it ask you instead, or never. "See the note" shows what the fresh session is told.
 - "Go back", on that line, takes up the session from before, leaving the files as they are or putting them back as at the checkpoint. It shows the list first, what was made since goes to the Recycle Bin, and what is in no copy is not touched.
 - In the arc's panel, "Start fresh here" is now "Start from nothing" where a clean context can be given.

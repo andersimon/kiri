@@ -22,6 +22,9 @@ pub enum Pieza {
         /// No lo llevan los que se escriben con la IA trabajando: ahí no guarda ningún punto.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         numero: Option<String>,
+        /// The names Lup keeps its images under (`kept`). Chats saved before have only how many there were.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kept: Vec<String>,
     },
     Respuesta { texto: String, acabada: bool },
     Pensado { texto: String, acabado: bool },
@@ -70,6 +73,9 @@ pub struct Paso {
     pub resultado: Option<Fin>,
     /// Lo que va haciendo el ayudante que ha lanzado este paso.
     pub ayudante: Vec<String>,
+    /// The names Lup keeps the images it answered with under (`kept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,9 +146,10 @@ impl Charla {
     pub fn sigue_con(&mut self, pasado: Vec<Pasado>) {
         for p in pasado {
             match p {
-                Pasado::Persona { texto, imagenes } => {
+                Pasado::Persona { texto, imagenes, pictures } => {
                     self.cierra();
-                    self.nueva(Pieza::Persona { texto, imagenes, cuando: None, numero: None });
+                    let kept = pictures.into_iter().map(|picture| picture.name).collect();
+                    self.nueva(Pieza::Persona { texto, imagenes, cuando: None, numero: None, kept });
                 }
                 Pasado::Suceso(suceso) => {
                     self.aplica(&suceso);
@@ -158,7 +165,16 @@ impl Charla {
         if self.apuntado.iter().all(|cosa| cosa.hecho == Hecho::Hecho) {
             self.apuntado.clear();
         }
-        self.nueva(Pieza::Persona { texto, imagenes, cuando: Some(ahora()), numero: None })
+        self.nueva(Pieza::Persona { texto, imagenes, cuando: Some(ahora()), numero: None, kept: vec![] })
+    }
+
+    /// Where the images of that message of the person are kept.
+    pub fn keeps(&mut self, at: Toque, names: Vec<String>) {
+        if let Toque::Nueva(ix) = at
+            && let Some(Pieza::Persona { kept, .. }) = self.piezas.get_mut(ix)
+        {
+            *kept = names;
+        }
     }
 
     fn nueva(&mut self, pieza: Pieza) -> Toque {
@@ -235,8 +251,16 @@ impl Charla {
                     entrada: entrada.clone(),
                     resultado: None,
                     ayudante: vec![],
+                    kept: vec![],
                 }))
             }
+            Suceso::Pictures { id, pictures } => match self.paso(id) {
+                Some((ix, paso)) => {
+                    paso.kept = pictures.iter().map(|picture| picture.name.clone()).collect();
+                    Toque::Cambia(ix)
+                }
+                None => Toque::Nada,
+            },
             Suceso::Resultado { id, texto, error } => match self.paso(id) {
                 Some((ix, paso)) => {
                     let texto = sin_colores(&acorta(texto));
@@ -470,12 +494,24 @@ mod pruebas {
     #[test]
     fn a_fresh_session_has_not_been_spoken_to_and_one_gone_back_to_has() {
         let line = |back| Pieza::Refreshed(crate::handoff::Line { back, ..Default::default() });
-        let said = Pieza::Persona { texto: "hello".into(), imagenes: 0, cuando: None, numero: None };
+        let said = Pieza::Persona { texto: "hello".into(), imagenes: 0, cuando: None, numero: None, kept: vec![] };
         let talked = |pieces: &[Pieza]| Charla::con(pieces.to_vec()).se_ha_hablado();
         assert!(!talked(&[said.clone(), line(None)]));
         assert!(talked(&[said.clone(), line(None), line(Some(true))]));
         assert!(!talked(&[said.clone(), line(Some(false)), Pieza::DeNuevo]));
         assert!(talked(&[line(None), said]));
+    }
+
+    #[test]
+    fn a_chat_saved_before_still_opens() {
+        let old = r#"[{"Persona":{"texto":"look","imagenes":2}},
+            {"Paso":{"id":"a","nombre":"Read","entrada":{},"resultado":{"texto":"x","error":false},"ayudante":[]}}]"#;
+        let pieces: Vec<Pieza> = serde_json::from_str(old).unwrap();
+        assert!(matches!(&pieces[0], Pieza::Persona { imagenes: 2, kept, .. } if kept.is_empty()));
+        assert!(matches!(&pieces[1], Pieza::Paso(paso) if paso.kept.is_empty()));
+        // And with nothing kept it is written as before.
+        let again = serde_json::to_string(&pieces).unwrap();
+        assert!(!again.contains("kept"), "{again}");
     }
 
     #[test]

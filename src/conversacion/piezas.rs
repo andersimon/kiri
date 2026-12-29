@@ -1,5 +1,7 @@
 //! Cómo se ve cada cosa que pasa en una conversación.
 
+use std::path::PathBuf;
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::assets::IconName;
@@ -9,7 +11,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::antes::{con_su_tono, raya};
-use super::enlaces::{abre_enlace, enlaza};
+use super::enlaces::{abre_enlace, enlaza, images_as_links};
 use super::volver::grupo_de;
 use super::{AvisoHilo, Conversacion};
 use crate::charla::{Hecho, Pieza};
@@ -30,12 +32,14 @@ pub(super) struct Escrito {
     pub estado: Entity<TextViewState>,
     /// Ya acabada: si nombra algún sitio del código, como queda con ellos enlazados.
     enlazado: Option<Option<String>>,
+    /// Once finished, the images of the disk it names.
+    pub named: Option<Vec<PathBuf>>,
 }
 
 impl Escrito {
     pub fn cambia(&mut self, texto: &str, cx: &mut App) {
-        self.enlazado = None;
-        self.estado.update(cx, |estado, cx| estado.set_text(texto, cx));
+        (self.enlazado, self.named) = (None, None);
+        self.estado.update(cx, |estado, cx| estado.set_text(&images_as_links(texto), cx));
     }
 }
 
@@ -71,7 +75,7 @@ impl Conversacion {
         let linea = tanda.map(|tanda| self.linea_de_la_tanda(tanda, cx));
         let dibujada = match pieza {
             _ if !se_ve => Empty.into_any_element(),
-            Pieza::Persona { texto, imagenes, .. } => self.persona(ix, texto, imagenes, cx),
+            Pieza::Persona { texto, imagenes, kept, .. } => self.persona(ix, texto, imagenes, &kept, cx),
             Pieza::Respuesta { texto, acabada } => self.respuesta(ix, texto, acabada, cx),
             Pieza::Pensado { texto, acabado } => self.pensado(ix, texto, acabado, cx),
             Pieza::Paso(paso) => self.paso(ix, &paso, cx),
@@ -103,7 +107,10 @@ impl Conversacion {
         cx.notify();
     }
 
-    fn persona(&self, ix: usize, texto: String, imagenes: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn persona(&mut self, ix: usize, texto: String, imagenes: usize, kept: &[String], cx: &mut Context<Self>) -> AnyElement {
+        let frames = self.sent_frames(ix, kept, cx);
+        // Those of before, and any that has gone to make room, are only counted.
+        let unseen = imagenes.saturating_sub(frames.1);
         let t = cx.t();
         let largo = texto.lines().count();
         let plegado = largo > LINEAS_PERSONA && !self.las_abiertas().contains(&ix);
@@ -137,8 +144,9 @@ impl Conversacion {
                         .on_click(cx.listener(move |este, _, _, cx| este.cambia_abierta(ix, cx))),
                 )
             })
-            .when(imagenes > 0, |caja| {
-                let texto = if imagenes == 1 { t!("chat.one_image") } else { t!("chat.images", count = imagenes) };
+            .children((!frames.0.is_empty()).then(|| div().h_flex().flex_wrap().items_end().gap_2().children(frames.0)))
+            .when(unseen > 0, |caja| {
+                let texto = if unseen == 1 { t!("chat.one_image") } else { t!("chat.images", count = unseen) };
                 caja.child(
                     div()
                         .h_flex()
@@ -155,14 +163,15 @@ impl Conversacion {
     fn texto_con_formato(&mut self, ix: usize, texto: &str, acabada: bool, cx: &mut Context<Self>) -> Div {
         let proyecto = self.hilo.proyecto.clone();
         let escrito = self.los_textos().entry(ix).or_insert_with(|| Escrito {
-            estado: cx.new(|cx| TextViewState::markdown(texto, cx)),
+            estado: cx.new(|cx| TextViewState::markdown(&images_as_links(texto), cx)),
             enlazado: None,
+            named: None,
         });
         // Mientras escribe no se busca: se haría con cada palabra, y cambiaría bajo los ojos.
         if acabada && escrito.enlazado.is_none() {
-            let enlazado = enlaza(texto, |ruta| proyecto.join(ruta).is_file());
+            let enlazado = enlaza(texto, |ruta| crate::local::file(&proyecto, ruta).is_some());
             if let Some(enlazado) = &enlazado {
-                escrito.estado.update(cx, |estado, cx| estado.set_text(enlazado, cx));
+                escrito.estado.update(cx, |estado, cx| estado.set_text(&images_as_links(enlazado), cx));
             }
             escrito.enlazado = Some(enlazado);
         }
@@ -171,6 +180,7 @@ impl Conversacion {
         let este = cx.entity().downgrade();
         let de_aqui = este.clone();
         let vista = TextView::new(&estado)
+            .image_source(no_image)
             .stream_fade(!acabada && !cx.reduce_motion())
             .code_block_actions(move |bloque, _, cx| {
                 let id = format!("copia-codigo-{ix}-{}", bloque.span.map_or(0, |s| s.start));
@@ -200,6 +210,7 @@ impl Conversacion {
             .gap_1()
             .line_height(relative(1.6))
             .child(self.texto_con_formato(ix, &texto, acabada, cx))
+            .children(acabada.then(|| self.named_frames(ix, &texto, cx)).flatten())
             .when(cierra_el_turno, |caja| {
                 caja.child(
                     div().h_flex().ml(px(-6.)).child(
@@ -359,6 +370,11 @@ impl Conversacion {
             })
             .into_any_element()
     }
+}
+
+/// What is written in an AI's answer is never fetched: not one image of it, whatever its address says.
+pub(super) fn no_image(_: &SharedUri) -> ImageSource {
+    ImageSource::from(|_: &mut Window, _: &mut App| None)
 }
 
 /// Texto de máquina: órdenes y lo que contestan.

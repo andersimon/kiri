@@ -230,7 +230,7 @@ mod pruebas {
     use crate::charla::Paso;
 
     fn persona(texto: &str) -> Pieza {
-        Pieza::Persona { texto: texto.into(), imagenes: 0, cuando: None, numero: None }
+        Pieza::Persona { texto: texto.into(), imagenes: 0, cuando: None, numero: None, kept: vec![] }
     }
 
     fn respuesta(texto: &str) -> Pieza {
@@ -239,7 +239,7 @@ mod pruebas {
 
     fn paso(nombre: &str, entrada: Value, error: Option<&str>) -> Pieza {
         let resultado = Some(Fin { texto: error.unwrap_or("Hecho").into(), error: error.is_some() });
-        Pieza::Paso(Paso { id: "p".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![] })
+        Pieza::Paso(Paso { id: "p".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![], kept: vec![] })
     }
 
     #[test]

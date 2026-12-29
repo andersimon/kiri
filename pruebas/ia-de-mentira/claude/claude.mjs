@@ -12,13 +12,14 @@
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
 //   /compact     resume lo anterior
+//   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
 // Con una casa de mentira (CLAUDE_CASA) lo apunta todo como el de verdad, y entonces sabe seguir una conversación por la
 // mitad y devolver los archivos a como estaban (apuntes.mjs).
 // Con la orden «cuentas» del guion dice además los modelos del de verdad (2.1.358) y lo gastado del plan, y sabe entrar.
 // Si se enciende lo del móvil, a los tres segundos le escriben desde allí. Con CLAUDE_SIN_MOVIL, dice que no puede.
 // Sabe además de conexiones: cómo están, volver a conectar, encender y apagar.
 // Lo que le llega lo apunta en el archivo CLAUDE_OYE.
-import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -348,6 +349,7 @@ async function turno(todo) {
     }, pausa)
   }
   if (que === '/compact') return compacta()
+  if (que === 'images') return conImagenes(id)
   if (TANDAS[que]) await cambia_archivos(que, id)
   if (que === 'agentes') await reparte(Number(cuanto || 3), id, mas === 'permiso')
   if (que === 'de') await haz(DE_TODO, id, Number(mas || 250))
@@ -366,6 +368,20 @@ async function turno(todo) {
   manda({ type: 'result', subtype: 'success', is_error: false })
   // As the real one: a moment after the answer, and only if it was asked for.
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
+}
+
+async function conImagenes(id) {
+  prepara()
+  for (let n = 1; n <= 8; n++) copyFileSync('dibujos/hogaza.png', `a${n}.png`)
+  const paso = `${id}-shot`
+  dePrincipal([{ type: 'tool_use', id: paso, name: 'mcp__browser__screenshot', input: {} }])
+  const data = readFileSync('dibujos/hogaza.png').toString('base64')
+  contesta(paso, [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }])
+  const dicho = readFileSync('answer.md', 'utf8')
+  suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text: dicho } })
+  suceso({ type: 'content_block_stop' })
+  apuntes.ella([{ type: 'text', text: dicho }])
+  manda({ type: 'result', subtype: 'success', is_error: false })
 }
 
 const NIVELES = ['low', 'medium', 'high', 'xhigh', 'max']

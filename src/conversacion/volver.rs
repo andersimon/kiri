@@ -735,7 +735,7 @@ mod pruebas {
     use crate::ias::Ia;
 
     fn persona(numero: Option<&str>) -> Pieza {
-        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into) }
+        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into), kept: vec![] }
     }
 
     fn respuesta() -> Pieza {
@@ -764,7 +764,7 @@ mod pruebas {
         assert_eq!(puede(Ia::OpenCode, &charla, 2), (false, true));
         assert_eq!(puede(Ia::OpenCode, &charla, 1), (false, true));
         assert_eq!(puede(Ia::Claude, &[Pieza::DeNuevo], 0), (false, false));
-        let resume = Pieza::Persona { texto: "/compact".into(), imagenes: 0, cuando: None, numero: Some("3".into()) };
+        let resume = Pieza::Persona { texto: "/compact".into(), imagenes: 0, cuando: None, numero: Some("3".into()), kept: vec![] };
         assert_eq!(puede(Ia::Claude, &[resume], 0), (false, false));
         // Desde lo último de antes de empezar de nuevo no se sigue: lo siguiente ya es de otra.
         assert_eq!(puede(Ia::Claude, &[respuesta(), Pieza::DeNuevo, persona(Some("2"))], 0), (false, false));

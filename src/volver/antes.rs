@@ -119,6 +119,7 @@ pub fn trae(donde: Donde, arriba: Arriba, tope: u64) -> Traido {
         if ix == 0 {
             delante = charla.piezas.len();
         }
+        historial::keep_images(&parte);
         charla.sigue_con(parte);
     }
     charla.cierra();
