@@ -58,6 +58,8 @@ pub struct ShotCard {
     in_studio: bool,
     /// What it can take of the chat before it moves on the inside.
     tallest: Option<Pixels>,
+    /// The window has little height: a big picture would leave what can be done with the shot out of sight.
+    low: bool,
     ticks: Task<()>,
     focus: FocusHandle,
     _looks: Subscription,
@@ -175,6 +177,7 @@ impl ShotCard {
             preview,
             in_studio,
             tallest: None,
+            low: false,
             ticks: Task::ready(()),
             focus: cx.focus_handle(),
             _looks: looks,
@@ -776,7 +779,7 @@ impl ShotCard {
             )
         });
         // What can be done goes beside the picture, where there is room: under it, on a low window, it would not be seen.
-        let (wide, tall) = if self.in_studio { (px(480.), px(270.)) } else { (px(256.), px(144.)) };
+        let (wide, tall) = if self.in_studio && !self.low { (px(480.), px(270.)) } else { (px(256.), px(144.)) };
         let picture = has_frames.then(|| div().flex_none().w(wide).max_w_full().h(tall).child(self.preview.clone()));
         let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(row);
         div().flex().flex_row().flex_wrap().items_start().gap_3().children(picture).child(rest)
@@ -862,7 +865,8 @@ impl ShotCard {
 }
 
 impl Render for ShotCard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.low = window.viewport_size().height < px(760.);
         let shot = self.shot.as_ref().and_then(|id| self.reel.read(cx).shot(id));
         let notice = self.reel.read(cx).notice().filter(|_| !self.in_studio);
         let head = self.head(shot.as_ref(), cx);
