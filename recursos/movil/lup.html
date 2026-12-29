@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="%{lang}">
 <head>
 <meta charset="utf-8">
 <title>Lup</title>
@@ -19,15 +19,15 @@
   <section id="entrada" class="sala">
     <div class="centro">
       <picture><source srcset="/lobo-noche.svg" media="(prefers-color-scheme: dark)"><img src="/lobo-dia.svg" alt="" width="72" height="72"></picture>
-      <h1 id="entrada-titulo">Entrando</h1>
+      <h1 id="entrada-titulo">%{phone_page.entering}</h1>
       <p id="entrada-dicho"></p>
-      <button id="entrada-otra" class="lleno" hidden>Probar otra vez</button>
+      <button id="entrada-otra" class="lleno" hidden>%{mobile.retry}</button>
       <form id="entrada-pega" hidden>
-        <label for="entrada-enlace">Si lo abres desde la pantalla de inicio, pega aquí el enlace del código</label>
+        <label for="entrada-enlace">%{phone_page.paste_link}</label>
         <input id="entrada-enlace" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200">
-        <button class="hueco">Entrar</button>
+        <button class="hueco">%{phone_page.get_in}</button>
       </form>
-      <noscript>Hace falta JavaScript para seguir los chats.</noscript>
+      <noscript>%{phone_page.needs_script}</noscript>
     </div>
   </section>
 
@@ -35,47 +35,47 @@
     <header class="arriba">
       <picture><source srcset="/lobo-noche.svg" media="(prefers-color-scheme: dark)"><img src="/lobo-dia.svg" alt="" width="32" height="32"></picture>
       <h1>Lup <small id="ordenador"></small></h1>
-      <button id="nuevo" class="solo" aria-label="Hilo nuevo"></button>
+      <button id="nuevo" class="solo" aria-label="%{panel.new_thread}"></button>
     </header>
     <div id="hilos" class="corre"></div>
   </main>
 
   <main id="chat" class="sala" hidden>
     <header class="arriba">
-      <button id="atras" class="solo" aria-label="Volver a la lista"></button>
+      <button id="atras" class="solo" aria-label="%{phone_page.back_to_list}"></button>
       <div class="cual"><h1 id="chat-titulo"></h1><p id="chat-dicho"></p></div>
     </header>
     <div id="hablado" class="corre" tabindex="-1">
-      <button id="mas" class="hueco" hidden>Ver lo de antes</button>
-      <div id="piezas" role="log" aria-label="Lo hablado"></div>
+      <button id="mas" class="hueco" hidden>%{chat.earlier.see}</button>
+      <div id="piezas" role="log" aria-label="%{phone_page.conversation}"></div>
     </div>
     <div class="abajo">
-      <button id="al-final" hidden>Ir al final</button>
-      <div id="tarjeta" role="region" aria-label="Te espera" hidden></div>
+      <button id="al-final" hidden>%{chat.to_the_end}</button>
+      <div id="tarjeta" role="region" aria-label="%{status.waiting}" hidden></div>
       <div id="cola"></div>
-      <p id="no-pregunta" hidden>Está en «No pregunta nada»: lo que le pidas, lo hace sin consultarte.</p>
+      <p id="no-pregunta" hidden>%{phone_page.never_asks}</p>
       <p id="no-se-puede" hidden></p>
       <form id="escribe">
-        <textarea id="texto" rows="1" maxlength="20000" enterkeyhint="enter" aria-label="Mensaje"></textarea>
-        <button type="button" id="para" class="solo" aria-label="Parar" hidden></button>
-        <button id="manda" class="solo" aria-label="Mandar" disabled></button>
+        <textarea id="texto" rows="1" maxlength="20000" enterkeyhint="enter" aria-label="%{phone_page.message}"></textarea>
+        <button type="button" id="para" class="solo" aria-label="%{chat.agents.stop}" hidden></button>
+        <button id="manda" class="solo" aria-label="%{comments.send}" disabled></button>
       </form>
-      <button type="button" id="ya" hidden>Ahora mismo: que deje lo que hace</button>
+      <button type="button" id="ya" hidden>%{phone_page.drop_and_answer}</button>
     </div>
   </main>
 
   <main id="empieza" class="sala" hidden>
     <header class="arriba">
-      <button id="empieza-atras" class="solo" aria-label="Volver a la lista"></button>
-      <div class="cual"><h1>Hilo nuevo</h1></div>
+      <button id="empieza-atras" class="solo" aria-label="%{phone_page.back_to_list}"></button>
+      <div class="cual"><h1>%{panel.new_thread}</h1></div>
     </header>
     <form id="empieza-con" class="corre">
-      <fieldset id="carpetas"><legend>Dónde</legend></fieldset>
-      <fieldset id="ias"><legend>Con quién</legend></fieldset>
-      <label for="empieza-texto">Qué quieres que haga</label>
+      <fieldset id="carpetas"><legend>%{phone_page.where}</legend></fieldset>
+      <fieldset id="ias"><legend>%{phone_page.who_with}</legend></fieldset>
+      <label for="empieza-texto">%{phone_page.what_to_do}</label>
       <textarea id="empieza-texto" rows="4" maxlength="20000"></textarea>
-      <p class="pista">Las carpetas nuevas y las cuentas se añaden en el ordenador.</p>
-      <button id="empieza-ya" class="lleno" disabled>Empezar</button>
+      <p class="pista">%{phone_page.add_on_computer}</p>
+      <button id="empieza-ya" class="lleno" disabled>%{start.begin}</button>
     </form>
   </main>
 

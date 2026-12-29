@@ -6,18 +6,18 @@ hasta label:"Opus 5.6"
 pausa 900
 key enter
 pausa 1500
-click label:"Pregunta antes"
+click label:"Ask first"
 pausa 700
 screenshot 01-la-mano-en-un-chat.png
 key escape
 key secondary-n
 pausa 2500
 screenshot 02-las-columnas.png
-click label:"Pregunta antes" nth=0
+click label:"Ask first" nth=0
 pausa 700
 screenshot 03-la-mano.png
 key escape
-click label:"En qué carpeta trabaja"
+click label:"Which folder it works in"
 pausa 700
 screenshot 04-la-carpeta.png
 key escape
@@ -28,29 +28,29 @@ type hai
 pausa 400
 screenshot 06-buscando.png
 key escape
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 700
 screenshot 07-todas.png
 key escape
 key secondary-k
 pausa 500
-type tema blanco
+type white theme
 pausa 300
 key enter
 pausa 800
-click label:"Pregunta antes" nth=1
+click label:"Ask first" nth=1
 pausa 700
 screenshot 08-blanco-en-un-chat.png
 key escape
-click label:"Pregunta antes" nth=0
+click label:"Ask first" nth=0
 pausa 700
 screenshot 09-blanco-la-mano.png
 key escape
-click label:"En qué carpeta trabaja"
+click label:"Which folder it works in"
 pausa 700
 screenshot 10-blanco-la-carpeta.png
 key escape
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 700
 screenshot 11-blanco-todas.png
 cierra

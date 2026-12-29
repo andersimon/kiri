@@ -3,6 +3,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Taller, Vivo};
 use crate::ayuda::{self, AvisoAyuda, Ayuda, DeDonde, Encargo, PanelAyuda};
@@ -142,12 +143,12 @@ impl Taller {
                 .border_color(t.hebra())
                 .bg(t.hondo())
                 .text_sm()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("¿Títulos que se entiendan?"))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("helper.titles_question").into_owned()))
                 .child(
                     div()
                         .text_color(t.lana_media())
                         .line_height(rems(1.3))
-                        .child(format!("El lobo puede leer cada chat y ponerle un nombre claro, con {}.", ayuda.de_quien())),
+                        .child(t!("helper.titles_offer", who = ayuda.de_quien(&crate::i18n::current())).into_owned()),
                 )
                 .child(
                     div()
@@ -157,10 +158,10 @@ impl Taller {
                             Button::new("ver-la-ayuda")
                                 .small()
                                 .outline()
-                                .label("Ver cómo")
+                                .label(t!("helper.see_how"))
                                 .on_click(cx.listener(|este, _, window, cx| este.abre_la_ayuda(window, cx))),
                         )
-                        .child(Button::new("sin-ayuda").small().ghost().label("No, gracias").on_click(cx.listener(
+                        .child(Button::new("sin-ayuda").small().ghost().label(t!("tidy.no_thanks")).on_click(cx.listener(
                             |_, _, _, cx| Ayuda::cambia(cx, |ayuda| ayuda.ofrecida = true),
                         ))),
                 ),

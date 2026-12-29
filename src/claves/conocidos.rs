@@ -29,6 +29,7 @@ pub struct Suya {
 /// Qué hace con lo que se le manda, según él mismo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Datos {
+    /// A key in `locales/`, like `cuando` and `Conocido::para`.
     pub dice: &'static str,
     /// La página donde lo dice.
     pub donde: &'static str,
@@ -53,7 +54,7 @@ pub struct Conocido {
     pub datos: Option<Datos>,
 }
 
-const LEIDO: &str = "leído el 27 de diciembre de 2026";
+const LEIDO: &str = "providers.read_dec_27";
 
 const fn suya(direccion: &'static str, modelo: &'static str, rapido: &'static str) -> Option<Suya> {
     Some(Suya { direccion, modelo, rapido })
@@ -68,7 +69,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "openrouter",
         nombre: "OpenRouter",
-        para: "Una sola clave para casi todos los modelos que hay.",
+        para: "providers.for_openrouter",
         variable: "OPENROUTER_API_KEY",
         direccion: "https://openrouter.ai/api/v1",
         saca: "https://openrouter.ai/settings/keys",
@@ -76,7 +77,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("https://openrouter.ai/api", "~anthropic/claude-sonnet-latest", "~anthropic/claude-haiku-latest"),
         codex: suya("https://openrouter.ai/api/v1", "~openai/gpt-sol-latest", ""),
         datos: dice(
-            "No guarda lo que mandas si no se lo permites. Cada modelo lo sirve otra empresa, con sus normas.",
+            "providers.keeps_openrouter",
             "https://openrouter.ai/docs/guides/privacy/data-collection",
             LEIDO,
         ),
@@ -84,7 +85,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "vercel",
         nombre: "Vercel AI Gateway",
-        para: "Muchos modelos con una clave, y se puede pedir que nadie guarde nada.",
+        para: "providers.for_vercel",
         variable: "AI_GATEWAY_API_KEY",
         direccion: "https://ai-gateway.vercel.sh/v1",
         saca: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys",
@@ -92,15 +93,15 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("https://ai-gateway.vercel.sh/claude-code", "anthropic/claude-sonnet-5.6", "anthropic/claude-haiku-5.5"),
         codex: suya("https://ai-gateway.vercel.sh/codex/v1", "openai/gpt-6.3-astra", ""),
         datos: dice(
-            "Borra lo que mandas en cuanto contesta. Quien sirve cada modelo puede guardarlo, salvo que se le pida que no.",
+            "providers.keeps_vercel",
             "https://vercel.com/docs/ai-gateway/security-and-compliance/zdr",
-            "del 17 de diciembre de 2026",
+            "providers.dated_dec_17",
         ),
     },
     Conocido {
         id: "nearai",
         nombre: "NEAR AI",
-        para: "Servidor privado: en sus modelos confidenciales no puede leerte nadie.",
+        para: "providers.for_nearai",
         variable: "NEARAI_API_KEY",
         direccion: "https://cloud-api.near.ai/v1",
         saca: "https://cloud.near.ai",
@@ -108,7 +109,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("https://cloud-api.near.ai", "anthropic/claude-sonnet-5-6", "anthropic/claude-haiku-5-5"),
         codex: suya("https://cloud-api.near.ai/v1", "z-ai/glm-5.3-flash", ""),
         datos: dice(
-            "En los modelos confidenciales nadie ve lo que mandas, ni ellos. Los de Anthropic, OpenAI y Google sí les llegan a esas empresas.",
+            "providers.keeps_nearai",
             "https://docs.near.ai/cloud/models",
             LEIDO,
         ),
@@ -116,7 +117,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "anthropic",
         nombre: "Anthropic",
-        para: "Los modelos de Claude, pagando por uso en vez de con el plan.",
+        para: "providers.for_anthropic",
         variable: "ANTHROPIC_API_KEY",
         direccion: "https://api.anthropic.com/v1",
         saca: "https://platform.claude.com/settings/keys",
@@ -124,15 +125,15 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("", "", ""),
         codex: None,
         datos: dice(
-            "Lo guarda como mucho 30 días.",
+            "providers.keeps_anthropic",
             "https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data",
-            "del 1 de julio de 2026",
+            "providers.dated_jul_1",
         ),
     },
     Conocido {
         id: "openai",
         nombre: "OpenAI",
-        para: "Los modelos GPT, pagando por uso en vez de con ChatGPT.",
+        para: "providers.for_openai",
         variable: "OPENAI_API_KEY",
         direccion: "https://api.openai.com/v1",
         saca: "https://platform.openai.com/api-keys",
@@ -140,7 +141,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: None,
         codex: suya("https://api.openai.com/v1", "", ""),
         datos: dice(
-            "No entrena con lo que mandas, y lo guarda hasta 30 días por si hay abusos.",
+            "providers.keeps_openai",
             "https://developers.openai.com/api/docs/guides/your-data",
             LEIDO,
         ),
@@ -148,7 +149,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "google",
         nombre: "Google",
-        para: "Los modelos Gemini. Tiene una clave gratis, con límites.",
+        para: "providers.for_google",
         variable: "GOOGLE_GENERATIVE_AI_API_KEY",
         direccion: "https://generativelanguage.googleapis.com/v1beta/openai",
         saca: "https://aistudio.google.com/api-keys",
@@ -156,15 +157,15 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: None,
         codex: None,
         datos: dice(
-            "Con la clave gratis entrena con lo que mandas y puede leerlo una persona. Con la de pago no, y en Europa tampoco.",
+            "providers.keeps_google",
             "https://aistudio.google.com/docs/terms",
-            "del 23 de marzo de 2026",
+            "providers.dated_mar_23",
         ),
     },
     Conocido {
         id: "xai",
         nombre: "xAI",
-        para: "Los modelos Grok.",
+        para: "providers.for_xai",
         variable: "XAI_API_KEY",
         direccion: "https://api.x.ai/v1",
         saca: "https://console.x.ai",
@@ -172,7 +173,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: None,
         codex: None,
         datos: dice(
-            "No entrena con lo que mandas sin tu permiso, y lo guarda 30 días.",
+            "providers.keeps_xai",
             "https://docs.grok.com/developers/faq/security",
             LEIDO,
         ),
@@ -180,7 +181,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "deepseek",
         nombre: "DeepSeek",
-        para: "Modelos chinos muy baratos y buenos con el código.",
+        para: "providers.for_deepseek",
         variable: "DEEPSEEK_API_KEY",
         direccion: "https://api.deepseek.com",
         saca: "https://platform.deepseek.com/api_keys",
@@ -188,15 +189,15 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("https://api.deepseek.com/anthropic", "deepseek-flash[1m]", "deepseek-flash"),
         codex: suya("https://api.deepseek.com", "deepseek-flash", ""),
         datos: dice(
-            "Su política dice que entrena con lo que se le escribe y que lo guarda en China.",
+            "providers.keeps_deepseek",
             "https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html",
-            "del 10 de febrero de 2026",
+            "providers.dated_feb_10",
         ),
     },
     Conocido {
         id: "alibaba",
         nombre: "Alibaba (Qwen)",
-        para: "Los modelos Qwen, de los más baratos que hay.",
+        para: "providers.for_alibaba",
         variable: "DASHSCOPE_API_KEY",
         direccion: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
         saca: "https://www.alibabacloud.com/help/en/model-studio/get-api-key",
@@ -204,15 +205,15 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("https://dashscope-intl.aliyuncs.com/apps/anthropic", "qwen3.7-max", "qwen3.6-flash"),
         codex: suya("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen3.7-max", ""),
         datos: dice(
-            "No entrena con lo que mandas, pero sí lo guarda.",
+            "providers.keeps_alibaba",
             "https://www.alibabacloud.com/help/en/model-studio/privacy-notice",
-            "del 11 de octubre de 2026",
+            "providers.dated_oct_11",
         ),
     },
     Conocido {
         id: "zai",
         nombre: "Z.ai",
-        para: "Los modelos GLM, buenos con el código y baratos.",
+        para: "providers.for_zai",
         variable: "ZHIPU_API_KEY",
         direccion: "https://api.z.ai/api/paas/v4",
         saca: "https://z.ai/manage-apikey/apikey-list",
@@ -220,15 +221,15 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("https://api.z.ai/api/anthropic", "glm-5.4[1m]", "glm-5.3-flash[1m]"),
         codex: suya("https://api.z.ai/api/v1", "glm-5.4", ""),
         datos: dice(
-            "No entrena con lo que mandas, salvo para evitar abusos, y lo guarda lo justo para dar el servicio.",
+            "providers.keeps_zai",
             "https://docs.z.ai/legal-agreement/privacy-policy",
-            "del 5 de diciembre de 2026",
+            "providers.dated_dec_5",
         ),
     },
     Conocido {
         id: "moonshotai",
         nombre: "Moonshot (Kimi)",
-        para: "Los modelos Kimi, para trabajos largos.",
+        para: "providers.for_moonshot",
         variable: "MOONSHOT_API_KEY",
         direccion: "https://api.moonshot.ai/v1",
         saca: "https://platform.kimi.ai/console/api-keys",
@@ -241,7 +242,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "mistral",
         nombre: "Mistral",
-        para: "Modelos europeos, hechos en Francia.",
+        para: "providers.for_mistral",
         variable: "MISTRAL_API_KEY",
         direccion: "https://api.mistral.ai/v1",
         saca: "https://console.mistral.ai/api-keys",
@@ -249,7 +250,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: None,
         codex: None,
         datos: dice(
-            "En el plan gratis puede entrenar con lo que mandas, salvo que lo quites en sus ajustes.",
+            "providers.keeps_mistral",
             "https://help.mistral.ai/en/articles/347617-do-you-use-my-user-data-to-train-your-artificial-intelligence-models",
             LEIDO,
         ),
@@ -257,7 +258,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "groq",
         nombre: "Groq",
-        para: "Modelos abiertos que contestan rapidísimo.",
+        para: "providers.for_groq",
         variable: "GROQ_API_KEY",
         direccion: "https://api.groq.com/openai/v1",
         saca: "https://console.groq.com/keys",
@@ -265,7 +266,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: None,
         codex: None,
         datos: dice(
-            "No guarda lo que mandas. Si mira un fallo o un abuso, hasta 30 días.",
+            "providers.keeps_groq",
             "https://console.groq.com/docs/your-data",
             LEIDO,
         ),
@@ -273,7 +274,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "togetherai",
         nombre: "Together AI",
-        para: "Muchos modelos abiertos, en sus propios servidores.",
+        para: "providers.for_together",
         variable: "TOGETHER_API_KEY",
         direccion: "https://api.together.ai/v1",
         saca: "https://api.together.ai/settings/api-keys",
@@ -281,7 +282,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: None,
         codex: None,
         datos: dice(
-            "En las cuentas nuevas no guarda lo que mandas, salvo que lo enciendas en sus ajustes.",
+            "providers.keeps_together",
             "https://docs.together.ai/docs/administration/privacy",
             LEIDO,
         ),
@@ -289,7 +290,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "fireworks-ai",
         nombre: "Fireworks AI",
-        para: "Modelos abiertos, rápidos y a buen precio.",
+        para: "providers.for_fireworks",
         variable: "FIREWORKS_API_KEY",
         direccion: "https://api.fireworks.ai/inference/v1",
         saca: "https://app.fireworks.ai/settings/users/api-keys",
@@ -297,7 +298,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
         claude: suya("https://api.fireworks.ai/inference", "glm-latest", ""),
         codex: suya("https://api.fireworks.ai/inference/v1", "glm-latest", ""),
         datos: dice(
-            "Con los modelos abiertos no guarda lo que mandas, salvo que se lo permitas.",
+            "providers.keeps_fireworks",
             "https://docs.fireworks.ai/guides/security_compliance/data_handling",
             LEIDO,
         ),
@@ -305,7 +306,7 @@ pub static CONOCIDOS: [Conocido; 16] = [
     Conocido {
         id: "ollama",
         nombre: "Ollama, en tu ordenador",
-        para: "Modelos que corren aquí mismo y gratis. Los que acaban en «cloud», no.",
+        para: "providers.for_ollama",
         variable: "",
         direccion: "http://127.0.0.1:11434/v1",
         saca: "https://ollama.com/download",
@@ -338,11 +339,21 @@ mod pruebas {
 
     #[test]
     fn lo_que_se_dice_de_cada_uno_cabe_y_lleva_su_fuente() {
-        for uno in &CONOCIDOS {
-            assert!(uno.para.chars().count() <= 75, "{}: {}", uno.id, uno.para);
-            let Some(datos) = uno.datos else { continue };
-            assert!(datos.dice.ends_with('.') && datos.dice.chars().count() <= 140, "{}: {}", uno.id, datos.dice);
-            assert!(datos.donde.starts_with("https://") && datos.cuando.contains("2026"), "{}", uno.id);
+        for locale in [crate::i18n::DEFAULT, crate::i18n::SPANISH] {
+            // A key that is in no file comes back as it is, with the language in front.
+            let said = |key: &str| {
+                let text = rust_i18n::t!(key, locale = locale).into_owned();
+                assert!(!text.ends_with(key), "no text for {key} in {locale}");
+                text
+            };
+            for uno in &CONOCIDOS {
+                let para = said(uno.para);
+                assert!(para.chars().count() <= 75, "{}: {para}", uno.id);
+                let Some(datos) = uno.datos else { continue };
+                let dice = said(datos.dice);
+                assert!(dice.ends_with('.') && dice.chars().count() <= 140, "{}: {dice}", uno.id);
+                assert!(datos.donde.starts_with("https://") && said(datos.cuando).contains("2026"), "{}", uno.id);
+            }
         }
     }
 

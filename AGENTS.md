@@ -1,0 +1,61 @@
+# Lup
+
+A Windows program, in Rust and with GPUI, for working with many AIs at once. What it does and why, in `GUIDE.md`.
+
+## Commands
+You need Windows 11, Visual Studio's C++ tools and **Rust 1.101 or newer**: with 1.100, Cargo does not understand `trim-paths` and does not even start compiling.
+
+```sh
+./compilar.sh check                # see if it compiles
+./compilar.sh test                 # all the tests
+./compilar.sh test claves::        # only one part's
+./compilar.sh run                  # open it
+```
+
+If your usual Rust is older, without changing it: `RUSTUP_TOOLCHAIN=1.101.0 ./compilar.sh test`.
+
+To see the window without touching the real threads or settings:
+
+```sh
+./compilar.sh build --features manejo
+node pruebas/maneja.mjs pruebas/guiones/flows.txt <a throwaway folder>    # the photos, in pruebas/fotos/
+```
+
+## Where things are
+Every file in `src/` starts by saying what it is about: read that before changing it.
+
+- `locales/`: every text people see, one file per language. English is the default. `src/i18n.rs` checks that they match
+- `src/ias.rs`: which AIs there are, how they are installed and how you sign in to each
+- `src/motor/`: how Lup talks to them. `claude.rs`, `codex.rs`, and `acp.rs` for the rest
+- `src/modelos.rs`, `src/selector.rs`: the models and the list where they are chosen
+- `src/flows/`: "What are you making?", the steps of each kind of work. It is drawn in `src/lanzador/flows.rs` and `diagram.rs`
+- `src/claves/`: providers with your own key. `entorno.rs` decides what each program receives
+- `src/cuentas/`: installing and signing in with each one's account
+- `src/conversacion/`, `src/lanzador.rs`: the chat and the start of a thread
+- `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
+- `src/terminal.rs`: the terminal, on Alacritty's engine
+- `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
+- `src/tema.rs`: the only place with colors
+- `pruebas/guiones/`: scripts that drive the window. `pruebas/ia-de-mentira/`: fake AIs, which cost nothing
+
+## Rules
+- **Everything new is in plain English** since December 28, 2026: names, comments, texts, commits, descriptions. What is still in Spanish is translated apart, not in passing.
+- A text people see goes in `locales/`, never in the code. Texts sent to an AI, and anything saved or used to find things, are not visible texts: translating them can break something.
+- Nobody pays by accident: the subscription is the normal way, and a key is only used if the person chooses it.
+- Keys go to the Windows Credential Manager. Never to a file, a log or a program's arguments.
+- Lup does not touch passwords or account sign-ins: each AI opens its own with its own program.
+- In `copias/`, `cambios/`, `volver/`, `rastreo/` and `papelera.rs`, a bug deletes someone's work: the test comes first.
+- Blue only to point at something, red only if something has failed. The brands' logos are the one exception.
+- Tests marked `#[ignore]` can use real accounts and spend money: they are not run without permission.
+- The effects in `src/efectos/` that come from React Bits have another license: see `NOTICE`.
+
+## Traps
+- `copias::tropiezos::se_quita_con_accesos_dentro_y_no_se_toca_lo_de_fuera` fails with git 2.52 on `main` too (seen on December 28, 2026). All the others have to pass.
+- `el_navegador_que_se_abre_no_se_cierra_con_lup` can fail when other tests run beside it. If it does, run it alone.
+- A script without `claude de mentira`, `cuentas` or `memoria` opens the real Claude, and if it sends something it spends from the account: `permiso-delicado` and `sin-preguntar`, for example. Look before running one.
+- The fake AIs write files in the folder the script works in: give it a throwaway one, not `.`.
+- With the Windows screen at 200%, scripts that click by coordinates need `TAM=3200x2000`.
+- `./compilar.sh test | tail` hides a failure: look at the real exit code.
+
+## Contributing
+A branch and a small pull request for each thing. Say what changes, how you checked it and what you could not check. Do not include `Lup.zip` or `Lup.exe` with a code change.

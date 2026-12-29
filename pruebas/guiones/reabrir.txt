@@ -13,7 +13,7 @@ type Un encargo que no he mandado
 pausa 300
 screenshot 1-antes.png
 cierra
-click label:"Cerrar de todas formas"
+click label:"Close anyway"
 pausa 1500
 reabre
 screenshot 2-el-chat.png

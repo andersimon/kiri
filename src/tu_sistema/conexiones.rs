@@ -3,7 +3,10 @@
 //!
 //! Dentro suele haber claves. De cada una se enseña el programa o el sitio, nunca lo demás.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+
+use rust_i18n::t;
 
 use super::escribe::{self, Pega};
 use super::json::{self, Nodo, Nuevo};
@@ -162,7 +165,7 @@ fn que_es(orden: Option<String>, argumentos: &[String], direccion: Option<&str>)
     match (orden, direccion) {
         (Some(orden), _) => programa_de(&orden, &argumentos.iter().map(String::as_str).collect::<Vec<_>>()),
         (None, Some(direccion)) => sitio_de(direccion),
-        (None, None) => "Sin orden ni dirección".into(),
+        (None, None) => t!("connections.no_command").into_owned(),
     }
 }
 
@@ -290,14 +293,14 @@ fn palabras(escrito: &str) -> Vec<String> {
 }
 
 /// Entiende una orden o una dirección. `Err(None)` es que aún no hay nada escrito.
-pub fn entiende(escrito: &str) -> Result<Llega, Option<&'static str>> {
+pub fn entiende(escrito: &str) -> Result<Llega, Option<Cow<'static, str>>> {
     let escrito = escrito.trim();
     if escrito.is_empty() {
         return Err(None);
     }
     if escrito.starts_with("http://") || escrito.starts_with("https://") {
         return match escrito.contains(char::is_whitespace) || sitio_de(escrito).is_empty() {
-            true => Err(Some("Esa dirección no está entera.")),
+            true => Err(Some(t!("connections.half_address"))),
             false => Ok(Llega::Direccion(escrito.into())),
         };
     }
@@ -313,7 +316,7 @@ pub fn entiende(escrito: &str) -> Result<Llega, Option<&'static str>> {
     }
     match quedan.next() {
         Some(programa) => Ok(Llega::Orden { claves, programa, argumentos: quedan.collect() }),
-        None => Err(Some("Falta el programa, detrás de la clave.")),
+        None => Err(Some(t!("connections.no_program"))),
     }
 }
 
@@ -337,9 +340,9 @@ impl Llega {
     }
 }
 
-pub fn pega_del_nombre(nombre: &str) -> Option<&'static str> {
+pub fn pega_del_nombre(nombre: &str) -> Option<Cow<'static, str>> {
     let vale = |letra: char| letra.is_ascii_alphanumeric() || "-_".contains(letra);
-    (!nombre.chars().all(vale)).then_some("Solo letras sin tilde, números, «-» y «_».")
+    (!nombre.chars().all(vale)).then(|| t!("connections.bad_name"))
 }
 
 /// Dónde se guardaría, para decirlo antes de hacerlo.
@@ -353,14 +356,11 @@ pub struct Destino {
 fn fuente_para(ia: Ia, donde: Donde, sitios: &Sitios, llega: &Llega) -> Result<Fuente, Pega> {
     let todas = fuentes(ia, donde, sitios);
     if donde == Donde::ParaTodo || !llega.lleva_clave() {
-        return todas.into_iter().next().ok_or_else(|| Pega::Otra("Esa IA no tiene conexiones.".into()));
+        return todas.into_iter().next().ok_or_else(|| Pega::Otra(t!("connections.ai_has_none").into_owned()));
     }
     // Una clave no se deja en un archivo que se va con el proyecto.
     todas.into_iter().find(|fuente| fuente.privada).ok_or_else(|| {
-        Pega::Otra(format!(
-            "Lleva una clave, y el archivo de {} se comparte con el proyecto. Añádela «Para todo», que se queda en tu ordenador.",
-            ia.nombre()
-        ))
+        Pega::Otra(t!("connections.key_in_shared", ai = ia.nombre()).into_owned())
     })
 }
 
@@ -434,18 +434,18 @@ fn no_se_sabe(ruta: &Path, no: No) -> Pega {
     match no {
         No::Roto(roto) => Pega::roto(ruta, roto.0),
         No::DeOtraManera => {
-            Pega::Otra("Está escrita de una manera que no sé cambiar sin riesgo. Ábrela y cámbiala ahí.".into())
+            Pega::Otra(t!("connections.odd_shape").into_owned())
         }
     }
 }
 
 /// La escribe donde toca a esa IA. Si ya hay una con ese nombre, no la pisa.
 pub fn anade(ia: Ia, donde: Donde, sitios: &Sitios, nombre: &str, llega: &Llega) -> Result<Destino, Pega> {
-    if let Some(pega) = pega_del_nombre(nombre).or(nombre.is_empty().then_some("Falta el nombre.")) {
-        return Err(Pega::Otra(pega.into()));
+    if let Some(pega) = pega_del_nombre(nombre).or_else(|| nombre.is_empty().then(|| t!("connections.name_missing"))) {
+        return Err(Pega::Otra(pega.into_owned()));
     }
     let fuente = fuente_para(ia, donde, sitios, llega)?;
-    let ya_hay = || Pega::Otra(format!("{} ya tiene una conexión que se llama «{nombre}».", ia.nombre()));
+    let ya_hay = || Pega::Otra(t!("connections.taken", ai = ia.nombre(), name = nombre).into_owned());
     escribe::cambia(&fuente.ruta, |texto| match &fuente.forma {
         Forma::Json(camino) => {
             let suyo: Vec<&str> = camino.iter().map(String::as_str).chain([nombre]).collect();
@@ -621,7 +621,7 @@ mod pruebas {
                 let destino = anade(ia, donde, &sitios, "panes", &llega).unwrap();
                 assert_eq!(destino.se_comparte, donde == Donde::Proyecto);
                 anade(ia, donde, &sitios, "mapas", &otra).unwrap();
-                assert!(anade(ia, donde, &sitios, "panes", &otra).unwrap_err().dicha().contains("ya tiene"));
+                assert!(anade(ia, donde, &sitios, "panes", &otra).unwrap_err().dicha().contains("already has"));
             }
         }
         for ia in TODAS {

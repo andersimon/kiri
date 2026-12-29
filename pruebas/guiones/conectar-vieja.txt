@@ -4,9 +4,9 @@ memoria {"mesa":[[1]],"nuevos":[1],"ias":{"1":"Antigravity"}}
 pausa 1500
 type di Ya soy la nueva
 key enter
-hasta label:"Ponerla al día"
+hasta label:"Update it"
 screenshot 01-es-vieja.png
-click label:"Ponerla al día"
+click label:"Update it"
 pausa 900
 screenshot 02-al-dia.png
 pausa 7000

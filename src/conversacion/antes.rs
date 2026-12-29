@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Conversacion;
 use super::ir::Ida;
@@ -138,7 +139,7 @@ impl Conversacion {
         if ix > 0 || !self.se_ve_lo_hablado() || self.ida.arriba.is_none() {
             return None;
         }
-        let nombre = if self.ida.subiendo { "Trayendo lo de antes" } else { "Ver lo de antes" };
+        let nombre = if self.ida.subiendo { t!("chat.earlier.loading") } else { t!("chat.earlier.see") };
         let boton = Button::new("lo-de-antes")
             .ghost()
             .small()
@@ -157,12 +158,12 @@ impl Conversacion {
     pub(super) fn resumido(&self, ix: usize, resumen: String, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let abierto = self.las_abiertas().contains(&ix);
-        let dicho = "Aquí hizo un resumen: de lo de arriba recuerda poco más que eso";
+        let dicho = t!("chat.summary.mark");
         let ver = (!resumen.is_empty()).then(|| {
             Button::new(("resumen", ix))
                 .ghost()
                 .xsmall()
-                .label(if abierto { "Plegar el resumen" } else { "Ver el resumen" })
+                .label(if abierto { t!("chat.summary.fold") } else { t!("chat.summary.see") })
                 .aria_expanded(abierto)
                 .on_click(cx.listener(move |este, _, _, cx| este.cambia_abierta(ix, cx)))
         });

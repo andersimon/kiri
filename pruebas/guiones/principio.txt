@@ -2,17 +2,17 @@
 # DATOS=pruebas/memorias/panaderia TAM=1500x950 …/maneja.mjs pruebas/guiones/principio.txt <carpeta>
 pausa 800
 screenshot 01-la-mesa.png
-move label:"Volver al principio (Alt+Inicio)"
+move label:"Back to the start (Alt+Home)"
 pausa 900
 screenshot 02-el-lobo-abre-el-ojo.png
-click label:"Volver al principio (Alt+Inicio)"
+click label:"Back to the start (Alt+Home)"
 pausa 500
 screenshot 03-entrando.png
 pausa 1500
 screenshot 04-el-principio.png
 type un borrador
 # Dos clics seguidos no lo quitan.
-click label:"Volver al principio (Alt+Inicio)" count=2
+click label:"Back to the start (Alt+Home)" count=2
 pausa 500
 screenshot 05-con-el-borrador.png
 key escape
@@ -21,6 +21,6 @@ screenshot 06-vuelta-con-esc.png
 key alt-home
 pausa 2000
 screenshot 07-otra-vez-con-el-borrador.png
-click label:"Volver a lo que tenías"
+click label:"Back to what you had"
 pausa 500
 screenshot 08-vuelta-con-el-boton.png

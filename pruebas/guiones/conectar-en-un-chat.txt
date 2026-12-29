@@ -4,13 +4,13 @@ memoria {"mesa":[[1]],"nuevos":[1],"ias":{"1":"Copilot"}}
 pausa 1500
 type di ¡Ya estoy dentro!
 key enter
-hasta label:"Entrar con mi cuenta"
+hasta label:"Sign in with my account"
 screenshot 01-falta-entrar.png
-click label:"Entrar con mi cuenta"
-hasta label:"No se abre"
+click label:"Sign in with my account"
+hasta label:"It doesn't open"
 screenshot 02-entrando.png
-click label:"No se abre"
-hasta label:"Copiar el código"
+click label:"It doesn't open"
+hasta label:"Copy the code"
 screenshot 03-con-codigo.png
 pausa 5000
 screenshot 04-ha-salido-solo.png

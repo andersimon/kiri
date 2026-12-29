@@ -4,13 +4,14 @@
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion, FALTA_PROGRAMA};
 use crate::charla::Pieza;
 use crate::cuentas::{Cuentas, Paso, Situacion, conexion};
 use crate::hilo::Estado;
 use crate::ias::{Habla, Ia};
-use crate::motor::FALTA_ENTRAR;
+use crate::motor::{FALTA_ENTRAR, YA_NO_ESTA};
 use crate::tema::ConTintes as _;
 
 #[derive(Default)]
@@ -132,11 +133,10 @@ impl Conversacion {
     pub(super) fn dicho_ya(&self, error: String) -> String {
         let nombre = self.hilo.ia.nombre();
         match error.as_str() {
-            FALTA_ENTRAR => format!("{nombre} aún no sabía quién eras."),
-            FALTA_PROGRAMA => format!("{nombre} aún no estaba en este ordenador."),
-            _ if self.puede_ser_vieja() => {
-                format!("{nombre} se ha cerrado nada más abrirse. Puede ser una versión de antes, que no sabe hablar con Lup.\n\n{error}")
-            }
+            FALTA_ENTRAR => t!("chat.connect.didnt_know_you", ai = nombre).into_owned(),
+            FALTA_PROGRAMA => t!("chat.connect.not_here_yet", ai = nombre).into_owned(),
+            YA_NO_ESTA => t!("engine.chat_gone").into_owned(),
+            _ if self.puede_ser_vieja() => t!("chat.connect.old_version", ai = nombre, error = error).into_owned(),
             _ => error,
         }
     }
@@ -163,7 +163,7 @@ impl Conversacion {
             .bg(t.realce())
             .child(conexion(("conecta", ix), ia, al_pedir))
             .when(falta && !self.enviado.vacio(), |tarjeta| {
-                let dicho = "Lo que has escrito sale solo en cuanto esté.";
+                let dicho = t!("chat.connect.goes_by_itself");
                 tarjeta.child(div().text_sm().text_color(t.lana_tenue()).child(dicho))
             })
             .when(falta, |tarjeta| tarjeta.children(self.o_con_la_de_windows(cx)));

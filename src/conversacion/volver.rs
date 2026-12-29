@@ -13,6 +13,7 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::ha_cambiado::HaCambiado;
 use super::{Adjunto, AvisoHilo, Conversacion, Recado, nota, recupera};
@@ -45,7 +46,7 @@ pub(super) enum Volver {
     Mirando(String),
     Ensena(Box<Plan>),
     /// Los archivos están yendo de un lado a otro: no se puede dejar a medias.
-    EnEllo(&'static str),
+    EnEllo(String),
     Dice { que: String, mal: bool },
 }
 
@@ -77,6 +78,16 @@ pub(super) fn grupo_de(ix: usize) -> SharedString {
 
 /// Un mensaje, dicho en corto y sin partir palabras.
 fn en_corto(texto: &str) -> String {
+    let dicho = short_line(texto);
+    match dicho.is_empty() {
+        true => t!("back.your_message"),
+        false => t!("permission.quoted", text = dicho),
+    }
+    .into_owned()
+}
+
+/// Its first line, cut between words.
+fn short_line(texto: &str) -> String {
     let linea = primera_linea(texto);
     let mut dicho = recorta(&linea, 44);
     if dicho != linea
@@ -84,7 +95,7 @@ fn en_corto(texto: &str) -> String {
     {
         dicho = format!("{entero}…");
     }
-    if dicho.is_empty() { "tu mensaje".into() } else { format!("«{dicho}»") }
+    dicho
 }
 
 fn que_se_puede(ia: Ia, piezas: &[Pieza], ix: usize) -> SePuede {
@@ -154,20 +165,21 @@ impl Conversacion {
         let t = cx.t();
         // Hay uno en cada mensaje: a quien no ve la pantalla hay que decirle de cuál es.
         let suyo = en_corto(texto);
-        let boton = |id: &'static str, icono, nombre: &'static str, foco: &FocusHandle| {
+        let boton = |id: &'static str, icono, nombre: std::borrow::Cow<'static, str>, foco: &FocusHandle| {
+            let dicho = format!("{nombre}: {suyo}");
             let boton = Button::new((id, ix)).ghost().xsmall().h_6().icon(Icon::new(icono)).label(nombre).track_focus(foco);
-            boton.accessibility_label(format!("{nombre}: {suyo}"))
+            boton.accessibility_label(dicho)
         };
         let volver = puede.volver.then(|| {
-            boton("volver-aqui", IconName::Undo2, "Volver aquí", &focos[0])
-                .tooltip("Antes de cambiar nada, te enseña lo que va a pasar")
+            boton("volver-aqui", IconName::Undo2, t!("back.here"), &focos[0])
+                .tooltip(t!("back.here_tip"))
                 .on_click(cx.listener(move |este, clic: &ClickEvent, window, cx| {
                     este.quiere_volver(ix, clic.is_keyboard(), window, cx);
                 }))
         });
         let aparte = puede.aparte.then(|| {
-            boton("seguir-aparte", IconName::GitFork, "Seguir en otro hilo", &focos[1])
-                .tooltip("Abre otro al lado con lo hablado hasta aquí. Este no cambia")
+            boton("seguir-aparte", IconName::GitFork, t!("back.other_thread"), &focos[1])
+                .tooltip(t!("back.other_thread_tip"))
                 .on_click(cx.listener(move |este, clic: &ClickEvent, window, cx| {
                     este.sigue_aparte(ix, clic.is_keyboard(), window, cx);
                 }))
@@ -193,17 +205,17 @@ impl Conversacion {
     /// Lo mismo, en el menú del botón derecho.
     pub(super) fn al_menu(este: &WeakEntity<Self>, mut menu: PopupMenu, ix: usize, cx: &App) -> PopupMenu {
         let puede = este.read_with(cx, |este, _| este.se_puede(ix)).unwrap_or_default();
-        let opcion = |nombre: &'static str, icono, hace: fn(&mut Self, usize, bool, &mut Window, &mut Context<Self>)| {
+        let opcion = |nombre: std::borrow::Cow<'static, str>, icono, hace: fn(&mut Self, usize, bool, &mut Window, &mut Context<Self>)| {
             let este = este.clone();
             PopupMenuItem::new(nombre).icon(Icon::new(icono)).on_click(move |clic, window, cx| {
                 este.update(cx, |este, cx| hace(este, ix, clic.is_keyboard(), window, cx)).ok();
             })
         };
         if puede.volver {
-            menu = menu.item(opcion("Volver aquí", IconName::Undo2, Self::quiere_volver));
+            menu = menu.item(opcion(t!("back.here"), IconName::Undo2, Self::quiere_volver));
         }
         if puede.aparte {
-            menu = menu.item(opcion("Seguir desde aquí en otro hilo", IconName::GitFork, Self::sigue_aparte));
+            menu = menu.item(opcion(t!("back.other_thread_from_here"), IconName::GitFork, Self::sigue_aparte));
         }
         if puede.volver || puede.aparte { menu.separator() } else { menu }
     }
@@ -218,7 +230,7 @@ impl Conversacion {
         }
         let Some(Pieza::Persona { texto, numero: Some(numero), .. }) = self.charla.piezas.get(ix).cloned() else { return };
         if self.ocupada() {
-            return self.dice_de_volver("Para volver atrás, antes tiene que acabar lo que está haciendo. Con Esc lo paras.", cx);
+            return self.dice_de_volver(t!("back.busy"), cx);
         }
         let se_van = self.charla.piezas[ix..].iter().filter(|pieza| matches!(pieza, Pieza::Persona { .. })).count();
         if self.lleva_diario() {
@@ -232,7 +244,7 @@ impl Conversacion {
             return self.mira_lo_apuntado(plan, ix, con_el_teclado, window, cx);
         }
         let Some(claude) = Instaladas::de(Ia::Claude, cx) else {
-            return self.dice_de_volver(super::FALTA_PROGRAMA, cx);
+            return self.dice_de_volver(t!("chat.not_installed"), cx);
         };
         self.volver = Volver::Mirando(numero.clone());
         cx.notify();
@@ -335,7 +347,7 @@ impl Conversacion {
             return self.ha_vuelto(*plan, que, Vuelto::default(), window, cx);
         }
         let Some(quien) = plan.quien.clone() else { return };
-        self.volver = Volver::EnEllo("Devolviendo los archivos…");
+        self.volver = Volver::EnEllo(t!("back.returning").into_owned());
         self.de_mudanza = true;
         cx.notify();
         let (id, se_quedan) = (self.hilo.id, plan.se_quedan());
@@ -373,9 +385,12 @@ impl Conversacion {
                 let quedan: Vec<_> = hecho.no.into_iter().chain(hecho.tocados).collect();
                 let archivos = match quedan.is_empty() {
                     true => String::new(),
-                    false => format!(" Estos archivos sí han vuelto: {}.", plan::nombres(&quedan, &self.hilo.proyecto)),
+                    false => {
+                        let files = plan::nombres(&quedan, &self.hilo.proyecto);
+                        format!(" {}", t!("back.these_did_return", files = files))
+                    }
                 };
-                let porque = format!("No se ha vuelto: no se ha podido guardar lo hablado.{archivos} {error}");
+                let porque = format!("{}{archivos} {error}", t!("back.not_saved"));
                 self.falla_al_volver(porque, cx);
                 return self.se_queda_quieta(cx);
             }
@@ -412,7 +427,8 @@ impl Conversacion {
         self.volver = if vuelto.no.is_empty() {
             Volver::Nada
         } else {
-            Volver::Dice { que: format!("No han vuelto: {}.", plan::nombres(&vuelto.no, &self.hilo.proyecto)), mal: true }
+            let files = plan::nombres(&vuelto.no, &self.hilo.proyecto);
+            Volver::Dice { que: t!("back.not_returned", files = files).into_owned(), mal: true }
         };
         self.enviado = Recado::default();
         self.se_queda_quieta(cx);
@@ -433,6 +449,7 @@ impl Conversacion {
     /// Lo que venía desde ese mensaje se deja de ver.
     fn recorta_lo_hablado(&mut self, numero: &str, en_otra: bool, cx: &mut Context<Self>) {
         self.agentes.de_nuevo();
+        self.suggestion.forget();
         (self.desde, self.tardo) = (None, None);
         self.marcado.desmarca(cx);
         let suyo = |pieza: &Pieza| matches!(pieza, Pieza::Persona { numero: Some(otro), .. } if otro == numero);
@@ -485,7 +502,7 @@ impl Conversacion {
         let Some(vuelta) = self.hilo.vueltas.last().cloned().filter(|_| !self.ocupada() && !self.de_mudanza) else { return };
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();
-        self.volver = Volver::EnEllo("Dejándolo como estaba…");
+        self.volver = Volver::EnEllo(t!("back.undoing").into_owned());
         self.de_mudanza = true;
         cx.notify();
         let deshace = cx.background_spawn(async move {
@@ -532,12 +549,12 @@ impl Conversacion {
         }
         let nombres = |rutas: &[_]| plan::nombres(rutas, &self.hilo.proyecto);
         if falta {
-            self.falla_al_volver("Ya no están las copias de los archivos: se quedan como están ahora.".into(), cx);
+            self.falla_al_volver(t!("back.copies_gone").into_owned(), cx);
         } else if !hecho.no.is_empty() {
-            let que = format!("Windows no ha dejado escribir en {}: se queda como está.", nombres(&hecho.no));
+            let que = t!("back.cannot_write", files = nombres(&hecho.no)).into_owned();
             self.falla_al_volver(que, cx);
         } else if !hecho.tocados.is_empty() {
-            let que = format!("Deshecho, menos {}: ha cambiado después de volver y se queda como está.", nombres(&hecho.tocados));
+            let que = t!("back.undone_except", files = nombres(&hecho.tocados));
             self.dice_de_volver(que, cx);
         }
         self.se_queda_quieta(cx);
@@ -554,7 +571,7 @@ impl Conversacion {
             None => return,
         };
         if hasta.is_none() && self.trabaja() {
-            return self.dice_de_volver("Para seguir desde ahí en otro hilo, antes tiene que acabar de contestar.", cx);
+            return self.dice_de_volver(t!("back.still_answering"), cx);
         }
         let antes = &self.charla.piezas[..hasta.unwrap_or(self.charla.piezas.len())];
         let base = HiloGuardado {
@@ -585,7 +602,7 @@ impl Conversacion {
                     },
                 };
                 let Some(corte) = corte else {
-                    return self.dice_de_volver("Codex no apuntó por dónde iba entonces: no se puede seguir desde ahí.", cx);
+                    return self.dice_de_volver(t!("back.codex_unsure"), cx);
                 };
                 let mudado = lo_que_ha_de_saber(&corte, self.al_empezar(cx), base.mudado.clone());
                 let hilo = HiloGuardado { corte: Some(corte), mudado, ..base };
@@ -595,11 +612,7 @@ impl Conversacion {
                 let contado = self.lo_que_se_le_cuenta(antes.len());
                 let mut hablado = antes.to_vec();
                 if contado.is_some() {
-                    hablado.push(Pieza::Aviso(format!(
-                        "{} no sabe seguir una conversación desde la mitad. Lo de arriba se le pasa por escrito con tu \
-                         primer mensaje.",
-                        self.hilo.ia.nombre()
-                    )));
+                    hablado.push(Pieza::Aviso(t!("back.from_the_middle", ai = self.hilo.ia.nombre()).into_owned()));
                 }
                 let aviso = contado.is_some().then(|| plan::SIGUE_APARTE.to_string());
                 let mudado = juntas([self.al_empezar(cx), contado, aviso]);
@@ -653,7 +666,7 @@ impl Conversacion {
             let aparte = busca.await;
             este.update(cx, |este, cx| match aparte {
                 Some(aparte) => cx.emit(AvisoHilo::Aparte(Box::new(aparte))),
-                None => este.falla_al_volver(plan::YA_NO.into(), cx),
+                None => este.falla_al_volver(plan::ya_no(), cx),
             })
             .ok();
         })
@@ -661,10 +674,12 @@ impl Conversacion {
     }
 }
 
-/// «Otra vía: la carta de otoño». Si ya lo era, no se repite.
+/// "Another way: the autumn menu". One that already was isn't said twice, also when an older Lup named it.
 fn otra_via(titulo: &str) -> String {
     const OTRA: &str = "Otra vía: ";
-    format!("{OTRA}{}", titulo.trim_start_matches(OTRA))
+    let ahora = t!("back.another_way", title = "");
+    let pelado = titulo.trim_start_matches(OTRA).trim_start_matches(ahora.as_ref());
+    t!("back.another_way", title = pelado).into_owned()
 }
 
 /// Codex recuerda por turnos enteros: hasta el de antes de ese mensaje.
@@ -690,16 +705,16 @@ fn lo_que_ha_de_saber(corte: &Corte, al_empezar: Option<String>, tenia: Option<S
 
 /// Lo hablado, por escrito. De lo larguísimo, el final.
 fn lo_contado(piezas: &[Pieza], ia: &str) -> Option<String> {
-    let todo = super::copiar::hablado(piezas, ia);
+    let todo = super::copiar::hablado(piezas, ia, "Person");
     if todo.is_empty() {
         return None;
     }
     let sobra = todo.chars().count().saturating_sub(TOPE_CONTADO);
     let cabe: String = todo.chars().skip(sobra).collect();
-    let falta = if sobra > 0 { " Es solo el final: el principio no cabe." } else { "" };
+    let falta = if sobra > 0 { " This is only the end: the beginning does not fit." } else { "" };
     Some(format!(
-        "Esta conversación sigue otra que la persona ya tenía contigo. Esto es lo que os dijisteis, para que sigas \
-         desde ahí; no lo repitas ni lo contestes.{falta}\n\n{cabe}"
+        "This conversation carries on from another one the person already had with you. This is what you both said, \
+         so you can carry on from there; do not repeat it or answer it.{falta}\n\n{cabe}"
     ))
 }
 
@@ -757,21 +772,23 @@ mod pruebas {
 
     #[test]
     fn el_hilo_nuevo_no_se_llama_igual() {
-        assert_eq!(otra_via("La carta"), "Otra vía: La carta");
-        assert_eq!(otra_via(&otra_via("La carta")), "Otra vía: La carta");
-        assert_eq!((en_corto("Haz pan\ny más"), en_corto("  ")), ("«Haz pan»".into(), "tu mensaje".into()));
+        assert_eq!(otra_via("La carta"), "Another way: La carta");
+        assert_eq!(otra_via(&otra_via("La carta")), "Another way: La carta");
+        // One an older Lup named.
+        assert_eq!(otra_via("Otra vía: La carta"), "Another way: La carta");
+        assert_eq!((en_corto("Haz pan\ny más"), en_corto("  ")), ("\"Haz pan\"".into(), "your message".into()));
         let largo = "cambia el helado por el pan de calabaza y pon el horario";
-        assert_eq!(en_corto(largo), "«cambia el helado por el pan de calabaza y…»");
+        assert_eq!(en_corto(largo), "\"cambia el helado por el pan de calabaza y…\"");
     }
 
     #[test]
     fn a_quien_no_sabe_volver_se_le_cuenta_por_escrito() {
         let contado = lo_contado(&[persona(None), respuesta()], "Antigravity").unwrap();
-        assert!(contado.ends_with("Tú:\nhola\n\nAntigravity:\nVale"), "{contado}");
-        assert!(!contado.contains("Es solo el final"));
+        assert!(contado.ends_with("Person:\nhola\n\nAntigravity:\nVale"), "{contado}");
+        assert!(!contado.contains("This is only the end"));
         let larga = Pieza::Respuesta { texto: "ñ".repeat(TOPE_CONTADO + 10), acabada: true };
         let contado = lo_contado(&[larga], "Antigravity").unwrap();
-        assert!(contado.contains("Es solo el final") && contado.chars().count() < TOPE_CONTADO + 400);
+        assert!(contado.contains("This is only the end") && contado.chars().count() < TOPE_CONTADO + 400);
         assert_eq!(lo_contado(&[], "Antigravity"), None);
     }
 }

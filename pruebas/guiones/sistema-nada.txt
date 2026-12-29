@@ -4,7 +4,7 @@ cuentas {"puestas":["claude"],"dentro":["claude"]}
 pausa 1500
 key secondary-k
 pausa 400
-type tu sistema
+type your setup
 pausa 400
 key enter
 pausa 1000
@@ -12,9 +12,9 @@ screenshot 01-instrucciones.png
 key down
 pausa 900
 screenshot 02-variables.png
-click label:"Crear .env"
+click label:"Create .env"
 pausa 1500
-click label:"Añadir una"
+click label:"Add one"
 pausa 300
 type mi clave
 key tab
@@ -32,7 +32,7 @@ key escape
 pausa 300
 key secondary-k
 pausa 400
-type tu sistema
+type your setup
 pausa 300
 key enter
 pausa 900

@@ -1,0 +1,52 @@
+# "Tidy up": nothing to turn on. One press, or Ctrl E, rewrites the box right there, and the line under it goes back.
+# What is typed while it works is never overwritten, Esc cancels, and a lost file name asks before replacing.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 900
+type ordena la carta
+key enter
+pausa 4500
+type a ver la carta de la web hay que ponerla igual que la de la tienda o sea quita el helado que ya no se vende y el pan de calabaza arriba
+pausa 600
+screenshot 01-before.png
+click label:"Tidy up"
+pausa 500
+screenshot 02-working.png
+pausa 2200
+screenshot 03-after.png
+key secondary-z
+pausa 500
+screenshot 04-ctrl-z-brings-mine-back.png
+key secondary-y
+pausa 300
+click id:"use-that-model"
+pausa 700
+screenshot 05-model-taken.png
+click id:"back-to-mine"
+pausa 700
+screenshot 06-back-to-mine.png
+key secondary-e
+pausa 400
+type  ya
+pausa 2500
+screenshot 07-typed-while-working.png
+click id:"use-the-tidy-one"
+pausa 700
+screenshot 08-used-the-tidy-one.png
+key secondary-e
+pausa 300
+key escape
+pausa 2500
+screenshot 09-esc-cancels.png
+key enter
+pausa 4500
+screenshot 10-sent.png
+key secondary-n
+pausa 1500
+type mira carta.md y ponla igual que la de la tienda que no cuadra
+key secondary-e
+pausa 3000
+screenshot 11-a-name-is-lost.png
+ha oído
+cierra

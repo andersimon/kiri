@@ -1,6 +1,7 @@
 //! La lista de archivos de la barra lateral: pasearse por la carpeta, y crear, cambiar de nombre y borrar sin salir de
 //! ella. Lo que se hace en el disco está en `disco` y en `papelera`; aquí, lo que se ve y lo que se pregunta.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use gpui_kit::assets::IconName;
@@ -10,6 +11,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Taller, pregunta, que_se_corta};
 use crate::arbol::{self, Arbol, Flecha, Paso, Que, Renglon, carpeta_de, hasta};
@@ -253,7 +255,7 @@ impl Taller {
             Nombrado::Nuevo(_) => String::new(),
             Nombrado::Otro(ruta) => ruta.rsplit('/').next().unwrap_or(ruta).to_string(),
         };
-        let pista = if clase == Clase::Carpeta { "Nombre de la carpeta" } else { "Nombre del archivo" };
+        let pista = if clase == Clase::Carpeta { t!("files.folder_name") } else { t!("files.file_name") };
         let marcado = 0..lo_que_se_cambia(&antes, clase);
         let entrada = cx.new(|cx| InputState::new(window, cx).placeholder(pista).default_value(antes));
         entrada.update(cx, |entrada, cx| {
@@ -301,7 +303,7 @@ impl Taller {
         let vacio = self.lista.nombra.as_ref().is_some_and(|nombra| nombra.entrada.read(cx).value().trim().is_empty());
         let pega = match escrito {
             Ok(ruta) => self.pon_el_nombre(&ruta, con_intro, window, cx).err(),
-            Err(pega) if con_intro && !vacio => Some(pega.unwrap_or("Falta el nombre, detrás de la barra.".into())),
+            Err(pega) if con_intro && !vacio => Some(pega.unwrap_or_else(|| t!("files.name_missing").into_owned())),
             Err(_) => {
                 self.lista.nombra = None;
                 self.pinta_el_arbol();
@@ -383,14 +385,14 @@ impl Taller {
     fn no_se_puede_tocar(&self, ruta: &Path, cx: &App) -> Option<String> {
         if let Some(suya) = self.memoria.proyectos.iter().find(|proyecto| disco::dentro(proyecto, ruta).is_some()) {
             let nombre = nombre_de(suya);
-            return Some(format!("«{nombre}» es una de tus carpetas de Lup, con sus hilos. Antes, quítala de esa lista."));
+            return Some(t!("files.is_a_folder_of_yours", name = nombre).into_owned());
         }
         let a_medias = |archivo: &Entity<_>| {
             let archivo: &crate::archivo::Archivo = archivo.read(cx);
             archivo.se_esta_guardando() && disco::dentro(&archivo.ruta, ruta).is_some()
         };
         let en_todos = self.rastreo.as_ref().is_some_and(|(rastreo, _)| rastreo.read(cx).esta_escribiendo());
-        (en_todos || self.todos_los_archivos().iter().any(a_medias)).then(|| "Se está guardando. Prueba otra vez.".into())
+        (en_todos || self.todos_los_archivos().iter().any(a_medias)).then(|| t!("files.saving").into_owned())
     }
 
     /// Esc: lo que se estaba nombrando se queda como estaba.
@@ -433,12 +435,12 @@ impl Taller {
     ) {
         let sin_guardar = self.sin_guardar_donde(|abierto| disco::dentro(abierto, ruta).is_some(), cx);
         let detalle = match que_se_corta(&[], &sin_guardar, 0, &[]) {
-            Some(se_pierde) => format!("{se_pierde}\nLo guardado va a la papelera de Windows, y de ahí se puede recuperar."),
-            None => "Va a la papelera de Windows, y de ahí se puede recuperar.".to_string(),
+            Some(se_pierde) => t!("files.lost_and_binned", lost = se_pierde).into_owned(),
+            None => t!("files.binned").into_owned(),
         };
-        let titulo = format!("Borrar {}", disco::que_es(&nombre_de(ruta), clase, cuenta));
+        let titulo = t!("files.delete_title", what = disco::que_es(&nombre_de(ruta), clase, cuenta)).into_owned();
         let (este, ruta) = (cx.entity().downgrade(), ruta.to_path_buf());
-        pregunta(titulo, detalle, "Mover a la papelera", window, cx, move |window, cx| {
+        pregunta(titulo, detalle, t!("files.move_to_bin"), window, cx, move |window, cx| {
             este.update(cx, |este, cx| este.borra(&ruta, cuenta.ocupa, window, cx)).ok();
         });
     }
@@ -454,7 +456,7 @@ impl Taller {
             este.update_in(cx, |este, window, cx| match hecho {
                 Ok(()) => este.ya_borrado(&ruta, window, cx),
                 Err(porque) => {
-                    let aviso = format!("No se ha borrado «{}», y sigue en su sitio. {porque}", nombre_de(&ruta));
+                    let aviso = t!("files.not_deleted", name = nombre_de(&ruta), why = porque);
                     este.avisa(Notification::error(aviso), cx);
                     este.ha_tocado_la_carpeta(window, cx);
                 }
@@ -521,9 +523,9 @@ impl Taller {
             .children(self.de_que_copia(cx))
             .when(cuantos == 0 && (self.arbol.leido() || self.memoria.proyecto.is_none()), |caja| {
                 caja.child(div().px_4().pt_2().text_sm().text_color(t.lana_tenue()).child(if self.memoria.proyecto.is_some() {
-                    "En esta carpeta no hay nada."
+                    t!("files.empty")
                 } else {
-                    "Elige una carpeta para ver lo que tiene."
+                    t!("files.choose_folder")
                 }))
             })
             .child(
@@ -550,34 +552,34 @@ impl Taller {
         }
         let elegido = taller.read(cx).lista.elegido.clone();
         let hay_algo = elegido.is_some();
-        let haz = |nombre: &'static str, icono: IconName, que: fn(&mut Self, &str, &mut Window, &mut Context<Self>)| {
+        let haz = |nombre: Cow<'static, str>, icono: IconName, que: fn(&mut Self, &str, &mut Window, &mut Context<Self>)| {
             let (este, ruta) = (este.clone(), elegido.clone().unwrap_or_default());
             PopupMenuItem::new(nombre).icon(Icon::new(icono)).on_click(move |_, window, cx| {
                 este.update(cx, |este, cx| que(este, &ruta, window, cx)).ok();
             })
         };
-        menu.item(haz("Archivo nuevo", IconName::FilePlus, |este, ruta, window, cx| {
+        menu.item(haz(t!("sidebar.new_file"), IconName::FilePlus, |este, ruta, window, cx| {
             este.empieza_a_crear(Clase::Archivo, ruta, window, cx);
         }))
-        .item(haz("Carpeta nueva", IconName::FolderPlus, |este, ruta, window, cx| {
+        .item(haz(t!("sidebar.new_folder"), IconName::FolderPlus, |este, ruta, window, cx| {
             este.empieza_a_crear(Clase::Carpeta, ruta, window, cx);
         }))
         .separator()
         .when(hay_algo, |menu| {
-            menu.item(haz("Cambiar el nombre", IconName::PencilLine, Self::empieza_a_cambiar_el_nombre))
+            menu.item(haz(t!("sidebar.rename"), IconName::PencilLine, Self::empieza_a_cambiar_el_nombre))
         })
-        .item(haz("Copiar la ruta", IconName::Copy, |este, ruta, _, cx| {
+        .item(haz(t!("files.copy_path"), IconName::Copy, |este, ruta, _, cx| {
             if let Some(raiz) = este.donde_se_mira() {
                 al_portapapeles(entera(&raiz, ruta).display().to_string(), cx);
             }
         }))
-        .item(haz("Enseñar en el Explorador", IconName::FolderOpen, |este, ruta, _, cx| {
+        .item(haz(t!("files.show_in_explorer"), IconName::FolderOpen, |este, ruta, _, cx| {
             // En las pruebas saldría en la pantalla de quien esté trabajando.
             if let Some(raiz) = este.donde_se_mira().filter(|_| !cfg!(feature = "manejo")) {
                 cx.reveal_path(&entera(&raiz, ruta));
             }
         }))
-        .when(hay_algo, |menu| menu.separator().item(haz("Borrar", IconName::Trash, Self::pide_borrar).danger()))
+        .when(hay_algo, |menu| menu.separator().item(haz(t!("files.delete"), IconName::Trash, Self::pide_borrar).danger()))
     }
 
     fn renglon_de_archivo(&self, renglon: &Renglon, window: &Window, cx: &mut Context<Self>) -> AnyElement {

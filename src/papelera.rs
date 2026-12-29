@@ -11,6 +11,7 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::Path;
 use std::ptr::null_mut;
 
+use rust_i18n::t;
 use windows_sys::Win32::Foundation::{E_ABORT, E_ACCESSDENIED, E_NOINTERFACE, HWND, S_OK};
 use windows_sys::Win32::Storage::FileSystem::{GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
 use windows_sys::Win32::System::Com::{
@@ -36,13 +37,11 @@ pub fn manda(ruta: &Path, ocupa: u64, ventana: isize) -> Result<(), String> {
     }
     let clase = Clase::de(ruta);
     if ruta.symlink_metadata().is_ok_and(|datos| datos.is_symlink()) {
-        return Err("Es un acceso a otro sitio, y no se sabe qué haría Windows con lo que hay allí. Bórralo desde el \
-                    Explorador."
-            .into());
+        return Err(t!("recycle.link").into_owned());
     }
     match cabe_en_la_suya(ruta) {
-        Some(0) => return Err("La papelera de este disco está apagada en Windows, y se borraría del todo.".into()),
-        Some(cabe) if ocupa > cabe => return Err("No cabe en la papelera de Windows, y se borraría del todo.".into()),
+        Some(0) => return Err(t!("recycle.off").into_owned()),
+        Some(cabe) if ocupa > cabe => return Err(t!("recycle.too_big").into_owned()),
         _ => {}
     }
     // Windows pide que esto se haga en un hilo preparado para ello, y los que presta gpui no lo están.
@@ -51,12 +50,10 @@ pub fn manda(ruta: &Path, ocupa: u64, ventana: isize) -> Result<(), String> {
         recicla.join().unwrap_or(Err(Fallo::Otro(E_ABORT)))
     })
     .map_err(|fallo| match fallo {
-        Fallo::SinPapelera => {
-            "Aquí no hay papelera, como pasa en las unidades de red, y se borraría del todo.".to_string()
-        }
+        Fallo::SinPapelera => t!("recycle.none").into_owned(),
         Fallo::Otro(codigo) => match de_windows(codigo) {
             Some(error) => porque(error, clase),
-            None => format!("Windows no ha querido, y solo dice este código: {codigo:#010x}."),
+            None => t!("recycle.refused", code = format!("{codigo:#010x}")).into_owned(),
         },
     })
 }
@@ -331,9 +328,9 @@ mod pruebas {
         let cogidos = ["suelto.txt", "web/a.css"]
             .map(|ruta| OpenOptions::new().read(true).share_mode(1).open(base.join(ruta)).unwrap());
         let dicho = manda(&base.join("suelto.txt"), 3, 0);
-        assert_eq!(dicho, Err("Lo está usando otro programa.".into()));
+        assert_eq!(dicho, Err("It's being used by another program.".into()));
         let dicho = manda(&base.join("web"), 3, 0).unwrap_err();
-        assert!(dicho.contains("otro programa"), "{dicho}");
+        assert!(dicho.contains("another program"), "{dicho}");
         drop(cogidos);
         assert!(base.join("suelto.txt").is_file() && base.join("web/a.css").is_file());
     }
@@ -341,7 +338,7 @@ mod pruebas {
     #[test]
     fn lo_que_ya_no_esta_no_se_puede_borrar_y_lo_que_no_cabe_no_se_intenta() {
         let base = Carpeta::nueva("papelera-no-esta");
-        assert!(manda(&base.join("nada.txt"), 0, 0).unwrap_err().contains("No está en su sitio"));
+        assert!(manda(&base.join("nada.txt"), 0, 0).unwrap_err().contains("It isn't where it was"));
         pon(&base, "enorme.txt", "uno");
         if cabe_en_la_suya(&base).is_some() {
             assert!(manda(&base.join("enorme.txt"), u64::MAX, 0).is_err());
@@ -357,7 +354,7 @@ mod pruebas {
         pon(&base, "a.txt", "uno");
         let por_la_red = base.join("a.txt").display().to_string().replacen("C:", r"\\localhost\C$", 1);
         assert!(PathBuf::from(&por_la_red).is_file(), "{por_la_red}");
-        assert!(manda(&PathBuf::from(por_la_red), 3, 0).unwrap_err().contains("no hay papelera"));
+        assert!(manda(&PathBuf::from(por_la_red), 3, 0).unwrap_err().contains("no Recycle Bin"));
         assert!(base.join("a.txt").is_file());
     }
 

@@ -19,6 +19,7 @@ use crate::disco;
 use busca::{Hallado, busca};
 use cambia::{Hecho, Motivo, cambia, vuelve_atras};
 use patron::{Patron, Pide, Plantilla};
+use rust_i18n::t;
 
 /// Lo que se espera desde la última letra: menos no se nota, y así no se empieza una búsqueda por cada una.
 const EN_CALMA: Duration = Duration::from_millis(140);
@@ -86,8 +87,8 @@ impl Focusable for Rastreo {
 
 impl Rastreo {
     pub fn nuevo(abiertos: Abiertos, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let cuadro = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar en los archivos"));
-        let por = cx.new(|cx| InputState::new(window, cx).placeholder("Cambiar por"));
+        let cuadro = cx.new(|cx| InputState::new(window, cx).placeholder(t!("find.search")));
+        let por = cx.new(|cx| InputState::new(window, cx).placeholder(t!("find.replace_with")));
         let _oyen = [
             cx.subscribe(&cuadro, |este, _, suceso: &InputEvent, cx| match suceso {
                 InputEvent::Change => este.ha_escrito(cx),
@@ -327,10 +328,11 @@ impl Rastreo {
             }
             let cuanto = lista::veces_y_archivos(cambiado.veces, cambiado.hechos.len());
             let dicho = match cambiado.veces {
-                0 => "No se ha cambiado nada.".to_string(),
-                1 => format!("Se ha cambiado {cuanto}."),
-                _ => format!("Se han cambiado {cuanto}."),
-            };
+                0 => t!("find.nothing_replaced"),
+                1 => t!("find.replaced_one", what = cuanto),
+                _ => t!("find.replaced", what = cuanto),
+            }
+            .into_owned();
             let (sin_tocar, hechos) = (cambiado.sin_tocar, cambiado.hechos);
             este.resultado = Some(Resultado { raiz, dicho, al_volver: false, sin_tocar, hechos });
             cx.emit(AvisoRastreo::HaCambiado);
@@ -385,11 +387,12 @@ impl Rastreo {
         });
         self.al_acabar(cx, escribe, |este, (raiz, devueltos, sin_tocar, hechos), cx| {
             let dicho = match (devueltos, sin_tocar.len()) {
-                (_, 0) => "Todo está otra vez como antes.".to_string(),
-                (0, _) => "No se ha devuelto ninguno.".to_string(),
-                (1, _) => "Se ha devuelto 1 archivo a como estaba.".to_string(),
-                (varios, _) => format!("Se han devuelto {varios} archivos a como estaban."),
-            };
+                (_, 0) => t!("find.all_undone"),
+                (0, _) => t!("find.none_undone"),
+                (1, _) => t!("find.undone_one"),
+                (varios, _) => t!("find.undone", count = varios),
+            }
+            .into_owned();
             este.resultado = Some(Resultado { raiz, dicho, al_volver: true, sin_tocar, hechos });
             este.busca(Duration::ZERO, cx);
             cx.emit(AvisoRastreo::HaCambiado);

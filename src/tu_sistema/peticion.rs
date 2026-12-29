@@ -38,56 +38,64 @@ fn su_guia(clase: Clase, ia: Ia) -> &'static str {
 fn que_cumpla(clase: Clase) -> &'static [&'static str] {
     match clase {
         Clase::Habilidad => &[
-            "La descripción dice qué hace y cuándo usarla, con las palabras que diría yo: con ella se decide si hace falta.",
-            "Corta: los pasos y lo que no hay que hacer. Lo largo, en otro archivo al lado.",
+            "The description says what it does and when to use it, in the words I would use: that is how it gets decided whether it is needed.",
+            "Short: the steps and what not to do. Anything long goes in another file beside it.",
         ],
-        Clase::Orden => &["Dice qué hacer con lo que yo escriba detrás del nombre, y qué si no escribo nada."],
+        Clase::Orden => &["It says what to do with what I type after the name, and what to do if I type nothing."],
         Clase::Agente => &[
-            "La descripción dice cuándo pasarle trabajo.",
-            "Solo puede usar lo que le haga falta. Si le basta con leer, no puede escribir.",
-            "Acaba diciendo qué ha encontrado y dónde.",
+            "The description says when to hand it work.",
+            "It can only use what it needs. If reading is enough, it cannot write.",
+            "It ends by saying what it found and where.",
         ],
         Clase::Gancho => &[
-            "Es rápido, y si falla no deja a medias lo que se estaba haciendo.",
-            "Déjalo escrito sin ponerlo. Enséñame qué línea hay que añadir en los ajustes y no la añadas hasta que te diga que sí.",
+            "It is fast, and if it fails it does not leave what was being done half done.",
+            "Leave it written but not set up. Show me which line has to be added to the settings and do not add it until I say yes.",
         ],
         Clase::Script => &[
-            "Funciona en Windows con lo que ya hay en este ordenador. Si hiciera falta instalar algo, dímelo antes.",
-            "Empieza con un comentario que diga qué hace y cómo se usa.",
-            "Si algo falla lo dice claro. No borra ni pisa nada sin preguntar.",
+            "It works on Windows with what is already on this computer. If something had to be installed, tell me first.",
+            "It starts with a comment saying what it does and how to use it.",
+            "If something fails it says so clearly. It does not delete or overwrite anything without asking.",
         ],
+    }
+}
+
+/// The request is written in English whatever the screen speaks, so what it calls each kind is here and not in `locales/`.
+fn kind_name(clase: Clase) -> &'static str {
+    match clase {
+        Clase::Habilidad => "a skill",
+        Clase::Orden => "a command",
+        Clase::Agente => "an agent",
+        Clase::Gancho => "a hook",
+        Clase::Script => "a script",
     }
 }
 
 pub fn escribe(clase: Clase, ia: Option<Ia>, donde: Donde, sitios: &Sitios, quiero: &str) -> String {
     let quiero = quiero.trim();
-    let (articulo, nombre) = match clase {
-        Clase::Habilidad | Clase::Orden => ("una", clase.nombre().to_lowercase()),
-        _ => ("un", clase.nombre().to_lowercase()),
-    };
-    let para = ia.map(|ia| format!(" para {}", ia.nombre())).unwrap_or_default();
+    let para = ia.map(|ia| format!(" for {}", ia.nombre())).unwrap_or_default();
     let mut lineas = vec![
-        format!("Hazme {articulo} {nombre}{para} que haga esto:"),
+        format!("Make me {}{para} that does this:", kind_name(clase)),
         String::new(),
         quiero.to_string(),
         String::new(),
     ];
-    if let Some(ruta) = cosas::sitio(clase, ia, donde, sitios, "nombre") {
+    if let Some(ruta) = cosas::sitio(clase, ia, donde, sitios, "name") {
         let ruta = sitios.en_corto(&ruta);
         let alcance = match donde {
-            Donde::ParaTodo => "Es para todos mis proyectos",
-            Donde::Proyecto => "Es solo para este proyecto",
+            Donde::ParaTodo => "It is for all my projects",
+            Donde::Proyecto => "It is only for this project",
         };
-        lineas
-            .push(format!("- {alcance}. Va en `{ruta}`: cambia «nombre» por uno corto, en minúsculas y con guiones."));
+        lineas.push(format!("- {alcance}. It goes in `{ruta}`: replace \"name\" with a short one, in lowercase with hyphens."));
     }
     if let Some(ia) = ia {
-        lineas.push(format!("- El formato lo cuenta {}. Míralo antes de escribir.", su_guia(clase, ia)));
+        lineas.push(format!("- The format is described at {}. Read it before writing.", su_guia(clase, ia)));
     }
     lineas.extend(que_cumpla(clase).iter().map(|una| format!("- {una}")));
-    lineas.push("- Mira primero si ya hay algo parecido, para no hacerlo dos veces.".into());
-    lineas.push("- No escribas dentro ninguna clave. Si hace falta una, que la lea de una variable.".into());
-    lineas.push("- Pruébalo antes de decir que está, y cuéntame en dos frases cómo se usa.".into());
+    lineas.push("- First check whether there is already something similar, so it is not made twice.".into());
+    lineas.push("- Do not write any key inside it. If one is needed, have it read from a variable.".into());
+    lineas.push("- Test it before saying it is ready, and tell me in two sentences how to use it.".into());
+    lineas.push(String::new());
+    lineas.push("Talk to me in the language I used above, and write what I will read in it too.".into());
     lineas.join("\n")
 }
 
@@ -101,17 +109,28 @@ mod pruebas {
         let sitios = Sitios::de(Path::new(r"C:\casa"), Path::new(r"C:\casa\obra"));
         let dicha =
             escribe(Clase::Habilidad, Some(Ia::Codex), Donde::Proyecto, &sitios, "  buscar clientes por ciudad\n");
-        assert!(dicha.starts_with("Hazme una habilidad para Codex que haga esto:\n\nbuscar clientes por ciudad\n\n- Es solo para este proyecto."), "{dicha}");
-        assert!(dicha.contains("`.agents/skills/nombre/SKILL.md`"), "{dicha}");
+        assert!(dicha.starts_with("Make me a skill for Codex that does this:\n\nbuscar clientes por ciudad\n\n- It is only for this project."), "{dicha}");
+        assert!(dicha.contains("`.agents/skills/name/SKILL.md`"), "{dicha}");
+        assert!(dicha.ends_with("\n\nTalk to me in the language I used above, and write what I will read in it too."), "{dicha}");
         assert!(dicha.contains("https://learn.chatgpt.com/"));
         let script = escribe(Clase::Script, None, Donde::ParaTodo, &sitios, "buscar en internet");
         assert!(
-            script.starts_with("Hazme un script que haga esto:") && script.contains("`~/scripts/nombre.ps1`"),
+            script.starts_with("Make me a script that does this:") && script.contains("`~/scripts/name.ps1`"),
             "{script}"
         );
         assert!(
             escribe(Clase::Gancho, Some(Ia::Claude), Donde::Proyecto, &sitios, "x")
-                .contains("no la añadas hasta que te diga")
+                .contains("do not add it until I say yes")
+        );
+    }
+
+    #[test]
+    fn each_kind_is_asked_for_by_its_english_name() {
+        let sitios = Sitios::de(Path::new(r"C:\casa"), Path::new(r"C:\casa\obra"));
+        let first = |clase| escribe(clase, None, Donde::Proyecto, &sitios, "x").lines().next().unwrap().to_string();
+        assert_eq!(
+            Clase::TODAS.map(first),
+            ["a skill", "a command", "an agent", "a hook", "a script"].map(|kind| format!("Make me {kind} that does this:"))
         );
     }
 

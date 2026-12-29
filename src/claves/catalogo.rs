@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -77,7 +78,7 @@ pub fn trae(sitio: &Path) -> Result<Vec<Hallado>, String> {
             Ok(guardado.hay)
         }
         (_, Some(viejo)) => Ok(viejo.hay),
-        (Ok(_), None) => Err("models.dev ha contestado algo que no se entiende. Prueba en un rato.".into()),
+        (Ok(_), None) => Err(t!("keys.catalog_unclear").into_owned()),
         (Err(dicho), None) => Err(dicho),
     }
 }

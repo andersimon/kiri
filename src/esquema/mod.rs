@@ -163,10 +163,6 @@ impl Esquema {
         if !self.aqui && self.elegido(cx).is_some() {
             return self.elige(None, cx);
         }
-        // Con un permiso debajo, Esc es decir que no, como en el chat: de eso se ocupa él.
-        if self.aqui && self.charla.read_with(cx, |charla, _| charla.te_pide_algo()).unwrap_or(false) {
-            return cx.propagate();
-        }
         self.charla.update(cx, |charla, _| charla.sigue_apretada()).ok();
         cx.emit(AvisoEsquema::Cierra);
     }

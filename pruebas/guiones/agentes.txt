@@ -16,7 +16,7 @@ pausa 1600
 screenshot 03-una-orden.png
 key escape
 pausa 400
-click label:"Parar solo esto: Arranca la web de pruebas"
+click label:"Stop only this: Arranca la web de pruebas"
 pausa 1200
 screenshot 04-una-parada.png
 pausa 7000

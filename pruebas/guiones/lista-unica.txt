@@ -10,10 +10,17 @@ pausa 600
 screenshot 02-preguntando.png
 pausa 3500
 screenshot 03-todos.png
-scroll 800 500 0 -600
+# A la izquierda, quién hace los modelos: con uno elegido salen todos los suyos, los sirva quien los sirva. Los renglones
+# de las listas no se encuentran por su nombre: se pulsan donde caen con esta ventana.
+click 675 436
+pausa 600
+screenshot 03-solo-google.png
+click 675 334
+pausa 400
+scroll 1000 500 0 -600
 pausa 400
 screenshot 04-mas-abajo.png
-scroll 800 500 0 -2000
+scroll 1000 500 0 -2000
 pausa 400
 screenshot 05-el-final.png
 type flash
@@ -22,7 +29,7 @@ screenshot 06-buscando.png
 key enter
 pausa 800
 screenshot 07-elegido-otro-programa.png
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 700
 screenshot 08-anadir.png
 type copilot
@@ -33,7 +40,7 @@ pausa 300
 key alt-1
 pausa 500
 screenshot 10-dos.png
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 500
 type opus
 pausa 500
@@ -41,11 +48,15 @@ screenshot 11-no-salen.png
 key escape
 key secondary-k
 pausa 500
-type tema blanco
+type white theme
 pausa 300
 key enter
 pausa 800
 click label:"Gemini 3.5 Flash"
 pausa 700
 screenshot 12-blanco.png
+# Con dos elegidos la lista baja un poco.
+click 683 405
+pausa 600
+screenshot 13-blanco-solo-anthropic.png
 cierra

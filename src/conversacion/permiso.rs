@@ -10,10 +10,12 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::copiar::TARJETA;
 use super::{Conversacion, SIN_PREGUNTAR};
 use super::piezas::{ANCHO, fijo};
+use super::twice::Target;
 use super::vista::{Archivo, Cuerpo, Fila, Lineas, Vista};
 use crate::efectos::{self, Mantener};
 use crate::hilo::Estado;
@@ -59,6 +61,8 @@ pub struct Borrador {
     /// Lo que pide, preparado. Falta mientras se compara con lo que hay en el disco.
     pub(super) vista: Option<Vista>,
     elegidas: Vec<BTreeSet<usize>>,
+    /// What was already written when the questions came out.
+    before: String,
     plan: Option<Entity<TextViewState>>,
     rueda: ScrollHandle,
     rueda_avisos: ScrollHandle,
@@ -80,8 +84,14 @@ impl Borrador {
     }
 
     /// Si ya ha dado tiempo a verla.
-    fn se_ha_visto(&self) -> bool {
+    pub(super) fn se_ha_visto(&self) -> bool {
         self.desde.is_some_and(|desde| desde.elapsed() >= RECIEN)
+    }
+
+    /// Whether Enter would answer with words written before the questions came: they were not written for them.
+    fn answers_with_old_words(&self, written: &str) -> bool {
+        let used = self.elegidas.iter().any(BTreeSet::is_empty);
+        used && !self.before.is_empty() && written.contains(&self.before)
     }
 
     fn elige(&mut self, pregunta: usize, opcion: usize, varias: bool) {
@@ -170,6 +180,9 @@ impl Conversacion {
             return;
         }
         self.borrador = Borrador::para(permiso);
+        if matches!(permiso.clase, ClasePermiso::Preguntas(_)) {
+            self.borrador.before = self.entrada.read(cx).value().trim().to_string();
+        }
         if permiso.clase != ClasePermiso::Accion {
             return;
         }
@@ -231,13 +244,15 @@ impl Conversacion {
         if !self.tecla.nueva(Instant::now()) {
             return;
         }
-        if self.permisos.is_empty() { self.da_prisa(cx) } else { self.da_permiso(window, cx) }
+        if self.permisos.is_empty() { self.hurry_by_key(cx) } else { self.da_permiso(window, cx) }
     }
 
     pub(super) fn da_permiso(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(permiso) = self.permisos.front() else { return };
         if let ClasePermiso::Preguntas(_) = permiso.clase {
-            self.contesta_preguntas(window, cx);
+            if !self.asks_to_press_again(cx) {
+                self.contesta_preguntas(window, cx);
+            }
             return;
         }
         let sin_mirar = permiso.clase == ClasePermiso::Accion && self.borrador.vista.is_none();
@@ -262,6 +277,24 @@ impl Conversacion {
         }
     }
 
+    /// Enter on the questions with words that were there before them: the first press only says to press again.
+    fn asks_to_press_again(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(permiso) = self.permisos.front() else { return false };
+        let ClasePermiso::Preguntas(preguntas) = &permiso.clase else { return false };
+        let written = self.entrada.read(cx).value();
+        let answers = self.borrador.respuestas(preguntas, &written).is_some();
+        // One that has only just come out is not answered nor armed.
+        if !answers || !self.borrador.se_ha_visto() || !self.borrador.answers_with_old_words(&written) {
+            return false;
+        }
+        let target = Target::Answer(permiso.id.clone());
+        if self.armed.press(target, Instant::now()) {
+            return false;
+        }
+        self.hint_goes_by_itself(cx);
+        true
+    }
+
     fn contesta_preguntas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(permiso) = self.permisos.front() else { return };
         let ClasePermiso::Preguntas(preguntas) = &permiso.clase else { return };
@@ -284,15 +317,15 @@ impl Conversacion {
             ClasePermiso::Accion => match &self.borrador.vista {
                 Some(vista) => (self.marcado.llano(vista.titulo.clone(), cx), self.accion(vista, cx)),
                 None => (
-                    self.marcado.llano(format!("{nombre} quiere cambiar un archivo"), cx),
-                    div().px_4().text_sm().text_color(t.lana_tenue()).child("Mirando qué cambia").into_any_element(),
+                    self.marcado.llano(t!("card.wants_change_one", ai = nombre).into_owned(), cx),
+                    div().px_4().text_sm().text_color(t.lana_tenue()).child(t!("card.looking")).into_any_element(),
                 ),
             },
             ClasePermiso::Preguntas(preguntas) => {
-                let titulo = if preguntas.len() == 1 { "Una pregunta" } else { "Unas preguntas" };
+                let titulo = if preguntas.len() == 1 { t!("card.one_question") } else { t!("card.questions") };
                 (self.marcado.llano(titulo, cx), self.preguntas(preguntas, cx))
             }
-            ClasePermiso::Plan(plan) => (self.marcado.llano(format!("El plan de {nombre}"), cx), self.plan(plan, cx)),
+            ClasePermiso::Plan(plan) => (self.marcado.llano(t!("card.plan", ai = nombre).into_owned(), cx), self.plan(plan, cx)),
         };
         // En las pruebas la ventana está fuera de la pantalla y nunca es la activa.
         if window.is_window_active() || cfg!(feature = "manejo") {
@@ -321,7 +354,7 @@ impl Conversacion {
                                 .flex_none()
                                 .text_sm()
                                 .text_color(t.lana_tenue())
-                                .child(format!("Después, {quedan} más")),
+                                .child(t!("card.more", count = quedan)),
                         )
                     }),
             )
@@ -403,7 +436,7 @@ impl Conversacion {
                     };
                     div()
                         .id(("opcion", p * 100 + o))
-                        .pulsable(if elegida { format!("{}, elegida", opcion.nombre) } else { opcion.nombre.clone() })
+                        .pulsable(if elegida { t!("card.chosen", option = opcion.nombre).into_owned() } else { opcion.nombre.clone() })
                         .flex()
                         .items_start()
                         .gap_2p5()
@@ -466,29 +499,42 @@ impl Conversacion {
         .into_any_element()
     }
 
+    fn waits_to_answer(&self, permiso: &Permiso) -> bool {
+        self.armed.waits_for(&Target::Answer(permiso.id.clone()), Instant::now())
+    }
+
     fn botones(&self, permiso: &Permiso, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let fila = div().h_flex().flex_wrap().gap_2().px_4().pt_3().pb_3();
-        let pista = |texto: &'static str| div().ml_auto().text_xs().text_color(t.lana_tenue()).child(texto);
+        // Where the keys are told, the hint to press Esc or Enter again.
+        let again = match self.waiting_for_esc() {
+            Some(Target::Deny(_)) => Some(t!("card.esc_again")),
+            _ if self.waits_to_answer(permiso) => Some(t!("card.enter_again")),
+            _ => None,
+        };
+        let pista = |texto: std::borrow::Cow<'static, str>| {
+            let (texto, color) = again.clone().map_or((texto, t.lana_tenue()), |again| (again, t.lana()));
+            div().ml_auto().text_xs().text_color(color).child(texto)
+        };
         if let ClasePermiso::Preguntas(preguntas) = &permiso.clase {
             let escrito = self.entrada.read(cx).value();
             let listas = self.borrador.respuestas(preguntas, &escrito).is_some();
             return fila
-                .child(de_azul(Button::new("contesta")).small().label("Contestar").disabled(!listas).on_click(
+                .child(de_azul(Button::new("contesta")).small().label(t!("card.answer")).disabled(!listas).on_click(
                     cx.listener(|este, clic: &ClickEvent, window, cx| {
                         if clic.click_count() < 2 {
                             este.contesta_preguntas(window, cx);
                         }
                     }),
                 ))
-                .child(Button::new("no-contesta").ghost().small().label("Ahora no").on_click(cx.listener(
+                .child(Button::new("no-contesta").ghost().small().label(t!("card.not_now")).on_click(cx.listener(
                     |este, clic: &ClickEvent, window, cx| {
                         if clic.click_count() < 2 {
                             este.niega(window, cx);
                         }
                     },
                 )))
-                .child(pista("También puedes contestar abajo con tus palabras"))
+                .child(pista(t!("card.own_words")))
                 .into_any_element();
         }
         let es_plan = matches!(permiso.clase, ClasePermiso::Plan(_));
@@ -499,7 +545,7 @@ impl Conversacion {
             let suyo = (SharedString::from(format!("permiso-{id}")), ix);
             if permiso.delicado && opcion.clase == ClaseOpcion::Permitir && !mirando {
                 let este = cx.entity().downgrade();
-                return Mantener::nuevo(suyo, "Mantén pulsado para permitir", move |window, cx| {
+                return Mantener::nuevo(suyo, t!("card.hold"), move |window, cx| {
                     let si = Respuesta::Opcion(elegida.clone());
                     este.update(cx, |este, cx| este.contesta(&id, si, window, cx)).ok();
                 })
@@ -530,7 +576,7 @@ impl Conversacion {
                 }))
                 .into_any_element()
         }))
-        .child(pista(if permiso.delicado { "Esc dice que no" } else { "Ctrl+Intro permite, Esc dice que no" }))
+        .child(pista(if permiso.delicado { t!("card.esc") } else { t!("card.keys") }))
         .into_any_element()
     }
 }
@@ -552,7 +598,7 @@ fn cabecera(archivo: &Archivo, ruta: Texto, cx: &App) -> Div {
         .text_sm()
         .text_color(t.lana_media())
         .child(div().min_w_0().text_color(t.lana()).child(ruta))
-        .children(archivo.dicho.map(|dicho| div().flex_none().child(dicho)))
+        .children(archivo.dicho.clone().map(|dicho| div().flex_none().child(dicho)))
         .child(cuantas(archivo.cuenta, cx))
 }
 
@@ -597,36 +643,44 @@ fn lista_de_lineas(
 /// Lo que pone en el botón y lo que explica al pasar por encima.
 pub(super) fn en_el_boton(opcion: &OpcionPermiso, es_plan: bool, ia: &str) -> (String, String) {
     match (opcion.clase, es_plan) {
-        (ClaseOpcion::Permitir, true) => return ("Adelante".into(), String::new()),
-        (ClaseOpcion::Negar, true) => return ("Seguir dándole vueltas".into(), String::new()),
+        (ClaseOpcion::Permitir, true) => return (t!("card.go_ahead").into_owned(), String::new()),
+        (ClaseOpcion::Negar, true) => return (t!("card.keep_thinking").into_owned(), String::new()),
         _ => {}
     }
-    let nombre = en_castellano(&opcion.nombre).map_or_else(|| a_la_vista(&opcion.nombre), String::from);
+    let de_siempre = en_castellano(&opcion.nombre);
+    // It says "always" and nothing about how far that goes.
+    let sin_fin = matches!(de_siempre, Some((_, true)));
+    let nombre = de_siempre.map_or_else(|| a_la_vista(&opcion.nombre), |(dicho, _)| dicho.into_owned());
     let corto = recorta(&nombre, 160);
     let detalle = if !opcion.detalle.is_empty() {
         opcion.detalle.clone()
     } else if corto != nombre {
         nombre
-    } else if corto == "Permitir siempre" {
-        format!("{ia} no dice hasta dónde llega ese «siempre».")
+    } else if sin_fin {
+        t!("card.always_unknown", ai = ia).into_owned()
     } else {
         String::new()
     };
     (corto, detalle)
 }
 
-/// Lo que mandan otras marcas en inglés, si es de lo de siempre. Lo que diga algo más concreto se
-/// queda como viene: traducirlo a medias sería callarse lo que concede.
-fn en_castellano(nombre: &str) -> Option<&'static str> {
+/// Lo que mandan otras marcas en inglés, si es de lo de siempre, dicho en el idioma de la persona. Lo que diga algo más
+/// concreto se queda como viene: traducirlo a medias sería callarse lo que concede. The flag is whether it grants
+/// "always" without saying how far.
+fn en_castellano(nombre: &str) -> Option<(std::borrow::Cow<'static, str>, bool)> {
     Some(match nombre.trim().trim_end_matches(['.', '!']).to_lowercase().as_str() {
         "allow" | "allow once" | "yes" | "yes, allow once" | "accept" | "accept once" | "approve" | "approve once"
-        | "proceed" | "proceed once" | "run" | "run once" => "Permitir",
+        | "proceed" | "proceed once" | "run" | "run once" => (t!("permission.allow"), false),
         "always allow" | "allow always" | "yes, always" | "yes, allow always" | "yes, always allow" | "always approve"
-        | "approve always" | "always" | "proceed always" => "Permitir siempre",
+        | "approve always" | "always" | "proceed always" => (t!("permission.always"), true),
         "allow for session" | "allow for this session" | "allow this session" | "yes, allow for this session"
-        | "approve for session" | "approve for this session" => "Permitir en este hilo",
-        "no" | "reject" | "reject once" | "deny" | "deny once" | "decline" | "cancel" | "no, reject" | "no, thanks" => "No",
-        "never" | "never allow" | "always reject" | "reject always" | "always deny" | "deny always" => "No, nunca",
+        | "approve for session" | "approve for this session" => (t!("permission.this_thread"), false),
+        "no" | "reject" | "reject once" | "deny" | "deny once" | "decline" | "cancel" | "no, reject" | "no, thanks" => {
+            (t!("permission.deny"), false)
+        }
+        "never" | "never allow" | "always reject" | "reject always" | "always deny" | "deny always" => {
+            (t!("permission.never"), false)
+        }
         _ => return None,
     })
 }
@@ -717,6 +771,22 @@ mod pruebas {
     }
 
     #[test]
+    fn words_written_before_the_questions_do_not_answer_them_at_once() {
+        let mut draft = Borrador { elegidas: vec![Default::default(), Default::default()], ..Borrador::default() };
+        // Nothing was written: whatever is there now was written for them.
+        assert!(!draft.answers_with_old_words("at two"));
+        draft.before = "fix the menu".into();
+        assert!(draft.answers_with_old_words("fix the menu") && draft.answers_with_old_words("fix the menu at two"));
+        // Written afresh, it answers at once.
+        assert!(!draft.answers_with_old_words("at two"));
+        // With everything chosen, what is written is not used.
+        draft.elige(0, 0, false);
+        assert!(draft.answers_with_old_words("fix the menu"));
+        draft.elige(1, 1, false);
+        assert!(!draft.answers_with_old_words("fix the menu"));
+    }
+
+    #[test]
     fn se_puede_contestar_con_palabras_propias() {
         let mut b = vacio(2);
         b.elige(1, 0, true);
@@ -728,16 +798,17 @@ mod pruebas {
 
     #[test]
     fn solo_se_traduce_lo_que_no_dice_nada_mas() {
-        assert_eq!(en_castellano("Allow once"), Some("Permitir"));
-        assert_eq!(en_castellano("No, thanks"), Some("No"));
-        assert_eq!(en_castellano("Reject always"), Some("No, nunca"));
+        let dice = |nombre| en_castellano(nombre).map(|(dicho, _)| dicho.into_owned());
+        assert_eq!(dice("Allow once").as_deref(), Some("Allow"));
+        assert_eq!(dice("No, thanks").as_deref(), Some("No"));
+        assert_eq!(dice("Reject always").as_deref(), Some("No, never"));
         for concreto in ["Allow all edits", "Always allow npm in all projects", "Yes, and switch to auto mode"] {
             assert_eq!(en_castellano(concreto), None);
         }
         let opcion = |nombre: &str| OpcionPermiso::nueva("x", nombre, ClaseOpcion::PermitirSiempre);
         assert_eq!(en_el_boton(&opcion("Allow all edits"), false, "Gemini").0, "Allow all edits");
         let (nombre, detalle) = en_el_boton(&opcion("Always allow"), false, "Gemini");
-        assert_eq!((nombre.as_str(), detalle.as_str()), ("Permitir siempre", "Gemini no dice hasta dónde llega ese «siempre»."));
+        assert_eq!((nombre.as_str(), detalle.as_str()), ("Always allow", "Gemini doesn't say how far that \"always\" goes."));
     }
 
     #[test]

@@ -1,6 +1,8 @@
 //! Cuáles de los modelos de un proveedor se enseñan primero: algunos tienen cientos.
 
 use super::conocidos::Suya;
+use rust_i18n::t;
+
 use super::lista::{Suyo, precio_dicho};
 use crate::ias::Ia;
 use crate::motor::{Capacidades, DeSiempre, Modelo};
@@ -27,12 +29,13 @@ fn el_ultimo(id: &str) -> Option<String> {
         "gpt" | "glm" => una.to_uppercase(),
         _ => una.chars().take(1).flat_map(char::to_uppercase).chain(una.chars().skip(1)).collect(),
     };
-    Some(format!("{} (el último)", nombre.split('-').map(palabra).collect::<Vec<_>>().join(" ")))
+    let name = nombre.split('-').map(palabra).collect::<Vec<_>>().join(" ");
+    Some(t!("price.newest", name = name).into_owned())
 }
 
 fn detalle(uno: &Suyo) -> String {
     let precio = uno.precio.map(precio_dicho);
-    let no_guarda = uno.no_guarda.then(|| "No guarda nada".to_string());
+    let no_guarda = uno.no_guarda.then(|| t!("price.keeps_nothing").into_owned());
     no_guarda.into_iter().chain(precio).collect::<Vec<_>>().join(". ")
 }
 
@@ -125,11 +128,11 @@ mod pruebas {
         let sabe = con_los_suyos(Ia::Claude, &suya, &lista, &Capacidades::default());
         assert_eq!(a_la_vista(&sabe), ["~anthropic/claude-sonnet-latest", "anthropic/claude-opus-5.6", "anthropic/claude-haiku-5.5"]);
         assert_eq!(sabe.modelos.len(), 6, "los demás están detrás, no se pierden");
-        assert_eq!(sabe.modelos[0].nombre, "Claude Sonnet (el último)");
+        assert_eq!(sabe.modelos[0].nombre, "Claude Sonnet (latest)");
         assert_eq!(sabe.de_siempre.unwrap().modelo, "~anthropic/claude-sonnet-latest");
         let suya = conocido("openrouter").unwrap().codex.unwrap();
         assert_eq!(a_la_vista(&con_los_suyos(Ia::Codex, &suya, &lista, &Capacidades::default()))[1..], ["openai/gpt-6.3-astra"]);
-        assert_eq!(el_ultimo("~openai/gpt-sol-latest").as_deref(), Some("GPT Sol (el último)"));
+        assert_eq!(el_ultimo("~openai/gpt-sol-latest").as_deref(), Some("GPT Sol (latest)"));
         assert_eq!(el_ultimo("kimi-k3"), None);
     }
 
@@ -139,7 +142,7 @@ mod pruebas {
         let suya = conocido("deepseek").unwrap().claude.unwrap();
         let sabe = con_los_suyos(Ia::Claude, &suya, &lista, &Capacidades::default());
         assert_eq!(a_la_vista(&sabe), ["deepseek-flash[1m]", "deepseek-pro"]);
-        assert_eq!((sabe.modelos[0].nombre.as_str(), sabe.modelos[0].detalle.as_str()), ("DeepSeek Flash", "0,10 $ y 0,20 $ por millón de fichas"));
+        assert_eq!((sabe.modelos[0].nombre.as_str(), sabe.modelos[0].detalle.as_str()), ("DeepSeek Flash", "$0.10 and $0.20 per million tokens"));
     }
 
     #[test]

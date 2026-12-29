@@ -7,6 +7,7 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use super::{Git, NUEVOS, dentro, instantanea_sin};
@@ -48,14 +49,14 @@ pub struct Retrato {
 pub fn retrata(raiz: &Path) -> anyhow::Result<Retrato> {
     let git = Git::en(raiz);
     let mut sin_guardar = git.trozos(&NUEVOS)?;
-    anyhow::ensure!(sin_guardar.len() <= CUANTOS, "Hay demasiados archivos nuevos sin guardar en git.");
+    anyhow::ensure!(sin_guardar.len() <= CUANTOS, t!("copy.too_many_new").into_owned());
     sin_guardar.extend(git.trozos(&["diff-files", "--name-only", "-z"])?);
     let medidos: Vec<Grande> = sin_guardar.iter().filter_map(|ruta| Grande::de(raiz, ruta)).collect();
     let (grandes, los_demas): (Vec<Grande>, Vec<Grande>) = medidos.into_iter().partition(|uno| uno.ocupa > GRANDE);
     let ocupan: u64 = los_demas.iter().map(|uno| uno.ocupa).sum();
-    anyhow::ensure!(ocupan <= ENTRE_TODOS, "Lo que hay sin guardar en git ocupa demasiado.");
+    anyhow::ensure!(ocupan <= ENTRE_TODOS, t!("copy.uncommitted_too_big").into_owned());
     let fuera: Vec<String> = grandes.iter().map(|uno| uno.ruta.clone()).collect();
-    let foto = instantanea_sin(&fuera, raiz, &[], "Lup: cómo estaba la carpeta al escribirle a una IA")?;
+    let foto = instantanea_sin(&fuera, raiz, &[], "Lup: the folder as it was when a message was sent to an AI")?;
     let sin_leer = foto.sin_leer.iter().filter_map(|ruta| Grande::de(raiz, ruta));
     Ok(Retrato { guardado: foto.guardado, grandes: grandes.into_iter().chain(sin_leer).collect() })
 }

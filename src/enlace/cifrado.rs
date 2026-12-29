@@ -21,7 +21,7 @@ pub fn azar<const N: usize>() -> [u8; N] {
     // SAFETY: escribe N bytes en `sale`, que los tiene.
     let fallo = unsafe { BCryptGenRandom(null_mut(), sale.as_mut_ptr(), N as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
     // Un secreto que no es al azar es peor que ninguno.
-    assert_eq!(fallo, 0, "Windows no da números al azar");
+    assert_eq!(fallo, 0, "Windows gives no random numbers");
     sale
 }
 
@@ -39,7 +39,7 @@ fn resume<const N: usize>(con: BCRYPT_ALG_HANDLE, clave: &[u8], datos: &[u8]) ->
             N as u32,
         )
     };
-    assert_eq!(fallo, 0, "Windows no hace la cuenta");
+    assert_eq!(fallo, 0, "Windows does not do the sum");
     sale
 }
 
@@ -65,7 +65,7 @@ pub fn deriva<const N: usize>(secreto: &[u8], sal: &[u8], para: &[u8]) -> [u8; N
     let mut antes = Vec::new();
     for (i, trozo) in sale.chunks_mut(32).enumerate() {
         antes.extend_from_slice(para);
-        antes.push(u8::try_from(i + 1).expect("nadie pide tantas claves"));
+        antes.push(u8::try_from(i + 1).expect("nobody asks for that many keys"));
         let va = firma(&raiz, &antes);
         trozo.copy_from_slice(&va[..trozo.len()]);
         antes = va.to_vec();
@@ -97,7 +97,7 @@ impl Cerradura {
         let fallo = unsafe {
             BCryptGenerateSymmetricKey(BCRYPT_AES_GCM_ALG_HANDLE, &raw mut asa, null_mut(), 0, clave.as_ptr(), CLAVE as u32, 0)
         };
-        assert_eq!(fallo, 0, "Windows no prepara la clave");
+        assert_eq!(fallo, 0, "Windows does not set up the key");
         Self { clave: asa, van: 0 }
     }
 
@@ -140,7 +140,7 @@ impl Cerradura {
                 0,
             )
         };
-        assert_eq!(fallo, 0, "Windows no cierra el mensaje");
+        assert_eq!(fallo, 0, "Windows does not seal the message");
         sale
     }
 

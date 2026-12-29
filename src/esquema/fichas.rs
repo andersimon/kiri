@@ -6,6 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::plano::{Banda, Caja, LADO, LOGO, Que, TITULO};
 use super::{AvisoEsquema, Esquema};
@@ -34,7 +35,7 @@ impl Esquema {
         let te_pide = retrato.suyos.iter().find(|suyo| suyo.te_espera()).map(|suyo| (Some(suyo.id.clone()), suyo.tarea.clone()));
         let te_pide = if manda.estado == Estado::Espera { Some((None, String::new())) } else { te_pide };
         let hace = match &te_pide {
-            Some((Some(_), tarea)) => format!("Te pide permiso: {tarea}"),
+            Some((Some(_), tarea)) => t!("diagram.asks_you", task = tarea).into_owned(),
             _ => manda.hace.clone(),
         };
         let color = if te_pide.is_some() { t.azul_letra() } else { color };
@@ -54,7 +55,7 @@ impl Esquema {
             .child(
                 div()
                     .id("quien-manda")
-                    .pulsable("Ver lo hablado con quien manda")
+                    .pulsable(t!("diagram.see_lead"))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -66,7 +67,7 @@ impl Esquema {
                     .bg(fondos(&t).1)
                     .cursor_pointer()
                     .hover(|caja| caja.bg(t.pulsado()))
-                    .child(manda.casa.logo(LOGO * letra * 0.56, t.lana()))
+                    .child(manda.casa.logo(LOGO * letra * 0.56, t.de_marca(manda.casa, t.lana())))
                     .on_click(cx.listener(|este, _, _, cx| {
                         este.elige(None, cx);
                         if este.aqui {
@@ -114,14 +115,14 @@ impl Esquema {
                 let boton = Button::new("al-lado").ghost().small().icon(Icon::new(IconName::Columns2).text_color(t.lana_tenue()));
                 fila.child(
                     boton
-                        .when(ancha, |boton| boton.label("Verlo al lado").text_color(t.lana_media()))
-                        .tooltip("Ver el esquema al lado del chat")
-                        .accessibility_label("Ver el esquema al lado del chat")
+                        .when(ancha, |boton| boton.label(t!("diagram.show_beside")).text_color(t.lana_media()))
+                        .tooltip(t!("diagram.see_beside"))
+                        .accessibility_label(t!("diagram.see_beside"))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoEsquema::AlLado))),
                 )
             })
             .children(te_pide.filter(|_| !self.aqui).map(|(id, _)| {
-                de_azul(Button::new("a-contestar")).small().label("Contestar").on_click(cx.listener(move |este, _, _, cx| {
+                de_azul(Button::new("a-contestar")).small().label(t!("diagram.answer")).on_click(cx.listener(move |este, _, _, cx| {
                     este.elige(id.as_deref(), cx);
                     cx.emit(AvisoEsquema::AlChat);
                 }))
@@ -138,15 +139,15 @@ impl Esquema {
         let nombre = match banda.que {
             Que::Suelto => return Empty.into_any_element(),
             Que::De(clase) => clase.nombre(),
-            Que::LoDemas => "Lo demás",
-            Que::DeFondo => "De fondo",
+            Que::LoDemas => t!("diagram.rest"),
+            Que::DeFondo => t!("diagram.behind"),
         };
         let todos = banda.quienes.len();
         let siguen = banda.quienes.iter().filter(|quien| retrato.suyos[**quien].sigue()).count();
         let cuantos = match todos - siguen {
             0 => todos.to_string(),
             acabados if acabados == todos => todos.to_string(),
-            acabados => format!("{acabados} de {todos} acabados"),
+            acabados => t!("diagram.done_of", done = acabados, total = todos).into_owned(),
         };
         en_su_sitio(self.plano.marcos[n])
             .rounded(px(12.))
@@ -214,7 +215,7 @@ impl Esquema {
                 .min_w_0()
                 .gap_1()
                 .text_color(t.lana_tenue())
-                .child(casa.logo(11., t.lana_tenue()))
+                .child(casa.logo(11., t.de_marca(*casa, t.lana_tenue())))
                 .child(div().min_w_0().truncate().child(modelo.clone()))
         });
         let borde = match (te_espera, elegida) {
@@ -280,7 +281,7 @@ impl Esquema {
             .pt_4()
             .gap_1()
             .text_sm()
-            .child("Ahora trabaja sin ayuda.")
-            .child(div().text_color(t.lana_tenue()).child("Cuando reparta el trabajo entre varios agentes, saldrán aquí."))
+            .child(t!("diagram.alone"))
+            .child(div().text_color(t.lana_tenue()).child(t!("diagram.will_show")))
     }
 }

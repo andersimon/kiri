@@ -4,40 +4,40 @@ memoria {"mesa":[[1]],"tema":"Blanco"}
 pausa 1200
 key ctrl-k
 pausa 300
-type todos los archivos
+type all files
 pausa 400
 screenshot 01-desde-el-buscador.png
 aprieta 13 100 28
 pausa 400
 type total(
 pausa 200
-click label:"Es una expresión regular"
+click label:"Regular expression"
 pausa 500
 screenshot 02-mal-escrita.png
 key ctrl-a
 type (\w+)De\(
 pausa 700
-click label:"Cambiar lo encontrado"
+click label:"Search and replace"
 pausa 200
 type $1Del(
 pausa 500
 screenshot 03-con-expresion.png
 key escape
 pausa 200
-click label:"Es una expresión regular"
+click label:"Regular expression"
 key ctrl-a
 type pan
 pausa 700
-click label:"Cambiar lo encontrado"
+click label:"Search and replace"
 key ctrl-a
 type bollo
 pausa 300
 escribe LEEME.md # Panadería\n\nAbrimos a las ocho.
-click label:"Cambiar 13 en 7 archivos"
+click label:"Replace 13 matches in 7 files"
 pausa 1200
 screenshot 04-uno-no-se-ha-tocado.png
 escribe web/index.html <h1>Bollería</h1>
-click label:"Deshacer"
+click label:"Undo"
 pausa 1200
 screenshot 05-deshecho-menos-uno.png
 key escape

@@ -1,6 +1,9 @@
 //! Las instrucciones de cada IA: qué archivo lee de verdad, qué dice y cómo hacer que todas lean lo mismo.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+
+use rust_i18n::t;
 
 use super::escribe::{self, Pega};
 use super::{Donde, Sitios, json};
@@ -77,7 +80,13 @@ fn lo_que_lee(ia: Ia, donde: Donde, sitios: &Sitios) -> (Vec<PathBuf>, PathBuf) 
                 let suyas = ["AGENTS.md", "GEMINI.md", "config/AGENTS.md", "config/GEMINI.md"];
                 (hay(&suyas.map(|nombre| sitios.gemini.join(nombre))), sitios.gemini.join("AGENTS.md"))
             }
-            Ia::Grok => (los_md_de(&sitios.grok.join("rules")), sitios.grok.join("rules").join("instrucciones.md")),
+            Ia::Grok => {
+                let rules = sitios.grok.join("rules");
+                // One that an older Lup made keeps its Spanish name.
+                let older = rules.join("instrucciones.md");
+                let own = if older.is_file() { older } else { rules.join("instructions.md") };
+                (los_md_de(&rules), own)
+            }
             Ia::Claude | Ia::Terminal => (hay(std::slice::from_ref(&de_claude)), de_claude),
         };
     }
@@ -124,20 +133,16 @@ pub fn quien_mas(suyas: &Suyas, todas: &[Suyas]) -> Vec<Ia> {
 }
 
 /// Lo que hay que saber de cómo lee las suyas esa IA, si hay algo.
-pub fn que_saber(ia: Ia, donde: Donde) -> Option<&'static str> {
+pub fn que_saber(ia: Ia, donde: Donde) -> Option<Cow<'static, str>> {
     Some(match (ia, donde) {
-        (Ia::Claude, Donde::Proyecto) => {
-            "Suma las tuyas de siempre y estas. Cuanto más cortas, más caso hace: mejor por debajo de 200 líneas."
-        }
-        (Ia::Claude, Donde::ParaTodo) => "Las lee en todas tus carpetas, y después las de cada proyecto.",
-        (Ia::Codex, _) => {
-            "Lee hasta 32 KB entre todas; lo que pase de ahí no lo ve. Lo más cercano al archivo que toca va lo último."
-        }
-        (Ia::OpenCode, Donde::ParaTodo) => "Si no tiene las suyas, lee las de Claude.",
-        (Ia::OpenCode, Donde::Proyecto) => "Si no hay AGENTS.md, lee CLAUDE.md.",
-        (Ia::Copilot, Donde::Proyecto) => "Junta todas las que encuentra, sin un orden fijo.",
-        (Ia::Grok, Donde::Proyecto) => "Lee también las de Claude, si están.",
-        (Ia::Antigravity, Donde::ParaTodo) => "Comparte carpeta con Gemini: lee también su GEMINI.md.",
+        (Ia::Claude, Donde::Proyecto) => t!("instructions.claude_project"),
+        (Ia::Claude, Donde::ParaTodo) => t!("instructions.claude_everything"),
+        (Ia::Codex, _) => t!("instructions.codex"),
+        (Ia::OpenCode, Donde::ParaTodo) => t!("instructions.opencode_everything"),
+        (Ia::OpenCode, Donde::Proyecto) => t!("instructions.opencode_project"),
+        (Ia::Copilot, Donde::Proyecto) => t!("instructions.copilot_project"),
+        (Ia::Grok, Donde::Proyecto) => t!("instructions.grok_project"),
+        (Ia::Antigravity, Donde::ParaTodo) => t!("instructions.antigravity_everything"),
         _ => return None,
     })
 }
@@ -145,23 +150,23 @@ pub fn que_saber(ia: Ia, donde: Donde) -> Option<&'static str> {
 // ---------------------------------------------------------------------------------------------
 // Crear las que faltan
 
-const DE_LA_PERSONA: &str = "# Cómo quiero que trabajes\n\n\
-- Contesta en español, claro y sin rodeos.\n\
-- Si lo que pido se puede entender de dos maneras, pregunta antes de empezar.\n\
-- No borres, publiques ni gastes nada sin que te lo diga.\n\
-- Al acabar, di qué has cambiado, qué has comprobado y qué no.\n";
+const DE_LA_PERSONA: &str = "# How I want you to work\n\n\
+- Answer in the language I write in, clearly and to the point.\n\
+- If what I ask can be read two ways, ask before you start.\n\
+- Do not delete, publish or spend anything unless I tell you to.\n\
+- When you finish, say what you changed, what you checked and what you did not.\n";
 
 fn del_proyecto(nombre: &str) -> String {
     format!(
         "# {nombre}\n\n\
-         Qué es: (en una o dos frases, y para quién)\n\n\
-         ## Cómo se trabaja aquí\n\n\
-         - Se arranca con: \n\
-         - Se prueba con: \n\n\
-         ## Normas\n\n\
-         - Cambia lo justo y sigue el estilo de lo que ya hay.\n\
-         - No toques: \n\
-         - Antes de decir que está, pruébalo.\n"
+         What it is: (in one or two sentences, and for whom)\n\n\
+         ## How to work here\n\n\
+         - Start it with: \n\
+         - Test it with: \n\n\
+         ## Rules\n\n\
+         - Change only what is needed and follow the style of what is there.\n\
+         - Do not touch: \n\
+         - Before saying it is done, test it.\n"
     )
 }
 
@@ -171,7 +176,7 @@ pub fn plantilla(ia: Ia, donde: Donde, sitios: &Sitios) -> String {
         Donde::ParaTodo => DE_LA_PERSONA.into(),
         // En cuanto Claude tiene las suyas deja de leer las de todas: hay que traérselas.
         Donde::Proyecto if ia == Ia::Claude && sitios.proyecto.join("AGENTS.md").is_file() => {
-            "@AGENTS.md\n\n# Solo para Claude\n\n- \n".into()
+            "@AGENTS.md\n\n# Only for Claude\n\n- \n".into()
         }
         Donde::Proyecto => del_proyecto(&nombre_de(&sitios.proyecto)),
     }
@@ -232,7 +237,7 @@ fn en_el_proyecto(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
                 ruta: comun,
                 antes: hay_comun,
                 despues: texto.clone(),
-                dice: format!("Se crea con lo que hoy dice {nombre}, tal cual."),
+                dice: t!("instructions.made_from", name = nombre).into_owned(),
             });
             de_quien = Some(ruta.clone());
             texto
@@ -244,17 +249,17 @@ fn en_el_proyecto(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
             // Lo que decía ya está en el común.
             Some(suyo) if de_quien.as_deref() == Some(ruta) || suyo.trim() == texto.trim() => (
                 format!("{linea}\n"),
-                format!("Se queda en una línea, que trae AGENTS.md. Lo tuyo solo para {quien}, debajo."),
+                t!("instructions.one_line_left", ai = quien).into_owned(),
             ),
             Some(suyo) if !suyo.trim().is_empty() => {
                 let salto = escribe::salto(suyo);
                 let marca = if suyo.starts_with('\u{feff}') { "\u{feff}" } else { "" };
                 (
                     format!("{marca}{linea}{salto}{salto}{}", suyo.trim_start_matches('\u{feff}')),
-                    format!("Gana una línea arriba, que trae AGENTS.md. Lo que ya decía {nombre} sigue debajo."),
+                    t!("instructions.gains_line", name = nombre).into_owned(),
                 )
             }
-            _ => (format!("{linea}\n"), format!("Se crea con una línea, para que {quien} lea AGENTS.md.")),
+            _ => (format!("{linea}\n"), t!("instructions.new_line", ai = quien).into_owned()),
         };
         pasos.push(Paso { ruta: ruta.into(), antes, despues, dice });
     };
@@ -296,18 +301,15 @@ fn para_todo(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
         let (despues, dice) = match una.ia {
             Ia::Claude if se_trae => (
                 format!("@{desde_casa}\n"),
-                format!("Una línea que trae las de {}: siempre serán las mismas.", de.nombre()),
+                t!("instructions.brings_in", ai = de.nombre()).into_owned(),
             ),
             Ia::Antigravity if se_trae => (
-                format!("@[Mis instrucciones]({desde_casa})\n"),
-                format!("Una línea que trae las de {}: siempre serán las mismas.", de.nombre()),
+                format!("@[My instructions]({desde_casa})\n"),
+                t!("instructions.brings_in", ai = de.nombre()).into_owned(),
             ),
             _ => (
                 texto.clone(),
-                format!(
-                    "Una copia de las de {}. Si luego cambias unas, las otras no se enteran: {quien} no sabe traerlas de otro sitio.",
-                    de.nombre()
-                ),
+                t!("instructions.copy_of", from = de.nombre(), ai = quien).into_owned(),
             ),
         };
         pasos.push(Paso { ruta: una.seria.clone(), antes: escribe::lee(&una.seria)?, despues, dice });
@@ -319,10 +321,8 @@ fn para_todo(ias: &[Ia], sitios: &Sitios) -> Result<Vec<Paso>, Pega> {
 pub fn escribe_los_pasos(pasos: &[Paso]) -> Result<(), Pega> {
     for paso in pasos {
         if escribe::lee(&paso.ruta)? != paso.antes {
-            return Err(Pega::HaCambiado(format!(
-                "{} ha cambiado mientras tanto. No he escrito nada.",
-                nombre_de(&paso.ruta)
-            )));
+            let said = t!("instructions.changed_meanwhile", name = nombre_de(&paso.ruta));
+            return Err(Pega::HaCambiado(said.into_owned()));
         }
     }
     pasos.iter().try_for_each(|paso| escribe::cambia_lo_visto(&paso.ruta, paso.antes.as_deref(), &paso.despues))
@@ -472,25 +472,45 @@ mod pruebas {
             [
                 ("~/.claude/CLAUDE.md", "@~/.codex/AGENTS.md\n"),
                 ("~/.config/opencode/AGENTS.md", "las mías\n"),
-                ("~/.grok/rules/instrucciones.md", "las mías\n"),
+                ("~/.grok/rules/instructions.md", "las mías\n"),
                 ("~/.gemini/GEMINI.md", "las mías\n"),
             ]
             .map(|(ruta, texto)| (ruta.to_string(), texto.to_string()))
         );
-        assert!(pasos[1].dice.contains("copia"));
+        assert!(pasos[1].dice.contains("A copy"));
         escribe_los_pasos(&pasos).unwrap();
         assert!(las_mismas(&TODAS, Donde::ParaTodo, &sitios).unwrap().is_empty());
         // Sin Gemini, Antigravity sí sabe traerlas.
         std::fs::remove_file(sitios.gemini.join("GEMINI.md")).unwrap();
         let pasos = las_mismas(&[Ia::Codex, Ia::Antigravity], Donde::ParaTodo, &sitios).unwrap();
-        assert_eq!(pasos[0].despues, "@[Mis instrucciones](~/.codex/AGENTS.md)\n");
+        assert_eq!(pasos[0].despues, "@[My instructions](~/.codex/AGENTS.md)\n");
+    }
+
+    #[test]
+    fn a_grok_file_an_older_lup_made_is_kept() {
+        let todo = [Ia::Codex, Ia::Grok];
+        for written in ["las de antes\n", ""] {
+            let (_base, sitios) =
+                casa("older-grok", &[(".codex/AGENTS.md", "las mías\n"), (".grok/rules/instrucciones.md", written)]);
+            let grok = &mira(&[Ia::Grok], Donde::ParaTodo, &sitios)[0];
+            assert_eq!(sitios.en_corto(&grok.seria), "~/.grok/rules/instrucciones.md");
+            assert_eq!(grok.hojas.iter().map(|hoja| &hoja.ruta).collect::<Vec<_>>(), [&grok.seria]);
+            // With something in it, nothing is proposed. Empty, it is that one that gets filled, not a second one.
+            let steps = las_mismas(&todo, Donde::ParaTodo, &sitios).unwrap();
+            let paths: Vec<String> = steps.iter().map(|step| sitios.en_corto(&step.ruta)).collect();
+            assert_eq!(paths, if written.is_empty() { vec!["~/.grok/rules/instrucciones.md"] } else { vec![] });
+            assert!(!sitios.grok.join("rules").join("instructions.md").exists());
+        }
+        let (_base, sitios) = casa("new-grok", &[]);
+        let grok = &mira(&[Ia::Grok], Donde::ParaTodo, &sitios)[0];
+        assert_eq!(sitios.en_corto(&grok.seria), "~/.grok/rules/instructions.md");
     }
 
     #[test]
     fn la_plantilla_dice_algo_y_no_deja_a_claude_sin_las_de_todas() {
         let (base, sitios) = casa("plantilla", &[]);
         assert!(plantilla(Ia::Codex, Donde::Proyecto, &sitios).starts_with("# obra\n"));
-        assert!(plantilla(Ia::Claude, Donde::ParaTodo, &sitios).contains("sin que te lo diga"));
+        assert!(plantilla(Ia::Claude, Donde::ParaTodo, &sitios).contains("unless I tell you to"));
         pon(&base, "obra/AGENTS.md", "común");
         assert!(trae(&plantilla(Ia::Claude, Donde::Proyecto, &sitios), "AGENTS.md"));
     }

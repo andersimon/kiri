@@ -2,7 +2,7 @@
 # TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-nombre.txt <copia de una carpeta con git y código>
 memoria {"mesa":[[1]]}
 pausa 1200
-click label:"Archivos"
+click label:"Files"
 pausa 1000
 click 60 206
 pausa 1100
@@ -22,7 +22,7 @@ pausa 3000
 screenshot 01-tres-cursores.png
 click 90 234 right
 pausa 400
-click label:"Cambiar el nombre"
+click label:"Rename"
 pausa 300
 key ctrl-a
 type HORNO.rs
@@ -39,7 +39,7 @@ screenshot 03-se-escribe-en-los-tres.png
 key ctrl-z
 click 90 234 right
 pausa 400
-click label:"Cambiar el nombre"
+click label:"Rename"
 pausa 300
 key ctrl-a
 type horno.py

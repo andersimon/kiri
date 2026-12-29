@@ -2,7 +2,7 @@
 // bajo MIT + Commons Clause. No va bajo la licencia Apache-2.0 del resto: ver `src/efectos/LICENCIA-REACT-BITS.md`.
 
 //! Cuánto piensa: una hebra que se lleva con el ratón. Cuanto más piensa, más hebras se le juntan y más se agitan; en los
-//! extremos cede como una goma. La idea del tacto es de «Elastic Slider», de React Bits (`LICENCIAS.md`).
+//! extremos cede como una goma. La idea del tacto es de «Elastic Slider», de React Bits (`THIRD-PARTY.md`).
 
 use std::cell::Cell;
 use std::f32::consts::{PI, TAU};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::efectos::{Fibra, Trazo, frena};
 use crate::modelos::Regla;
@@ -281,7 +282,8 @@ impl Esfuerzo {
         // Hacia más, el que llega sube; hacia menos, baja.
         let sentido = if ahora > antes { 1. } else { -1. };
         let en_grande = |paso: Option<usize>, baja: f32, se_ve: f32| {
-            let nombre = paso.map_or("Sin elegir", |paso| self.regla.pasos[paso].nombre);
+            let nombre: SharedString =
+                paso.map_or_else(|| t!("effort.not_set").into(), |paso| self.regla.pasos[paso].nombre.into());
             let sitio = div().absolute().left_0().top(px(baja * LINEA)).opacity(se_ve).whitespace_nowrap();
             sitio.text_size(rems(1.45)).line_height(px(LINEA)).font_weight(FontWeight::SEMIBOLD).child(nombre)
         };
@@ -292,9 +294,12 @@ impl Esfuerzo {
             .when(parte < 1., |sitio| sitio.child(en_grande(antes, -sentido * parte * 0.7, 1. - parte)))
             .child(en_grande(ahora, sentido * (1. - parte) * 0.7, parte));
         let de_siempre = (!a_mano && ahora.is_some()).then(|| {
-            div().flex_none().text_sm().text_color(t.lana_tenue()).child("Lo suyo de siempre")
+            div().flex_none().text_sm().text_color(t.lana_tenue()).child(t!("effort.its_default").into_owned())
         });
-        let explica = ahora.map_or("Elige cuánto quieres que piense", |paso| self.regla.pasos[paso].explica);
+        let explica = SharedString::from(match ahora {
+            None => t!("effort.choose"),
+            Some(paso) => t!(self.regla.pasos[paso].explica),
+        });
         div()
             .v_flex()
             .child(div().h_flex().gap(px(12.)).child(grande).children(de_siempre))

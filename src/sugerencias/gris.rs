@@ -1,5 +1,6 @@
 //! Un texto en gris por delante del cursor: cómo sigue lo elegido, o lo que pide una orden.
 
+use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
 
@@ -10,12 +11,18 @@ use crate::tema::ConTintes as _;
 pub struct Gris {
     entrada: Entity<TextareaState>,
     texto: SharedString,
+    /// The key that takes it, said quietly after it.
+    key: Option<SharedString>,
     dentro: Option<(AnyElement, ContentMask<Pixels>)>,
 }
 
 impl Gris {
     pub fn nuevo(entrada: &Entity<TextareaState>, texto: SharedString) -> Self {
-        Self { entrada: entrada.clone(), texto, dentro: None }
+        Self { entrada: entrada.clone(), texto, key: None, dentro: None }
+    }
+
+    pub fn then_key(self, key: SharedString) -> Self {
+        Self { key: Some(key), ..self }
     }
 }
 
@@ -60,13 +67,20 @@ impl Element for Gris {
         if queda < ancho_en_un_cuadro(&self.texto, window).min(px(50.)) {
             return;
         }
+        let t = cx.t();
+        let key = self.key.clone().map(|key| {
+            let chip = div().flex_none().px(px(5.)).rounded(px(5.)).border_1().border_color(t.hebra());
+            chip.text_xs().line_height(rems(1.1)).child(key)
+        });
         let mut texto = div()
+            .h_flex()
             .w(queda)
-            .truncate()
+            .gap(px(8.))
             .text_size(LETRA_DEL_CUADRO)
             .line_height(alto)
-            .text_color(cx.t().lana_tenue())
-            .child(self.texto.clone())
+            .text_color(t.lana_tenue())
+            .child(div().min_w_0().truncate().child(self.texto.clone()))
+            .children(key)
             .into_any_element();
         texto.layout_as_root(size(queda.into(), alto.into()), window, cx);
         // Si el cuadro corre por dentro, lo que se sale de él no se ve.

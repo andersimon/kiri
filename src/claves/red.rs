@@ -6,6 +6,8 @@
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
+use rust_i18n::t;
+
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::*;
 
@@ -29,11 +31,12 @@ impl Fallo {
     /// `quien` es a quien se llamaba.
     pub fn dicho(self, quien: &str) -> String {
         match self {
-            Self::NoLlega => format!("No consigo llegar a {quien}. Mira si hay internet y si la dirección es esa."),
-            Self::Tarda => format!("{quien} tarda demasiado en contestar."),
-            Self::NoSeFia => format!("{quien} no demuestra ser quien dice, así que no le he mandado nada."),
-            Self::Enorme => format!("Lo que manda {quien} no se acaba nunca. Lo he dejado."),
+            Self::NoLlega => t!("network.unreachable", who = quien),
+            Self::Tarda => t!("network.slow", who = quien),
+            Self::NoSeFia => t!("network.untrusted", who = quien),
+            Self::Enorme => t!("network.endless", who = quien),
         }
+        .into_owned()
     }
 }
 

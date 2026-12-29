@@ -1,7 +1,10 @@
 //! Lo que tiene permitido Claude: las reglas que se han ido guardando, dichas en llano y con su sitio, y cómo quitarlas.
 //! De las demás IA se sabe en qué archivo están, y se abre.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
+
+use rust_i18n::t;
 
 use super::escribe::{self, Pega};
 use super::json::{self, Nodo};
@@ -19,11 +22,11 @@ pub enum Trato {
 impl Trato {
     pub const TODOS: [Trato; 3] = [Trato::Puede, Trato::Pregunta, Trato::Nunca];
 
-    pub fn nombre(self) -> &'static str {
+    pub fn nombre(self) -> Cow<'static, str> {
         match self {
-            Trato::Puede => "Puede sin preguntarte",
-            Trato::Pregunta => "Te pregunta siempre",
-            Trato::Nunca => "No puede nunca",
+            Trato::Puede => t!("allowed.can"),
+            Trato::Pregunta => t!("allowed.asks"),
+            Trato::Nunca => t!("allowed.never"),
         }
     }
 }
@@ -59,20 +62,20 @@ impl Regla {
     }
 
     /// Cómo se pregunta antes de quitarla.
-    pub fn quitarla(&self) -> &'static str {
+    pub fn quitarla(&self) -> Cow<'static, str> {
         match self.trato() {
-            Trato::Puede => "¿Quito este permiso?",
-            Trato::Pregunta => "¿Quito esta regla?",
-            Trato::Nunca => "¿Quito esta prohibición?",
+            Trato::Puede => t!("allowed.remove_permission"),
+            Trato::Pregunta => t!("allowed.remove_rule"),
+            Trato::Nunca => t!("allowed.remove_ban"),
         }
     }
 
     /// Quitar un permiso hace que vuelva a preguntar; quitar una prohibición, que pueda.
-    pub fn al_quitarla(&self) -> &'static str {
+    pub fn al_quitarla(&self) -> Cow<'static, str> {
         match self.trato() {
-            Trato::Puede => "Volverá a preguntarte.",
-            Trato::Pregunta => "Seguirá la regla general, y puede que no te pregunte.",
-            Trato::Nunca => "Dejará de estar prohibido.",
+            Trato::Puede => t!("allowed.will_ask"),
+            Trato::Pregunta => t!("allowed.general_rule"),
+            Trato::Nunca => t!("allowed.no_longer_banned"),
         }
     }
 
@@ -95,11 +98,11 @@ impl Regla {
     }
 }
 
-fn modo_en_llano(modo: &str) -> Option<&'static str> {
+fn modo_en_llano(modo: &str) -> Option<Cow<'static, str>> {
     Some(match modo {
-        "acceptEdits" => "Crear y cambiar archivos, desde que empieza",
-        "auto" => "Lo que él mismo dé por seguro, desde que empieza",
-        "bypassPermissions" => "Todo, desde que empieza: también borrar y ejecutar cualquier orden",
+        "acceptEdits" => t!("allowed.mode_edits"),
+        "auto" => t!("allowed.mode_auto"),
+        "bypassPermissions" => t!("allowed.mode_all"),
         _ => return None,
     })
 }
@@ -160,10 +163,10 @@ fn las_de(todo: &Nodo) -> Vec<(String, String, Clase)> {
     }
     for (lista, trato) in [("allow", Trato::Puede), ("ask", Trato::Pregunta), ("deny", Trato::Nunca)] {
         hay.extend(
-            en(lista).into_iter().map(|una| (una.clone(), permisos_claude::en_llano(&una), Clase::Regla(trato))),
+            en(lista).into_iter().map(|una| (una.clone(), permisos_claude::en_llano(&una, &crate::i18n::current()), Clase::Regla(trato))),
         );
     }
-    let entra = |carpeta: String| (carpeta.clone(), format!("Entrar en «{carpeta}»"), Clase::Carpeta);
+    let entra = |carpeta: String| (carpeta.clone(), t!("allowed.enter", folder = carpeta).into_owned(), Clase::Carpeta);
     hay.extend(en("additionalDirectories").into_iter().map(entra));
     hay
 }
@@ -232,17 +235,17 @@ mod pruebas {
         assert_eq!(
             dichas(&reglas, Trato::Puede),
             [
-                "Crear y cambiar archivos, desde que empieza",
-                "Lo que empiece por «npm test»",
-                "Abrir example.com",
-                "Usar todo lo de supabase",
-                "Entrar en «../otra»",
+                "Create and change files, from the start",
+                "Anything starting with \"npm test\"",
+                "Opening example.com",
+                "Using everything from supabase",
+                "Go into \"../otra\"",
             ]
         );
-        assert_eq!(dichas(&reglas, Trato::Pregunta), ["Lo que empiece por «git push»"]);
-        assert_eq!(dichas(&reglas, Trato::Nunca), ["Leer «./.env»"]);
+        assert_eq!(dichas(&reglas, Trato::Pregunta), ["Anything starting with \"git push\""]);
+        assert_eq!(dichas(&reglas, Trato::Nunca), ["Reading \"./.env\""]);
         assert!(reglas[0].privada && !reglas.last().unwrap().privada);
-        assert_eq!(dichas(&mira(Donde::ParaTodo, &sitios).0, Trato::Puede), ["Buscar en internet"]);
+        assert_eq!(dichas(&mira(Donde::ParaTodo, &sitios).0, Trato::Puede), ["Searching the web"]);
     }
 
     #[test]
@@ -255,10 +258,10 @@ mod pruebas {
             std::fs::read_to_string(&ruta).unwrap()
         };
         let sin_una = PRIVADAS.replace("      \"WebFetch(domain:example.com)\",\n", "");
-        assert_eq!(quita("Abrir example.com"), sin_una);
+        assert_eq!(quita("Opening example.com"), sin_una);
         let sin_modo = sin_una.replace(",\n    \"defaultMode\": \"acceptEdits\"", "");
-        assert_eq!(quita("Crear y cambiar archivos, desde que empieza"), sin_modo);
-        assert_eq!(quita("Leer «./.env»"), sin_modo.replace("[\"Read(./.env)\"]", "[]"));
+        assert_eq!(quita("Create and change files, from the start"), sin_modo);
+        assert_eq!(quita("Reading \"./.env\""), sin_modo.replace("[\"Read(./.env)\"]", "[]"));
     }
 
     #[test]
@@ -272,8 +275,8 @@ mod pruebas {
             ],
         );
         let (reglas, pegas) = mira(Donde::Proyecto, &sitios);
-        assert_eq!(dichas(&reglas, Trato::Puede), ["Leer cualquier archivo"]);
-        assert!(pegas[0].1.dicha().contains("línea 4"), "{pegas:?}");
+        assert_eq!(dichas(&reglas, Trato::Puede), ["Reading any file"]);
+        assert!(pegas[0].1.dicha().contains("line 4"), "{pegas:?}");
         let falsa = Regla { ruta: pegas[0].0.clone(), ..reglas[0].clone() };
         assert!(falsa.quita().is_err());
         assert_eq!(std::fs::read_to_string(&pegas[0].0).unwrap(), roto);

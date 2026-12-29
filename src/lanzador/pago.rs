@@ -5,6 +5,7 @@ use std::path::Path;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Lanzador;
 use crate::claves::{Claves, Cobro, LA_DE_WINDOWS};
@@ -56,7 +57,7 @@ impl Lanzador {
         let (uso, sabe) = (self.uso(ia), self.sabe(ia, cx));
         let modelo = uso.va(&sabe).map(|(modelo, _)| modelo).or(uso.gusto.modelo.clone());
         let propias = self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default();
-        Claves::por_uso(ia, uso.gusto.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
+        Claves::por_uso(&crate::i18n::current(), ia, uso.gusto.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
     }
 
     pub(super) fn paga_con(&mut self, gusto: &Gusto, cx: &mut Context<Self>) {
@@ -98,8 +99,8 @@ impl Lanzador {
         if ia != Ia::Claude || !Claves::hay_en_windows() {
             return None;
         }
-        let usa = Button::new("con-la-de-windows").small().ghost().label("Usar mi clave, por uso");
-        let explica = "La de Anthropic que tienes en las variables de Windows";
+        let usa = Button::new("con-la-de-windows").small().ghost().label(t!("start.use_windows_key"));
+        let explica = t!("start.windows_key_explained");
         Some(usa.tooltip(explica).on_click(cx.listener(move |este, _, _, cx| {
             let gusto = Gusto { clave_de: Some(LA_DE_WINDOWS.into()), ..Gusto::de(ia, &este.gustos) };
             este.paga_con(&gusto, cx);
@@ -108,7 +109,7 @@ impl Lanzador {
 }
 
 /// «Por uso» encima del botón macizo, donde los demás colores no se leerían.
-pub(super) fn en_macizo(dicho: &'static str, cx: &App) -> Div {
+pub(super) fn en_macizo(dicho: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .flex_none()
         .px(px(5.))
@@ -117,7 +118,7 @@ pub(super) fn en_macizo(dicho: &'static str, cx: &App) -> Div {
         .border_color(cx.t().pano().opacity(0.45))
         .text_xs()
         .line_height(rems(1.05))
-        .child(dicho)
+        .child(dicho.into())
 }
 
 #[cfg(test)]

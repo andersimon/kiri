@@ -3,21 +3,21 @@
 memoria {"mesa":[[1]],"tema":"Blanco","nuevos":[1]}
 key alt-home
 pausa 3000
-click label:"En una copia del proyecto"
+click label:"In a copy of the project"
 pausa 700
 screenshot 1-sin-ellas.png
-click label:"Con tus claves: «.env» y «web/.env.local»"
+click id:"con-claves"
 pausa 700
 screenshot 2-con-ellas.png
 click 870 324
 type cambia la carta y la web para el otoño
-click label:"Empezar"
+click label:"Start"
 pausa 14000
-click label:"Archivos"
+click label:"Files"
 pausa 1500
 screenshot 3-en-la-copia.png
 key alt-home
 pausa 2500
-click label:"En una copia del proyecto"
+click label:"In a copy of the project"
 pausa 700
 screenshot 4-se-acuerda.png

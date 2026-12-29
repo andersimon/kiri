@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Global};
+use rust_i18n::t;
 
 use super::Copia;
 use crate::guardado::{Lectura, escribe_json, lee_json};
@@ -27,11 +28,11 @@ impl Copias {
             Lectura::Bien(copias) => (copias, None),
             Lectura::NoHay => (vec![], None),
             Lectura::Rota(apartada) => {
-                let dicho = "La lista de las copias del proyecto estaba estropeada. Las copias siguen en el disco, en";
-                (vec![], Some(format!("{dicho} {}. La lista está en {}", super::sitio().display(), apartada.display())))
+                let dicho = t!("copy.list_damaged", folder = super::sitio().display(), file = apartada.display());
+                (vec![], Some(dicho.into_owned()))
             }
             Lectura::Cogida(error) => {
-                (vec![], Some(format!("Windows no deja leer la lista de las copias del proyecto. El motivo: {error}")))
+                (vec![], Some(t!("copy.list_locked", error = error).into_owned()))
             }
         };
         Self { ruta, copias, aviso }
@@ -133,7 +134,7 @@ mod pruebas {
         fs::write(sitio.join("copias.json"), "[{a medias").unwrap();
         let mut copias = Copias::abre(&sitio);
         let aviso = copias.aviso().expect("se avisa");
-        assert!(aviso.contains("siguen en el disco") && aviso.contains(".roto"), "{aviso}");
+        assert!(aviso.contains("still on the disk") && aviso.contains(".roto"), "{aviso}");
         assert_eq!(copias.aviso(), None, "una sola vez");
     }
 

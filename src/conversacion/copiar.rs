@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Conversacion;
 use crate::charla::Pieza;
@@ -35,7 +36,7 @@ impl Conversacion {
         let (este, marcado) = (cx.weak_entity(), self.marcado.clone());
         zona.context_menu(move |mut menu, window, cx| {
             if let Some(texto) = marcado.marcado(window, cx) {
-                menu = menu.item(marcado.opcion("Copiar", texto));
+                menu = menu.item(marcado.opcion(t!("chat.copy.selection"), texto));
             }
             if let Some(pieza) = marcado.pieza_pulsada(cx) {
                 let (nombre, tal_cual) = este.read_with(cx, |este, _| este.de_un_mensaje(pieza)).unwrap_or_default();
@@ -46,9 +47,11 @@ impl Conversacion {
                 menu = Self::al_menu(&este, menu, pieza, cx);
             }
             let (este, marcado) = (este.clone(), marcado.clone());
-            menu.item(PopupMenuItem::new("Copiar toda la conversación").icon(Icon::new(IconName::Copy)).on_click(
+            menu.item(PopupMenuItem::new(t!("chat.copy.all")).icon(Icon::new(IconName::Copy)).on_click(
                 move |_, window, cx| {
-                    let todo = este.read_with(cx, |este, _| hablado(&este.la_charla().piezas, &este.quien_se_ve()));
+                    let todo = este.read_with(cx, |este, _| {
+                        hablado(&este.la_charla().piezas, &este.quien_se_ve(), &t!("chat.copy.you"))
+                    });
                     marcado.copia(todo.unwrap_or_default(), window, cx);
                 },
             ))
@@ -56,27 +59,28 @@ impl Conversacion {
     }
 
     /// Cómo se llama en el menú y, si es un mensaje, su texto tal como se escribió.
-    fn de_un_mensaje(&self, pieza: usize) -> (&'static str, Option<String>) {
+    fn de_un_mensaje(&self, pieza: usize) -> (std::borrow::Cow<'static, str>, Option<String>) {
         match self.la_charla().piezas.get(pieza) {
             Some(Pieza::Persona { texto, .. } | Pieza::Respuesta { texto, .. }) => {
-                ("Copiar este mensaje", Some(texto.clone()))
+                (t!("chat.copy.message"), Some(texto.clone()))
             }
-            Some(Pieza::Aviso(_) | Pieza::Error(_)) => ("Copiar este aviso", None),
-            Some(Pieza::Lista(_)) => ("Copiar esta lista", None),
-            Some(Pieza::Resumido(resumen)) if !resumen.is_empty() => ("Copiar el resumen", Some(resumen.clone())),
-            Some(_) => ("Copiar este paso", None),
-            None => ("Copiar lo que pide", None),
+            Some(Pieza::Aviso(_) | Pieza::Error(_)) => (t!("chat.copy.notice"), None),
+            Some(Pieza::Lista(_)) => (t!("chat.copy.list"), None),
+            Some(Pieza::Resumido(resumen)) if !resumen.is_empty() => (t!("chat.copy.summary"), Some(resumen.clone())),
+            Some(_) => (t!("chat.copy.step"), None),
+            None => (t!("chat.copy.request"), None),
         }
     }
 }
 
 /// Lo que ha dicho cada uno, sin los pasos de en medio.
-pub(super) fn hablado(piezas: &[Pieza], ia: &str) -> String {
+/// `you` is what the person is called in it: an AI is handed "Person".
+pub(super) fn hablado(piezas: &[Pieza], ia: &str, you: &str) -> String {
     let mut todo = String::new();
     let mut hablaba = "";
     for pieza in piezas {
         let (quien, texto) = match pieza {
-            Pieza::Persona { texto, .. } => ("Tú", texto.trim()),
+            Pieza::Persona { texto, .. } => (you, texto.trim()),
             Pieza::Respuesta { texto, .. } => (ia, texto.trim()),
             _ => continue,
         };
@@ -116,8 +120,8 @@ mod pruebas {
             persona(""),
             persona("Gracias"),
         ];
-        let dicho = "Tú:\nArregla el pan\n\nClaude:\nVoy a mirarlo.\n\nHecho: **más sal**.\n\nTú:\nGracias";
-        assert_eq!(hablado(&piezas, "Claude"), dicho);
-        assert_eq!(hablado(&[], "Claude"), "");
+        let dicho = "You:\nArregla el pan\n\nClaude:\nVoy a mirarlo.\n\nHecho: **más sal**.\n\nYou:\nGracias";
+        assert_eq!(hablado(&piezas, "Claude", "You"), dicho);
+        assert_eq!(hablado(&[], "Claude", "You"), "");
     }
 }

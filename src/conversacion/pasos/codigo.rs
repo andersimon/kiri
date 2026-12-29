@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::colores::{Lengua, Tono};
 use super::imagen::{DeDonde, es_dibujo};
@@ -100,7 +101,12 @@ pub(super) fn renglones(lineas: &[Renglon], lengua: Option<&Lengua>, marcado: &M
 }
 
 fn cuantas_lineas(cuantas: usize) -> String {
-    if cuantas == 1 { "una línea".into() } else { format!("{cuantas} líneas") }
+    if cuantas == 1 { t!("step.one_line") } else { t!("step.lines", count = cuantas) }.into_owned()
+}
+
+/// The button that opens them all.
+fn ver_las(cuantas: usize) -> String {
+    if cuantas == 1 { t!("step.see_line") } else { t!("chat.see_lines", count = cuantas) }.into_owned()
 }
 
 impl Conversacion {
@@ -119,7 +125,8 @@ impl Conversacion {
         // De un archivo leído a trozos hace falta saber cuál.
         let detras = match (self.carpeta_de(&ruta), primera.filter(|primera| *primera > 1)) {
             (carpeta, Some(primera)) => {
-                let trozo = format!("de la línea {primera} a la {}", primera + lineas.len().saturating_sub(1));
+                let ultima = primera + lineas.len().saturating_sub(1);
+                let trozo = t!("step.from_to", first = primera, last = ultima).into_owned();
                 Some(carpeta.map_or(trozo.clone(), |carpeta| format!("{carpeta}, {trozo}")))
             }
             (carpeta, None) => carpeta,
@@ -157,14 +164,14 @@ impl Conversacion {
     ) -> AnyElement {
         let t = cx.t();
         let sobran = todas.saturating_sub(TOPE_LINEAS);
-        let ver = if abierta { "Plegar".into() } else { format!("Ver las {}", cuantas_lineas(todas)) };
+        let ver = if abierta { t!("chat.show_less").into_owned() } else { ver_las(todas) };
         caja.child(if abierta {
             self.todo("codigo", ix).child(codigo).into_any_element()
         } else {
             codigo.overflow_hidden().into_any_element()
         })
         .when(abierta && sobran > 0, |caja| {
-            let dicho = format!("Faltan {}. Ábrelo para verlo entero.", cuantas_lineas(sobran));
+            let dicho = t!("step.more_to_go", lines = cuantas_lineas(sobran));
             caja.child(div().px_3().py_1().text_xs().text_color(t.lana_tenue()).child(dicho))
         })
         .when(falta, |caja| caja.child(self.ver_mas(ix, ver, cx)))
@@ -229,7 +236,7 @@ impl Conversacion {
             return self.con_su_codigo(caja, ix, div().v_flex().min_w_full().children(trozos), todas, true, true, cx);
         }
         let Some(cambio) = cambios.first().filter(|_| !asoman.is_empty()) else {
-            return caja.when(falta, |caja| caja.child(self.ver_mas(ix, format!("Ver las {}", cuantas_lineas(todas)), cx))).into_any_element();
+            return caja.when(falta, |caja| caja.child(self.ver_mas(ix, ver_las(todas), cx))).into_any_element();
         };
         let codigo = self.lineas_del_cambio(cambio, &asoman, DE_LO_CAMBIADO, cx);
         self.con_su_codigo(caja, ix, codigo, todas, falta, false, cx)

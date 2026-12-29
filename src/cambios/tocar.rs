@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::filas::{self, Fila};
 use super::parche::Trozo;
@@ -97,7 +98,7 @@ impl Cambios {
     pub(super) fn prepara_el_trozo(&mut self, archivo: usize, trozo: usize, cx: &mut Context<Self>) {
         let Some((tocado, suyo)) = self.su_trozo(archivo, trozo) else { return };
         let Some(tocado) = self.de_git(&tocado.ruta).cloned() else {
-            self.dicho = Some(Dicho::mal("Eso está igual que en lo último guardado: no hay nada que preparar."));
+            self.dicho = Some(Dicho::mal(t!("changes.nothing_to_stage")));
             return cx.notify();
         };
         let ya = self.parches.get(&tocado.ruta).and_then(|parche| parche.preparados.get(trozo).copied().flatten());
@@ -185,7 +186,7 @@ impl Cambios {
     }
 
     fn se_ha_quitado(&mut self, raiz: PathBuf, quitado: Quitado, cx: &mut Context<Self>) {
-        self.dicho = Some(Dicho { con_vuelta: true, ..Dicho::bien(format!("Quitado {}.", quitado.que)) });
+        self.dicho = Some(Dicho { con_vuelta: true, ..Dicho::bien(t!("changes.removed", what = quitado.que).into_owned()) });
         Pila::mete(raiz, quitado, cx);
     }
 
@@ -203,7 +204,7 @@ impl Cambios {
         let luego = move |este: &mut Self, (), cx: &mut Context<Self>| {
             Pila::saca(&ultimo, cx);
             let con_vuelta = este.hay_que_deshacer(cx);
-            este.dicho = Some(Dicho { con_vuelta, ..Dicho::bien(format!("Ha vuelto {que}.")) });
+            este.dicho = Some(Dicho { con_vuelta, ..Dicho::bien(t!("changes.brought_back", what = que).into_owned()) });
         };
         self.toca(haz, luego, cx);
     }

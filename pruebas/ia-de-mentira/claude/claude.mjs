@@ -1,7 +1,7 @@
 // Un Claude Code de mentira, para probar los permisos sin gastar. Hace lo que diga la primera palabra del mensaje:
 //   permiso      pide permiso para una orden y espera
 //   delicado     lo mismo, pero de los que solo se conceden manteniendo pulsado
-//   pregunta     hace dos preguntas, una con varias respuestas, y espera
+//   pregunta     hace dos preguntas, una con varias respuestas, y espera. «pregunta 3», a los tres segundos
 //   piensa 8     no dice nada durante esos segundos
 //   agentes 3    apunta tres pasos, lanza tres agentes y una orden de fondo, y acaba su turno mientras siguen
 //   retoca       toca de verdad los archivos del proyecto de usar y tirar (cambia.mjs)
@@ -47,22 +47,24 @@ let turnos = 0
 let cola = []
 let enMarcha = false
 let corta = () => {}
+/// Whether it was asked to suggest the next message.
+let sugiere = false
 
 // Un recado suelto, como los del lobo: contesta y se va.
 if (process.argv.includes('--system-prompt')) {
   let leido = ''
   for await (const trozo of process.stdin) leido += trozo
   const encargo = process.argv[process.argv.indexOf('--system-prompt') + 1]
-  const borrador = leido.match(/<borrador>\n([^]*)\n<\/borrador>/)?.[1]
-  const dice = borrador ?? leido.match(/Persona: (.*)/)?.[1] ?? ''
-  const que = borrador ? 'que ordene' : encargo.includes('acaba de volver') ? 'que cuente' : 'un título'
+  const borrador = leido.match(/<draft-to-read>\n([^]*)\n<\/draft-to-read>/)?.[1]
+  const dice = borrador ?? leido.match(/Person: (.*)/)?.[1] ?? ''
+  const que = borrador ? 'que ordene' : encargo.includes('has just come back') ? 'que cuente' : 'un título'
   apunta(`le piden ${que} (${process.env.ANTHROPIC_API_KEY ? 'con clave' : 'sin clave'}): ${dice.split('\n')[0].slice(0, 60)}`)
   await pausa(que === 'un título' ? 700 : 1500)
   const mal = dice.startsWith('falla')
   const contesta = {
     'un título': () => `Título claro: ${dice.split(' ').slice(0, 4).join(' ')}`,
-    'que cuente': () => 'Pediste: revisar la carta de otoño y arreglar lo que no cuadre con la tienda.\nHecho: ha cambiado carta.md y horario.md, y las pruebas pasan.\nFalta: subir el pan de calabaza a la primera línea; no se ha atrevido sin preguntarte.\nTe toca: decir si el sábado cerráis a las 14:00 o a las 14:30.',
-    'que ordene': () => `Modelo: Sonnet 5.6\nPiensa: medium\nPorque: toca dos archivos y es de cada día\nPetición:\nArregla la carta de la web para que diga lo mismo que la de la tienda:\n\n- Quita el helado, que ya no se vende.\n- Sube el pan de calabaza a la primera línea.\n- Pon el precio de la hogaza de kilo.\n\nNo cambies los demás precios.${borrador?.includes('[clave-1]') ? ' Usa [clave-1].' : ''}`,
+    'que cuente': () => 'Asked: revisar la carta de otoño y arreglar lo que no cuadre con la tienda.\nDone: ha cambiado carta.md y horario.md, y las pruebas pasan.\nLeft: subir el pan de calabaza a la primera línea; no se ha atrevido sin preguntarte.\nYour turn: decir si el sábado cerráis a las 14:00 o a las 14:30.',
+    'que ordene': () => `Model: Sonnet 5.6\nThinking: medium\nBecause: toca dos archivos y es de cada día\nRequest:\nArregla la carta de la web para que diga lo mismo que la de la tienda:\n\n- Quita el helado, que ya no se vende.\n- Sube el pan de calabaza a la primera línea.\n- Pon el precio de la hogaza de kilo.\n\nNo cambies los demás precios.${borrador?.includes('[key-1]') ? ' Usa [key-1].' : ''}`,
   }
   manda({ type: 'result', is_error: mal, result: mal ? 'Has llegado al límite de tu plan' : contesta[que](), usage: { input_tokens: 1_050, output_tokens: 25 } })
   process.exit(0)
@@ -331,7 +333,8 @@ async function turno(todo) {
     return manda({ type: 'result', subtype: 'success', is_error: true, result: falla })
   }
   if (que === 'permiso' || que === 'delicado') await pide(`p${turnos}`, que === 'delicado')
-  if (que === 'pregunta') await pregunta(`p${turnos}`)
+  // "pregunta 3" asks after three seconds, so that something can be written before.
+  if (que === 'pregunta') await pausa(1000 * Number(cuanto || 0)).then(() => pregunta(`p${turnos}`))
   if (que === 'piensa') await pausa(1000 * Number(cuanto || 5))
   if (que === 'retoca') {
     let paso = 0
@@ -359,6 +362,8 @@ async function turno(todo) {
       five_hour: { utilization: 0.24, resetsAt: en(2.4) }, seven_day: { utilization: Number(process.env.LUP_GASTADO ?? 0.61), resetsAt: en(98) } } } })
   }
   manda({ type: 'result', subtype: 'success', is_error: false })
+  // As the real one: a moment after the answer, and only if it was asked for.
+  if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
 }
 
 const NIVELES = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -366,8 +371,17 @@ const uno = (value, displayName, description, supportedEffortLevels) => ({ value
 const DE_VERDAD = [uno('opus', 'Opus 5.6', 'For complex work and everyday tasks', NIVELES), uno('claude-fable-5-2', 'Fable 5.2', 'For your toughest challenges', NIVELES),
   uno('sonnet', 'Sonnet 5.6', 'Most efficient for simpler tasks', NIVELES), uno('haiku', 'Haiku 5.5', 'Fastest for quick answers')]
 
+/// With CLAUDE_CON_COSAS, a couple of commands and agents, for the "/" and "@" lists.
+function cosas() {
+  const de = (name, description) => ({ name, description })
+  return process.env.CLAUDE_CON_COSAS
+    ? { commands: [de('review', 'Review what has changed'), de('security-review', 'Look for security holes')],
+        agents: [de('Explore', 'Searches the project'), de('Plan', 'Designs how to build something')] }
+    : { commands: [], agents: [] }
+}
+
 const CONTESTA = {
-  initialize: cuentas ? { models: DE_VERDAD, commands: [], agents: [], account } : { models: [{ value: 'haiku', displayName: 'Haiku', description: 'De mentira' }], commands: [], agents: [] },
+  initialize: cuentas ? { models: DE_VERDAD, ...cosas(), account } : { models: [{ value: 'haiku', displayName: 'Haiku', description: 'De mentira' }], commands: [], agents: [] },
   get_settings: { applied: cuentas ? { model: (con_clave && pedido) || 'claude-opus-5-6', effort: 'high' } : { model: 'haiku' } },
   get_context_usage: { maxTokens: 200_000, totalTokens: 30_000, isAutoCompactEnabled: true },
 }
@@ -413,10 +427,23 @@ for await (const linea of createInterface({ input: process.stdin })) {
     apunta(`le paran: ${request.task_id}`)
     parados.get(request.task_id)?.()
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: {} } })
+  } else if (type === 'control_request' && request.subtype === 'interrupt') {
+    // As the real one does: it drops the steps it is on.
+    apunta('le piden que pare')
+    corta()
+    manda({ type: 'control_response', response: { subtype: 'success', request_id, response: {} } })
   } else if (type === 'control_request' && request.subtype === 'rewind_files') {
     apunta(`${request.dry_run ? 'le preguntan qué volvería' : 'le piden que vuelvan los archivos'}`)
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: apuntes.devuelve(request) } })
   } else if (type === 'control_request') {
+    // As the real one: once changed, that is what it says it is on.
+    const { applied } = CONTESTA.get_settings
+    if (request.subtype === 'set_model') applied.model = request.model
+    if (request.subtype === 'apply_flag_settings' && request.settings.effortLevel) applied.effort = request.settings.effortLevel
+    if (request.subtype === 'initialize' && request.promptSuggestions) {
+      sugiere = true
+      apunta('le piden sugerencias')
+    }
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: CONTESTA[request.subtype] ?? {} } })
   } else if (type === 'user') {
     const texto = message.content.map(parte => parte.text ?? '').join(' ')

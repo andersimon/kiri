@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Paso, Situacion};
 use crate::efectos::{Fibra, Trazo, corre_hasta};
@@ -14,7 +15,11 @@ use crate::tema::ConTintes as _;
 
 /// Los pasos de esa IA, hasta el último: ya se puede usar.
 pub(super) fn pasos(ia: Ia) -> &'static [&'static str] {
-    if ia.ficha().entra == Entra::SinCuenta { &["Instalar", "Lista"] } else { &["Instalar", "Entrar", "Lista"] }
+    // Keys in `locales/`.
+    match ia.ficha().entra {
+        Entra::SinCuenta => &["accounts.install", "accounts.ready"],
+        _ => &["accounts.install", "accounts.sign_in_short", "accounts.ready"],
+    }
 }
 
 /// Por dónde va: lo que está hecho, de 0 a 1, y el trozo en el que se trabaja.
@@ -140,7 +145,7 @@ impl Render for Camino {
             let aqui = parte <= hecho + 0.02 || trabaja.is_some_and(|(_, b)| (b - parte).abs() < 0.02);
             let hueco = div().flex_1().text_color(if aqui { t.lana_media() } else { t.lana_tenue() });
             let hueco = if cual == 0 { hueco } else if cual == ultimo { hueco.text_right() } else { hueco.text_center() };
-            hueco.child(*nombre)
+            hueco.child(t!(*nombre))
         };
         div().v_flex().w_full().child(hebra).child(
             div().flex().text_xs().line_height(rems(1.1)).children(nombres.iter().enumerate().map(nombre)),
@@ -151,6 +156,7 @@ impl Render for Camino {
 #[cfg(test)]
 mod pruebas {
     use super::{Marcha, Paso, Situacion, marcha, pasos};
+    use rust_i18n::t;
     use crate::ias::Ia;
 
     #[test]
@@ -165,7 +171,9 @@ mod pruebas {
         assert_eq!(de(Ia::Claude, Situacion::EnMarcha(Paso::Entra)), (0.5, Some((0.5, 1.))));
         assert_eq!(de(Ia::Claude, Situacion::Lista), (1., None));
         // La que no pide cuenta no tiene ese paso.
-        assert_eq!(pasos(Ia::OpenCode), ["Instalar", "Lista"]);
+        let said = |ia| pasos(ia).iter().map(|key| t!(*key).into_owned()).collect::<Vec<_>>();
+        assert_eq!(said(Ia::OpenCode), ["Install", "Ready"]);
+        assert_eq!(said(Ia::Claude), ["Install", "Sign in", "Ready"]);
         assert_eq!(de(Ia::OpenCode, Situacion::EnMarcha(Paso::Instala)), (0., Some((0., 1.))));
         // Al ponerla al día ya se estaba al final, y ahí se sigue si falla.
         assert_eq!(de(Ia::Claude, Situacion::HaFallado(Paso::PonAlDia)), (1., None));

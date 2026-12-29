@@ -3,11 +3,13 @@
 //! Son archivos de una línea de JSON por mensaje y pueden pesar más de un giga, así que nunca se
 //! leen enteros: solo el final.
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use rust_i18n::t;
 use serde_json::Value;
 
 use crate::sistema;
@@ -223,7 +225,7 @@ fn trozo(ruta: &Path, desde: u64, hasta: u64) -> Option<(u64, String)> {
 
 /// El programa que tiene abierta esa conversación ahora mismo, si hay alguno. Claude Code deja una ficha
 /// por cada una; si se cerró de golpe, la ficha se queda y por eso se mira que el proceso siga vivo.
-pub fn abierta_en(id: &str) -> Option<&'static str> {
+pub fn abierta_en(id: &str) -> Option<Cow<'static, str>> {
     let fichas = std::fs::read_dir(crate::ias::casa()?.join(".claude").join("sessions")).ok()?;
     fichas
         .flatten()
@@ -238,15 +240,15 @@ pub fn abierta_en(id: &str) -> Option<&'static str> {
 }
 
 /// De la ficha de una conversación abierta: qué proceso la tiene, cuándo arrancó y qué programa es.
-fn quien_la_tiene(ficha: &str, id: &str) -> Option<(u32, Option<u64>, &'static str)> {
+fn quien_la_tiene(ficha: &str, id: &str) -> Option<(u32, Option<u64>, Cow<'static, str>)> {
     let ficha: Value = serde_json::from_str(ficha).ok()?;
     if texto(&ficha, "sessionId") != id {
         return None;
     }
     let programa = match texto(&ficha, "entrypoint") {
-        "claude-vscode" => "VS Code",
-        "cli" => "un terminal",
-        _ => "otro programa",
+        "claude-vscode" => "VS Code".into(),
+        "cli" => t!("open_in.terminal"),
+        _ => t!("open_in.other"),
     };
     Some((ficha["pid"].as_u64()?.try_into().ok()?, texto(&ficha, "procStart").parse().ok(), programa))
 }
@@ -635,9 +637,9 @@ esto no es json"#;
     #[test]
     fn se_sabe_que_programa_tiene_abierta_una_conversacion() {
         let ficha = r#"{"pid":18760,"sessionId":"f45d","procStart":"134427726246943905","entrypoint":"claude-vscode","status":"busy"}"#;
-        assert_eq!(quien_la_tiene(ficha, "f45d"), Some((18760, Some(134427726246943905), "VS Code")));
+        assert_eq!(quien_la_tiene(ficha, "f45d"), Some((18760, Some(134427726246943905), "VS Code".into())));
         assert_eq!(quien_la_tiene(ficha, "otra"), None);
-        assert_eq!(quien_la_tiene(r#"{"pid":7,"sessionId":"f45d","entrypoint":"nuevo"}"#, "f45d"), Some((7, None, "otro programa")));
+        assert_eq!(quien_la_tiene(r#"{"pid":7,"sessionId":"f45d","entrypoint":"nuevo"}"#, "f45d"), Some((7, None, "another program".into())));
         assert_eq!(quien_la_tiene("a medio escribir {", "f45d"), None);
     }
 

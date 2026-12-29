@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AvisoLanzador, Lanzador};
 use crate::copias::{self, Cabida};
-use crate::piezas::peso;
+use crate::piezas::peso_en;
 use crate::taller::enumera;
 use crate::tema::ConTintes as _;
 
@@ -62,8 +63,8 @@ impl AlEmpezar {
     }
 
     /// Lo que se está haciendo antes de empezar, para el botón.
-    pub fn en_ello(&self) -> Option<&str> {
-        self.va_por.as_deref().or(self.espera.then_some("Mirando la carpeta"))
+    pub fn en_ello(&self) -> Option<String> {
+        self.va_por.clone().or_else(|| self.espera.then(|| t!("start.checking_folder").into_owned()))
     }
 }
 
@@ -175,12 +176,12 @@ impl Lanzador {
             None => self.copias.se_quiere(cuantas, true),
         };
         let se_ofrece = cabida.is_none_or(|cabida| cabida.as_ref().is_ok_and(|cabida| cabida.caben(cuantas)));
-        let nombre = if cuantas > 1 { "Cada una en su copia del proyecto" } else { "En una copia del proyecto" };
+        let nombre = if cuantas > 1 { t!("copies.each_own") } else { t!("copies.one") };
         let interruptor = se_ofrece.then(|| {
             Switch::new("en-copias")
                 .small()
                 .checked(van)
-                .label(nombre)
+                .label(nombre.into_owned())
                 .disabled(cabida.is_none() || self.copias.en_ello().is_some())
                 .on_click(cx.listener(|este, si: &bool, _, cx| este.elige_copias(*si, cx)))
         });
@@ -190,12 +191,12 @@ impl Lanzador {
             Switch::new("con-claves")
                 .small()
                 .checked(las_llevan)
-                .label(format!("Con tus claves: {}", enumera(claves)))
+                .label(t!("copies.with_keys", names = enumera(claves)).into_owned())
                 .disabled(self.copias.en_ello().is_some())
                 .on_click(cx.listener(|este, si: &bool, _, cx| este.elige_claves(*si, cx)))
         });
         let fallo = self.copias.fallo.as_ref().map(|porque| {
-            div().text_color(t.grana()).child(format!("No se ha empezado, y lo que has escrito sigue aquí. {porque}"))
+            div().text_color(t.grana()).child(t!("copies.not_started", why = porque).into_owned())
         });
         Some(
             div()
@@ -213,41 +214,51 @@ impl Lanzador {
 
 /// Lo que pasa con lo que está puesto, y por qué si no se puede elegir.
 fn explica(cuantas: usize, van: bool, con_claves: bool, cabida: &Result<Cabida, String>) -> Option<String> {
-    const A_LA_VEZ: &str = "Trabajan todas en ella a la vez: mejor que solo una cambie archivos.";
     let varias = cuantas > 1;
+    let locale = crate::i18n::current();
     let no_se_puede = |porque: &str| match varias {
-        true => format!("No se le puede dar una copia a cada una, porque {porque}. {A_LA_VEZ}"),
-        false => format!("Aquí no se puede trabajar en una copia, porque {porque}."),
+        true => t!("copies.cannot_each", why = porque).into_owned(),
+        false => t!("copies.cannot_here", why = porque).into_owned(),
     };
     let cabida = match cabida {
         Ok(cabida) => cabida,
         Err(porque) => return Some(no_se_puede(porque)),
     };
-    let sitio = format!("ocupa {} y en el disco quedan {}", peso(cabida.ocupa), peso(cabida.libre));
+    let (size, free) = (peso_en(cabida.ocupa, &locale), peso_en(cabida.libre, &locale));
     if !cabida.caben(cuantas) {
-        return Some(no_se_puede(&if varias { format!("cada una {sitio}") } else { sitio }));
+        let porque = match varias {
+            true => t!("copies.each_takes", size = size, free = free),
+            false => t!("copies.takes", size = size, free = free),
+        };
+        return Some(no_se_puede(&porque));
     }
     let mut dicho = match (varias, van) {
-        (true, true) => {
-            "Trabajan a la vez, cada una en sus archivos. Tu carpeta no se toca hasta que te quedes con una."
-        }
-        (false, true) => "Tu carpeta no se toca hasta que te quedes con sus cambios.",
-        (true, false) => "Trabajan todas en tu carpeta a la vez: si dos cambian el mismo archivo, se pisan.",
+        (true, true) => t!("copies.apart"),
+        (false, true) => t!("copies.one_apart"),
+        (true, false) => t!("copies.together"),
         (false, false) => return None,
     }
-    .to_string();
+    .into_owned();
     let es_clave = |nombre: &&String| cabida.claves.iter().any(|ruta| ruta.rsplit('/').next() == Some(nombre));
     let sin: Vec<String> = cabida.sin.iter().filter(|nombre| !(con_claves && es_clave(nombre))).cloned().collect();
     if van && !sin.is_empty() {
-        let esta = if sin.len() == 1 { "no está" } else { "no están" };
-        dicho.push_str(&format!(" En la copia {esta} {}: git no sigue eso.", enumera(&sin)));
+        let names = enumera(&sin);
+        let missing = match sin.len() {
+            1 => t!("copies.missing_one", names = names),
+            _ => t!("copies.missing_many", names = names),
+        };
+        dicho = format!("{dicho} {missing}");
     }
     if van && !cabida.vienen.is_empty() {
-        let (va, esta) = if cabida.vienen.len() == 1 { ("Sí va", "está") } else { ("Sí van", "están") };
-        dicho.push_str(&format!(" {va} {}, que {esta} en «.worktreeinclude».", enumera(&cabida.vienen)));
+        let names = enumera(&cabida.vienen);
+        let comes = match cabida.vienen.len() {
+            1 => t!("copies.comes_one", names = names),
+            _ => t!("copies.comes_many", names = names),
+        };
+        dicho = format!("{dicho} {comes}");
     }
     if !cabida.holgadas(cuantas) {
-        dicho.push_str(&format!(" Cada copia {sitio}."));
+        dicho = format!("{dicho} {}", t!("copies.each_copy", size = size, free = free));
     }
     Some(dicho)
 }
@@ -313,27 +324,27 @@ mod pruebas {
         let dice = |cuantas, van, cabida: &_| explica(cuantas, van, false, cabida).unwrap_or_default();
         assert_eq!(
             dice(3, true, &pequena),
-            "Trabajan a la vez, cada una en sus archivos. Tu carpeta no se toca hasta que te quedes con una. En la \
-             copia no están «.env» y «node_modules»: git no sigue eso."
+            "They work at the same time, each on its own files. Your folder isn't touched until you keep one. The copy \
+             won't have \".env\" and \"node_modules\": git doesn't track them."
         );
         assert_eq!(
             dice(1, true, &cabida(GB / 100, 50 * GB, &[".env"])),
-            "Tu carpeta no se toca hasta que te quedes con sus cambios. En la copia no está «.env»: git no sigue eso."
+            "Your folder isn't touched until you keep its changes. The copy won't have \".env\": git doesn't track it."
         );
         assert_eq!(dice(1, false, &pequena), "");
         assert_eq!(
             dice(3, false, &cabida(3_500_000_000, 12 * GB, &[])),
-            "Trabajan todas en tu carpeta a la vez: si dos cambian el mismo archivo, se pisan. Cada copia ocupa 3,5 GB \
-             y en el disco quedan 12 GB."
+            "They all work in your folder at once: if two change the same file, they overwrite each other. Each copy \
+             takes 3.5 GB and the disk has 12 GB left."
         );
         assert_eq!(
-            dice(1, false, &Err("esta carpeta no usa git".into())),
-            "Aquí no se puede trabajar en una copia, porque esta carpeta no usa git."
+            dice(1, false, &Err("this folder doesn't use git".into())),
+            "You can't work in a copy here, because this folder doesn't use git."
         );
         assert_eq!(
             dice(2, false, &cabida(8 * GB, 12 * GB, &[])),
-            "No se le puede dar una copia a cada una, porque cada una ocupa 8,0 GB y en el disco quedan 12 GB. \
-             Trabajan todas en ella a la vez: mejor que solo una cambie archivos."
+            "They can't each get a copy, because each one takes 8.0 GB and the disk has 12 GB left. They all work in it \
+             at once: better if only one changes files."
         );
     }
 
@@ -350,10 +361,10 @@ mod pruebas {
         let dice = |van, con_claves| explica(1, van, con_claves, &cabida).unwrap_or_default();
         assert_eq!(
             dice(true, true),
-            "Tu carpeta no se toca hasta que te quedes con sus cambios. En la copia no está «node_modules»: git no \
-             sigue eso. Sí va «ajustes/mios.json», que está en «.worktreeinclude»."
+            "Your folder isn't touched until you keep its changes. The copy won't have \"node_modules\": git doesn't \
+             track it. \"ajustes/mios.json\" does come along: it's listed in \".worktreeinclude\"."
         );
-        assert!(dice(true, false).contains("no están «.env», «.env.local» y «node_modules»"), "{}", dice(true, false));
+        assert!(dice(true, false).contains("won't have \".env\", \".env.local\" and \"node_modules\""), "{}", dice(true, false));
         assert_eq!(dice(false, true), "");
     }
 

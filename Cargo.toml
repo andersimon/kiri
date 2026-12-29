@@ -2,7 +2,7 @@
 name = "lup"
 version = "0.3.0"
 edition = "2024"
-description = "Lup: un sitio para trabajar con muchas IA a la vez"
+description = "Lup: one place to work with many AIs at once"
 publish = false
 license = "Apache-2.0"
 
@@ -14,6 +14,8 @@ manejo = ["gpui-kit/driver"]
 gpui-kit = { version = "=1.1.0", features = ["syntect"] }
 alacritty_terminal = "=0.26.0"
 qrcodegen = "=1.8.0"
+# Already comes with gpui-kit: the texts in `locales/`, in the language both of them are set to.
+rust-i18n = "=4.2.4"
 # Las dos ya vienen con gpui-kit, que no deja usarlas desde fuera: los colores del código en las diferencias.
 syntect = { version = "5.3", default-features = false, features = ["parsing"] }
 two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }

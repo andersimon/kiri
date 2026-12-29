@@ -16,10 +16,10 @@ type llena 45
 key enter
 pausa 2500
 screenshot 04-ya-dicho.png
-move label:"Este chat va al 45 %. Conviene empezar de nuevo. Lleva 90.000 de 200.000 fichas"
+move label:"This chat is at 45%. Time to start fresh. 90,000 of 200,000 tokens used"
 pausa 1200
 screenshot 05-lo-que-explica.png
-click label:"Este chat va al 45 %. Conviene empezar de nuevo. Lleva 90.000 de 200.000 fichas"
+click label:"This chat is at 45%. Time to start fresh. 90,000 of 200,000 tokens used"
 pausa 800
 screenshot 06-globo.png
 key right
@@ -41,20 +41,20 @@ type llena 86
 key enter
 pausa 2500
 screenshot 12-casi.png
-click label:"Este chat va al 86 %. Se está quedando sin sitio. Lleva 172.000 de 200.000 fichas"
+click label:"This chat is at 86%. It's running out of room. 172,000 of 200,000 tokens used"
 pausa 800
 screenshot 13-globo-casi.png
 key enter
 pausa 1800
 screenshot 14-de-nuevo.png
-click label:"Este chat va al 0 %. Lleva 0 de 200.000 fichas"
+click label:"This chat is at 0%. 0 of 200,000 tokens used"
 pausa 800
 screenshot 15-vacio.png
 key escape
 type trabaja 3
 key enter
 pausa 1500
-click label:"Este chat va al 0 %. Lleva 0 de 200.000 fichas"
+click label:"This chat is at 0%. 0 of 200,000 tokens used"
 pausa 500
 screenshot 16-a-medias.png
 key escape

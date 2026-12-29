@@ -13,35 +13,39 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::piezas::ANCHO;
+use super::suggestion;
+use super::twice::{self, Target};
 use super::{Conversacion, Hoja, Recado};
+use crate::ayuda::Ayuda;
+use crate::claves::Claves;
 use crate::efectos::{self, FRANJA, FRANJA_BAJA, Viva};
 use crate::flotante::ancho_en_un_cuadro;
 use crate::hilo::Estado;
 use crate::ias::{Habla, Ia};
 use crate::esquema::CONTEXTO as EN_EL_ESQUEMA;
+use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
 use crate::motor::{ClasePermiso, Imagen, lee_a_mitad};
 use crate::piezas::{boton, duracion};
-use crate::sugerencias::nombrado;
+use crate::sugerencias::{Gris, nombrado};
 use crate::tema::ConTintes as _;
 
-/// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo.
+/// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
 pub type Modo = (&'static str, &'static str, &'static str, IconName);
 
 pub use crate::motor::SIN_PREGUNTAR;
 
-const PREGUNTA_ANTES: Modo =
-    ("default", "Pregunta antes", "Pide permiso para cambiar archivos y ejecutar órdenes", IconName::Hand);
-const NO_PREGUNTA: Modo =
-    (SIN_PREGUNTAR, "No pregunta nada", "Hace lo que crea, también borrar. Solo si te fías", IconName::ShieldOff);
+const PREGUNTA_ANTES: Modo = ("default", "mode.ask.name", "mode.ask.detail", IconName::Hand);
+const NO_PREGUNTA: Modo = (SIN_PREGUNTAR, "mode.never.name", "mode.never.detail", IconName::ShieldOff);
 
 /// Cuánta mano se le da. Las palabras son las de Claude Code; Codex las traduce a las suyas.
 const MODOS: [Modo; 4] = [
     PREGUNTA_ANTES,
-    ("acceptEdits", "Edita sin preguntar", "Cambia, mueve y borra archivos de la carpeta. Pregunta lo demás", IconName::PencilLine),
-    ("plan", "Solo planea", "Lee y propone, sin tocar nada", IconName::Map),
+    ("acceptEdits", "mode.edits.name", "mode.edits.detail", IconName::PencilLine),
+    ("plan", "mode.plan.name", "mode.plan.detail", IconName::Map),
     NO_PREGUNTA,
 ];
 /// De las demás no se sabe si entienden esas palabras. Lo que sí se puede es contestarles que sí a todo.
@@ -84,9 +88,9 @@ pub fn boton_de_modo(valor: &str, abierta: bool) -> Button {
         .ghost()
         .small()
         .icon(Icon::new(icono))
-        .label(nombre)
+        .label(t!(nombre))
         .aria_expanded(abierta)
-        .when(!abierta, |boton| boton.tooltip("Cuánta mano le das"))
+        .when(!abierta, |boton| boton.tooltip(t!("mode.how_much")))
 }
 
 /// Donde van los botones de la izquierda de un cuadro de escribir. En una columna estrecha se recortan estos, y no los
@@ -168,6 +172,14 @@ pub fn recupera(borrador: &str, entrada: &Entity<TextareaState>, window: &mut Wi
             entrada.set_selected_range(borrador.len()..borrador.len(), cx);
         });
     }
+}
+
+/// Puts a text where all of the box was, with the cursor behind it, so that Ctrl Z brings back what there was.
+pub fn replace_box(text: &str, entrada: &Entity<TextareaState>, window: &mut Window, cx: &mut App) {
+    entrada.update(cx, |entrada, cx| {
+        entrada.replace_all(text.to_string(), window, cx);
+        entrada.set_selected_range(text.len()..text.len(), cx);
+    });
 }
 
 /// En un solo texto: lo que aún no ha leído y, detrás, lo del cuadro.
@@ -257,41 +269,121 @@ impl Conversacion {
         }
         // El que elige de la lista, si se queda apretado, no se va del cuadro.
         let nueva = self.tecla.nueva(Instant::now());
-        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) {
+        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) && !self.takes_suggestion(window, cx) {
             window.focus_next(cx);
         }
         cx.stop_propagation();
+    }
+
+    /// Whether this chat's program is asked to suggest the next message.
+    pub(super) fn asks_for_suggestions(&self, cx: &App) -> bool {
+        let propias = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
+        let paid = Claves::cobro(self.hilo.ia, self.hilo.clave_de.as_deref(), self.hilo.modelo.as_deref(), &propias, cx);
+        suggestion::wanted(Ayuda::puesta(cx).suggest_next, paid)
+    }
+
+    /// The suggestion as it is seen: not while working, with a request waiting or where nothing can be written.
+    fn grey_suggestion(&self, cx: &App) -> Option<SharedString> {
+        let hidden = self.trabaja()
+            || !self.permisos.is_empty()
+            || self.abierta_en.is_some()
+            || Ayuda::puesta(cx).suggest_next == Some(false);
+        let shown = self.suggestion.shown(&self.entrada.read(cx).value())?;
+        (!hidden).then(|| shown.to_string().into())
+    }
+
+    /// Tab puts it in the box to be changed or sent. Returns whether there was one.
+    fn takes_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let typing = self.entrada.focus_handle(cx).is_focused(window);
+        let Some(text) = self.grey_suggestion(cx).filter(|_| typing) else { return false };
+        recupera(&text, &self.entrada, window, cx);
+        cx.notify();
+        true
     }
 
     pub(super) fn escapa(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
         if self.hay_algo_abierto() {
             // Lo cierra. Si se queda apretada, que no pare también lo que esté haciendo.
             self.tecla.nueva(Instant::now());
+            self.armed.disarm();
+            cx.notify();
             return;
         }
         self.deja(window, cx);
         cx.stop_propagation();
     }
 
-    /// Esc: quita la lista o lo marcado, dice que no o para, lo primero que haya.
+    /// Esc: the first of these there is. What is harmless takes one press. Saying no to a request and stopping the
+    /// turn take two, so that neither happens by accident.
     pub(super) fn deja(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.tecla.nueva(Instant::now()) {
             return;
         }
-        if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx)) || self.marcado.desmarca(cx) {
-            return;
-        }
-        if !self.permisos.is_empty() {
-            self.niega(window, cx);
-        } else if self.deja_lo_de_volver(window, cx) || self.quita_lo_del_lobo(cx) {
-            // Una cosa cada vez: con otro Esc, lo siguiente.
+        // Una cosa cada vez: con otro Esc, lo siguiente.
+        let harmless = if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx))
+            || self.marcado.desmarca(cx)
+            || self.deja_lo_de_volver(window, cx)
+            || self.quita_lo_del_lobo(cx)
+        {
+            true
         } else if !self.se_ve_lo_hablado() {
             self.vuelve_a_la_hoja(window, cx);
+            true
         } else if self.se_ve_el_esquema() {
             self.pon(Hoja::Chat, window, cx);
+            true
+        } else if self.grey_suggestion(cx).is_some() {
+            self.suggestion.forget();
+            true
         } else {
-            self.para(cx);
+            false
+        };
+        if harmless {
+            self.armed.disarm();
+            cx.notify();
+        } else {
+            self.stop_or_deny(window, cx);
         }
+    }
+
+    /// What a second Esc would do now: say no to what is being asked, or else stop the turn.
+    fn esc_would(&self) -> Option<Target> {
+        match self.permisos.front() {
+            Some(permiso) => Some(Target::Deny(permiso.id.clone())),
+            None => self.desde.filter(|_| self.motor.is_some()).map(Target::Stop),
+        }
+    }
+
+    /// What the hint has to ask a second press for, if it is waiting for one.
+    pub(super) fn waiting_for_esc(&self) -> Option<Target> {
+        self.esc_would().filter(|target| self.armed.waits_for(target, Instant::now()))
+    }
+
+    fn stop_or_deny(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        // A request that has only just come out is not answered nor armed: the key was for what was there before.
+        if !self.permisos.is_empty() && !self.borrador.se_ha_visto() {
+            return self.armed.disarm();
+        }
+        let Some(target) = self.esc_would() else { return self.armed.disarm() };
+        if !self.armed.press(target.clone(), Instant::now()) {
+            return self.hint_goes_by_itself(cx);
+        }
+        match target {
+            Target::Deny(_) => self.niega(window, cx),
+            Target::Stop(_) => self.para(cx),
+            // Esc never waits to answer.
+            Target::Answer(_) => {}
+        }
+    }
+
+    /// The hint to press again goes once it is too late for it.
+    pub(super) fn hint_goes_by_itself(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        self.hint = cx.spawn(async move |este, cx| {
+            cx.background_executor().timer(twice::WAIT).await;
+            este.update(cx, |_, cx| cx.notify()).ok();
+        });
     }
 
     /// Al pulsar en la conversación o en el esquema, el teclado es suyo, para poder copiar o ir de uno a otro. Si se escribe, va al cuadro. Con el teclado
@@ -351,7 +443,7 @@ impl Conversacion {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Adjuntar".into()),
+            prompt: Some(t!("chat.box.attach").into()),
         });
         cx.spawn_in(window, async move |este, cx| {
             if let Ok(Ok(Some(rutas))) = pide.await {
@@ -363,12 +455,16 @@ impl Conversacion {
 
     /// Lo que se lee en el cuadro vacío, según lo ancha que sea la columna.
     pub(super) fn invitacion(&self, window: &Window, cx: &App) -> SharedString {
+        // The suggested message takes its place.
+        if self.grey_suggestion(cx).is_some() {
+            return "".into();
+        }
         // Los dos márgenes de la columna y los dos del cuadro.
         const LADOS: Pixels = px(66.);
         let ancho = self.hueco.map_or(ANCHO, |hueco| hueco.size.width).min(ANCHO + LADOS) - LADOS;
         let con_agentes = !self.sabe(cx).agentes.is_empty();
-        let dice = format!("Escribe a {}", self.hilo.ia.nombre());
-        invita(&dice, con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
+        let dice = t!("chat.box.write_to", ai = self.hilo.ia.nombre());
+        invita(&dice, &crate::i18n::current(), con_agentes, ancho, |texto| ancho_en_un_cuadro(texto, window))
     }
 
     fn pon_la_invitacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -382,7 +478,12 @@ impl Conversacion {
     pub(super) fn pie(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.pon_la_invitacion(window, cx);
         let t = cx.t();
+        // While the wolf works on it, what is written waits, dimmed.
+        let tidying = self.preparador.read(cx).is_working();
         let tarjeta = self.tarjeta(window, cx);
+        let grey = self.grey_suggestion(cx).map(|text| {
+            deferred(Gris::nuevo(&self.entrada, text).then_key(t!("chat.box.tab_key").into_owned().into()))
+        });
         let enfocado = self.entrada.focus_handle(cx).is_focused(window);
         div()
             .v_flex()
@@ -419,7 +520,7 @@ impl Conversacion {
                                             .miniatura(ix, cx)
                                             .cursor_pointer()
                                             .tooltip(|window, cx| {
-                                                Tooltip::new("Quitar esta imagen").build(window, cx)
+                                                Tooltip::new(t!("chat.box.remove_image").into_owned()).build(window, cx)
                                             })
                                             .on_click(cx.listener(move |este, _, _, cx| {
                                                 if ix < este.adjuntos.len() {
@@ -431,10 +532,10 @@ impl Conversacion {
                                 ))
                             })
                             .child(
-                                div().px_1p5().pt_1().child(Textarea::new(&self.entrada).appearance(false).on_paste({
+                                div().px_1p5().pt_1().when(tidying, |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).on_paste({
                                     let este = cx.entity().downgrade();
                                     move |cosa, _, cx| este.update(cx, |este, cx| este.pega(cosa, cx)).unwrap_or(false)
-                                })),
+                                })).children(grey),
                             )
                             .child(self.mandos(cx)),
                     ),
@@ -462,26 +563,26 @@ impl Conversacion {
     fn hay_que_decir(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = cx.t();
         let fila = div().h_flex().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().text_sm().text_color(t.lana_tenue());
-        if let Some(programa) = self.abierta_en {
-            let dicho = format!("Está abierta en {programa}. Ciérrala allí para seguir aquí.");
+        if let Some(programa) = &self.abierta_en {
+            let dicho = t!("chat.box.open_in", program = programa);
             let sigue = Button::new("de-todos-modos")
                 .outline()
                 .small()
-                .label("Seguir igualmente")
-                .tooltip("Se mezclará lo que se escriba en los dos sitios")
+                .label(t!("chat.box.go_anyway"))
+                .tooltip(t!("chat.box.go_anyway_tip"))
                 .on_click(cx.listener(|este, _, _, cx| este.sigue_de_todos_modos(cx)));
             let fila = fila.flex_wrap().justify_between().child(div().text_color(t.lana()).child(dicho)).child(sigue);
             return Some(fila.into_any_element());
         }
         if self.cargando {
-            return Some(fila.child("Trayendo lo que ya habíais hablado").into_any_element());
+            return Some(fila.child(t!("chat.box.loading")).into_any_element());
         }
         // Si cada cosa ya tiene su fila, aquí no hay nada que añadir.
         if self.agentes.trabajando() > 0 {
             return None;
         }
         // Lo de fondo sigue cuando acaba el turno, y Esc no lo para: solo su botón.
-        let para = boton("para-fondo", IconName::Square, "Parar lo que sigue de fondo")
+        let para = boton("para-fondo", IconName::Square, t!("chat.box.stop_background"))
             .xsmall()
             .on_click(cx.listener(|este, _, _, cx| este.para_lo_de_fondo(cx)));
         let dicho = div().min_w_0().truncate().child(self.dicho_de_fondo()?);
@@ -491,12 +592,12 @@ impl Conversacion {
     /// Lo que lleva o lo que ha tardado, junto al botón de parar o de mandar.
     fn tiempo(&self, cx: &App) -> Option<impl IntoElement + use<>> {
         let (segundos, explica) = match (self.estado, self.desde) {
-            (Estado::Trabaja, Some(desde)) => (desde.elapsed().as_secs(), "Lo que lleva trabajando"),
-            (_, None) => (self.tardo?, "Lo que ha tardado en contestar"),
+            (Estado::Trabaja, Some(desde)) => (desde.elapsed().as_secs(), t!("chat.box.working_time")),
+            (_, None) => (self.tardo?, t!("chat.box.answer_time")),
             _ => return None,
         };
         let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(cx.t().lana_tenue());
-        Some(cifra.child(duracion(segundos)).tooltip(move |window, cx| Tooltip::new(explica).build(window, cx)))
+        Some(cifra.child(duracion(segundos)).tooltip(move |window, cx| Tooltip::new(explica.clone().into_owned()).build(window, cx)))
     }
 
     fn mandos(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -514,26 +615,41 @@ impl Conversacion {
                     .child(self.con_quien(cx))
                     .children(self.cuanto_lleva(cx)),
             )
-            .children(self.tiempo(cx))
+            // The hint takes the place of the time: the buttons on the right stay where they are.
+            .children(match self.waiting_for_esc() {
+                Some(Target::Stop(_)) => Some(
+                    div()
+                        .flex_none()
+                        .px_1()
+                        .text_sm()
+                        .text_color(cx.t().lana())
+                        .child(t!("chat.box.esc_again"))
+                        .into_any_element(),
+                ),
+                _ => self.tiempo(cx).map(IntoElement::into_any_element),
+            })
             .children(self.boton_de_ordenar(cx))
             .children(self.boton_del_movil(cx))
             .child(
-                boton("adjunta", IconName::Paperclip, "Adjuntar archivos o imágenes")
+                boton("adjunta", IconName::Paperclip, t!("chat.box.attach_tip"))
                     .on_click(cx.listener(|este, _, window, cx| este.elige_archivos(window, cx))),
             )
             .when(trabaja, |fila| {
                 fila.child(
-                    boton("para", IconName::Square, "Parar (Esc)")
+                    boton("para", IconName::Square, t!("chat.box.stop"))
                         .on_click(cx.listener(|este, _, _, cx| este.para(cx))),
                 )
             })
             .when(!trabaja || !vacio, |fila| {
                 let nombre = match trabaja {
-                    true if lee_a_mitad(self.hilo.ia) => "Mandar: lo lee sin parar (Intro)",
-                    true => "Mandar: lo lee en cuanto acabe (Intro)",
-                    false => "Mandar (Intro)",
+                    true if lee_a_mitad(self.hilo.ia) => t!("chat.box.send_reading"),
+                    true => t!("chat.box.send_when_done"),
+                    false => t!("chat.box.send"),
                 };
-                let explica = if trabaja { format!("{nombre}. Con Ctrl Intro, contesta ya") } else { nombre.into() };
+                let explica = match trabaja {
+                    true => t!("chat.box.send_hint", send = nombre),
+                    false => nombre.clone(),
+                };
                 fila.child(
                     Button::new("manda").primary()
                         .small()
@@ -548,9 +664,15 @@ impl Conversacion {
 }
 
 /// Lo de «@» y «/» se explica si cabe en una línea: cortado por la mitad no explica nada.
-pub fn invita(dice: &str, con_agentes: bool, cabe: Pixels, mide: impl Fn(&SharedString) -> Pixels) -> SharedString {
-    let con = |que| format!("{dice}. Con @ nombras {que} y con / ves las órdenes").into();
-    let entera = con_agentes.then(|| con("un archivo o un agente")).into_iter().chain([con("un archivo")]);
+pub fn invita(
+    dice: &str,
+    locale: &str,
+    con_agentes: bool,
+    cabe: Pixels,
+    mide: impl Fn(&SharedString) -> Pixels,
+) -> SharedString {
+    let con = |key: &'static str| SharedString::from(t!(key, locale = locale, lead = dice).into_owned());
+    let entera = con_agentes.then(|| con("start.hint_agent")).into_iter().chain([con("start.hint_file")]);
     entera.into_iter().find(|entera| mide(entera) <= cabe).unwrap_or_else(|| dice.to_string().into())
 }
 
@@ -599,7 +721,7 @@ mod pruebas {
     #[test]
     fn en_una_columna_estrecha_el_cuadro_vacio_no_deja_la_frase_a_medias() {
         let mide = |texto: &SharedString| px(texto.chars().count() as f32 * 7.);
-        let dice = |con_agentes, cabe| invita("Escribe a Claude", con_agentes, px(cabe), mide);
+        let dice = |con_agentes, cabe| invita("Escribe a Claude", "es", con_agentes, px(cabe), mide);
         assert_eq!(dice(false, 800.), "Escribe a Claude. Con @ nombras un archivo y con / ves las órdenes");
         assert_eq!(dice(true, 800.), "Escribe a Claude. Con @ nombras un archivo o un agente y con / ves las órdenes");
         // Si con los agentes no cabe, sin ellos puede que sí.

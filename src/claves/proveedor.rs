@@ -1,5 +1,8 @@
 //! Un proveedor de los que ha puesto la persona, o de los que podría poner.
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use super::conocidos::{Comprueba, Conocido, conocido};
@@ -74,18 +77,18 @@ impl Proveedor {
         self.conocido().map(|uno| uno.saca).or(self.pagina.as_deref())
     }
 
-    pub fn para(&self) -> &str {
+    pub fn para(&self) -> Cow<'static, str> {
         match self.conocido() {
-            Some(uno) => uno.para,
-            None if self.es_a_mano() => "El que has puesto tú, con su dirección.",
-            None => "Está en el catálogo de models.dev.",
+            Some(uno) => t!(uno.para),
+            None if self.es_a_mano() => t!("keys.yours_added"),
+            None => t!("keys.in_catalog"),
         }
     }
 
     /// Qué hace con lo que se le manda, según él y con su fecha. `None` si no lo dice.
     pub fn lo_que_guarda(&self) -> Option<String> {
         let datos = self.conocido()?.datos?;
-        Some(format!("{} (Lo dice {}, {}.)", datos.dice, self.nombre, datos.cuando))
+        Some(t!("keys.what_they_keep", what = t!(datos.dice), who = self.nombre, when = t!(datos.cuando)).into_owned())
     }
 
     /// Los de casa suelen ir sin ella. Si la pide, se le puede poner.

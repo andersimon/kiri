@@ -3,8 +3,8 @@ claude de mentira
 conversaciones {"tema":"Blanco"}
 pausa 1500
 click 100 186
-hasta label:"Seguir en el móvil"
-click label:"Seguir en el móvil"
+hasta label:"Follow on your phone"
+click label:"Follow on your phone"
 pausa 400
 screenshot 01-que-es.png
 key enter

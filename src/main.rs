@@ -21,10 +21,12 @@ mod enlace;
 mod esfuerzo;
 mod esquema;
 mod flotante;
+mod flows;
 mod gasto;
 mod guardado;
 mod hilo;
 mod historial;
+mod i18n;
 mod ias;
 mod lanzador;
 mod listas;
@@ -55,6 +57,7 @@ use std::path::PathBuf;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::cambios::{Revision, Turnos};
 use crate::capas::Capas;
@@ -63,6 +66,8 @@ use crate::guardado::{Cuaderno, DeAntes};
 use crate::taller::Taller;
 use crate::tema::Tintes;
 use crate::ventana::Ventana;
+
+rust_i18n::i18n!("locales", fallback = "en");
 
 const NOMBRE: &str = "Lup";
 
@@ -97,7 +102,8 @@ fn main() {
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
-        gpui_kit::component::set_locale("es");
+        // The same language for Lup's texts and for gpui-kit's own ones.
+        gpui_kit::component::set_locale(i18n::DEFAULT);
         cx.set_app_identity("Lup", NOMBRE);
         cx.set_reduce_motion(sistema::sin_animaciones());
         cx.bind_keys(taller::teclas());
@@ -109,6 +115,9 @@ fn main() {
         cx.bind_keys(esquema::teclas());
         cx.bind_keys([
             KeyBinding::new("ctrl-enter", conversacion::Permitir, Some("Conversacion")),
+            // Only where a request is written: not in the terminal nor in the editor.
+            KeyBinding::new("ctrl-e", ayuda::Tidy, Some("Conversacion")),
+            KeyBinding::new("ctrl-e", ayuda::Tidy, Some("Lanzador")),
             KeyBinding::new("escape", conversacion::Dejar, Some("Conversacion")),
             KeyBinding::new("alt-up", conversacion::AgenteAnterior, Some("Conversacion")),
             KeyBinding::new("alt-down", conversacion::AgenteSiguiente, Some("Conversacion")),
@@ -164,14 +173,8 @@ fn trae_lo_de_antes(sitio: &std::path::Path) -> bool {
     loop {
         let dice = match guardado::trae_lo_de_antes(&antes, sitio) {
             Ok(DeAntes::Traido | DeAntes::NoHaceFalta) => return true,
-            Ok(DeAntes::SigueAbierto) => "Llop ahora se llama Lup, y el de antes sigue abierto.\n\n\
-                 Ciérralo y pulsa «Reintentar»: tus hilos, tus carpetas y tus gustos pasan solos."
-                .to_string(),
-            Err(error) => format!(
-                "Llop ahora se llama Lup, y no se ha podido traer lo que recordaba. No se ha perdido nada: sigue en \
-                 {}\n\nEl motivo: {error}",
-                antes.display()
-            ),
+            Ok(DeAntes::SigueAbierto) => t!("upgrade.still_open").into_owned(),
+            Err(error) => t!("upgrade.not_brought", folder = antes.display(), error = error).into_owned(),
         };
         if !sistema::avisa_y_reintenta(NOMBRE, &dice) {
             return false;

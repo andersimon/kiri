@@ -8,6 +8,7 @@ use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::command::{CommandGroup, CommandItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::Paleta;
 use crate::dicho::{self, Fuente, Hallazgo, Leido, Rastreo, Trozo, Va};
@@ -15,7 +16,7 @@ use crate::efectos::EN_CALMA;
 use crate::flotante::llano;
 use crate::guardado::HiloGuardado;
 use crate::hilo::{Estado, glifo_quieto};
-use crate::piezas::hace;
+use crate::piezas::hace_en;
 use crate::tema::{ConTintes as _, Tintes};
 
 /// Los que se enseñan. Con más ya no se busca, se rebusca: vale más añadir otra palabra.
@@ -45,7 +46,7 @@ impl LoDicho {
     }
 
     pub(super) fn grupo(&self) -> Option<CommandGroup> {
-        let grupo = CommandGroup::new().label("En lo que se dijo");
+        let grupo = CommandGroup::new().label(t!("palette.said"));
         (!self.hallados.is_empty()).then(|| grupo.items(self.hallados.iter().map(renglon)))
     }
 
@@ -79,20 +80,28 @@ impl LoDicho {
 /// `no_sale`: en la lista hay otras cosas, y ninguna es de lo que se dijo.
 fn dice(va: Va, no_sale: bool) -> Option<String> {
     match va {
-        Va::Por { cuando, .. } => Some(format!("Buscando en lo que se dijo {}", por_donde_va(&hace(cuando)))),
-        Va::Fin { hay_mas: true, .. } => Some("Sale en más sitios. Añade una palabra y saldrán menos.".into()),
-        Va::Fin { sin_leer: 1, .. } => Some("Hay una conversación que no se ha dejado leer.".into()),
-        Va::Fin { sin_leer: 2.., .. } => Some("Hay conversaciones que no se han dejado leer.".into()),
-        Va::Fin { .. } => no_sale.then(|| "En lo que se dijo no sale.".into()),
+        Va::Por { cuando, .. } => Some(por_donde_va(&ago(cuando))),
+        Va::Fin { hay_mas: true, .. } => Some(t!("palette.more_places").into_owned()),
+        Va::Fin { sin_leer: 1, .. } => Some(t!("palette.unread_one").into_owned()),
+        Va::Fin { sin_leer: 2.., .. } => Some(t!("palette.unread").into_owned()),
+        Va::Fin { .. } => no_sale.then(|| t!("palette.not_said").into_owned()),
     }
 }
 
+fn ago(cuando: u64) -> String {
+    hace_en(cuando, &crate::i18n::current())
+}
+
+/// The sentence that says how far back the search has got, from "now", "5 min" or "yesterday".
 fn por_donde_va(hace: &str) -> String {
-    match hace {
-        "ahora" => "hace un momento".into(),
-        "ayer" => hace.into(),
-        _ => format!("hace {hace}"),
+    if hace == t!("ago.now") {
+        t!("palette.searching_now")
+    } else if hace == t!("ago.yesterday") {
+        t!("palette.searching_yesterday")
+    } else {
+        t!("palette.searching_ago", time = hace)
     }
+    .into_owned()
 }
 
 impl Paleta {
@@ -158,7 +167,10 @@ fn sigue_valiendo(hallado: &Rc<Hallazgo>, palabras: &[String]) -> Option<Rc<Hall
 
 fn renglon(hallado: &Rc<Hallazgo>) -> CommandItem {
     let hallado = hallado.clone();
-    let quien = if hallado.sitio.es_tuyo { "Tú" } else { hallado.fuente.ia.nombre() };
+    let quien = match hallado.sitio.es_tuyo {
+        true => t!("palette.you").into_owned(),
+        false => hallado.fuente.ia.nombre().to_string(),
+    };
     let nombre = format!("{}. {quien}: {}", hallado.fuente.titulo, hallado.trozo.texto);
     CommandItem::new().label(nombre).child(move |_, cx| {
         let t = cx.t();
@@ -166,7 +178,7 @@ fn renglon(hallado: &Rc<Hallazgo>) -> CommandItem {
         let glifo = glifo_quieto(estado, estado.color(&t));
         let glifo = div().h_flex().justify_center().w(px(22.)).flex_none().child(glifo);
         let hilo = div().flex_1().min_w_0().truncate().child(hallado.fuente.titulo.clone());
-        let cuando = div().flex_none().text_color(t.lana_tenue()).child(hace(hallado.cuando));
+        let cuando = div().flex_none().text_color(t.lana_tenue()).child(ago(hallado.cuando));
         let dicho = div().flex_1().min_w_0().truncate().text_color(t.lana_media()).child(resaltado(&hallado.trozo, &t));
         div()
             .v_flex()
@@ -201,17 +213,18 @@ mod pruebas {
 
     #[test]
     fn se_dice_por_donde_va_como_se_diria_hablando() {
-        let sale = ["ahora", "5 min", "ayer", "3 días"].map(por_donde_va);
-        assert_eq!(sale, ["hace un momento", "hace 5 min", "ayer", "hace 3 días"]);
+        let sale = ["now", "5 min", "yesterday", "3 days"].map(por_donde_va);
+        let said = ["just now", "5 min ago", "yesterday", "3 days ago"].map(|when| format!("Searching what was said {when}"));
+        assert_eq!(sale, said);
     }
 
     #[test]
     fn al_acabar_solo_se_habla_si_hay_algo_que_decir() {
         let fin = |hay_mas, sin_leer| Va::Fin { hay_mas, sin_leer };
         assert_eq!(dice(fin(false, 0), false), None);
-        assert!(dice(fin(false, 0), true).unwrap().contains("no sale"));
-        assert!(dice(fin(true, 0), false).unwrap().contains("más sitios"));
-        assert!(dice(fin(false, 1), false).unwrap().contains("una conversación"));
-        assert!(dice(fin(false, 3), true).unwrap().contains("Hay conversaciones"));
+        assert!(dice(fin(false, 0), true).unwrap().contains("doesn't come up"));
+        assert!(dice(fin(true, 0), false).unwrap().contains("more places"));
+        assert!(dice(fin(false, 1), false).unwrap().contains("one conversation"));
+        assert!(dice(fin(false, 3), true).unwrap().contains("Some conversations"));
     }
 }

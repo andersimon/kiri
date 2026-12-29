@@ -70,6 +70,8 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
     // de por dónde le llega para dejarle hablar con una dirección de casa.
     if (process.env.LUP_PAGINA) await hoja.route(/\.(css|js)$/, async (pide) => {
       const cual = new URL(pide.request().url()).pathname
+      // This one gets its texts written in by Lup: the file on disk has none.
+      if (cual === '/texts.js') return pide.continue()
       await pide.fulfill({ response: await pide.fetch(), body: readFileSync(join(process.env.LUP_PAGINA, cual)) })
     })
     return { hoja, corta, corte: () => Promise.all(corta.abiertas.splice(0).map((una) => una.close())) }
@@ -145,7 +147,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await foto(hoja, 'm06-a-mitad')
   await se_puede_usar('escribir a mitad')
   await hoja.click('#manda')
-  await hoja.locator('#cola p', { hasText: 'Aún no lo ha leído' }).waitFor()
+  await hoja.locator('#cola p', { hasText: 'Not read yet' }).waitFor()
   await foto(hoja, 'm07-en-la-cola')
   await hoja.click('#para')
   await hasta('para y lee lo que esperaba', () => hoja.locator('.escrito', { hasText: 'Y también el horario' }).count())
@@ -191,7 +193,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await pausa(200)
   await foto(hoja, 'm10-nuevo')
   await se_puede_usar('un hilo nuevo')
-  es('solo salen las IA conectadas', (await hoja.locator('#ias .opcion').allInnerTexts()).join() === 'Claude,OpenCode')
+  es('solo salen las IA conectadas', (await hoja.locator('#ias .opcion').allInnerTexts()).join() === 'Claude,OpenCode · May cost money')
   await hoja.click('#empieza-ya')
   await hoja.locator('#tarjeta .pregunta').first().waitFor()
   await pausa(400)
@@ -234,7 +236,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await foto(hoja, 'm15-cortado')
   await hoja.fill('#texto', 'escrito sin wifi')
   await hoja.click('#manda')
-  await hoja.locator('#cola p', { hasText: 'Sale al volver' }).first().waitFor()
+  await hoja.locator('#cola p', { hasText: "Sends when you're connected again" }).first().waitFor()
   await foto(hoja, 'm16-sale-al-volver')
   corta.sordo = corta.sin_red = false
   await hoja.locator('#corte').waitFor({ state: 'hidden', timeout: 20_000 })
@@ -263,6 +265,8 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
       && dentro.clientHeight > 70
   }))
   await hoja.setViewportSize(MOVIL.viewport)
+  // The page takes a moment to grow back, and the button moves with it.
+  await pausa(300)
   await manten(si, 900)
   await hoja.locator('#tarjeta').waitFor({ state: 'hidden' })
   await hoja.reload()
@@ -272,7 +276,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   // -------------------------------------------------------------------------------------------
   // Otro móvil, en oscuro
 
-  await enLup('click label:"Añadir otro móvil"')
+  await enLup('click label:"Add another phone"')
   await pausa(600)
   await enLup('screenshot 06-otro-codigo.png')
   const segundo = await otro('dark', ANDROID)
@@ -311,22 +315,22 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await otra_vez.hoja.goto(enlace())
   await otra_vez.hoja.locator('#entrada-pega').waitFor()
   await foto(otra_vez.hoja, 'm22-codigo-usado')
-  es('un código usado no vuelve a valer', await otra_vez.hoja.locator('#entrada-titulo').innerText() === 'Ese código ya no vale')
+  es('un código usado no vuelve a valer', await otra_vez.hoja.locator('#entrada-titulo').innerText() === 'That code no longer works')
 
   // -------------------------------------------------------------------------------------------
   // Quitar uno y apagar
 
-  await enLup('click label:"Quitar Android"')
+  await enLup('click label:"Remove Android"')
   await dos.locator('#entrada').waitFor()
   await pausa(200)
   await foto(dos, 'm23-quitado')
-  es('al quitarlo, sale', await dos.locator('#entrada-titulo').innerText() === 'Este móvil ya no puede entrar')
-  await enLup('click label:"Apagar"')
+  es('al quitarlo, sale', await dos.locator('#entrada-titulo').innerText() === "This phone can't get in anymore")
+  await enLup('click label:"Turn off"')
   await hoja.locator('#entrada').waitFor()
   await pausa(300)
   await foto(hoja, 'm24-apagado')
   await enLup('screenshot 08-apagado.png')
-  await enLup('click label:"Encender"')
+  await enLup('click label:"Turn on"')
   await pausa(1_500)
   await enLup('screenshot 09-encendido-otra-vez.png')
   await hoja.click('#entrada-otra')

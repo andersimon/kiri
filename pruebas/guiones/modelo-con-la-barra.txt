@@ -1,4 +1,4 @@
-# «/modelo» abre la misma lista que el botón del modelo, al empezar y en una conversación. No le manda nada a Claude.
+# "/model" opens the same list as the model button, at the start and in a conversation. Nothing is sent to Claude.
 pausa 3500
 type /mod
 pausa 500
@@ -12,11 +12,11 @@ screenshot 03-piensa-mas.png
 key escape
 pausa 400
 screenshot 04-de-vuelta.png
-type /esf
+type /eff
 pausa 500
 screenshot 05-esfuerzo.png
 key secondary-a backspace
-type /modelo nada-que-exista
+type /model nada-que-exista
 pausa 500
 screenshot 06-sin-ninguno.png
 key enter
@@ -24,9 +24,9 @@ pausa 600
 screenshot 07-sin-ninguno-lista.png
 key escape
 pausa 400
-click label:"Empezar"
+click label:"Start"
 pausa 2500
-type /modelo
+type /model
 pausa 400
 key enter
 pausa 700

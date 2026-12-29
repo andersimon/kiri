@@ -2,17 +2,17 @@
 memoria {"mesa":[[1]],"piezas":9,"guardados":2,"tema":"Blanco"}
 cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
 claude de mentira
-hasta label:"Ajustes"
-click label:"Ajustes"
+hasta label:"Settings"
+click label:"Settings"
 pausa 400
 screenshot 01-ajustes.png
 key escape
 key secondary-k
 pausa 400
-type lup en el móvil
+type lup on your phone
 pausa 500
 key enter
-hasta label:"Encender"
+hasta label:"Turn on"
 screenshot 02-apagado.png
 key tab
 key tab

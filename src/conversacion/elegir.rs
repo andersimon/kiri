@@ -6,6 +6,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion, Recado, boton_de_modo, modos};
 use crate::flotante::Junto;
@@ -50,7 +51,7 @@ pub(super) fn por_uso_dicho(cx: &App) -> Div {
         .text_xs()
         .line_height(rems(1.05))
         .text_color(t.lana_media())
-        .child("Por uso")
+        .child(t!("payment.per_use"))
 }
 
 impl Conversacion {
@@ -97,9 +98,9 @@ impl Conversacion {
         let por_uso = self.por_uso(cx);
         let explica = match (uso.dicho(&sabe), &por_uso) {
             (Some(dicho), Some(cobra)) => format!("{dicho}. {cobra}"),
-            (Some(dicho), None) => format!("{dicho}. Aquí se cambia, y también la IA"),
+            (Some(dicho), None) => t!("chat.model.change_here", said = dicho).into_owned(),
             (None, Some(cobra)) => cobra.clone(),
-            (None, None) => "Cambiar el modelo o la IA".into(),
+            (None, None) => t!("chat.model.change").into_owned(),
         };
         let cual = Cual::Modelo(self.hilo.ia);
         // De él cuelgan los modelos y, con «/ia», las demás.
@@ -111,9 +112,9 @@ impl Conversacion {
             .min_w_0()
             .accessibility_label({
                 let dicho = modelo.as_ref().map_or(ia.into(), |modelo| format!("{ia}, {modelo}"));
-                if por_uso.is_some() { format!("{dicho}, por uso") } else { dicho }
+                if por_uso.is_some() { t!("chat.model.per_use", said = dicho).into_owned() } else { dicho }
             })
-            .child(casa.logo(14., cx.t().lana()))
+            .child(casa.logo(14., cx.t().de_marca(casa, cx.t().lana())))
             .child(lo_que_quepa(ia, modelo))
             .children(nivel.map(|nivel| div().flex_none().text_color(cx.t().lana_tenue()).child(nivel)))
             // También en una columna estrecha: es dinero.

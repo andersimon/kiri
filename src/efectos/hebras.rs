@@ -12,10 +12,9 @@ use std::time::Duration;
 use gpui_kit::*;
 
 use super::borde::junto_al_raton;
-use super::lobo::Asomado;
+use super::lobo::{Asomado, Moment};
 use super::reloj::{self, SeMueve};
 use super::{EN_CALMA, Fibra, Trazo, acerca, frena, suave};
-use crate::marca::Cara;
 use crate::tema::{ConTintes as _, Tintes};
 
 /// De cuántas fibras está hecha.
@@ -238,7 +237,7 @@ impl Hebras {
 
     /// Si ya hay algo que mandar, el lobo abre el ojo y se asoma más.
     pub fn hay_algo(&mut self, algo: bool) {
-        self.lobo.pon(if algo { Cara::Atenta } else { Cara::Tranquila }, false);
+        self.lobo.pon(if algo { Moment::Attentive } else { Moment::Calm });
     }
 
     pub fn corren(&mut self, brio: f32, cx: &mut Context<Self>) {

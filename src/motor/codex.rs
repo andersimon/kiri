@@ -5,11 +5,12 @@
 
 use std::collections::HashMap;
 
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use super::{Imagen, 
-    Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, FALTA_ENTRAR, FUERA, Lengua, Limite, Modelo, Opcion,
-    OpcionPermiso, Orden, Permiso, Pregunta, Respuesta, Retoma, Suceso, cae_fuera, texto,
+    Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, FALTA_ENTRAR, Lengua, Limite, Modelo, Opcion,
+    OpcionPermiso, Orden, Permiso, Pregunta, Respuesta, Retoma, Suceso, cae_fuera, fuera, texto,
 };
 use crate::lleno::Lleno;
 
@@ -287,33 +288,33 @@ impl Codex {
         let mut avisos: Vec<String> = vec![];
         let mut para_contestar = Value::Null;
         // Lo que da «siempre» es distinto para cada cosa: la misma orden exacta, los mismos archivos o el mismo sitio.
-        let mut siempre = "Permitir siempre esta misma orden en este hilo".to_string();
+        let mut siempre = t!("permission.codex.same_command").into_owned();
         let (herramienta, mut entrada, clase) = match texto(linea, "method") {
             "item/commandExecution/requestApproval" => {
                 let sitio = texto(&datos["networkApprovalContext"], "host");
                 if !sitio.is_empty() {
-                    avisos.push(format!("Quiere conectarse a {sitio}."));
-                    siempre = format!("Permitir siempre conectarse a {sitio} en este hilo");
+                    avisos.push(t!("permission.warn.connects", site = sitio).into_owned());
+                    siempre = t!("permission.codex.connect", site = sitio).into_owned();
                 }
                 if texto(datos, "kind") == "writeStdin" {
-                    avisos.push("Es para escribirle a un programa que ya está en marcha.".into());
+                    avisos.push(t!("permission.warn.stdin").into_owned());
                 }
                 let donde = texto(datos, "cwd");
                 if !donde.is_empty() && cae_fuera(donde, &self.carpeta) {
-                    avisos.push(format!("Lo ejecuta fuera de la carpeta de este proyecto: {donde}"));
+                    avisos.push(t!("permission.warn.runs_outside", folder = donde).into_owned());
                 }
                 ("Bash", json!({"command": datos["command"]}), ClasePermiso::Accion)
             }
             "item/fileChange/requestApproval" => {
-                siempre = "Permitir siempre cambiar estos archivos en este hilo".into();
+                siempre = t!("permission.codex.files").into_owned();
                 let entrada = self.cambios.get(texto(datos, "itemId")).cloned().unwrap_or_else(|| json!({}));
                 let archivos = entrada["archivos"].as_array().into_iter().flatten();
-                let fuera = |ruta: &str| !ruta.is_empty() && cae_fuera(ruta, &self.carpeta);
-                if archivos.flat_map(|a| [texto(a, "ruta"), texto(a, "a")]).any(fuera) {
-                    avisos.push(FUERA.into());
+                let sale = |ruta: &str| !ruta.is_empty() && cae_fuera(ruta, &self.carpeta);
+                if archivos.flat_map(|a| [texto(a, "ruta"), texto(a, "a")]).any(sale) {
+                    avisos.push(fuera());
                 }
                 if let Some(raiz) = datos["grantRoot"].as_str() {
-                    avisos.push(format!("Si dices que sí, podrá escribir en todo lo que hay en {raiz} hasta que acabe este hilo."));
+                    avisos.push(t!("permission.warn.grant", folder = raiz).into_owned());
                 }
                 ("Edit", entrada, ClasePermiso::Accion)
             }
@@ -355,9 +356,9 @@ impl Codex {
             entrada,
             clase,
             opciones: vec![
-                OpcionPermiso::nueva("accept", "Permitir", ClaseOpcion::Permitir),
+                OpcionPermiso::nueva("accept", &t!("permission.allow"), ClaseOpcion::Permitir),
                 OpcionPermiso::nueva("acceptForSession", &siempre, ClaseOpcion::PermitirSiempre),
-                OpcionPermiso::nueva("decline", "No", ClaseOpcion::Negar),
+                OpcionPermiso::nueva("decline", &t!("permission.deny"), ClaseOpcion::Negar),
             ],
             de: None,
             avisos,
@@ -388,14 +389,14 @@ impl Lengua for Codex {
                 Some(permiso) => vec![Suceso::Permiso(permiso)],
                 None => {
                     let no = json!({"id": linea["id"],
-                        "error": {"code": -32601, "message": "Lup no hace esto"}});
+                        "error": {"code": -32601, "message": "Lup does not do this"}});
                     // Lo que era para la persona no se niega a escondidas.
                     let era_para_ti = matches!(
                         texto(linea, "method"),
                         "item/permissions/requestApproval" | "mcpServer/elicitation/request"
                     );
-                    let aviso = "Ha pedido un permiso que Lup aún no sabe enseñar, y se le ha dicho que no.";
-                    return (era_para_ti.then(|| Suceso::Aviso(aviso.into())).into_iter().collect(), vec![no]);
+                    let aviso = || Suceso::Aviso(t!("engine.unknown_permission").into_owned());
+                    return (era_para_ti.then(aviso).into_iter().collect(), vec![no]);
                 }
             },
             "turn/started" => return (vec![Suceso::Empieza], self.empieza(&datos["turn"])),
@@ -767,8 +768,8 @@ mod pruebas {
             ("C:\\Windows\\win.ini", Como::Borra, (0, 1)),
             ("c.rs", Como::Nuevo, (2, 0)),
         ]);
-        assert_eq!(p.avisos, [FUERA, "Si dices que sí, podrá escribir en todo lo que hay en C:\\x\\y hasta que acabe este hilo."]);
-        assert_eq!(p.opciones[1].nombre, "Permitir siempre cambiar estos archivos en este hilo");
+        assert_eq!(p.avisos, [fuera().as_str(), "If you say yes, it can write to everything in C:\\x\\y until this thread ends."]);
+        assert_eq!(p.opciones[1].nombre, "Always allow changing these files in this thread");
     }
 
     #[test]
@@ -779,17 +780,17 @@ mod pruebas {
             let [Suceso::Permiso(p)] = &s[..] else { panic!() };
             (p.avisos.join(" | "), p.opciones[1].nombre.clone())
         };
-        let misma = "Permitir siempre esta misma orden en este hilo".to_string();
+        let misma = "Always allow this exact command in this thread".to_string();
         assert_eq!(pide(json!({"kind":"command","command":"ls","cwd":"C:\\x"})), (String::new(), misma.clone()));
         assert_eq!(
             pide(json!({"kind":"command","command":"ls","cwd":"C:\\otra"})),
-            ("Lo ejecuta fuera de la carpeta de este proyecto: C:\\otra".into(), misma.clone())
+            ("It runs outside this project's folder: C:\\otra".into(), misma.clone())
         );
         assert_eq!(
             pide(json!({"kind":"command","command":"npm i","networkApprovalContext":{"host":"registry.npmjs.org","protocol":"https"}})),
-            ("Quiere conectarse a registry.npmjs.org.".into(), "Permitir siempre conectarse a registry.npmjs.org en este hilo".into())
+            ("It wants to connect to registry.npmjs.org.".into(), "Always allow connecting to registry.npmjs.org in this thread".into())
         );
-        assert_eq!(pide(json!({"kind":"writeStdin","command":"y"})).0, "Es para escribirle a un programa que ya está en marcha.");
+        assert_eq!(pide(json!({"kind":"writeStdin","command":"y"})).0, "It's for typing into a program that's already running.");
     }
 
     /// Decir que no a que se conecte no es decir que no a la orden: esa sigue.

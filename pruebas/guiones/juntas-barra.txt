@@ -3,20 +3,20 @@
 memoria {"mesa":[[1]],"tema":"Blanco"}
 pausa 1200
 screenshot 01-hilos.png
-click label:"Archivos"
+click label:"Files"
 pausa 1200
 screenshot 02-archivos.png
-click label:"Carpeta nueva"
+click label:"New folder"
 pausa 300
 type src
 pausa 300
 screenshot 03-un-nombre-que-ya-esta.png
 # Al irse a buscar, un nombre que no vale se quita.
-click label:"Buscar"
+click label:"Search"
 pausa 400
 type tanda
 pausa 1000
 screenshot 04-buscar.png
-click label:"Archivos"
+click label:"Files"
 pausa 500
 screenshot 05-de-vuelta.png

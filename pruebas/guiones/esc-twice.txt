@@ -1,0 +1,39 @@
+# One press of Esc never stops the AI nor says no to it: it asks for a second one, and waits three seconds for it.
+# Holding the key down is one press.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type trabaja 60
+key enter
+pausa 2500
+key escape
+pausa 500
+screenshot 01-one-press-still-working.png
+pausa 3200
+screenshot 02-the-hint-is-gone.png
+aprieta 27 1400 1 33
+pausa 300
+screenshot 03-held-down-still-working.png
+pausa 3200
+key escape
+pausa 200
+key escape
+pausa 2000
+screenshot 04-two-presses-stopped.png
+type permiso
+key enter
+hasta label:"No"
+pausa 900
+key escape
+pausa 500
+screenshot 05-one-press-asks-again.png
+pausa 3200
+screenshot 06-the-card-as-it-was.png
+key escape
+pausa 200
+key escape
+pausa 1500
+screenshot 07-said-no.png
+ha oído
+cierra

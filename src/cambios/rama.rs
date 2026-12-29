@@ -6,12 +6,13 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::comprobaciones::{self, Como, Una};
-use super::subir::{self, CORTADO, EnCurso, Rama};
+use super::subir::{self, Cortado, EnCurso, Rama};
 use super::tocar::Dicho;
 use super::{AvisoCambios, Cambios, Hoja};
-use crate::piezas::{Pulsable as _, hace, nota};
+use crate::piezas::{Pulsable as _, Rato, nota, rato};
 use crate::tema::ConTintes as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub struct Subida {
 
 impl Subida {
     pub fn nueva(window: &mut Window, cx: &mut Context<Cambios>) -> Self {
-        let nueva = cx.new(|cx| InputState::new(window, cx).placeholder("Nombre de la rama nueva"));
+        let nueva = cx.new(|cx| InputState::new(window, cx).placeholder(t!("push.new_name")));
         let _oye = cx.subscribe_in(&nueva, window, |este, _, suceso: &InputEvent, window, cx| match suceso {
             InputEvent::PressEnter { .. } => este.crea_la_rama(window, cx),
             _ => cx.notify(),
@@ -48,20 +49,41 @@ impl Subida {
 
 /// «3 sin subir y 2 sin bajar».
 fn como_va(rama: &Rama) -> String {
-    let Some(destino) = &rama.destino else { return "solo en este ordenador".into() };
+    let Some(destino) = &rama.destino else { return t!("push.only_here").into_owned() };
     if destino.es_nueva {
-        return format!("aún no está en {}", destino.remoto);
+        return t!("push.not_there_yet", remote = destino.remoto).into_owned();
     }
     match (rama.sin_subir, rama.sin_bajar) {
-        (0, 0) => "al día".into(),
-        (sube, 0) => format!("{sube} sin subir"),
-        (0, baja) => format!("{baja} sin bajar"),
-        (sube, baja) => format!("{sube} sin subir y {baja} sin bajar"),
+        (0, 0) => t!("push.up_to_date"),
+        (sube, 0) => t!("push.to_push", count = sube),
+        (0, baja) => t!("push.to_pull", count = baja),
+        (sube, baja) => t!("push.to_push_and_pull", push = sube, pull = baja),
     }
+    .into_owned()
 }
 
 fn guardados(cuantos: usize) -> String {
-    if cuantos == 1 { "1 guardado".into() } else { format!("{cuantos} guardados") }
+    if cuantos == 1 { t!("push.one_commit") } else { t!("push.commits", count = cuantos) }.into_owned()
+}
+
+/// What is said when something done with the branch ends.
+fn como_ha_ido(hecho: anyhow::Result<String>) -> Dicho {
+    match hecho {
+        Ok(dicho) => Dicho::bien(dicho),
+        // Pararlo no es un fallo.
+        Err(error) if error.is::<Cortado>() => Dicho::bien(error.to_string()),
+        Err(error) => Dicho::mal(error),
+    }
+}
+
+/// How long ago what is there was looked at.
+fn mirado_dicho(cuando: u64) -> String {
+    match rato(cuando) {
+        Rato::Now => t!("push.checked_now"),
+        Rato::Yesterday => t!("push.checked_yesterday"),
+        Rato::Before(time) => t!("push.checked", time = time),
+    }
+    .into_owned()
 }
 
 /// La principal no se le pide a nadie que la junte: es con la que se juntan las demás.
@@ -123,12 +145,7 @@ impl Cambios {
             let hecho = hace.await;
             este.update(cx, |este, cx| {
                 este.subida.haciendo = None;
-                este.subida.dicho = Some(match hecho {
-                    Ok(dicho) => Dicho::bien(dicho),
-                    // Pararlo no es un fallo.
-                    Err(error) if error.to_string() == CORTADO => Dicho::bien(CORTADO.into()),
-                    Err(error) => Dicho::mal(error),
-                });
+                este.subida.dicho = Some(como_ha_ido(hecho));
                 este.mira_la_rama(cx);
                 este.mira_las_comprobaciones(cx);
                 cx.emit(AvisoCambios::Guardado);
@@ -147,7 +164,7 @@ impl Cambios {
         let Some(destino) = rama.destino.clone() else { return };
         let haz = move |raiz: &std::path::Path, en_curso: &EnCurso| {
             subir::sube(raiz, &rama, en_curso)?;
-            Ok(format!("Subido a {}, rama «{}».", destino.en_corto(), destino.rama))
+            Ok(t!("push.pushed", site = destino.en_corto(), branch = destino.rama).into_owned())
         };
         self.con_la_rama(Hace::Sube, haz, cx);
     }
@@ -170,7 +187,7 @@ impl Cambios {
             Hace::Baja,
             move |raiz, _| {
                 subir::baja(raiz, &destino)?;
-                Ok(format!("Ya tienes {} de allí.", guardados(cuantos)))
+                Ok(t!("push.pulled", commits = guardados(cuantos)).into_owned())
             },
             cx,
         );
@@ -183,7 +200,7 @@ impl Cambios {
         }
         self.subida.nueva.update(cx, |nueva, cx| nueva.set_value("", window, cx));
         let haz = move |raiz: &std::path::Path, _: &EnCurso| {
-            subir::crea(raiz, &escrito).map(|nombre| format!("Ya estás en la rama «{nombre}». Lo que tenías sin guardar sigue aquí."))
+            subir::crea(raiz, &escrito).map(|nombre| t!("push.on_branch", name = nombre).into_owned())
         };
         self.con_la_rama(Hace::Crea, haz, cx);
     }
@@ -198,7 +215,7 @@ impl Cambios {
         if self.subida.mirando {
             return franja;
         }
-        let nombre = rama.nombre.clone().unwrap_or_else(|| "Sin rama".into());
+        let nombre = rama.nombre.clone().unwrap_or_else(|| t!("push.no_branch_name").into_owned());
         let por_subir = rama.ultimo.is_some() && rama.destino.as_ref().is_some_and(|destino| destino.es_nueva || rama.sin_subir > 0);
         franja
             .child(
@@ -206,7 +223,7 @@ impl Cambios {
                     .ghost()
                     .small()
                     .min_w_0()
-                    .accessibility_label(format!("Rama {nombre}, {}", como_va(rama)))
+                    .accessibility_label(t!("push.branch_state", name = nombre, state = como_va(rama)))
                     .icon(Icon::new(IconName::GitBranch))
                     .child(div().min_w_0().truncate().child(nombre))
                     .child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(como_va(rama)))
@@ -218,8 +235,8 @@ impl Cambios {
                     Button::new("subir")
                         .outline()
                         .small()
-                        .label("Subir…")
-                        .tooltip("Antes ves adónde va")
+                        .label(t!("push.push_ellipsis"))
+                        .tooltip(t!("push.see_first"))
                         .on_click(cx.listener(|este, _, window, cx| este.abre_la_rama(window, cx))),
                 )
             })
@@ -230,7 +247,7 @@ impl Cambios {
 
     pub(super) fn la_hoja_de_la_rama(&self, cx: &mut Context<Self>) -> (String, AnyElement, Option<AnyElement>) {
         let rama = &self.subida.rama;
-        let titulo = rama.nombre.as_ref().map_or("Sin rama".into(), |nombre| format!("Rama «{nombre}»"));
+        let titulo = rama.nombre.as_ref().map_or_else(|| t!("push.no_branch_name"), |nombre| t!("push.branch", name = nombre)).into_owned();
         let ocupada = self.subida.haciendo.is_some();
         let dentro = div()
             .v_flex()
@@ -248,29 +265,23 @@ impl Cambios {
         let fila = div().v_flex().gap_1();
         let Some(destino) = &rama.destino else {
             let dicho = match rama.nombre {
-                Some(_) => "Este proyecto solo está en este ordenador. Para subirlo hay que decirle antes a git adónde, y eso se hace \
-                            una vez desde un terminal, con «git remote add origin» y la dirección.",
-                None => "No estás en ninguna rama, sino mirando un guardado suelto. Crea una para poder seguir desde aquí.",
+                Some(_) => t!("push.no_remote"),
+                None => t!("push.detached"),
             };
             return fila.text_color(t.lana_media()).child(dicho);
         };
         let mirado = rama.mirado.and_then(|cuando| cuando.duration_since(std::time::UNIX_EPOCH).ok());
-        let mirado = match mirado.map(|cuando| hace(cuando.as_secs())) {
-            None => None,
-            Some(rato) if rato == "ahora" => Some("Mirado ahora mismo.".into()),
-            Some(rato) if rato == "ayer" => Some("Mirado ayer.".into()),
-            Some(rato) => Some(format!("Mirado hace {rato}.")),
-        };
+        let mirado = mirado.map(|cuando| mirado_dicho(cuando.as_secs()));
         let pregunta = self.subida.haciendo.as_ref().is_some_and(|(que, _)| *que == Hace::Pregunta);
         fila.child(
             div()
                 .h_flex()
                 .flex_wrap()
                 .gap_x_1p5()
-                .child(div().text_color(t.lana_tenue()).child("Va a"))
+                .child(div().text_color(t.lana_tenue()).child(t!("push.goes_to")))
                 // Si es una carpeta puede ser larga, y hay que poder leerla entera.
                 .child(div().max_w_full().font_weight(FontWeight::SEMIBOLD).child(destino.en_corto()))
-                .child(div().text_color(t.lana_tenue()).child("rama"))
+                .child(div().text_color(t.lana_tenue()).child(t!("push.branch_word")))
                 .child(div().max_w_full().font_weight(FontWeight::SEMIBOLD).child(destino.rama.clone())),
         )
         .child(
@@ -284,7 +295,7 @@ impl Cambios {
                     Button::new("pregunta-alli")
                         .link()
                         .xsmall()
-                        .label(if pregunta { "Preguntando…" } else { "Preguntar ahora qué hay allí" })
+                        .label(if pregunta { t!("push.asking") } else { t!("push.ask_now") })
                         .on_click(cx.listener(|este, _, _, cx| este.pregunta_alli(cx))),
                 ),
         )
@@ -303,19 +314,24 @@ impl Cambios {
         });
         let mas = rama.sin_subir.saturating_sub(rama.dicen.len());
         let titulo = match (rama.sin_subir, destino.es_nueva) {
-            (0, true) => "Allí esta rama es nueva. No lleva nada que no esté ya en otra.".to_string(),
-            (cuantos, true) => format!("Allí esta rama es nueva. Lleva {}:", guardados(cuantos)),
-            (0, false) => "No hay nada por subir.".into(),
-            (cuantos, false) => format!("Se {} {}:", if cuantos == 1 { "sube" } else { "suben" }, guardados(cuantos)),
-        };
+            (0, true) => t!("push.new_empty"),
+            (cuantos, true) => t!("push.new_with", commits = guardados(cuantos)),
+            (0, false) => t!("push.nothing"),
+            (1, false) => t!("push.goes_one", commits = guardados(1)),
+            (cuantos, false) => t!("push.goes_many", commits = guardados(cuantos)),
+        }
+        .into_owned();
         let sin_guardar = if rama.sin_subir > 0 { self.foto.tocados.len() } else { 0 };
-        let faltan = (sin_guardar > 0).then(|| format!("Lo que tienes sin guardar no va: {}.", super::archivos(sin_guardar)));
-        let alli = (rama.sin_bajar > 0).then(|| match rama.sin_subir {
-            0 => format!("Allí hay {} que aquí no tienes.", guardados(rama.sin_bajar)),
-            _ => format!(
-                "Allí hay {} que aquí no tienes, así que no dejará subir. Hay que juntarlo antes: pídeselo a una IA o hazlo en un terminal.",
-                guardados(rama.sin_bajar)
-            ),
+        let faltan = (sin_guardar > 0).then(|| t!("push.left_out", files = super::archivos(sin_guardar)).into_owned());
+        let alli = (rama.sin_bajar > 0).then(|| {
+            let (commits, one) = (guardados(rama.sin_bajar), rama.sin_bajar == 1);
+            match rama.sin_subir {
+                0 if one => t!("push.there_one", commits = commits),
+                0 => t!("push.there", commits = commits),
+                _ if one => t!("push.refused_one", commits = commits),
+                _ => t!("push.refused", commits = commits),
+            }
+            .into_owned()
         });
         Some(
             div()
@@ -323,7 +339,7 @@ impl Cambios {
                 .gap_1()
                 .child(titulo)
                 .children(dicen)
-                .children((mas > 0).then(|| div().text_color(t.lana_tenue()).child(format!("y {mas} más"))))
+                .children((mas > 0).then(|| div().text_color(t.lana_tenue()).child(t!("push.and_more", count = mas))))
                 .children(alli.map(|alli| div().pt_1().text_color(t.lana_media()).child(alli)))
                 .children(faltan.map(|faltan| div().pt_1().text_color(t.lana_tenue()).child(faltan))),
         )
@@ -348,7 +364,7 @@ impl Cambios {
                 .child(Icon::new(icono).xsmall())
                 .child(div().min_w_0().truncate().child(una.nombre.clone()))
                 .when(!pagina.is_empty(), |fila| {
-                    fila.pulsable(format!("Abrir «{}» en el navegador", una.nombre))
+                    fila.pulsable(t!("push.open_check", name = una.nombre))
                         .cursor_pointer()
                         .hover(|fila| fila.underline())
                         .on_click(move |_, _, cx| abre_en_el_navegador(&pagina, cx))
@@ -358,7 +374,7 @@ impl Cambios {
             div()
                 .v_flex()
                 .gap_1()
-                .child(format!("Comprobaciones: {}.", comprobaciones::en_corto(todas)))
+                .child(t!("push.checks", summary = comprobaciones::en_corto(todas)))
                 .children(todas.iter().take(12).enumerate().map(una)),
         )
     }
@@ -379,12 +395,12 @@ impl Cambios {
                         Button::new("crea-la-rama")
                             .outline()
                             .small()
-                            .label("Crear rama")
+                            .label(t!("push.create"))
                             .disabled(quedaria.is_empty() || ocupada)
                             .on_click(cx.listener(|este, _, window, cx| este.crea_la_rama(window, cx))),
                     ),
             )
-            .children(distinto.then(|| nota(format!("Se llamará «{quedaria}»."), cx)))
+            .children(distinto.then(|| nota(t!("push.will_be_called", name = quedaria), cx)))
     }
 
     fn botones_de_la_rama(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -397,16 +413,16 @@ impl Cambios {
         let fila = div().h_flex().flex_wrap().justify_end().gap_2();
         if let Some((que, en_curso)) = haciendo {
             let (dice, se_para) = match que {
-                Hace::Sube => ("Subiendo…", true),
-                Hace::Pregunta => ("Preguntando…", true),
-                Hace::Baja => ("Trayéndolo…", false),
-                Hace::Crea => ("Creándola…", false),
+                Hace::Sube => (t!("push.pushing"), true),
+                Hace::Pregunta => (t!("push.asking"), true),
+                Hace::Baja => (t!("push.pulling"), false),
+                Hace::Crea => (t!("push.creating"), false),
             };
             let en_curso = en_curso.clone();
-            let espera = "Si git tiene que pedirte que entres, se abre su ventana.";
+            let espera = t!("push.may_ask");
             return Some(
                 fila.child(div().flex_1().child(dice).children((*que == Hace::Sube).then(|| nota(espera, cx)))).children(
-                    se_para.then(|| Button::new("para-de-subir").outline().small().label("Parar").on_click(move |_, _, _| en_curso.corta())),
+                    se_para.then(|| Button::new("para-de-subir").outline().small().label(t!("push.stop")).on_click(move |_, _, _| en_curso.corta())),
                 ),
             );
         }
@@ -425,8 +441,8 @@ impl Cambios {
                     Button::new("pide-que-lo-junten")
                         .outline()
                         .small()
-                        .label("Pedir que lo junten")
-                        .tooltip("Abre la página en tu navegador, ya preparada. No se pide nada hasta que lo hagas allí")
+                        .label(t!("push.ask_merge"))
+                        .tooltip(t!("push.ask_merge_tip"))
                         .on_click(move |_, _, cx| abre_en_el_navegador(&pagina, cx))
                 }))
                 .when(por_bajar, |fila| {
@@ -434,12 +450,16 @@ impl Cambios {
                         Button::new("baja")
                             .primary()
                             .small()
-                            .label(format!("Traer {}", guardados(rama.sin_bajar)))
+                            .label(t!("push.pull", commits = guardados(rama.sin_bajar)))
                             .on_click(cx.listener(|este, _, _, cx| este.baja(cx))),
                     )
                 })
                 .when(por_subir, |fila| {
-                    let nombre = if rama.sin_subir > 0 { format!("Subir {}", guardados(rama.sin_subir)) } else { "Subir la rama".into() };
+                    let nombre = if rama.sin_subir > 0 {
+                        t!("push.push", commits = guardados(rama.sin_subir))
+                    } else {
+                        t!("push.push_branch")
+                    };
                     fila.child(
                         Button::new("sube").primary().small().label(nombre).on_click(cx.listener(|este, _, _, cx| este.sube(cx))),
                     )
@@ -459,8 +479,25 @@ fn abre_en_el_navegador(pagina: &str, cx: &mut App) {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{Rama, como_va, es_la_principal};
+    use super::{Cortado, Rama, como_ha_ido, como_va, es_la_principal, mirado_dicho};
     use crate::cambios::subir::Destino;
+
+    #[test]
+    fn stopping_it_is_not_a_failure() {
+        let stopped = como_ha_ido(Err(Cortado.into()));
+        assert_eq!((stopped.texto.as_str(), stopped.ha_fallado), ("You stopped it.", false));
+        assert!(como_ha_ido(Err(anyhow::anyhow!("something else"))).ha_fallado);
+        assert!(!como_ha_ido(Ok("done".into())).ha_fallado);
+    }
+
+    #[test]
+    fn when_it_was_looked_at_is_said_by_how_long_ago() {
+        let after = |seconds| mirado_dicho(crate::piezas::ahora() - seconds);
+        assert_eq!(
+            [after(5), after(300), after(7_200), after(90_000), after(300_000)],
+            ["Checked just now.", "Checked 5 min ago.", "Checked 2 h ago.", "Checked yesterday.", "Checked 3 days ago."]
+        );
+    }
 
     #[test]
     fn se_dice_en_corto_como_va_con_lo_de_fuera() {
@@ -468,11 +505,11 @@ mod pruebas {
             Some(Destino { remoto: "origin".into(), rama: "main".into(), direccion: "https://a.b/c/d".into(), es_nueva })
         };
         let con = |destino, sin_subir, sin_bajar| como_va(&Rama { destino, sin_subir, sin_bajar, ..Rama::default() });
-        assert_eq!(con(None, 0, 0), "solo en este ordenador");
-        assert_eq!(con(destino(true), 3, 0), "aún no está en origin");
-        assert_eq!(con(destino(false), 0, 0), "al día");
-        assert_eq!(con(destino(false), 3, 0), "3 sin subir");
-        assert_eq!(con(destino(false), 3, 2), "3 sin subir y 2 sin bajar");
+        assert_eq!(con(None, 0, 0), "only on this computer");
+        assert_eq!(con(destino(true), 3, 0), "not on origin yet");
+        assert_eq!(con(destino(false), 0, 0), "up to date");
+        assert_eq!(con(destino(false), 3, 0), "3 to push");
+        assert_eq!(con(destino(false), 3, 2), "3 to push and 2 to pull");
         assert!(es_la_principal("main") && !es_la_principal("arreglo"));
     }
 }

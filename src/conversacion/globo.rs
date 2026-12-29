@@ -7,6 +7,7 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::efectos::tendida;
 use crate::flotante::{Junto, Renglon, hoja};
@@ -43,14 +44,12 @@ pub enum AvisoGlobo {
 }
 
 /// Lo que se explica, en una frase o dos.
-fn explica(datos: &Datos) -> &'static str {
+fn explica(datos: &Datos) -> std::borrow::Cow<'static, str> {
     match datos.momento {
-        Momento::SinHablar if datos.lleno.lleva == 0 => "Está vacío: aún no habéis hablado.",
-        Momento::SinHablar => "Aún no habéis hablado: lo que lleva son sus instrucciones y sus herramientas.",
-        Momento::Ocupada => "Cuando acabe lo que está haciendo, aquí podrás empezar de nuevo.",
-        Momento::Quieta => {
-            "Una ficha es un trozo de palabra. Con cada mensaje lo vuelve a leer todo: cuanto más lleva, más gasta."
-        }
+        Momento::SinHablar if datos.lleno.lleva == 0 => t!("meter.empty"),
+        Momento::SinHablar => t!("meter.unused"),
+        Momento::Ocupada => t!("meter.busy"),
+        Momento::Quieta => t!("meter.tokens_explained"),
     }
 }
 
@@ -58,12 +57,8 @@ fn que_se_puede(datos: &Datos) -> Vec<(Renglon, AvisoGlobo)> {
     if datos.momento != Momento::Quieta {
         return vec![];
     }
-    let olvida = if datos.de_fondo {
-        "Se olvida de lo hablado y para lo que sigue de fondo. Lo de arriba lo sigues viendo."
-    } else {
-        "Se olvida de lo hablado. Lo de arriba lo sigues viendo."
-    };
-    let renglon = |icono, nombre: &'static str, detalle: &'static str| Renglon {
+    let olvida = if datos.de_fondo { t!("meter.forget_background") } else { t!("meter.forget") };
+    let renglon = |icono, nombre: std::borrow::Cow<'static, str>, detalle: std::borrow::Cow<'static, str>| Renglon {
         icono,
         nombre: nombre.into(),
         letras: vec![],
@@ -71,10 +66,10 @@ fn que_se_puede(datos: &Datos) -> Vec<(Renglon, AvisoGlobo)> {
         valor: "".into(),
         marcado: None,
     };
-    let mut hay = vec![(renglon(IconName::RotateCcw, "Empezar de nuevo aquí", olvida), AvisoGlobo::DeNuevo)];
+    let mut hay = vec![(renglon(IconName::RotateCcw, t!("meter.start_over"), olvida), AvisoGlobo::DeNuevo)];
     if datos.resume {
-        let detalle = "Cambia lo hablado por un resumen. Tarda un poco.";
-        hay.push((renglon(IconName::FoldVertical, "Resumir y seguir", detalle), AvisoGlobo::Resume));
+        let detalle = t!("meter.sum_up_detail");
+        hay.push((renglon(IconName::FoldVertical, t!("meter.sum_up"), detalle), AvisoGlobo::Resume));
     }
     hay
 }
@@ -193,7 +188,7 @@ impl Render for Globo {
             .justify_between()
             .gap(px(12.))
             .child(div().min_w_0().truncate().child(lleno.en_fichas()))
-            .child(div().flex_none().text_color(letra).child(format!("{} %", lleno.tanto())));
+            .child(div().flex_none().text_color(letra).child(t!("usage.percent", value = lleno.tanto())));
         let cuenta = div()
             .v_flex()
             .flex_none()
@@ -235,7 +230,7 @@ impl Render for Globo {
             .border_t_1()
             .border_color(t.hebra())
             .text_sm()
-            .child("Cuándo avisa")
+            .child(t!("meter.when_warns"))
             .child(div().h_flex().children(Tope::TODOS.iter().enumerate().map(puesto)));
         hoja(cx)
             .id("globo")
@@ -295,7 +290,7 @@ mod pruebas {
     #[test]
     fn si_deja_algo_de_fondo_se_avisa_de_que_se_para() {
         let detalle = |datos: Datos| que_se_puede(&datos)[0].0.detalle.clone();
-        assert!(detalle(Datos { de_fondo: true, ..datos(Momento::Quieta) }).contains("de fondo"));
-        assert!(!detalle(datos(Momento::Quieta)).contains("de fondo"));
+        assert!(detalle(Datos { de_fondo: true, ..datos(Momento::Quieta) }).contains("background"));
+        assert!(!detalle(datos(Momento::Quieta)).contains("background"));
     }
 }

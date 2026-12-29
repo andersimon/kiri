@@ -53,13 +53,13 @@ fn lee(primera: u8, de: &mut impl Read) -> io::Result<Llega> {
     loop {
         let (acaba, clase) = (empieza & 0x80 != 0, empieza & 0x0f);
         if empieza & 0x70 != 0 {
-            return Err(malo("trama rara"));
+            return Err(malo("odd frame"));
         }
         let mut b = [0; 1];
         de.read_exact(&mut b)?;
         // Todo lo que manda un navegador va enmascarado. Lo que no, no es un navegador.
         if b[0] & 0x80 == 0 {
-            return Err(malo("sin máscara"));
+            return Err(malo("no mask"));
         }
         let largo = match b[0] & 0x7f {
             126 => {
@@ -78,7 +78,7 @@ fn lee(primera: u8, de: &mut impl Read) -> io::Result<Llega> {
         let control = clase >= 8;
         // Antes de reservar sitio: el largo lo dice el otro lado.
         let largo = usize::try_from(largo).ok().filter(|l| l.saturating_add(ya) <= TOPE && (!control || *l <= 125 && acaba));
-        let largo = largo.ok_or_else(|| malo("demasiado largo"))?;
+        let largo = largo.ok_or_else(|| malo("too long"))?;
         let mut mascara = [0; 4];
         de.read_exact(&mut mascara)?;
         let mut datos = vec![0; largo];
@@ -90,13 +90,13 @@ fn lee(primera: u8, de: &mut impl Read) -> io::Result<Llega> {
             (9 | 10, _) => {}
             (1 | 2, None) => junto = Some((clase, datos)),
             (0, Some((_, todo))) => todo.extend_from_slice(&datos),
-            _ => return Err(malo("trama fuera de sitio")),
+            _ => return Err(malo("frame out of place")),
         }
         if acaba && !control {
             return Ok(match junto {
                 Some((1, datos)) => Llega::Letras(datos),
                 Some((_, datos)) => Llega::Datos(datos),
-                None => return Err(malo("trama fuera de sitio")),
+                None => return Err(malo("frame out of place")),
             });
         }
         let mut otra = [0; 1];

@@ -4,6 +4,7 @@ use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::elegir::lo_elegido;
 use super::{Conversacion, Toque};
@@ -15,8 +16,13 @@ use crate::listas::Listas;
 use crate::motor::{Capacidades, FALTA_ENTRAR, Suceso};
 use crate::tema::ConTintes as _;
 
-/// Así empieza lo que se dice al cambiarlo. Si se cambia otra vez sin haber escrito, se corrige en su sitio.
+/// How the notice that older Lups saved starts.
 const DESDE_AHORA: &str = "Desde tu próximo mensaje, ";
+
+/// Si es lo que se dice al cambiarlo. Si se cambia otra vez sin haber escrito, se corrige en su sitio.
+fn es_el_cambio(aviso: &str) -> bool {
+    aviso.starts_with(t!("chat.pay.from_next_start").as_ref()) || aviso.starts_with(DESDE_AHORA)
+}
 
 /// Lo que dice una IA cuando a quien le habla no le vale la clave, o se ha quedado sin saldo. Cada una con sus palabras.
 fn que_le_pasa_a_la_clave(error: &str) -> Option<bool> {
@@ -39,7 +45,8 @@ impl Conversacion {
         let modelo = uso.modelo.clone().or_else(|| uso.va(&sabe).map(|(modelo, _)| modelo));
         // Lo de sus ajustes lo dice ella, y no la lista de un proveedor.
         let propias = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
-        Claves::por_uso(self.hilo.ia, self.hilo.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
+        let locale = crate::i18n::current();
+        Claves::por_uso(&locale, self.hilo.ia, self.hilo.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
     }
 
     /// Lo que cuenta de sí misma al abrirse. Si resulta que cobra por uso y no se sabía, se dice en el chat.
@@ -48,7 +55,7 @@ impl Conversacion {
         let ya_se_sabia = Listas::de(ia, &proyecto, cx).is_some_and(|sabe| sabe.cobra == Some(true));
         if self.abierta_con.is_none() && dice.cobra == Some(true) && !ya_se_sabia {
             let nombre = ia.nombre();
-            let dicho = format!("{nombre} lleva una clave puesta en sus ajustes: este chat se paga por uso, no con tu plan.");
+            let dicho = t!("chat.pay.settings_key", ai = nombre).into_owned();
             self.nueva_pieza(Pieza::Aviso(dicho), cx);
         }
         Listas::apunta(ia, &proyecto, Claves::sin_lo_de_la_clave(self.abierta_con.as_deref(), dice), cx);
@@ -59,14 +66,14 @@ impl Conversacion {
         self.cambia_de_pago(gusto, cx);
         let como = match self.por_uso(cx) {
             Some(dicho) => a_media_frase(&dicho),
-            None if self.hilo.clave_de.is_some() => "con el modelo de tu ordenador, que no cobra nadie".into(),
-            None => format!("con tu cuenta de {}", self.hilo.ia.nombre()),
+            None if self.hilo.clave_de.is_some() => t!("chat.pay.local_model").into_owned(),
+            None => t!("chat.pay.account", ai = self.hilo.ia.nombre()).into_owned(),
         };
         let corta = match self.de_fondo.len() {
             0 => String::new(),
-            _ => " Al mandarlo se cierra lo que tiene de fondo.".into(),
+            _ => format!(" {}", t!("chat.pay.closes_background")),
         };
-        self.di_desde_cuando(format!("{DESDE_AHORA}{como}.{corta}"), cx);
+        self.di_desde_cuando(format!("{} {como}.{corta}", t!("chat.pay.from_next_start")), cx);
     }
 
     fn cambia_de_pago(&mut self, gusto: &Gusto, cx: &mut Context<Self>) {
@@ -84,7 +91,7 @@ impl Conversacion {
         // En uno sin empezar ya lo dice el botón.
         let Some(ultima) = ultima else { return };
         match &mut self.charla.piezas[ultima] {
-            Pieza::Aviso(antes) if antes.starts_with(DESDE_AHORA) => {
+            Pieza::Aviso(antes) if es_el_cambio(antes) => {
                 *antes = dicho;
                 self.repinta(Toque::Cambia(ultima), cx);
             }
@@ -130,13 +137,13 @@ impl Conversacion {
         if self.hilo.ia != Ia::Claude || !Claves::hay_en_windows() {
             return None;
         }
-        let usa = Button::new("con-la-de-windows").small().outline().label("Usar esa clave").on_click(cx.listener(|este, _, _, cx| {
+        let usa = Button::new("con-la-de-windows").small().outline().label(t!("chat.pay.use_that_key")).on_click(cx.listener(|este, _, _, cx| {
             let gusto = Gusto { clave_de: Some(LA_DE_WINDOWS.into()), ..lo_elegido(&este.hilo) };
             // Acaba de leer que cobra, y es para lo que ya ha escrito: en el chat no hay nada que añadir.
             este.cambia_de_pago(&gusto, cx);
             este.repite_en_su_sitio(cx);
         }));
-        let dicho = "O sin cuenta: en las variables de Windows tienes una clave de Anthropic. Con ella se paga por uso.";
+        let dicho = t!("chat.pay.windows_key");
         Some(
             div()
                 .h_flex()
@@ -157,7 +164,7 @@ fn a_media_frase(dicho: &str) -> String {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{FALTA_ENTRAR, a_media_frase, falta_la_cuenta, que_le_pasa_a_la_clave};
+    use super::{FALTA_ENTRAR, a_media_frase, es_el_cambio, falta_la_cuenta, que_le_pasa_a_la_clave};
     use crate::ias::Ia;
 
     #[test]
@@ -179,6 +186,13 @@ mod pruebas {
         // Eso es de una clave que tiene en sus ajustes: entrar otra vez no la arregla.
         assert!(!falta_la_cuenta(Ia::Claude, "Invalid API key · Please run /login"));
         assert!(!falta_la_cuenta(Ia::Claude, "API Error: 500 algo") && !falta_la_cuenta(Ia::Codex, "Please run /login"));
+    }
+
+    #[test]
+    fn the_notice_of_how_it_is_paid_is_recognised_also_when_an_older_lup_wrote_it() {
+        assert!(es_el_cambio("From your next message, with your Claude account."));
+        assert!(es_el_cambio("Desde tu próximo mensaje, con tu cuenta de Claude."));
+        assert!(!es_el_cambio("The new mode applies from your next message."));
     }
 
     #[test]

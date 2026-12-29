@@ -11,7 +11,7 @@ screenshot 02-la-lista.png
 aprieta 27 1400 1 33
 pausa 400
 screenshot 03-sin-la-lista.png
-click label:"Pregunta antes"
+click label:"Ask first"
 pausa 500
 screenshot 04-un-menu.png
 aprieta 27 1400 1 33
@@ -28,7 +28,7 @@ key ctrl-alt-right
 key ctrl-j
 key ctrl-n
 pausa 300
-find label:"Volver a lo que tenías"
+find label:"Back to what you had"
 # Quitar un hueco: el que se ve es el principio. Y dos seguidos son uno.
 key ctrl-w
 key ctrl-w

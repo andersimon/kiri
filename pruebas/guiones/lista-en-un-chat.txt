@@ -1,6 +1,6 @@
 # La lista de «/» y «@» en una conversación: sale por encima. Despierta a Claude, pero no le manda nada.
 pausa 3500
-click label:"Empezar"
+click label:"Start"
 pausa 2500
 type /
 pausa 5000
@@ -9,16 +9,16 @@ type rev
 pausa 500
 screenshot 02-barra-rev.png
 key secondary-a backspace
-type /modo
+type /mode
 key space
 pausa 500
 screenshot 03-modo.png
-type planea
+type plan
 key enter
 pausa 500
 screenshot 04-modo-cambiado.png
 # Abre la lista de su botón, con lo de detrás ya buscado. Ahí se elige con otro Intro.
-type /modelo haiku
+type /model haiku
 pausa 500
 screenshot 05-modelo.png
 key enter
@@ -54,10 +54,10 @@ type y también lo de ayer, que se quedó a medias por el apagón @
 pausa 600
 screenshot 12-segunda-linea.png
 key secondary-a backspace
-type /hilo
+type /thread
 pausa 500
-screenshot 13-hilo.png
+screenshot 13-thread.png
 key enter
 pausa 1500
-screenshot 14-otro-hilo.png
+screenshot 14-other-thread.png
 cierra

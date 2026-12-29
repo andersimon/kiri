@@ -3,7 +3,10 @@
 //!
 //! Aquí se decide lo que desde lejos no se puede. La página lo dice antes para que no sorprenda, pero no es ella quien manda.
 
+use std::borrow::Cow;
+
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::permiso::en_el_boton;
 use super::vista::{Cuerpo, Fila, Vista};
@@ -20,11 +23,25 @@ use crate::motor::{ClaseOpcion, ClasePermiso, Permiso, Pregunta, Respuesta};
 const LINEAS: usize = 1_500;
 const LETRAS: usize = 60_000;
 
-const DELICADO: &str = "Es delicado: decir que sí, solo en el ordenador.";
-const DE_CLAVES: &str = "Toca un archivo de claves (.env): míralo en el ordenador.";
-const LARGO: &str = "Es demasiado largo para leerlo entero aquí: míralo en el ordenador.";
-const SIN_UNA_VEZ: &str = "Solo da a elegir un «siempre», y eso se decide en el ordenador.";
-const YA_NO: &str = "Eso ya está contestado.";
+fn delicado() -> Cow<'static, str> {
+    t!("phone_chat.sensitive")
+}
+
+fn de_claves() -> Cow<'static, str> {
+    t!("phone_chat.keys_file")
+}
+
+fn largo() -> Cow<'static, str> {
+    t!("phone_chat.too_long")
+}
+
+fn sin_una_vez() -> Cow<'static, str> {
+    t!("phone_chat.only_always")
+}
+
+fn ya_no() -> String {
+    t!("phone_chat.answered").into_owned()
+}
 
 pub fn nombre_del_estado(estado: Estado) -> &'static str {
     match estado {
@@ -38,17 +55,17 @@ pub fn nombre_del_estado(estado: Estado) -> &'static str {
 }
 
 /// Por qué a eso no se le puede decir que sí desde el móvil. `cabe`, si se le enseña entero.
-fn solo_en_el_ordenador(permiso: &Permiso, cabe: bool) -> Option<&'static str> {
+fn solo_en_el_ordenador(permiso: &Permiso, cabe: bool) -> Option<Cow<'static, str>> {
     if permiso.delicado {
-        Some(DELICADO)
+        Some(delicado())
     } else if secretos::toca_un_env(&permiso.entrada) {
-        Some(DE_CLAVES)
+        Some(de_claves())
     } else if matches!(permiso.clase, ClasePermiso::Preguntas(_)) {
         None
     } else if !cabe {
-        Some(LARGO)
+        Some(largo())
     } else if !permiso.opciones.iter().any(|opcion| opcion.clase == ClaseOpcion::Permitir) {
-        Some(SIN_UNA_VEZ)
+        Some(sin_una_vez())
     } else {
         None
     }
@@ -74,7 +91,7 @@ fn para_ver(ia: &str, permiso: &Permiso, vista: Option<&Vista>, quedan: usize, o
     let solo_aqui = solo_en_el_ordenador(permiso, cabe(permiso, vista));
     let mut sale = habla::Permiso {
         id: permiso.id.clone(),
-        titulo: format!("{ia} quiere cambiar un archivo"),
+        titulo: t!("card.wants_change_one", ai = ia).into_owned(),
         mirando: permiso.clase == ClasePermiso::Accion && vista.is_none(),
         explica: vec![],
         avisos: vec![],
@@ -85,18 +102,18 @@ fn para_ver(ia: &str, permiso: &Permiso, vista: Option<&Vista>, quedan: usize, o
         plan: None,
         preguntas: vec![],
         solo_en_el_ordenador: solo_aqui,
-        si: boton(ClaseOpcion::Permitir, "Permitir"),
-        no: boton(ClaseOpcion::Negar, "No"),
+        si: boton(ClaseOpcion::Permitir, &t!("permission.allow")),
+        no: boton(ClaseOpcion::Negar, &t!("permission.deny")),
         oye_el_porque,
         quedan,
     };
     match (&permiso.clase, vista) {
         (ClasePermiso::Preguntas(preguntas), _) => {
-            sale.titulo = if preguntas.len() == 1 { "Una pregunta".into() } else { "Unas preguntas".into() };
+            sale.titulo = if preguntas.len() == 1 { t!("card.one_question") } else { t!("card.questions") }.into_owned();
             sale.preguntas = preguntas.iter().map(una_pregunta).collect();
         }
         (ClasePermiso::Plan(plan), _) => {
-            sale.titulo = format!("El plan de {ia}");
+            sale.titulo = t!("card.plan", ai = ia).into_owned();
             sale.cortado = plan.len() > LETRAS;
             sale.plan = Some(secretos::tapa(&recorta(plan, LETRAS)));
         }
@@ -104,11 +121,12 @@ fn para_ver(ia: &str, permiso: &Permiso, vista: Option<&Vista>, quedan: usize, o
             sale.titulo = vista.titulo.clone();
             sale.explica = vista.explica.iter().map(|dicho| secretos::tapa(dicho)).collect();
             sale.avisos = vista.avisos.iter().map(|dicho| secretos::tapa(dicho)).collect();
-            sale.archivo = vista.archivo.as_ref().map(|archivo| match archivo.dicho {
+            sale.archivo = vista.archivo.as_ref().map(|archivo| match &archivo.dicho {
                 Some(dicho) => format!("{} · {dicho}", archivo.ruta),
                 None => archivo.ruta.clone(),
             });
-            if solo_aqui != Some(DE_CLAVES) {
+            // A file with keys isn't sent. A sensitive one says so instead, and is shown.
+            if permiso.delicado || !secretos::toca_un_env(&permiso.entrada) {
                 match &vista.cuerpo {
                     Cuerpo::Nada => {}
                     Cuerpo::Texto(texto) => sale.texto = secretos::tapa(&recorta(texto, LETRAS)),
@@ -189,9 +207,9 @@ impl Conversacion {
 
     fn no_se_le_escribe(&self) -> Option<String> {
         if self.de_mudanza {
-            return Some("Este chat está cambiando de carpeta.".into());
+            return Some(t!("phone_chat.changing_folder").into_owned());
         }
-        self.abierta_en.map(|programa| format!("Este chat está abierto en {programa}. Ciérralo allí primero."))
+        self.abierta_en.as_ref().map(|programa| t!("mobile.open_elsewhere", program = programa).into_owned())
     }
 
     /// Lo mismo que mandarlo desde el cuadro, que se queda como estaba: puede haber algo a medio escribir.
@@ -206,29 +224,29 @@ impl Conversacion {
 
     /// Una vez, y solo a lo que se puede decidir desde lejos.
     pub fn le_permiten(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let permiso = self.permisos.front().filter(|permiso| permiso.id == id).ok_or(YA_NO)?;
+        let permiso = self.permisos.front().filter(|permiso| permiso.id == id).ok_or_else(ya_no)?;
         let vista = self.borrador.vista.as_ref();
         if let Some(porque) = solo_en_el_ordenador(permiso, cabe(permiso, vista)) {
-            return Err(porque.into());
+            return Err(porque.into_owned());
         }
         if permiso.clase == ClasePermiso::Accion && vista.is_none() {
-            return Err("Aún se está mirando qué cambia. Prueba otra vez.".into());
+            return Err(t!("phone_chat.still_looking").into_owned());
         }
         let si = permiso.opciones.iter().find(|opcion| opcion.clase == ClaseOpcion::Permitir).map(|opcion| opcion.id.clone());
-        self.contestan(Respuesta::Opcion(si.ok_or(SIN_UNA_VEZ)?), cx);
+        self.contestan(Respuesta::Opcion(si.ok_or_else(|| sin_una_vez().into_owned())?), cx);
         Ok(())
     }
 
     pub fn le_niegan(&mut self, id: &str, porque: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        self.permisos.front().filter(|permiso| permiso.id == id).ok_or(YA_NO)?;
+        self.permisos.front().filter(|permiso| permiso.id == id).ok_or_else(ya_no)?;
         self.contestan(Respuesta::No(porque.trim().into()), cx);
         Ok(())
     }
 
     pub fn le_responden(&mut self, id: &str, elegidas: &[Elegido], cx: &mut Context<Self>) -> Result<(), String> {
-        let permiso = self.permisos.front().filter(|permiso| permiso.id == id).ok_or(YA_NO)?;
-        let ClasePermiso::Preguntas(preguntas) = &permiso.clase else { return Err(YA_NO.into()) };
-        let respuestas = en_palabras(preguntas, elegidas).ok_or("Falta contestar alguna.")?;
+        let permiso = self.permisos.front().filter(|permiso| permiso.id == id).ok_or_else(ya_no)?;
+        let ClasePermiso::Preguntas(preguntas) = &permiso.clase else { return Err(ya_no()) };
+        let respuestas = en_palabras(preguntas, elegidas).ok_or_else(|| t!("phone_chat.missing_answer").into_owned())?;
         self.contestan(Respuesta::Respuestas(respuestas), cx);
         Ok(())
     }
@@ -248,7 +266,7 @@ mod pruebas {
 
     use serde_json::{Value, json};
 
-    use super::{DE_CLAVES, DELICADO, LARGO, LETRAS, SIN_UNA_VEZ, Vista, en_palabras, para_ver};
+    use super::{LETRAS, Vista, de_claves, delicado, en_palabras, largo, para_ver, sin_una_vez};
     use crate::enlace::habla::{self, Elegido};
     use crate::motor::{ClaseOpcion, ClasePermiso, Opcion, OpcionPermiso, Permiso, Pregunta};
 
@@ -259,8 +277,8 @@ mod pruebas {
             herramienta: herramienta.into(),
             entrada,
             opciones: vec![
-                OpcionPermiso::nueva("todo", "Permitir siempre", ClaseOpcion::PermitirSiempre),
-                OpcionPermiso::nueva("si", "Permitir", ClaseOpcion::Permitir),
+                OpcionPermiso::nueva("todo", "Always allow", ClaseOpcion::PermitirSiempre),
+                OpcionPermiso::nueva("si", "Allow", ClaseOpcion::Permitir),
                 OpcionPermiso::nueva("no", "No", ClaseOpcion::Negar),
             ],
             clase: ClasePermiso::Accion,
@@ -280,17 +298,17 @@ mod pruebas {
     fn a_lo_normal_se_puede_decir_que_si_una_vez() {
         let sale = se_ve(&permiso("Bash", json!({"command": "npm test", "description": "Pasa las pruebas"}), false));
         assert_eq!(sale.solo_en_el_ordenador, None);
-        assert_eq!((sale.titulo.as_str(), sale.texto.as_str()), ("Claude quiere ejecutar esto", "npm test"));
-        assert_eq!((sale.si.as_str(), sale.no.as_str()), ("Permitir", "No"));
+        assert_eq!((sale.titulo.as_str(), sale.texto.as_str()), ("Claude wants to run this", "npm test"));
+        assert_eq!((sale.si.as_str(), sale.no.as_str()), ("Allow", "No"));
         // El «siempre» no llega ni a enseñarse.
-        assert!(!serde_json::to_string(&sale).unwrap().contains("siempre"));
+        assert!(!serde_json::to_string(&sale).unwrap().to_lowercase().contains("always"));
     }
 
     #[test]
     fn a_lo_delicado_y_a_un_env_no() {
-        assert_eq!(se_ve(&permiso("Bash", json!({"command": "rm -rf horno"}), true)).solo_en_el_ordenador, Some(DELICADO));
+        assert_eq!(se_ve(&permiso("Bash", json!({"command": "rm -rf horno"}), true)).solo_en_el_ordenador, Some(delicado()));
         let sale = se_ve(&permiso("Write", json!({"file_path": "C:/pan/.env", "content": "HORNO=caliente"}), false));
-        assert_eq!(sale.solo_en_el_ordenador, Some(DE_CLAVES));
+        assert_eq!(sale.solo_en_el_ordenador, Some(de_claves()));
         assert!(!serde_json::to_string(&sale).unwrap().contains("caliente"));
     }
 
@@ -298,7 +316,7 @@ mod pruebas {
     fn a_lo_que_no_se_ve_entero_no() {
         let larga = "echo pan\n".repeat(LETRAS);
         let sale = se_ve(&permiso("Bash", json!({"command": larga}), false));
-        assert_eq!((sale.solo_en_el_ordenador, sale.cortado), (Some(LARGO), true));
+        assert_eq!((sale.solo_en_el_ordenador, sale.cortado), (Some(largo()), true));
         let mirando = para_ver("Claude", &permiso("Edit", json!({}), false), None, 2, true);
         assert!(mirando.mirando && mirando.quedan == 2);
     }
@@ -307,7 +325,7 @@ mod pruebas {
     fn si_solo_hay_un_siempre_no() {
         let mut solo = permiso("Bash", json!({"command": "ls"}), false);
         solo.opciones.remove(1);
-        assert_eq!(se_ve(&solo).solo_en_el_ordenador, Some(SIN_UNA_VEZ));
+        assert_eq!(se_ve(&solo).solo_en_el_ordenador, Some(sin_una_vez()));
     }
 
     #[test]

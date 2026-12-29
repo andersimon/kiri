@@ -1,4 +1,4 @@
-//! Lo que se ve de Lup en Discord: «Programando con Claude», cuántos hilos hay en marcha, desde cuándo y un botón
+//! Lo que se ve de Lup en Discord: "Coding with Claude", cuántos hilos hay en marcha, desde cuándo y un botón
 //! para instalarlo. Nunca dice en qué carpeta ni de qué va: eso lo leería cualquiera en el perfil.
 //!
 //! Se habla con el Discord que esté abierto en este ordenador, por su tubería, sin cuenta ni contraseña. Si no está
@@ -9,6 +9,7 @@ use std::io::{self, Read, Write};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 /// El número de «Lup» en discord.com/developers. No es un secreto: va en todos los programas que salen en Discord.
@@ -155,7 +156,7 @@ fn lee(tuberia: &mut impl Read) -> io::Result<(u32, Value)> {
     tuberia.read_exact(&mut cabeza)?;
     let [que, largo] = [0, 4].map(|en| u32::from_le_bytes(std::array::from_fn(|ix| cabeza[en + ix])));
     if largo as usize > LO_MAS_LARGO {
-        return Err(io::Error::other("demasiado largo"));
+        return Err(io::Error::other("too long"));
     }
     let mut cuerpo = vec![0; largo as usize];
     tuberia.read_exact(&mut cuerpo)?;
@@ -171,11 +172,11 @@ fn actividad(estoy: &Estoy, desde: u64, instalar: &str) -> Value {
         "details": con_quien(&estoy.con),
         "state": en_que(estoy.en_marcha),
         "timestamps": { "start": desde },
-        "assets": { "large_image": dibujo(estoy.en_marcha), "large_text": "Lup: todas tus IA en un programa" },
+        "assets": { "large_image": dibujo(estoy.en_marcha), "large_text": t!("presence.tagline") },
     });
     if !instalar.is_empty() {
         actividad["assets"]["large_url"] = instalar.into();
-        actividad["buttons"] = json!([{ "label": "Instalar Lup", "url": instalar }]);
+        actividad["buttons"] = json!([{ "label": t!("presence.install"), "url": instalar }]);
     }
     actividad
 }
@@ -186,19 +187,20 @@ fn dibujo(en_marcha: usize) -> String {
 }
 
 fn con_quien(ias: &[&str]) -> String {
-    match ias {
-        [] => "Programando".into(),
-        [una] => format!("Programando con {una}"),
-        [primeras @ .., ultima] => format!("Programando con {} y {ultima}", primeras.join(", ")),
+    if ias.is_empty() {
+        return t!("presence.coding").into_owned();
     }
+    let names: Vec<String> = ias.iter().map(ToString::to_string).collect();
+    t!("presence.coding_with", list = crate::i18n::and(&names, &crate::i18n::current())).into_owned()
 }
 
 fn en_que(en_marcha: usize) -> String {
     match en_marcha {
-        0 => "Pensando lo siguiente".into(),
-        1 => "Un hilo en marcha".into(),
-        varios => format!("{varios} hilos en marcha"),
+        0 => t!("presence.thinking"),
+        1 => t!("presence.one_thread"),
+        varios => t!("presence.threads", count = varios),
     }
+    .into_owned()
 }
 
 #[cfg(test)]
@@ -283,7 +285,7 @@ mod pruebas {
         let con = actividad(&estoy, 5, "https://github.com/");
         let boton = &con["buttons"][0];
         assert!((1..=32).contains(&boton["label"].as_str().unwrap().chars().count()));
-        assert_eq!((&con["details"], &con["state"]), (&json!("Programando con Claude"), &json!("2 hilos en marcha")));
+        assert_eq!((&con["details"], &con["state"]), (&json!("Coding with Claude"), &json!("2 threads running")));
     }
 
     /// Sale unos segundos en el perfil de quien la pasa: `compilar.sh test de_verdad -- --ignored --nocapture`.
@@ -295,7 +297,7 @@ mod pruebas {
         discord.write_all(&recado(Some(&estoy), ahora())).unwrap();
         let dice = contesta(&mut discord).unwrap();
         println!("{:#}", dice["data"]);
-        assert_eq!(dice["data"]["details"], "Programando con Claude");
+        assert_eq!(dice["data"]["details"], "Coding with Claude");
         std::thread::sleep(std::time::Duration::from_secs(8));
         pon(&mut discord, None, 0).unwrap();
     }
@@ -312,9 +314,9 @@ mod pruebas {
 
     #[test]
     fn dice_con_quien_y_cuantos_hilos() {
-        assert_eq!(con_quien(&[]), "Programando");
-        assert_eq!(con_quien(&["Claude", "Copilot"]), "Programando con Claude y Copilot");
-        assert_eq!(con_quien(&["Claude", "Codex", "Copilot"]), "Programando con Claude, Codex y Copilot");
-        assert_eq!([0, 1, 3].map(en_que), ["Pensando lo siguiente", "Un hilo en marcha", "3 hilos en marcha"]);
+        assert_eq!(con_quien(&[]), "Coding");
+        assert_eq!(con_quien(&["Claude", "Copilot"]), "Coding with Claude and Copilot");
+        assert_eq!(con_quien(&["Claude", "Codex", "Copilot"]), "Coding with Claude, Codex and Copilot");
+        assert_eq!([0, 1, 3].map(en_que), ["Thinking about what comes next", "One thread running", "3 threads running"]);
     }
 }

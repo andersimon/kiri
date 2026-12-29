@@ -9,6 +9,7 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Cambios, archivos};
 use crate::marcar::Zona;
@@ -49,12 +50,12 @@ impl Cambios {
                         Button::new("deshaz")
                             .outline()
                             .xsmall()
-                            .label("Deshacer")
+                            .label(t!("changes.undo"))
                             .tooltip("Ctrl+Z")
                             .on_click(cx.listener(|este, _, window, cx| este.deshaz(window, cx))),
                     )
                 })
-                .child(boton("olvida-lo-dicho", IconName::X, "Quitar el aviso").xsmall().on_click(cx.listener(|este, _, _, cx| {
+                .child(boton("olvida-lo-dicho", IconName::X, t!("changes.dismiss")).xsmall().on_click(cx.listener(|este, _, _, cx| {
                     este.dicho = None;
                     cx.notify();
                 })))
@@ -79,7 +80,7 @@ impl Cambios {
         let total = self.foto.tocados.iter().filter(|tocado| tocado.pega().is_none()).count();
         let hay_mensaje = !self.mensaje.read(cx).value().trim().is_empty();
         let puede = !elegidos.is_empty() && hay_mensaje && self.foto.traba.is_none() && !self.guardando && !self.tocando;
-        let nota = if a_medias { "De alguno, solo lo preparado" } else { "No se sube nada" };
+        let nota = if a_medias { t!("changes.partly_in") } else { t!("changes.nothing_pushed") };
         let nota = div().min_w_0().truncate().text_xs().text_color(t.lana_tenue()).child(nota);
         // En una columna estrecha no cabe al lado del botón: si dice algo que no se espera, va encima.
         let (encima, al_lado) = match self.estrecha {
@@ -112,7 +113,7 @@ impl Cambios {
                     .gap_2()
                     .child(
                         Checkbox::new("todos")
-                            .label("Todos")
+                            .label(t!("changes.everything").into_owned())
                             .checked(total > 0 && elegidos.len() == total && !a_medias)
                             .indeterminate(a_medias || (!elegidos.is_empty() && elegidos.len() < total))
                             .disabled(total == 0)
@@ -130,7 +131,7 @@ impl Cambios {
                             .primary()
                             .small()
                             .label(letrero(self.guardando, elegidos.len()))
-                            .tooltip("Ctrl+Intro. Se queda en este ordenador")
+                            .tooltip(t!("changes.commit_key"))
                             .disabled(!puede)
                             .on_click(cx.listener(|este, _, window, cx| este.guarda(window, cx))),
                     ),
@@ -140,9 +141,9 @@ impl Cambios {
 
 fn letrero(guardando: bool, elegidos: usize) -> String {
     match (guardando, elegidos) {
-        (true, _) => "Guardando".into(),
-        (false, 0) => "Guardar".into(),
-        (false, elegidos) => format!("Guardar {}", archivos(elegidos)),
+        (true, _) => t!("changes.committing").into_owned(),
+        (false, 0) => t!("changes.commit").into_owned(),
+        (false, elegidos) => t!("changes.commit_some", files = archivos(elegidos)).into_owned(),
     }
 }
 
@@ -152,9 +153,9 @@ mod pruebas {
 
     #[test]
     fn el_boton_dice_cuantos_se_guardan_si_hay_alguno() {
-        assert_eq!(letrero(false, 0), "Guardar");
-        assert_eq!(letrero(false, 1), "Guardar 1 archivo");
-        assert_eq!(letrero(false, 12), "Guardar 12 archivos");
-        assert_eq!(letrero(true, 3), "Guardando");
+        assert_eq!(letrero(false, 0), "Commit");
+        assert_eq!(letrero(false, 1), "Commit 1 file");
+        assert_eq!(letrero(false, 12), "Commit 12 files");
+        assert_eq!(letrero(true, 3), "Committing");
     }
 }

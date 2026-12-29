@@ -6,6 +6,7 @@
 use std::time::Instant;
 
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion};
 use crate::esquema::{AvisoEsquema, Esquema};
@@ -19,10 +20,10 @@ pub enum Hoja {
 
 impl Hoja {
     /// Lo que pone en el botón para volver de lo de un agente.
-    pub(super) fn vuelve(self) -> &'static str {
+    pub(super) fn vuelve(self) -> std::borrow::Cow<'static, str> {
         match self {
-            Hoja::Chat => "Volver al chat",
-            Hoja::Esquema => "Volver al esquema",
+            Hoja::Chat => t!("chat.agents.to_chat"),
+            Hoja::Esquema => t!("chat.agents.to_diagram"),
         }
     }
 }
@@ -80,6 +81,8 @@ impl Conversacion {
 
     /// De lo de un agente, a la hoja en la que se estaba. El teclado se va con ella.
     pub(super) fn vuelve_a_la_hoja(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Going back from a sheet is not the first of two presses of Esc.
+        self.armed.disarm();
         self.deja_de_mirar(cx);
         let foco = match &self.hojas.esquema {
             Some(esquema) if self.hojas.cual == Hoja::Esquema => esquema.focus_handle(cx),
@@ -138,7 +141,7 @@ mod pruebas {
     #[test]
     fn se_empieza_en_el_chat_y_de_un_agente_se_vuelve_a_donde_se_estaba() {
         assert_eq!(Hoja::default(), Hoja::Chat);
-        assert_eq!((Hoja::Chat.vuelve(), Hoja::Esquema.vuelve()), ("Volver al chat", "Volver al esquema"));
+        assert_eq!((Hoja::Chat.vuelve(), Hoja::Esquema.vuelve()), ("Back to the chat".into(), "Back to the diagram".into()));
     }
 
     #[test]

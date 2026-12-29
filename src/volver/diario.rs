@@ -19,6 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -688,7 +689,7 @@ fn apunta_lo_demas(nombre: &str, entrada: &Value, hecho: &mut Hecho) {
     match describe(nombre, entrada).clase {
         _ if matches!(nombre, "subagent" | "task") => {
             let encargo = Some(texto(entrada, "description")).filter(|dicho| !dicho.is_empty());
-            hecho.agentes.push(encargo.unwrap_or("Un encargo").into());
+            hecho.agentes.push(encargo.map_or_else(|| t!("back.a_task").into_owned(), str::to_string));
         }
         Clase::Otra if DE_CASA.contains(&nombre) || nombre.is_empty() => {}
         Clase::Otra => hecho.fuera.push(describe(nombre, entrada).objeto),

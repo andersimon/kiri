@@ -1,5 +1,9 @@
 //! Una dirección a la que se puede mandar una clave: entera, sin trampas y cifrada, salvo que no salga de casa.
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Direccion {
     pub cifrada: bool,
@@ -18,10 +22,10 @@ pub enum NoVale {
 }
 
 impl NoVale {
-    pub fn dicho(self) -> &'static str {
+    pub fn dicho(self) -> Cow<'static, str> {
         match self {
-            Self::NoEsDireccion => "Eso no es una dirección. Es la que da su página, como https://api.ejemplo.com/v1.",
-            Self::SinCifrar => "Esa dirección va sin cifrar (http) y tu clave viajaría a la vista. Usa la que empieza por https://.",
+            Self::NoEsDireccion => t!("network.not_address"),
+            Self::SinCifrar => t!("network.unencrypted"),
         }
     }
 }

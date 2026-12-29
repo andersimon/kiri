@@ -10,6 +10,7 @@ mod permisos;
 mod piezas;
 mod variables;
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
@@ -17,6 +18,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Escape;
 use gpui_kit::component::{FocusTrapElement as _, Icon, Selectable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Donde, Sitios};
 use crate::conversacion::Conversacion;
@@ -45,13 +47,13 @@ impl Parte {
     const TODAS: [Parte; 5] =
         [Parte::Instrucciones, Parte::Variables, Parte::Permisos, Parte::Conexiones, Parte::Cosas];
 
-    fn nombre(self) -> &'static str {
+    fn nombre(self) -> Cow<'static, str> {
         match self {
-            Parte::Instrucciones => "Instrucciones",
-            Parte::Variables => "Variables",
-            Parte::Permisos => "Permisos",
-            Parte::Conexiones => "Conexiones",
-            Parte::Cosas => "Lo que saben hacer",
+            Parte::Instrucciones => t!("setup.instructions"),
+            Parte::Variables => t!("setup.variables"),
+            Parte::Permisos => t!("setup.permissions"),
+            Parte::Conexiones => t!("setup.connections"),
+            Parte::Cosas => t!("setup.knows"),
         }
     }
 
@@ -66,15 +68,13 @@ impl Parte {
     }
 
     /// Para qué sirve, en una frase.
-    fn frase(self) -> &'static str {
+    fn frase(self) -> Cow<'static, str> {
         match self {
-            Parte::Instrucciones => "Lo que cada IA lee antes de empezar, siempre.",
-            Parte::Variables => {
-                "Las claves y los datos que usa tu proyecto. Lup no las guarda ni se las manda a ninguna IA."
-            }
-            Parte::Permisos => "Lo que Claude puede hacer sin preguntarte, y lo que no puede hacer nunca.",
-            Parte::Conexiones => "Otros programas y servicios que pueden usar tus IA. Ellas las llaman MCP.",
-            Parte::Cosas => "Lo que les has enseñado: habilidades, órdenes, agentes, ganchos y scripts.",
+            Parte::Instrucciones => t!("setup.instructions_hint"),
+            Parte::Variables => t!("setup.variables_hint"),
+            Parte::Permisos => t!("setup.permissions_hint"),
+            Parte::Conexiones => t!("setup.connections_hint"),
+            Parte::Cosas => t!("setup.knows_hint"),
         }
     }
 
@@ -116,9 +116,9 @@ impl Contexto {
         self.panel.update(cx, |panel, cx| panel.va_a(panel.parte, donde, window, cx)).ok();
     }
 
-    /// «En este proyecto» o «En todos».
-    pub fn hasta_donde(&self) -> &'static str {
-        if self.donde == Donde::Proyecto { "en este proyecto" } else { "para todo" }
+    /// "for this project" or "for everything". Only to be read: what depends on the place looks at `donde`.
+    pub fn hasta_donde(&self) -> Cow<'static, str> {
+        if self.donde == Donde::Proyecto { t!("setup.in_this_project") } else { t!("setup.for_everything_end") }
     }
 }
 
@@ -203,9 +203,9 @@ impl PanelSistema {
     fn cabecera(&self, cx: &mut Context<Self>) -> Div {
         let este = cx.entity().downgrade();
         let elige = self.proyecto.as_ref().map(|proyecto| {
-            let proyecto = format!("Solo {}", crate::motor::herramienta::recorta(&nombre_de(proyecto), 28));
+            let proyecto = t!("setup.only_this", name = crate::motor::herramienta::recorta(&nombre_de(proyecto), 28));
             let donde = [Donde::ParaTodo, Donde::Proyecto];
-            let nombres = [SharedString::from("Para todo"), proyecto.into()];
+            let nombres = [SharedString::from(t!("setup.for_everything")), proyecto.into()];
             piezas::segmentos(
                 "hasta-donde",
                 nombres.into_iter().zip(donde.map(|uno| uno == self.donde)).collect(),
@@ -237,12 +237,12 @@ impl PanelSistema {
                             .text_size(rems(1.25))
                             .line_height(rems(1.6))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Tu sistema"),
+                            .child(t!("setup.title")),
                     )
                     .children(elige),
             )
             .child(
-                boton("cierra-sistema", IconName::X, "Cerrar (Esc)")
+                boton("cierra-sistema", IconName::X, t!("setup.close"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoSistema::Cierra))),
             )
     }

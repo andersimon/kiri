@@ -6,7 +6,7 @@
 pub struct Apartadas(Vec<String>);
 
 fn marca(n: usize) -> String {
-    format!("[clave-{}]", n + 1)
+    format!("[key-{}]", n + 1)
 }
 
 /// El texto, igual hasta el último espacio, con una marca donde había una clave.
@@ -57,9 +57,9 @@ mod pruebas {
 
     #[test]
     fn las_claves_no_se_mandan() {
-        assert_eq!(tapa("usa 0a1b2c3d-11aa-22bb-33cc-abcdefabcdef:99887766554433aa y ya"), "usa [clave-1] y ya");
-        assert_eq!(tapa("API_KEY=sk-ant-api03-AbCdEf123456789012345"), "[clave-1]");
-        assert_eq!(tapa("postgres://ana:secreto@casa.es/panes"), "[clave-1]");
+        assert_eq!(tapa("usa 0a1b2c3d-11aa-22bb-33cc-abcdefabcdef:99887766554433aa y ya"), "usa [key-1] y ya");
+        assert_eq!(tapa("API_KEY=sk-ant-api03-AbCdEf123456789012345"), "[key-1]");
+        assert_eq!(tapa("postgres://ana:secreto@casa.es/panes"), "[key-1]");
         let normal = "Mira src/conversacion/en_marcha_del_todo_2.rs y https://code.claude.com/docs/en/tools-reference2.md";
         assert_eq!(tapa(normal), normal);
     }
@@ -68,9 +68,9 @@ mod pruebas {
     fn al_volver_cada_una_esta_en_su_sitio() {
         let suyo = "Pon TOKEN=uno\n\n  y   PASS=dos\ten el .env";
         let (sale, claves) = aparta(suyo);
-        assert_eq!(sale, "Pon [clave-1]\n\n  y   [clave-2]\ten el .env");
+        assert_eq!(sale, "Pon [key-1]\n\n  y   [key-2]\ten el .env");
         assert_eq!(claves.devuelve(&sale), suyo);
-        assert_eq!(claves.devuelve("En el .env: [clave-2] y [clave-1]"), "En el .env: PASS=dos y TOKEN=uno");
+        assert_eq!(claves.devuelve("En el .env: [key-2] y [key-1]"), "En el .env: PASS=dos y TOKEN=uno");
         assert_eq!(aparta("sin nada").1, Apartadas::default());
     }
 }

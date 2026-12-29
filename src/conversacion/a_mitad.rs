@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::piezas::ANCHO;
 use super::{Conversacion, Recado, claude, estrecha};
@@ -185,6 +186,18 @@ impl Conversacion {
         cx.notify();
     }
 
+    /// Ctrl+Enter on an empty box. It drops what the AI is doing, so it only does it where the line of the message that
+    /// waits says so: not in a narrow column, where the key is not named, nor with a request in front, where it allows.
+    pub(super) fn hurry_by_key(&mut self, cx: &mut Context<Self>) {
+        if self.says_the_key() {
+            self.da_prisa(cx);
+        }
+    }
+
+    fn says_the_key(&self) -> bool {
+        !estrecha(self.hueco) && self.permisos.is_empty()
+    }
+
     fn quita(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.de_camino.pide(id, Luego::Fuera)
             && let Some(motor) = &self.motor
@@ -207,13 +220,13 @@ impl Conversacion {
         let mut filas: Vec<AnyElement> = vec![];
         for (n, uno) in self.de_camino.van.iter().enumerate().filter(|(_, uno)| uno.luego != Luego::Fuera) {
             let cuando = match uno.luego {
-                Luego::Ya => "Lo deja todo y contesta",
-                _ if te_espera => "Lo lee cuando le contestes",
-                _ => "Lo lee al acabar este paso",
+                Luego::Ya => t!("chat.unread.now"),
+                _ if te_espera => t!("chat.unread.when_you_answer"),
+                _ => t!("chat.unread.after_step"),
             };
             let id = uno.id.clone();
             let quita = se_suelta.then(|| {
-                boton(("quita-escrito", n), IconName::X, "Quitarlo, si aún no lo ha leído")
+                boton(("quita-escrito", n), IconName::X, t!("chat.unread.remove_if_unread"))
                     .xsmall()
                     .on_click(cx.listener(move |este, _, _, cx| este.quita(&id, cx)))
             });
@@ -221,8 +234,8 @@ impl Conversacion {
             filas.push(self.uno_sin_leer(&uno.recado, cuando, ancha, prisa, quita, cx));
         }
         for (n, recado) in self.cola.iter().enumerate() {
-            let cuando = if trabaja { "Lo lee en cuanto acabe" } else { "Sale con lo próximo que mandes" };
-            let quita = boton(("quita-cola", n), IconName::X, "Quitarlo").xsmall().on_click(cx.listener(move |este, _, _, cx| {
+            let cuando = if trabaja { t!("chat.unread.when_done") } else { t!("chat.unread.with_next") };
+            let quita = boton(("quita-cola", n), IconName::X, t!("chat.unread.remove")).xsmall().on_click(cx.listener(move |este, _, _, cx| {
                 este.cola.remove(n);
                 cx.notify();
             }));
@@ -236,7 +249,7 @@ impl Conversacion {
     fn uno_sin_leer(
         &self,
         recado: &Recado,
-        cuando: &'static str,
+        cuando: std::borrow::Cow<'static, str>,
         ancha: bool,
         prisa: bool,
         quita: Option<Button>,
@@ -244,21 +257,25 @@ impl Conversacion {
     ) -> AnyElement {
         let t = cx.t();
         let dicho = match recado.texto.trim() {
-            "" => "Una imagen".to_string(),
+            "" => t!("chat.unread.image").into_owned(),
             texto => recorta(&texto.replace('\n', " "), 200),
         };
         // Con un permiso delante, esa tecla es para permitir.
         let con_la_tecla = prisa && self.permisos.is_empty();
+        // In a narrow column the key is not named, and then it does nothing on an empty box.
         let ya = prisa.then(|| {
-            let tecla = if con_la_tecla { " (Ctrl Intro)" } else { "" };
+            let explica = match con_la_tecla {
+                true => t!("chat.unread.right_now_tip_key", when = cuando),
+                false => t!("chat.unread.right_now_tip", when = cuando),
+            };
             Button::new("ya")
                 .ghost()
                 .xsmall()
-                .label("Ahora mismo")
-                .tooltip(format!("{cuando}. Así deja lo que hace y contesta ya{tecla}"))
+                .label(t!("chat.unread.right_now"))
+                .tooltip(explica)
                 .on_click(cx.listener(|este, _, _, cx| este.da_prisa(cx)))
         });
-        let tecla = (con_la_tecla && ancha).then(|| div().flex_none().text_xs().text_color(t.lana_tenue()).child("Ctrl Intro"));
+        let tecla = (prisa && self.says_the_key()).then(|| div().flex_none().text_xs().text_color(t.lana_tenue()).child(t!("chat.unread.key")));
         div()
             .h_flex()
             .gap_2()

@@ -4,11 +4,11 @@ cuentas {"puestas":["claude"],"dentro":["claude"]}
 pausa 1500
 key secondary-k
 pausa 400
-type permisos
+type permissions
 pausa 400
 key enter
 pausa 1000
-click label:"Permisos"
+click label:"Permissions"
 pausa 800
 screenshot 01-roto.png
 key secondary-k
@@ -21,7 +21,7 @@ pausa 700
 screenshot 03-el-teclado-vuelve.png
 key up
 pausa 700
-click label:"Abrir settings.local.json"
+click label:"Open settings.local.json"
 pausa 1500
 screenshot 04-abierto.png
 cierra

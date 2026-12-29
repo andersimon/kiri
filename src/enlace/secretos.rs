@@ -3,9 +3,16 @@
 //! Lo que habla la IA va cifrado, pero acaba en una pantalla que se deja encima de una mesa. Aquí solo se tapa lo que es
 //! una clave sin duda: tapar de más estropearía el código que se está leyendo.
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
 use serde_json::Value;
 
-const TAPADA: &str = "[clave tapada]";
+/// What stands where a key was.
+fn tapada() -> Cow<'static, str> {
+    t!("phone.hidden_key")
+}
+
 /// Cómo empiezan las claves más corrientes.
 const EMPIEZAN: [&str; 20] = [
     "sk-", "sk_live_", "sk_test_", "rk_live_", "whsec_", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "glpat-", "xoxb-",
@@ -24,7 +31,7 @@ fn tapa_las_de_varias_lineas(texto: &str) -> String {
     let (mut sale, mut queda) = (String::with_capacity(texto.len()), texto);
     while let Some(empieza) = queda.find("-----BEGIN ").filter(|i| queda[*i..].lines().next().is_some_and(|l| l.contains("PRIVATE KEY"))) {
         sale.push_str(&queda[..empieza]);
-        sale.push_str(TAPADA);
+        sale.push_str(&tapada());
         let dentro = &queda[empieza..];
         // Sin final es que aún está llegando, o que se ha cortado: se tapa hasta donde haya.
         let acaba = dentro.find("-----END ").and_then(|fin| Some(fin + 9 + dentro[fin + 9..].find("-----")? + 5));
@@ -42,14 +49,14 @@ fn tapa_una(trozo: &str) -> String {
         return trozo.into();
     }
     if es_una_clave(limpia) {
-        return palabra.replace(limpia, TAPADA) + blanco;
+        return palabra.replace(limpia, &tapada()) + blanco;
     }
     // NOMBRE=valor, como en un `.env`. En minúsculas es código: `token=lee()`.
     if let Some((nombre, valor)) = limpia.split_once('=') {
         let es_nombre = nombre.len() >= 3 && nombre.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == ':' || c == '$');
         let valor = valor.trim_matches(de_sobra);
         if (es_nombre && valor.len() >= 6 && SE_LLAMAN.iter().any(|una| nombre.contains(una))) || es_una_clave(valor) {
-            return palabra.replace(valor, TAPADA) + blanco;
+            return palabra.replace(valor, &tapada()) + blanco;
         }
     }
     trozo.into()
@@ -99,13 +106,13 @@ mod pruebas {
     #[test]
     fn las_claves_se_tapan_y_lo_demas_se_queda_igual() {
         // Inventadas, con la pinta de las de verdad.
-        assert_eq!(tapa("usa sk-abcdefghij0123456789 y ya"), "usa [clave tapada] y ya");
-        assert_eq!(tapa("API_KEY=\"0a1b2c3d4e\"\nPUERTO=8080"), "API_KEY=\"[clave tapada]\"\nPUERTO=8080");
-        assert_eq!(tapa("$env:GITHUB_TOKEN=ghp_0123456789abcdefghij"), "$env:GITHUB_TOKEN=[clave tapada]");
-        assert_eq!(tapa("postgres://pan:horno99@casa.com/pan"), "[clave tapada]");
+        assert_eq!(tapa("usa sk-abcdefghij0123456789 y ya"), "usa [key hidden] y ya");
+        assert_eq!(tapa("API_KEY=\"0a1b2c3d4e\"\nPUERTO=8080"), "API_KEY=\"[key hidden]\"\nPUERTO=8080");
+        assert_eq!(tapa("$env:GITHUB_TOKEN=ghp_0123456789abcdefghij"), "$env:GITHUB_TOKEN=[key hidden]");
+        assert_eq!(tapa("postgres://pan:horno99@casa.com/pan"), "[key hidden]");
         let larga = "antes\n-----BEGIN RSA PRIVATE KEY-----\nAAAA\nBBBB\n-----END RSA PRIVATE KEY-----\ndespués";
-        assert_eq!(tapa(larga), "antes\n[clave tapada]\ndespués");
-        assert_eq!(tapa("-----BEGIN PRIVATE KEY-----\nAAAA"), "[clave tapada]");
+        assert_eq!(tapa(larga), "antes\n[key hidden]\ndespués");
+        assert_eq!(tapa("-----BEGIN PRIVATE KEY-----\nAAAA"), "[key hidden]");
     }
 
     #[test]

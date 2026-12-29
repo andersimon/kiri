@@ -3,6 +3,7 @@
 //!
 //! Comprobado con el `claude` 2.1.356 en una carpeta vacía (2026-12-27): `mcp_status`, `mcp_reconnect` y `mcp_toggle`.
 
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use super::texto;
@@ -81,14 +82,14 @@ fn una(dicha: &Value) -> Option<EnVivo> {
 
 fn en_llano(dicho: &str) -> String {
     let conocido = [
-        ("Connection closed", "Se corta nada más conectar."),
-        ("ENOENT", "No encuentro ese programa en el ordenador."),
-        ("not found", "No encuentro ese programa o esa dirección."),
-        ("timed out", "Ha tardado demasiado en contestar."),
-        ("ECONNREFUSED", "En esa dirección no contesta nadie."),
-        ("ENOTFOUND", "Esa dirección no existe, o no hay internet."),
-        ("401", "Pide una clave, o la que tiene no vale."),
-        ("disabled", "Está apagada."),
+        ("Connection closed", t!("engine.connection.closed")),
+        ("ENOENT", t!("engine.connection.no_program")),
+        ("not found", t!("engine.connection.not_found")),
+        ("timed out", t!("engine.connection.slow")),
+        ("ECONNREFUSED", t!("engine.connection.refused")),
+        ("ENOTFOUND", t!("engine.connection.no_address")),
+        ("401", t!("engine.connection.needs_key")),
+        ("disabled", t!("engine.connection.off")),
     ];
     let sabido = conocido.iter().find(|(suyo, _)| dicho.to_lowercase().contains(&suyo.to_lowercase()));
     // Lo que no se conoce, sin lo que pueda llevar detrás: a veces repite la orden, con sus claves.
@@ -126,13 +127,13 @@ mod pruebas {
                 ("otra", Situacion::Apagada, 0, "local"),
             ]
         );
-        assert_eq!(hay[1].porque.as_deref(), Some("Se corta nada más conectar."));
+        assert_eq!(hay[1].porque.as_deref(), Some("It drops as soon as it connects."));
     }
 
     #[test]
     fn lo_demas_solo_dice_que_ya_esta_o_por_que_no() {
         assert_eq!(contesta(&json!({"subtype": "success"})), None);
         let no = contesta(&json!({"subtype": "error", "error": "Connection closed"}));
-        assert_eq!(no, Some(Err("Se corta nada más conectar.".into())));
+        assert_eq!(no, Some(Err("It drops as soon as it connects.".into())));
     }
 }

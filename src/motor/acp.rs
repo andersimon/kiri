@@ -7,11 +7,12 @@ use std::collections::{HashMap, VecDeque};
 use std::mem::discriminant;
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use super::{
-    Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, FUERA, Lengua, Modelo, OpcionPermiso, Orden, OrdenDeIa,
-    PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, texto,
+    Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, Lengua, Modelo, OpcionPermiso, Orden, OrdenDeIa,
+    PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, fuera, texto,
 };
 use crate::lleno::Lleno;
 
@@ -165,9 +166,9 @@ impl Acp {
             }
             Some(Espera::Turno) => {
                 let error = match texto(resultado, "stopReason") {
-                    "refusal" => Some("No ha querido contestar a esto.".to_string()),
-                    "max_tokens" => Some("Ha llegado al límite de una respuesta.".to_string()),
-                    "max_turn_requests" => Some("Ha llegado al límite de pasos seguidos.".to_string()),
+                    "refusal" => Some(t!("engine.refused").into_owned()),
+                    "max_tokens" => Some(t!("engine.max_tokens").into_owned()),
+                    "max_turn_requests" => Some(t!("engine.max_turns").into_owned()),
                     _ => None,
                 };
                 (vec![Suceso::FinTexto, Suceso::FinTurno { error }], vec![])
@@ -372,12 +373,13 @@ impl Acp {
             .into_iter()
             .flatten()
             .map(|o| {
+                // A nameless one gets the usual English words, which the card shows in the person's language.
                 let (clase, de_serie) = match texto(o, "kind") {
-                    "allow_once" => (ClaseOpcion::Permitir, "Permitir"),
-                    "reject_once" => (ClaseOpcion::Negar, "No"),
-                    "reject_always" => (ClaseOpcion::NegarSiempre, "No, nunca"),
+                    "allow_once" => (ClaseOpcion::Permitir, "allow"),
+                    "reject_once" => (ClaseOpcion::Negar, "no"),
+                    "reject_always" => (ClaseOpcion::NegarSiempre, "reject always"),
                     // Si es de una clase que no se conoce, que no salga nunca por un atajo.
-                    _ => (ClaseOpcion::PermitirSiempre, "Permitir siempre"),
+                    _ => (ClaseOpcion::PermitirSiempre, "always allow"),
                 };
                 let nombre = Some(texto(o, "name")).filter(|n| !n.is_empty()).unwrap_or(de_serie);
                 OpcionPermiso::nueva(texto(o, "optionId"), nombre, clase)
@@ -385,13 +387,13 @@ impl Acp {
             .collect();
         let mut rutas = vec![texto(&entrada, "file_path")];
         rutas.extend(entrada["archivos"].as_array().into_iter().flatten().map(|a| texto(a, "ruta")));
-        let fuera = rutas.iter().any(|ruta| !ruta.is_empty() && cae_fuera(ruta, &self.carpeta));
+        let sale_fuera = rutas.iter().any(|ruta| !ruta.is_empty() && cae_fuera(ruta, &self.carpeta));
         let permiso = Suceso::Permiso(Permiso {
             paso: Some(texto(llamada, "toolCallId").to_string()).filter(|paso| !paso.is_empty()),
             id: linea["id"].to_string(),
             herramienta,
             de: None,
-            avisos: if fuera { vec![FUERA.into()] } else { vec![] },
+            avisos: if sale_fuera { vec![fuera()] } else { vec![] },
             entrada,
             opciones,
             clase: ClasePermiso::Accion,
@@ -425,7 +427,7 @@ impl Lengua for Acp {
             Some("session/request_permission") => (self.permiso(linea), vec![]),
             Some(_) if linea.get("id").is_some() => {
                 let no = json!({"jsonrpc": "2.0", "id": linea["id"],
-                    "error": {"code": -32601, "message": "Lup no hace esto"}});
+                    "error": {"code": -32601, "message": "Lup does not do this"}});
                 (vec![], vec![no])
             }
             Some(_) => (vec![], vec![]),
@@ -1004,9 +1006,9 @@ mod pruebas {
         let p = permiso(&mut acp, json!({"toolCallId":"c1","title":"x"}));
         let clases: Vec<_> = p.opciones.iter().map(|o| (o.nombre.as_str(), o.clase)).collect();
         assert_eq!(clases, [
-            ("Permitir", ClaseOpcion::Permitir),
+            ("allow", ClaseOpcion::Permitir),
             ("Todo hoy", ClaseOpcion::PermitirSiempre),
-            ("No, nunca", ClaseOpcion::NegarSiempre),
+            ("reject always", ClaseOpcion::NegarSiempre),
         ]);
         // No hay un «no» de una sola vez: se cancela, en vez de negarlo para siempre.
         let no = acp.dice(Orden::Responder { permiso: p, respuesta: Respuesta::No(String::new()) });

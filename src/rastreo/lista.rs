@@ -1,33 +1,42 @@
 //! Lo que se ve: los cuadros, los tres interruptores, lo encontrado por archivos y lo que se ha cambiado.
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, MoveDown, MoveUp};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::busca::{Hallado, Linea};
 use super::cambia::Motivo;
 use super::patron::{Pide, Plantilla};
 use super::{AvisoRastreo, Fila, Rastreo, Resultado, carpeta_de};
-use crate::piezas::{Pulsable as _, boton, con_puntos, nombre_de, nota};
+use crate::piezas::{Pulsable as _, boton, con_miles, nombre_de, nota};
 use crate::tema::{ConTintes as _, FIJA};
 
 /// Los que no se han podido tocar que se dicen por su nombre.
 const SE_NOMBRAN: usize = 4;
 
 pub(super) fn veces_y_archivos(veces: usize, archivos: usize) -> String {
-    let (veces, archivos) = (con_puntos(veces as u64), con_puntos(archivos as u64));
-    format!("{veces} en {archivos} {}", if archivos == "1" { "archivo" } else { "archivos" })
+    let language = crate::i18n::current();
+    let (times, files) = (con_miles(veces as u64, &language), con_miles(archivos as u64, &language));
+    match (veces, archivos) {
+        (1, 1) => t!("find.one_match_one_file"),
+        (_, 1) => t!("find.matches_one_file", count = times),
+        _ => t!("find.matches_files", count = times, files = files),
+    }
+    .into_owned()
 }
 
 impl Motivo {
     fn dicho(&self, al_volver: bool) -> String {
         match self {
-            Self::SinGuardar => "está abierto y sin guardar".into(),
-            Self::YaNoEsIgual if al_volver => "ha cambiado después".into(),
-            Self::YaNoEsIgual => "ha cambiado desde que se buscó".into(),
+            Self::SinGuardar => t!("find.why_unsaved").into_owned(),
+            Self::YaNoEsIgual if al_volver => t!("find.why_changed_after").into_owned(),
+            Self::YaNoEsIgual => t!("find.why_changed_since").into_owned(),
             // «Lo está usando otro programa.»
             Self::NoSeDeja(porque) => porque.trim_end_matches('.').to_lowercase(),
         }
@@ -87,7 +96,7 @@ impl Linea {
 
 impl Rastreo {
     fn interruptores(&self, cx: &mut Context<Self>) -> Div {
-        let uno = |id: &'static str, icono, nombre: &'static str, puesto: bool, cambia: fn(&mut Pide)| {
+        let uno = |id: &'static str, icono, nombre: Cow<'static, str>, puesto: bool, cambia: fn(&mut Pide)| {
             boton(id, icono, nombre).xsmall().selected(puesto).on_click(cx.listener(move |este, _, window, cx| {
                 cambia(&mut este.pide);
                 este.busca(std::time::Duration::ZERO, cx);
@@ -98,13 +107,13 @@ impl Rastreo {
         div()
             .h_flex()
             .gap_0p5()
-            .child(uno("mayusculas", IconName::CaseSensitive, "Distinguir mayúsculas", pide.mayusculas, |pide| {
+            .child(uno("mayusculas", IconName::CaseSensitive, t!("find.match_case"), pide.mayusculas, |pide| {
                 pide.mayusculas = !pide.mayusculas;
             }))
-            .child(uno("palabra", IconName::WholeWord, "Solo palabras enteras", pide.palabra, |pide| {
+            .child(uno("palabra", IconName::WholeWord, t!("find.whole_words"), pide.palabra, |pide| {
                 pide.palabra = !pide.palabra;
             }))
-            .child(uno("expresion", IconName::Regex, "Es una expresión regular", pide.expresion, |pide| {
+            .child(uno("expresion", IconName::Regex, t!("find.regex"), pide.expresion, |pide| {
                 pide.expresion = !pide.expresion;
             }))
     }
@@ -112,20 +121,20 @@ impl Rastreo {
     fn arriba(&self, cx: &mut Context<Self>) -> Div {
         let (veces, archivos) = (self.cuantos(), self.hallados.len());
         let cuenta = if self.mal_escrita {
-            "La expresión regular está mal escrita".to_string()
+            t!("find.bad_regex").into_owned()
         } else if self.pide.texto.is_empty() {
             String::new()
         } else if archivos > 0 && self.con_cambio {
             // Cuántos son ya lo dice el botón.
-            "Quita de la lista lo que no quieras".to_string()
+            t!("find.take_out").into_owned()
         } else if archivos > 0 {
             veces_y_archivos(veces, archivos)
         } else if self.buscando {
-            "Buscando".to_string()
+            t!("find.searching").into_owned()
         } else {
-            "No sale en ningún archivo".to_string()
+            t!("find.not_found").into_owned()
         };
-        let cambiar = boton("con-cambio", IconName::Replace, "Cambiar lo encontrado")
+        let cambiar = boton("con-cambio", IconName::Replace, t!("find.replace_toggle"))
             .xsmall()
             .selected(self.con_cambio)
             .on_click(cx.listener(|este, _, window, cx| {
@@ -143,7 +152,7 @@ impl Rastreo {
             .child(Input::new(&self.cuadro).small().pr_1().suffix(self.interruptores(cx)))
             .when(self.con_cambio, |caja| caja.child(Input::new(&self.por).small()))
             .when(self.con_cambio && archivos > 0, |caja| {
-                let letrero = format!("Cambiar {}", veces_y_archivos(veces, archivos));
+                let letrero = t!("find.replace_all", what = veces_y_archivos(veces, archivos)).into_owned();
                 caja.child(
                     Button::new("cambia-todo")
                         .primary()
@@ -163,17 +172,13 @@ impl Rastreo {
                     .child(cambiar),
             )
             .children(self.hay_mas.then(|| {
-                let dicho = if self.con_cambio {
-                    "Hay más de los que caben en la lista. Solo se cambian estos: después, vuelve a buscar."
-                } else {
-                    "Hay más de los que caben en la lista. Escribe algo más para dar con él."
-                };
+                let dicho = if self.con_cambio { t!("find.more_replace") } else { t!("find.more_search") };
                 nota(dicho, cx).pl_1()
             }))
             .children((self.sin_mirar > 0).then(|| {
                 let dicho = match self.sin_mirar {
-                    1 => "Hay 1 archivo que no se ha podido mirar: es muy grande o no está en UTF-8.".to_string(),
-                    varios => format!("Hay {varios} archivos sin mirar: son muy grandes o no están en UTF-8."),
+                    1 => t!("find.unread_one"),
+                    varios => t!("find.unread", count = varios),
                 };
                 nota(dicho, cx).pl_1()
             }))
@@ -183,16 +188,16 @@ impl Rastreo {
     fn lo_hecho(&self, resultado: &Resultado, cx: &mut Context<Self>) -> Div {
         let t = cx.t();
         let nombrados = resultado.sin_tocar.iter().take(SE_NOMBRAN).map(|(ruta, motivo)| {
-            nota(format!("{} no se ha tocado: {}.", nombre_de(ruta.as_ref()), motivo.dicho(resultado.al_volver)), cx)
+            nota(t!("find.not_touched", name = nombre_de(ruta.as_ref()), why = motivo.dicho(resultado.al_volver)), cx)
         });
         let demas = resultado.sin_tocar.len().saturating_sub(SE_NOMBRAN);
-        let cierra = boton("vale", IconName::X, "Quitar este aviso").xsmall().on_click(cx.listener(|este, _, _, cx| {
+        let cierra = boton("vale", IconName::X, t!("find.dismiss")).xsmall().on_click(cx.listener(|este, _, _, cx| {
             este.resultado = None;
             cx.notify();
         }));
         let deshace = Button::new("deshace")
             .small()
-            .label("Deshacer")
+            .label(t!("find.undo"))
             .disabled(self.escribiendo)
             .on_click(cx.listener(|este, _, _, cx| este.deshace(cx)));
         div()
@@ -210,7 +215,7 @@ impl Rastreo {
                 div().h_flex().text_sm().child(div().flex_1().min_w_0().child(resultado.dicho.clone())).child(cierra),
             )
             .children(nombrados)
-            .children((demas > 0).then(|| nota(format!("Y {demas} más."), cx)))
+            .children((demas > 0).then(|| nota(t!("find.and_more", count = demas), cx)))
             .children((!resultado.hechos.is_empty()).then(|| div().h_flex().pt_1().child(deshace)))
     }
 
@@ -232,7 +237,7 @@ impl Rastreo {
             div()
                 .invisible()
                 .group_hover("hallado", |hueco| hueco.visible())
-                .child(boton(("quita", ix), IconName::X, "No cambiar esto").xsmall().on_click(quita))
+                .child(boton(("quita", ix), IconName::X, t!("find.keep_this")).xsmall().on_click(quita))
         })
     }
 
@@ -272,7 +277,7 @@ impl Rastreo {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = cx.t();
-        fila(ix, format!("Línea {}: {}", linea.numero, linea.visto), t.roce())
+        fila(ix, t!("find.line", number = linea.numero, text = linea.visto).into_owned(), t.roce())
             .pl(px(26.))
             .pr_2()
             .when(self.elegida == Some(ix), |fila| fila.bg(t.pulsado()))

@@ -2,7 +2,7 @@
 # TAM=1500x950 …/maneja.mjs pruebas/guiones/juntas-cambiar.txt <copia de una carpeta con git y código>
 memoria {"mesa":[[1]]}
 pausa 1200
-click label:"Archivos"
+click label:"Files"
 pausa 1000
 click 60 206
 pausa 1100
@@ -21,12 +21,12 @@ key ctrl-shift-f
 pausa 300
 type precio
 pausa 1200
-click label:"Cambiar lo encontrado"
+click label:"Search and replace"
 pausa 300
 type importe
 pausa 600
 screenshot 02-antes-de-cambiar.png
-click label:"Cambiar 26 en 8 archivos"
+click label:"Replace 26 matches in 8 files"
 pausa 1800
 screenshot 03-cambiado.png
 click 1000 60
@@ -35,7 +35,7 @@ screenshot 04-el-guardado.png
 click 910 60
 pausa 900
 screenshot 05-el-de-a-medias.png
-click label:"Deshacer"
+click label:"Undo"
 pausa 1500
 click 1000 60
 pausa 900

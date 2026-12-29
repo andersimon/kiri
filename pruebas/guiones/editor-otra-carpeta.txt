@@ -8,10 +8,10 @@ key ctrl-shift-f
 pausa 300
 type bandejas
 pausa 1000
-click label:"Cambiar lo encontrado"
+click label:"Search and replace"
 type latas
 pausa 400
-click label:"Cambiar 2 en 1 archivo"
+click label:"Replace 2 matches in 1 file"
 pausa 1500
 screenshot 01-cambiado.png
 click 1100 880
@@ -20,6 +20,6 @@ screenshot 02-en-la-otra.png
 click 500 880
 pausa 1500
 screenshot 03-de-vuelta.png
-click label:"Deshacer"
+click label:"Undo"
 pausa 1500
 screenshot 04-deshecho.png

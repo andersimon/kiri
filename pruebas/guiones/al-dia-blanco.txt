@@ -2,10 +2,10 @@
 memoria {"mesa":[[1]],"piezas":40,"tema":"Blanco","hace_horas":50,"ayuda":{"al_dia":true}}
 cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
 claude de mentira
-hasta label:"Ponme al día"
+hasta label:"Catch me up"
 pausa 800
 screenshot 01-se-ofrece.png
-click label:"Ponme al día"
+click label:"Catch me up"
 pausa 500
 screenshot 02-leyendo.png
 pausa 2200

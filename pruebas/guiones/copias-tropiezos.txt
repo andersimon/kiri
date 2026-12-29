@@ -4,7 +4,7 @@ memoria {"mesa":[[1]],"tema":"Blanco"}
 key alt-home
 pausa 3000
 type cambia la carta y la web, y deja un nul
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type copilot
 pausa 300
@@ -12,28 +12,28 @@ key enter
 pausa 300
 pausa 700
 screenshot 1-con-dos.png
-click label:"Empezar con 2"
+click label:"Start with 2"
 pausa 26000
-click label:"Comparar" nth=0
+click label:"Compare" nth=0
 pausa 6000
 screenshot 2-comparar.png
-click label:"Quedarme con esta" nth=0
+click label:"Keep this one" nth=0
 pausa 9000
 screenshot 3-me-quedo.png
 escribe web/segunda.html <p>Lo que ha hecho después el mismo hilo, ya en la carpeta</p>
 pausa 1500
-click label:"Deshacerlo"
+click label:"Undo"
 pausa 8000
 screenshot 4-deshecho.png
-click label:"Ver el chat" nth=0
+click label:"See the chat" nth=0
 pausa 1500
 screenshot 5-lo-que-dice-el-chat.png
 key ctrl-shift-g
 pausa 3000
-click label:"Quitar las copias"
+click label:"Remove the copies"
 pausa 10000
 screenshot 6-pregunta.png
-click label:"Quitarlas"
+click label:"Remove them"
 pausa 300
 screenshot 7-quitando.png
 pausa 12000

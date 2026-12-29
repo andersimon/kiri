@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 /// Un mensaje largo de verdad cabe de sobra; más, es otra cosa.
@@ -93,7 +94,7 @@ pub fn nombre_limpio(dicho: &str) -> String {
     let limpio: String = dicho.chars().filter(|c| c.is_alphanumeric() || " .,-_'’()+".contains(*c)).collect();
     let junto = limpio.split_whitespace().collect::<Vec<_>>().join(" ");
     let corto: String = junto.chars().take(LETRAS_DE_UN_NOMBRE).collect();
-    if corto.trim().is_empty() { "Móvil".into() } else { corto.trim().into() }
+    if corto.trim().is_empty() { t!("phone.default_name").into_owned() } else { corto.trim().into() }
 }
 
 /// Lo que dice Lup.
@@ -266,7 +267,7 @@ pub struct Permiso {
     pub preguntas: Vec<Pregunta>,
     /// Por qué desde el móvil no se puede decir que sí.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub solo_en_el_ordenador: Option<&'static str>,
+    pub solo_en_el_ordenador: Option<std::borrow::Cow<'static, str>>,
     pub si: String,
     pub no: String,
     /// Le llega por qué se le dice que no.
@@ -426,7 +427,7 @@ mod pruebas {
     fn el_nombre_de_un_movil_no_puede_disfrazarse() {
         assert_eq!(nombre_limpio("iPhone de R."), "iPhone de R.");
         assert_eq!(nombre_limpio("iPhone\n\u{202e}  <b>malo</b>"), "iPhone bmalob");
-        assert_eq!(nombre_limpio(" \u{200b} "), "Móvil");
+        assert_eq!(nombre_limpio(" \u{200b} "), "Phone");
         assert_eq!(nombre_limpio(&"a".repeat(500)).len(), LETRAS_DE_UN_NOMBRE);
     }
 

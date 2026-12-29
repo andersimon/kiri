@@ -10,10 +10,16 @@ use crate::dicho::{Sitio, limpio};
 use crate::efectos;
 use crate::historial;
 use crate::ias::Ia;
+use rust_i18n::t;
+
 use crate::tema::ConTintes as _;
 use crate::volver::antes::Arriba;
 
-const HUECO: &str = "Aquí falta un trozo: esta conversación es muy larga y no se trae entera. Lo de abajo es el final.";
+/// The notice where a part of a very long conversation isn't brought in.
+fn gap() -> String {
+    t!("chat.gap").into_owned()
+}
+
 /// Los segundos que se nota.
 const SE_NOTA: f32 = 2.6;
 
@@ -74,7 +80,7 @@ fn trae(ruta: &std::path::Path, byte: u64, tope: u64, sitio: &Sitio) -> Option<D
     let ix = primera + charla.piezas[primera..].iter().position(|pieza| es(pieza, sitio))?;
     let unido = hasta == tope;
     if !unido {
-        charla.piezas.push(Pieza::Aviso(HUECO.into()));
+        charla.piezas.push(Pieza::Aviso(gap()));
     }
     Some(DeArriba { piezas: charla.piezas, ix, desde: antes.desde, unido })
 }
@@ -243,7 +249,7 @@ impl Conversacion {
 mod pruebas {
     use serde_json::json;
 
-    use super::{HUECO, donde_esta, trae};
+    use super::{donde_esta, gap, trae};
     use crate::charla::Pieza;
     use crate::dicho::Sitio;
 
@@ -288,7 +294,7 @@ mod pruebas {
         let tope = (dice("arriba").len() + relleno.len()) as u64;
         let traido = trae(&ruta, 0, tope, &sitio(true, "arriba", 0)).unwrap();
         assert_eq!((traido.ix, traido.unido), (0, false));
-        assert_eq!(traido.piezas, [persona("arriba"), Pieza::Aviso(HUECO.into())]);
+        assert_eq!(traido.piezas, [persona("arriba"), Pieza::Aviso(gap())]);
         std::fs::remove_file(ruta).ok();
     }
 }

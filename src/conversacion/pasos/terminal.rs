@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::codigo::{Renglon, renglones};
 use super::colores::Lengua;
@@ -32,12 +33,12 @@ impl Conversacion {
         let falta = de_la_orden.len() > DE_LA_ORDEN || todas > ultimas.len();
         let abierta = falta && self.las_abiertas().contains(&ix);
         // Sin descripción, lo que hace es la propia orden, y ya sale debajo.
-        let nombre = if que.objeto.starts_with(de_la_orden.first().copied().unwrap_or("\0").trim_end()) { "una orden".into() } else { que.objeto };
+        let nombre = if que.objeto.starts_with(de_la_orden.first().copied().unwrap_or("\0").trim_end()) { t!("step.a_command").into_owned() } else { que.objeto };
         let bien = fin.is_some() && !mal && !negado;
         let cabeza = self
             .cabeza(ix, paso, IconName::SquareTerminal, falta, (&que.verbo, nombre, None), cx)
             .when_some(numero.filter(|_| mal), |fila, numero| {
-                fila.child(div().flex_none().text_color(t.lana_tenue()).child(format!("Código {numero}")))
+                fila.child(div().flex_none().text_color(t.lana_tenue()).child(t!("step.exit_code", number = numero)))
             })
             .when(bien, |fila| {
                 fila.child(
@@ -47,7 +48,7 @@ impl Conversacion {
                         .gap_1()
                         .text_color(t.lana_tenue())
                         .child(Icon::new(IconName::Check).xsmall())
-                        .child("Bien"),
+                        .child(t!("step.ok")),
                 )
             });
         let a_la_vista = if abierta { de_la_orden.len() } else { DE_LA_ORDEN };
@@ -57,7 +58,8 @@ impl Conversacion {
             .flex()
             .child(fijo_suelto().py_1().pl_3().text_color(t.lana_tenue()).child("$"))
             .child(div().flex_1().min_w_0().child(renglones(&mandada, Some(Lengua::de_ordenes()), &self.marcado, cx).pl(px(-4.))));
-        let ver = if abierta { "Plegar".to_string() } else { format!("Ver las {} líneas", todas.max(de_la_orden.len())) };
+        let lineas = todas.max(de_la_orden.len());
+        let ver = if abierta { t!("chat.show_less") } else { t!("chat.see_lines", count = lineas) }.into_owned();
         self.ventanita(cx)
             .child(cabeza)
             .child(if abierta { mandada.into_any_element() } else { mandada.overflow_hidden().into_any_element() })

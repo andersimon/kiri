@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use rust_i18n::t;
 use super::copia::{self, Copia};
 use super::programa::{AQuien, NoVuelve};
 use super::punto::{Tocado, mismo, sin_vuelta};
@@ -56,7 +57,7 @@ impl Archivo {
             Era::NoEstaba => None,
             Era::NoSeSabe => return Ok(()),
         };
-        copia::deja(&self.ruta, como).map_err(|error| format!("{} no se deja escribir: {error}.", self.ruta.display()))
+        copia::deja(&self.ruta, como).map_err(|error| t!("undo.not_written", path = self.ruta.display(), error = error).into_owned())
     }
 }
 
@@ -153,7 +154,7 @@ fn por_donde_ha_pasado(ruta: &Path, tocados: &[Tocado]) -> Vec<PathBuf> {
 }
 
 fn mira(ruta: PathBuf, tocados: &[Tocado], copias: &Path) -> Result<Archivo, NoVuelve> {
-    let hay = copia::lee(&ruta).map_err(|error| NoVuelve::Falla(format!("No se deja leer {}: {error}", ruta.display())))?;
+    let hay = copia::lee(&ruta).map_err(|error| NoVuelve::Falla(t!("undo.not_read", path = ruta.display(), error = error).into_owned()))?;
     let tocado = tocados.iter().find(|uno| mismo(&uno.ruta, &ruta));
     let era = match tocado.map(|uno| &uno.copia) {
         None => Era::NoSeSabe,
@@ -220,9 +221,8 @@ pub struct Vuelto {
 /// Los devuelve, menos los de `se_quedan`. Si algo falla antes de empezar no se ha tocado nada, y si falla a medias se
 /// deja como estaba.
 pub fn vuelve(quien: &Quien, vistos: &[Archivo], se_quedan: &[PathBuf], copias: PathBuf) -> Result<Vuelto, String> {
-    const OTRA_VEZ: &str = "Los archivos han cambiado mientras lo mirabas. No se ha tocado nada: míralo otra vez.";
     let en_claro = |no: NoVuelve| match no {
-        NoVuelve::SinCopias => "Claude ya no tiene las copias de esos archivos. No se ha tocado nada.".to_string(),
+        NoVuelve::SinCopias => t!("undo.copies_gone").into_owned(),
         NoVuelve::Falla(porque) => porque,
     };
     let ahora = match quien {
@@ -232,10 +232,10 @@ pub fn vuelve(quien: &Quien, vistos: &[Archivo], se_quedan: &[PathBuf], copias: 
     let los_mismos = ahora.len() == vistos.len() && ahora.iter().all(|ruta| vistos.iter().any(|visto| visto.ruta == *ruta));
     let sin_cambiar = |visto: &Archivo| copia::lee(&visto.ruta).is_ok_and(|hay| huella(&hay) == visto.huella);
     if !los_mismos || !vistos.iter().all(sin_cambiar) {
-        return Err(OTRA_VEZ.into());
+        return Err(t!("undo.changed_meanwhile").into_owned());
     }
     let mut copia = Copia::haz(copias, &ahora)
-        .map_err(|error| format!("No se ha tocado nada: antes hay que guardar cómo está todo, y no se ha podido. {error}"))?;
+        .map_err(|error| t!("undo.no_backup", error = error).into_owned())?;
     // Claude los devuelve todos. Si alguno se tiene que quedar se hace aquí, uno a uno, para no tocarlo ni un momento.
     let van: Vec<&Archivo> = vistos.iter().filter(|visto| !se_quedan.contains(&visto.ruta)).collect();
     let a_claude = match quien {
@@ -251,23 +251,23 @@ pub fn vuelve(quien: &Quien, vistos: &[Archivo], se_quedan: &[PathBuf], copias: 
     };
     if let Err(porque) = hecho {
         let mal = repone(&mut ahora.iter());
-        let como_queda = if mal.is_empty() { "Todo sigue como estaba.".into() } else { donde_esta(&copia) };
+        let como_queda = if mal.is_empty() { t!("undo.all_as_before").into_owned() } else { donde_esta(&copia) };
         return Err(format!("{porque} {como_queda}"));
     }
     if a_claude.is_some() && !repone(&mut se_quedan.iter()).is_empty() {
-        return Err(format!("Un archivo que se tenía que quedar como estaba no se ha dejado escribir. {}", donde_esta(&copia)));
+        return Err(t!("undo.kept_not_written", saved = donde_esta(&copia)).into_owned());
     }
     let (archivos, no): (Vec<_>, Vec<_>) = van.into_iter().partition(|visto| ha_vuelto(visto));
     let rutas = |vistos: Vec<&Archivo>| vistos.into_iter().map(|visto| visto.ruta.clone()).collect::<Vec<_>>();
     let vuelto = Vuelto { archivos: rutas(archivos), no: rutas(no), copia: copia.carpeta().into() };
     copia
         .han_vuelto(&vuelto.archivos)
-        .map_err(|error| format!("Han vuelto, pero no se podrá deshacer desde aquí. {} {error}", donde_esta(&copia)))?;
+        .map_err(|error| t!("undo.no_undo", saved = donde_esta(&copia), error = error).into_owned())?;
     Ok(vuelto)
 }
 
 fn donde_esta(copia: &Copia) -> String {
-    format!("Cómo estaba está guardado en {}", copia.carpeta().display())
+    t!("undo.saved_in", folder = copia.carpeta().display()).into_owned()
 }
 
 fn ha_vuelto(visto: &Archivo) -> bool {
@@ -349,7 +349,7 @@ mod pruebas {
         std::fs::write(ruta("a.md"), "dos\r\n").unwrap();
         let (vuelven, _) = los_de_lup(&tocados[..1], &[], casa.sitio());
         std::fs::write(ruta("a.md"), "recién escrito").unwrap();
-        assert!(vuelve(&Quien::Lup, &vuelven, &[], ruta("copia 2")).unwrap_err().contains("No se ha tocado nada"));
+        assert!(vuelve(&Quien::Lup, &vuelven, &[], ruta("copia 2")).unwrap_err().contains("Nothing was touched"));
         assert_eq!(hay("a.md"), Some(b"reci\xc3\xa9n escrito".to_vec()));
     }
 

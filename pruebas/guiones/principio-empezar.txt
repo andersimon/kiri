@@ -4,7 +4,7 @@
 cuentas {"puestas":["claude","copilot"],"dentro":["claude","copilot"]}
 claude de mentira
 pausa 800
-click label:"Archivos"
+click label:"Files"
 pausa 400
 screenshot 01-archivos.png
 click 67 178
@@ -16,7 +16,7 @@ screenshot 02-archivo-a-medias.png
 key alt-home
 pausa 1800
 screenshot 03-el-principio.png
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type copilot
 pausa 300
@@ -24,7 +24,7 @@ key enter
 pausa 300
 pausa 600
 screenshot 04-dos-ia.png
-click label:"Empezar con 2"
+click label:"Start with 2"
 pausa 900
 screenshot 05-los-dos-hilos.png
 key alt-home

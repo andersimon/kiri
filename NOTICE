@@ -1,9 +1,9 @@
 Lup
 Copyright 2026 imdaricky
 
-El código de Lup va bajo la licencia Apache-2.0 (archivo LICENSE), con estas excepciones:
+Lup's code is licensed under Apache-2.0 (the LICENSE file), with these exceptions:
 
-- Los efectos adaptados de React Bits: MIT + Commons Clause. La lista, en src/efectos/LICENCIA-REACT-BITS.md.
-- El nombre «Lup» y el dibujo del lobo (recursos/marca/, discord/, repartir/discord/, lup.png): no se licencian.
-- Los logos de cada empresa (recursos/logos/) son marcas de sus dueños.
-- Letras, cifrado y demás piezas de otros: cada una con su licencia. Ver LICENCIAS.md.
+- The effects adapted from React Bits: MIT + Commons Clause. The list is in src/efectos/LICENCIA-REACT-BITS.md.
+- The name "Lup" and the drawing of the wolf (recursos/marca/, discord/, repartir/discord/, lup.png): not licensed.
+- Each company's logos (recursos/logos/) are trademarks of their owners.
+- Fonts, encryption and other people's pieces: each with its own license. See THIRD-PARTY.md.

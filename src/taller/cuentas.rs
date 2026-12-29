@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Taller, Vivo};
 use crate::cuentas::{AvisoPanel, Cuentas, Panel, Paso};
@@ -57,8 +58,7 @@ impl Taller {
         let charlas = self.vivos.values().filter_map(|vivo| if let Vivo::Charla(charla) = vivo { Some(charla.clone()) } else { None });
         let suyas: Vec<_> = charlas.filter(|charla| charla.read(cx).hilo.ia == ia).collect();
         if suyas.iter().any(|charla| charla.read(cx).ocupada()) {
-            let porque = "Está trabajando en un chat: prueba cuando acabe.";
-            return Cuentas::no_puede(ia, Paso::PonAlDia, porque.into(), cx);
+            return Cuentas::no_puede(ia, Paso::PonAlDia, t!("accounts.busy_in_chat").into_owned(), cx);
         }
         let abiertas = suyas.iter().filter(|charla| charla.update(cx, |charla, _| charla.descansa())).count();
         Cuentas::pon_al_dia(ia, if abiertas > 0 { SE_CIERRA } else { Duration::ZERO }, cx);

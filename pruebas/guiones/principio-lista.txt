@@ -43,12 +43,12 @@ screenshot 06-debajo-no-queda-nada.png
 # Ya solo está el lanzador: ni el lobo ni Esc tienen nada que hacer.
 key escape
 pausa 1400
-click label:"Volver al principio (Alt+Inicio)"
+click label:"Back to the start (Alt+Home)"
 pausa 600
 move 760 700
 pausa 600
 screenshot 07-solo-el-lanzador.png
-find label:"Volver a lo que tenías"
+find label:"Back to what you had"
 click 120 143
 pausa 700
 screenshot 08-un-hilo-en-su-sitio.png

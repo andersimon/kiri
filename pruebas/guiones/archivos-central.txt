@@ -1,6 +1,6 @@
 # El botón central cierra la pestaña que se pulsa, sin pasar a ella.
 memoria {"mesa":[[1]]}
-click label:"Archivos"
+click label:"Files"
 pausa 900
 click 60 94
 pausa 1100

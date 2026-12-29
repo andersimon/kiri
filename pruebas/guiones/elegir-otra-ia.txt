@@ -3,7 +3,7 @@ cuentas {"puestas":["claude","copilot","opencode"],"dentro":["claude","copilot"]
 claude de mentira
 hasta label:"Opus 5.6"
 pausa 900
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 700
 screenshot 01-todas.png
 type chatgpt
@@ -12,7 +12,7 @@ screenshot 02-por-su-explicacion.png
 key escape
 pausa 400
 # Un programa se pone y se quita sin que se cierre la lista.
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type copilot
 pausa 400
@@ -24,7 +24,7 @@ pausa 400
 screenshot 03-marcado.png
 key escape
 pausa 400
-click label:"Copilot, el de siempre"
+click label:"Copilot, default"
 pausa 700
 screenshot 04-no-dice-cuales.png
 # Al quitar una IA, la lista de sus modelos se va con ella.
@@ -32,12 +32,12 @@ key alt-2
 pausa 400
 screenshot 05-quitada.png
 # El mismo botón la cierra, y el de otra IA cambia de lista.
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 screenshot 06-cerrada-con-su-boton.png
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 click label:"Opus 5.6"
 pausa 700
@@ -47,14 +47,14 @@ pausa 400
 screenshot 08-fuera.png
 key secondary-k
 pausa 500
-type tema blanco
+type white theme
 pausa 300
 key enter
 pausa 800
 click label:"Opus 5.6"
 pausa 700
 screenshot 09-blanco-modelos.png
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 700
 screenshot 10-blanco-todas.png
 cierra

@@ -22,6 +22,7 @@ use gpui_kit::component::menu::{ContextMenu, ContextMenuExt as _, PopupMenuItem}
 use gpui_kit::component::text::{RangeHighlight, TextView, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::*;
+use rust_i18n::t;
 
 use crate::piezas::boton;
 use crate::tema::ConTintes as _;
@@ -338,13 +339,13 @@ impl Marcado {
     pub fn con_menu(&self, zona: Div) -> ContextMenu<Div> {
         let este = self.clone();
         zona.context_menu(move |menu, window, cx| match este.marcado(window, cx) {
-            Some(texto) => menu.item(este.opcion("Copiar", texto)),
+            Some(texto) => menu.item(este.opcion(t!("chat.copy.selection"), texto)),
             None => menu,
         })
     }
 
     /// Lo que copia ese texto desde un menú.
-    pub fn opcion(&self, nombre: &'static str, texto: String) -> PopupMenuItem {
+    pub fn opcion(&self, nombre: impl Into<SharedString>, texto: String) -> PopupMenuItem {
         let este = self.clone();
         PopupMenuItem::new(nombre)
             .icon(Icon::new(IconName::Copy))
@@ -367,7 +368,7 @@ impl Marcado {
             .text_sm()
             .text_color(t.lana())
             .child(Icon::new(IconName::Check).xsmall())
-            .child("Copiado");
+            .child(t!("chat.copy.done"));
         let encima = anchored().position(donde + point(px(12.), px(12.))).snap_to_window_with_margin(px(8.));
         Some(deferred(encima.child(ficha)).into_any_element())
     }
@@ -618,10 +619,10 @@ impl Marcado {
     }
 
     /// Un botón que copia, y al hacerlo cambia un momento de dibujo.
-    pub fn boton(&self, id: impl Into<SharedString>, nombre: &'static str, texto: impl Into<SharedString>) -> Button {
+    pub fn boton(&self, id: impl Into<SharedString>, nombre: impl Into<SharedString>, texto: impl Into<SharedString>) -> Button {
         let (id, texto, este) = (id.into(), texto.into(), self.clone());
         let hecho = self.0.borrow().copiado == Some(Copiado::Boton(id.clone()));
-        let (icono, nombre) = if hecho { (IconName::Check, "Copiado") } else { (IconName::Copy, nombre) };
+        let (icono, nombre) = if hecho { (IconName::Check, t!("chat.copy.done").into()) } else { (IconName::Copy, nombre.into()) };
         boton(id.clone(), icono, nombre).on_click(move |_, window, cx| {
             al_portapapeles(texto.to_string(), cx);
             este.avisa(Copiado::Boton(id.clone()), window, cx);

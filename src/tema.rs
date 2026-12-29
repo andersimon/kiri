@@ -2,16 +2,19 @@
 //!
 //! Negro, blanco y un azul. Lo que importa se dice con luz y con peso; el azul señala: la hebra que
 //! te espera, el cursor, lo que se ha añadido. El azul macizo solo rellena un botón cuando te toca
-//! a ti. El rojo, solo si algo ha fallado.
+//! a ti. El rojo, solo si algo ha fallado. La única excepción son los logos de las marcas, que llevan
+//! el color de la suya, apagado: no señalan nada, solo dicen de quién es cada cosa.
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode};
 use gpui_kit::*;
+use rust_i18n::t;
 use serde_json::json;
 
 use crate::guardado::Tema;
+use crate::logos::Casa;
 
 pub const LETRA: &str = "Wix Madefor Text";
 pub const FIJA: &str = "Cascadia Mono";
@@ -92,6 +95,87 @@ pub const BLANCO: Tintes = Tintes {
     de_terminal: [0x1F6B3B, 0x7A5700, 0x6C49AE, 0x1B6A80],
 };
 
+/// Lo más vivo que se pinta un logo (la saturación, de 0 a 1).
+const SATURACION: f32 = 0.6;
+/// Lo que un logo tiene que destacar, como poco, de lo que tiene detrás.
+const SE_VE: f64 = 3.;
+
+/// El color de cada marca, tal como viene en `@lobehub/icons` 6.21.0: su `COLOR_PRIMARY` y, en las de Google y
+/// Hugging Face, que ahí pone blanco, el de su dibujo en color. Las que son negras o blancas no tienen, y Together
+/// tampoco: la suya son varios colores.
+fn de_la_marca(casa: Casa) -> Option<u32> {
+    Some(match casa {
+        Casa::Anthropic => 0xD97757,
+        Casa::Google => 0x3186FF,
+        Casa::DeepSeek => 0x4D6BFE,
+        Casa::Alibaba => 0x082DFF,
+        Casa::Mistral => 0xFA520F,
+        Casa::Meta => 0x1D65C1,
+        Casa::MiniMax => 0xF23F5D,
+        Casa::Nvidia => 0x74B71B,
+        Casa::Microsoft => 0x00A4EF,
+        Casa::Cohere => 0x39594D,
+        Casa::Perplexity => 0x22B8CD,
+        Casa::Amazon => 0x222F3E,
+        Casa::ByteDance => 0x325AB4,
+        Casa::Tencent => 0x0052D9,
+        Casa::Baidu => 0x2932E1,
+        Casa::OpenRouter => 0xC8FF00,
+        Casa::Groq => 0xF55036,
+        Casa::Cerebras => 0xF15A29,
+        Casa::HuggingFace => 0xFFD21E,
+        Casa::Fireworks => 0x5019C5,
+        Casa::LmStudio => 0x4338CA,
+        Casa::OpenAi
+        | Casa::Xai
+        | Casa::Moonshot
+        | Casa::Zai
+        | Casa::Xiaomi
+        | Casa::StepFun
+        | Casa::Nous
+        | Casa::GitHub
+        | Casa::OpenCode
+        | Casa::Ollama
+        | Casa::Together
+        | Casa::Vercel
+        | Casa::Otra => return None,
+    })
+}
+
+/// Cuánta luz da un color, como la miden las pautas de accesibilidad.
+fn luz(color: u32) -> f64 {
+    let canal = |c: u32| {
+        let c = f64::from(c & 0xFF) / 255.;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * canal(color >> 16) + 0.7152 * canal(color >> 8) + 0.0722 * canal(color)
+}
+
+fn contraste(a: u32, b: u32) -> f64 {
+    let (a, b) = (luz(a).max(luz(b)), luz(a).min(luz(b)));
+    (a + 0.05) / (b + 0.05)
+}
+
+/// El color de una marca, apagado para pintarlo encima de esos fondos, que son todos oscuros o todos claros: con menos
+/// saturación y con la luz que haga falta para que se vea en todos.
+fn apagado(marca: u32, fondos: &[u32]) -> u32 {
+    let mut color: Hsla = rgb(marca).into();
+    color.s = color.s.min(SATURACION);
+    let fondo_oscuro = fondos.iter().all(|fondo| luz(*fondo) < 0.18);
+    let (desde, hasta, paso) = if fondo_oscuro { (0.56, 0.70, 0.01) } else { (0.34, 0.50, -0.01) };
+    color.l = color.l.clamp(desde, hasta);
+    loop {
+        let pintado = Rgba::from(color);
+        let canal = |c: f32| (c * 255.).round() as u32;
+        let pintado = (canal(pintado.r) << 16) | (canal(pintado.g) << 8) | canal(pintado.b);
+        let se_ve = fondos.iter().all(|fondo| contraste(pintado, *fondo) >= SE_VE);
+        if se_ve || color.l <= 0. || color.l >= 1. {
+            return pintado;
+        }
+        color.l = (color.l + paso).clamp(0., 1.);
+    }
+}
+
 impl Global for Tintes {}
 
 impl Tintes {
@@ -102,6 +186,32 @@ impl Tintes {
             Tema::Sistema if sistema_oscuro => NEGRO,
             Tema::Sistema => BLANCO,
         }
+    }
+
+    /// The ink of the wolf in the files of `recursos/marca`: pure white or black, not `lana`, so that what the program
+    /// paints of it joins the drawing without a seam.
+    pub fn wolf_ink(&self) -> Hsla {
+        if self.oscuro { white() } else { black() }
+    }
+
+    /// El color del logo de una marca. Las que son negras o blancas van con `neutro`, el del texto de al lado.
+    pub fn de_marca(&self, casa: Casa, neutro: Hsla) -> Hsla {
+        de_la_marca(casa).map_or(neutro, |marca| rgb(apagado(marca, &self.fondos())).into())
+    }
+
+    /// Lo mismo en un botón macizo, que va relleno de lana: claro donde todo lo demás es oscuro, y al revés.
+    pub fn de_marca_en_macizo(&self, casa: Casa, neutro: Hsla) -> Hsla {
+        de_la_marca(casa).map_or(neutro, |marca| rgb(apagado(marca, &self.macizos())).into())
+    }
+
+    /// Todo lo que puede tener detrás un logo.
+    fn fondos(&self) -> [u32; 6] {
+        [self.pano, self.orillo, self.realce, self.hondo, self.roce, self.pulsado]
+    }
+
+    /// Lo mismo en un botón macizo: quieto, con el ratón encima y apretado.
+    fn macizos(&self) -> [u32; 3] {
+        [self.lana, self.lana_roce, self.lana_media]
     }
 }
 
@@ -147,7 +257,7 @@ pub fn letras(cx: &App) {
     .map(Cow::Borrowed)
     .collect();
     if let Err(error) = cx.text_system().add_fonts(archivos) {
-        eprintln!("No se han podido cargar las letras: {error}");
+        eprintln!("{}", t!("look.fonts_failed", error = error));
     }
 }
 
@@ -167,7 +277,7 @@ pub fn pon(tintes: Tintes, letra: f32, cx: &mut App) {
             });
             Theme::change(modo, None, cx);
         }
-        Err(error) => eprintln!("El tema no se entiende: {error}"),
+        Err(error) => eprintln!("{}", t!("look.theme_broken", error = error)),
     }
     cx.refresh_windows();
 }
@@ -299,20 +409,10 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{BLANCO, NEGRO, ThemeConfig, configuracion};
+    use gpui_kit::{Hsla, rgb};
 
-    fn luz(color: u32) -> f64 {
-        let canal = |c: u32| {
-            let c = f64::from(c & 0xFF) / 255.;
-            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * canal(color >> 16) + 0.7152 * canal(color >> 8) + 0.0722 * canal(color)
-    }
-
-    fn contraste(a: u32, b: u32) -> f64 {
-        let (a, b) = (luz(a).max(luz(b)), luz(a).min(luz(b)));
-        (a + 0.05) / (b + 0.05)
-    }
+    use super::{BLANCO, NEGRO, SATURACION, ThemeConfig, apagado, configuracion, contraste, de_la_marca};
+    use crate::logos::{Casa, TODAS};
 
     #[test]
     fn todo_lo_que_se_lee_se_lee_bien() {
@@ -338,6 +438,39 @@ mod pruebas {
             }
             for boton in [t.azul, t.azul_vivo] {
                 assert!(contraste(t.sobre_azul, boton) >= 4.5, "{tema}: la letra del botón");
+            }
+        }
+    }
+
+    #[test]
+    fn los_logos_de_las_marcas_se_ven_y_no_chillan() {
+        for (tema, t) in [("Negro", NEGRO), ("Blanco", BLANCO)] {
+            for (casa, marca) in TODAS.into_iter().filter_map(|casa| Some((casa, de_la_marca(casa)?))) {
+                for fondos in [&t.fondos()[..], &t.macizos()[..]] {
+                    let pintado = apagado(marca, fondos);
+                    for fondo in fondos {
+                        let c = contraste(pintado, *fondo);
+                        assert!(c >= 3., "{tema}: {casa:?} {pintado:06X} sobre {fondo:06X}: {c:.2}");
+                    }
+                    // Al pasarlo a tres bytes, la saturación puede moverse una pizca.
+                    let s = Hsla::from(rgb(pintado)).s;
+                    assert!(s <= SATURACION + 0.01, "{tema}: {casa:?} {pintado:06X} chilla: {s:.3}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn las_marcas_en_blanco_y_negro_van_del_color_del_texto() {
+        let neutras = [
+            Casa::OpenAi, Casa::Xai, Casa::Moonshot, Casa::Zai, Casa::Xiaomi, Casa::StepFun, Casa::Nous, Casa::GitHub,
+            Casa::OpenCode, Casa::Ollama, Casa::Together, Casa::Vercel, Casa::Otra,
+        ];
+        for t in [NEGRO, BLANCO] {
+            for casa in TODAS {
+                let neutro = t.lana_media();
+                let (suelto, en_macizo) = (t.de_marca(casa, neutro), t.de_marca_en_macizo(casa, neutro));
+                assert_eq!((suelto == neutro, en_macizo == neutro), (neutras.contains(&casa), neutras.contains(&casa)), "{casa:?}");
             }
         }
     }

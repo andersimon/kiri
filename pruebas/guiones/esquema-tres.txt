@@ -5,11 +5,11 @@ hasta label:"Opus 5.6"
 pausa 800
 type agentes 3
 key enter
-hasta label:"Esquema"
+hasta label:"Diagram"
 pausa 1500
 key secondary-k
 pausa 400
-type esquema
+type diagram
 pausa 400
 screenshot 01-ctrl-k.png
 key enter

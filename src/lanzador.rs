@@ -1,6 +1,8 @@
 //! Donde empieza un hilo: con quién, en qué carpeta y qué hay que hacer.
 
 mod copias;
+mod diagram;
+mod flows;
 mod ordenar;
 mod pago;
 
@@ -16,8 +18,9 @@ use gpui_kit::component::input::{
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
-use crate::ayuda::{Ayuda, Preparador};
+use crate::ayuda::{Tidy, Ayuda, Preparador};
 use crate::claves::{Claves, Cobro};
 use crate::conversacion::{
     Adjunto, Recado, Tecla, a_la_izquierda, boton_de_modo, invita, modo_con, modo_para, modos_de, recupera,
@@ -25,14 +28,15 @@ use crate::conversacion::{
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::efectos::{self, Hebras};
 use crate::flotante::{Junto, ancho_en_un_cuadro};
+use crate::flows::ProjectFlow;
 use crate::guardado::Gusto;
 use crate::historial::{self, Vieja};
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
 use crate::logos::Casa;
-use crate::modelos::{EL_DE_SIEMPRE, Uso, el_de_siempre_de, quien_y_cual};
+use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
 use crate::motor::Capacidades;
-use crate::piezas::{Pulsable as _, hace, nombre_de};
+use crate::piezas::{Pulsable as _, hace_en, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
 use crate::sugerencias::{Contexto, Elegido, Sugerencias, nombra, nombrado, pon_aparte};
 use crate::tema::ConTintes as _;
@@ -62,6 +66,8 @@ pub enum AvisoLanzador {
     Claves,
     /// Ha cambiado a quién o cómo se le manda, para recordarlo.
     Gustos,
+    /// What is made in a project, how to work or a step's model has changed.
+    Flows,
 }
 
 pub struct Lanzador {
@@ -71,6 +77,14 @@ pub struct Lanzador {
     pub gustos: Vec<Gusto>,
     pub modo: String,
     pub copias: AlEmpezar,
+    /// "What are you making?", for each project.
+    pub flows: Vec<ProjectFlow>,
+    /// The diagram step the open list belongs to, if it is one's.
+    open_step: Option<&'static str>,
+    /// How wide the space it sits in is: that says how far the diagram can reach out of the column.
+    space: Percha,
+    /// Since when the diagram has been opening.
+    opening_since: Option<Instant>,
     proyectos: Vec<PathBuf>,
     entrada: Entity<TextareaState>,
     /// Lo que dice el cuadro cuando está vacío.
@@ -99,7 +113,7 @@ pub struct Lanzador {
     _oye: Subscription,
     _oye_sugerencias: Subscription,
     _oye_preparador: Subscription,
-    _miran: [Subscription; 5],
+    _miran: [Subscription; 6],
 }
 
 impl EventEmitter<AvisoLanzador> for Lanzador {}
@@ -174,6 +188,10 @@ impl Lanzador {
             gustos,
             modo,
             copias: AlEmpezar::default(),
+            flows: vec![],
+            open_step: None,
+            space: Percha::default(),
+            opening_since: None,
             proyectos: vec![],
             entrada,
             dice: "".into(),
@@ -196,6 +214,8 @@ impl Lanzador {
                 // Cada IA lleva en su botón el nombre de su modelo.
                 cx.observe_global::<Listas>(|_, cx| cx.notify()),
                 cx.observe_global::<Claves>(|_, cx| cx.notify()),
+                // Without being signed in to Claude, the steps go with another one.
+                cx.observe_global::<Cuentas>(|_, cx| cx.notify()),
             ],
             preparador,
             antes_del_lobo: None,
@@ -251,6 +271,7 @@ impl Lanzador {
         if self.proyecto != proyecto {
             self.sugerencias.update(cx, |lista, cx| lista.cierra(cx));
             self.selector = None;
+            (self.open_step, self.opening_since) = (None, None);
         }
         self.proyecto = proyecto;
         self.mira_si_hay_copias(cx);
@@ -262,7 +283,7 @@ impl Lanzador {
     /// Lo que sabe hacer aquí cada una de las elegidas, para tenerlo antes de empezar.
     fn pide_listas(&self, cx: &mut Context<Self>) {
         let Some(proyecto) = &self.proyecto else { return };
-        for ia in self.quienes(cx) {
+        for ia in self.quienes(cx).into_iter().chain(self.flow_ais()) {
             Listas::pide(ia, proyecto, false, cx);
         }
     }
@@ -338,7 +359,7 @@ impl Lanzador {
 
     fn escapa(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx))
-            || self.preparador.update(cx, |preparador, cx| preparador.olvida(cx))
+            || self.preparador.update(cx, |preparador, cx| preparador.dismiss(cx))
         {
             cx.stop_propagation();
         }
@@ -368,7 +389,8 @@ impl Lanzador {
         let ias = self.quienes(cx).into_iter().map(|ia| Gusto::de(ia, &self.gustos)).collect();
         let en_copias = self.copias.van(cuantas, self.proyecto.as_deref());
         if en_copias {
-            self.va_por(if cuantas > 1 { "Preparando las copias" } else { "Preparando la copia" }.into(), cx);
+            let preparing = if cuantas > 1 { t!("start.preparing_copies") } else { t!("start.preparing_copy") };
+            self.va_por(preparing.into_owned(), cx);
         } else {
             self.vacia(window, cx);
         }
@@ -384,7 +406,7 @@ impl Lanzador {
         }
         self.van_otras(cx);
         // Puede haberse ido el botón del que colgaba la lista.
-        if self.abierta(cx).is_some_and(|cual| !self.tiene_boton(cual, cx)) {
+        if self.open_step.is_none() && self.abierta(cx).is_some_and(|cual| !self.tiene_boton(cual, cx)) {
             self.cierra(window, cx);
         }
         self.pide_listas(cx);
@@ -418,9 +440,9 @@ impl Lanzador {
         Claves::sabe(ia, Gusto::de(ia, &self.gustos).clave_de.as_deref(), propias, cx)
     }
 
-    /// El nombre del modelo con el que va.
+    /// The name of the model it runs with, for the "/" list.
     fn modelo_de(&self, ia: Ia, cx: &App) -> String {
-        self.uso(ia).nombre(&self.sabe(ia, cx)).unwrap_or_else(|| EL_DE_SIEMPRE.into())
+        self.uso(ia).nombre(&self.sabe(ia, cx)).unwrap_or_else(|| default_label().into_owned())
     }
 
     /// El mismo, para su botón: ahí no se ve de qué IA es, y si no se sabe cuál es, se dice.
@@ -472,15 +494,23 @@ impl Lanzador {
 
     /// Dónde cuelga la lista abierta, si es la de ese botón.
     fn percha(&self, de: impl Into<Cual>, cx: &App) -> Option<Percha> {
+        // A step's list hangs from its card, even if it is of the same AI as a button above.
+        if self.open_step.is_some() {
+            return None;
+        }
         self.selector.as_ref()?.0.read(cx).percha(de.into())
     }
 
     /// El botón abre su lista, con `pide` ya buscado, y si ya es la suya la que está abierta, la cierra.
     fn abre(&mut self, cual: impl Into<Cual>, pide: &str, window: &mut Window, cx: &mut Context<Self>) {
         let cual = cual.into();
-        let estaba = self.abierta(cx) == Some(cual);
+        let estaba = self.open_step.is_none() && self.abierta(cx) == Some(cual);
         self.cierra(window, cx);
         let Some(para) = self.para_elegir(cual, cx).filter(|_| !estaba) else { return };
+        self.open_selector(para, pide, window, cx);
+    }
+
+    fn open_selector(&mut self, para: Para, pide: &str, window: &mut Window, cx: &mut Context<Self>) {
         let selector = cx.new(|cx| Selector::nuevo(para, pide, window, cx));
         let oye = cx.subscribe_in(&selector, window, Self::oye_al_selector);
         self.selector = Some((selector, oye));
@@ -489,6 +519,7 @@ impl Lanzador {
     }
 
     fn cierra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_step = None;
         let Some((selector, _)) = self.selector.take() else { return };
         // Si el teclado ya se ha ido a otra parte, allí se queda.
         if selector.focus_handle(cx).is_focused(window) {
@@ -500,6 +531,11 @@ impl Lanzador {
     /// La lista abierta, por debajo de su botón.
     fn selector_abierto(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (selector, _) = self.selector.as_ref()?;
+        // The diagram's cards are far from the text box: their list comes out of the card itself.
+        if let Some(key) = self.open_step {
+            let para = self.step_list(key, cx)?;
+            return Selector::flota(selector, para, Junto::a, cx);
+        }
         let para = self.para_elegir(selector.read(cx).cual(), cx)?;
         let cuadro = self.borde.sitio()?;
         Selector::flota(selector, para, |boton| Junto::al_cuadro(boton, cuadro), cx)
@@ -512,6 +548,9 @@ impl Lanzador {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(key) = self.open_step {
+            return self.on_step_list(key, aviso, window, cx);
+        }
         match aviso {
             AvisoSelector::Marca(ia) => return self.elige(*ia, window, cx),
             AvisoSelector::Piensa(gusto) => return self.elige_gusto(gusto, cx),
@@ -589,17 +628,17 @@ impl Lanzador {
         const ESQUINA: Pixels = px(7.);
         let (percha, sabe) = (self.percha(Some(ia), cx), self.sabe(ia, cx));
         let (por_uso, cobro) = (self.por_uso(ia, cx), self.cobro(ia, cx));
-        let puede = || (cobro == Cobro::PuedeCobrar).then(|| "Puede que se pague por uso: va con algo que se puso fuera de Lup".to_string());
+        let puede = || (cobro == Cobro::PuedeCobrar).then(|| t!("start.may_charge").into_owned());
         let uso = self.uso(ia);
         let letrero = self.letrero_de(ia, cx);
         let casa = Casa::de(ia, uso.va(&sabe).map(|(modelo, _)| modelo).or(uso.gusto.modelo.clone()).as_deref());
-        let explica = por_uso.or_else(puede).unwrap_or_else(|| format!("Va con {}. Cambiar el modelo y cuánto piensa", ia.nombre()));
+        let explica = por_uso.or_else(puede).unwrap_or_else(|| t!("start.goes_with", ai = ia.nombre()).into_owned());
         let modelo = Button::new(("modelo-de", n))
             .primary()
             .rounded(ButtonRounded::None)
             .rounded_l(ESQUINA)
             .when(!varios, |boton| boton.rounded_r(ESQUINA))
-            .child(casa.logo(14., cx.t().pano()))
+            .child(casa.logo(14., cx.t().de_marca_en_macizo(casa, cx.t().pano())))
             .child(letrero.clone())
             .children(uso.nivel(&sabe).map(|nivel| div().opacity(0.6).child(nivel)))
             .children(cobro.puede_costar().then(|| en_macizo(cobro.dicho(), cx)))
@@ -617,8 +656,8 @@ impl Lanzador {
                 .rounded(ButtonRounded::None)
                 .rounded_r(ESQUINA)
                 .child(Icon::new(IconName::X).size(px(13.)))
-                .accessibility_label(format!("Quitar {letrero}"))
-                .tooltip(format!("Quitar {letrero}"))
+                .accessibility_label(t!("start.remove", name = letrero).into_owned())
+                .tooltip(t!("start.remove", name = letrero).into_owned())
                 .tooltip_placement(Placement::Bottom)
                 .on_click(cx.listener(move |este, _, window, cx| este.elige(ia, window, cx)))
         });
@@ -632,7 +671,7 @@ impl Lanzador {
         let otro = Button::new("mas-ia")
             .map(|boton| if quienes.is_empty() { boton.outline() } else { boton.ghost() })
             .icon(Icon::new(IconName::Plus))
-            .label(if quienes.is_empty() { "Elige un modelo" } else { "Comparar con otro" })
+            .label(if quienes.is_empty() { t!("start.choose_model") } else { t!("start.compare") })
             .aria_expanded(percha.is_some())
             .on_click(cx.listener(|este, _, window, cx| este.abre(None, "", window, cx)));
         div()
@@ -650,7 +689,8 @@ impl Lanzador {
         const LADOS: Pixels = px(34.);
         let cabe = self.borde.sitio().map_or(Pixels::MAX, |cuadro| cuadro.size.width - LADOS);
         let con_agentes = self.quienes(cx).iter().any(|ia| !self.sabe(*ia, cx).agentes.is_empty());
-        let dice = invita("Cuéntalo con tus palabras", con_agentes, cabe, |texto| ancho_en_un_cuadro(texto, window));
+        let measure = |texto: &SharedString| ancho_en_un_cuadro(texto, window);
+        let dice = invita(&t!("start.describe"), &crate::i18n::current(), con_agentes, cabe, measure);
         if self.dice != dice {
             self.dice = dice.clone();
             self.entrada.update(cx, |entrada, cx| entrada.set_placeholder(dice, window, cx));
@@ -662,9 +702,9 @@ impl Lanzador {
         let enfocado = self.entrada.focus_handle(cx).is_focused(window);
         let quienes = self.quienes(cx);
         let letrero = match self.copias.en_ello() {
-            Some(en_ello) => en_ello.to_string(),
-            None if quienes.len() > 1 => format!("Empezar con {}", quienes.len()),
-            None => "Empezar".into(),
+            Some(en_ello) => en_ello,
+            None if quienes.len() > 1 => t!("start.begin_many", count = quienes.len()).into_owned(),
+            None => t!("start.begin").into_owned(),
         };
         let modo = self.tiene_boton(Cual::Modo, cx).then(|| {
             let percha = self.percha(Cual::Modo, cx);
@@ -690,7 +730,8 @@ impl Lanzador {
                     }),
                 ))
             })
-            .child(div().px_1p5().pt_1().child(Textarea::new(&self.entrada).appearance(false).disabled(self.copias.en_ello().is_some()).on_paste({
+            // While the wolf works on it, what is written waits, dimmed.
+            .child(div().px_1p5().pt_1().when(self.preparador.read(cx).is_working(), |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).disabled(self.copias.en_ello().is_some()).on_paste({
                 let este = cx.entity().downgrade();
                 move |cosa, _, cx| {
                     este.update(cx, |este, cx| {
@@ -723,9 +764,9 @@ impl Lanzador {
     }
 
     fn donde(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        const EXPLICA: &str = "En qué carpeta trabaja";
+        let explica = SharedString::from(t!("start.folder_hint"));
         let percha = self.percha(Cual::Carpeta, cx);
-        let nombre = self.proyecto.as_deref().map_or("Elige una carpeta".into(), nombre_de);
+        let nombre = self.proyecto.as_deref().map_or_else(|| t!("start.choose_a_folder").into_owned(), nombre_de);
         // En una columna estrecha cede el nombre de la carpeta, y no cuánta mano se le da.
         let boton = Button::new("donde")
             .ghost()
@@ -734,9 +775,9 @@ impl Lanzador {
             .min_w_0()
             .icon(Icon::new(IconName::Folder))
             .child(div().max_w(px(220.)).truncate().child(nombre))
-            .accessibility_label(EXPLICA)
+            .accessibility_label(explica.clone())
             .aria_expanded(percha.is_some())
-            .when(percha.is_none(), |boton| boton.tooltip(EXPLICA))
+            .when(percha.is_none(), |boton| boton.tooltip(explica))
             .on_click(cx.listener(|este, _, window, cx| este.abre(Cual::Carpeta, "", window, cx)));
         colgador(percha, boton).flex().min_w_0()
     }
@@ -753,11 +794,11 @@ impl Lanzador {
         }
         if self.proyecto.is_none() {
             return Some(
-                fila.child("Lo primero es decir en qué carpeta se trabaja.")
+                fila.child(t!("start.folder_first").into_owned())
                     .child(
                         Button::new("primera").primary()
                             .small()
-                            .label("Elegir carpeta")
+                            .label(t!("start.choose_folder"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoLanzador::OtraCarpeta))),
                     )
                     .into_any_element(),
@@ -765,22 +806,22 @@ impl Lanzador {
         }
         if quienes.is_empty() {
             if !self.elegidas.is_empty() || Instaladas::cuales(cx).is_empty() {
-                let falta = "Conecta una IA para empezar. Vale con la cuenta que ya tengas.";
-                let boton = Button::new("conecta").primary().small().label("Conectar una IA");
+                let falta = t!("start.connect_first");
+                let boton = Button::new("conecta").primary().small().label(t!("start.connect"));
                 let boton = boton.on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoLanzador::Conecta(None, None))));
                 return Some(fila.child(boton).child(frase(falta.into())).into_any_element());
             }
-            return Some(fila.child(frase("Elige un modelo para empezar.".into())).into_any_element());
+            return Some(fila.child(frase(t!("start.choose_model_first").into())).into_any_element());
         }
         // Se sabe antes de mandar nada: mejor entrar ahora que después de haberlo escrito todo.
         let con_cuenta = |ia: &Ia| Gusto::de(*ia, &self.gustos).clave_de.is_none();
         let falta = |ia: &Ia| con_cuenta(ia) && Cuentas::como_esta(*ia, cx) == Situacion::FaltaEntrar;
         if let Some(ia) = quienes.iter().copied().find(falta) {
-            let boton = Button::new("entra").small().outline().label("Entrar");
+            let boton = Button::new("entra").small().outline().label(t!("start.sign_in"));
             let boton = boton.on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(AvisoLanzador::Conecta(Some(ia), Some(Paso::Entra)));
             }));
-            let falta = format!("Falta entrar en {} con tu cuenta.", ia.nombre());
+            let falta = t!("start.sign_in_needed", ai = ia.nombre());
             let con_clave = self.o_con_la_de_windows(ia, cx);
             return Some(fila.child(frase(falta.into())).child(boton).children(con_clave).into_any_element());
         }
@@ -789,12 +830,12 @@ impl Lanzador {
         }
         let prestada = quienes.contains(&Ia::Claude) && Instaladas::de(Ia::Claude, cx).is_some_and(|e| e.prestada);
         prestada.then(|| {
-            fila.child(frase("Claude usa ahora el programa que trae VS Code. Si quitas VS Code, se va con él.".into()))
+            fila.child(frase(t!("start.borrowed_claude").into()))
                 .child(
                     Button::new("aparte")
                         .small()
                         .outline()
-                        .label("Instalarlo aparte")
+                        .label(t!("start.install_apart"))
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(AvisoLanzador::Conecta(Some(Ia::Claude), Some(Paso::Instala)));
                         })),
@@ -821,7 +862,7 @@ impl Lanzador {
                         .text_sm()
                         .text_color(t.lana_tenue())
                         .opacity(se_ve(0))
-                        .child("O sigue una conversación de Claude"),
+                        .child(t!("start.resume").into_owned()),
                 )
                 .children(self.viejas.iter().enumerate().map(|(ix, vieja)| {
                     let cuando = vieja.cuando.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -839,7 +880,7 @@ impl Lanzador {
                         .cursor_pointer()
                         .hover(|fila| fila.bg(t.roce()))
                         .child(div().flex_1().min_w_0().truncate().child(vieja.titulo.clone()))
-                        .child(div().flex_none().text_sm().text_color(t.lana_tenue()).child(hace(cuando)))
+                        .child(div().flex_none().text_sm().text_color(t.lana_tenue()).child(hace_en(cuando, &crate::i18n::current())))
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(AvisoLanzador::Sigue(vieja.clone()))))
                 }))
                 .into_any_element()
@@ -859,15 +900,17 @@ fn pon_en_su_sitio(elegidas: &mut Vec<Ia>, cambia: Option<Ia>, nueva: Ia) {
 
 /// Lo elegido no lo siguen todas: que nadie crea que sí.
 fn no_lo_siguen(modo: &str, quienes: &[Ia]) -> Option<String> {
-    let que = modo_con(modo).1;
+    let que = t!(modo_con(modo).1);
     let preguntan: Vec<&str> =
         quienes.iter().filter(|ia| modo_para(**ia, modo) != modo).map(|ia| ia.nombre()).collect();
-    let hacen = match preguntan.len() {
+    let ais: Vec<String> = preguntan.iter().map(|name| name.to_string()).collect();
+    let ais = crate::i18n::and(&ais, &crate::i18n::current());
+    let dicho = match preguntan.len() {
         0 => return None,
-        1 => "no sabe hacer eso: pregunta antes",
-        _ => "no saben hacer eso: preguntan antes",
+        1 => t!("start.cannot_follow_one", mode = que, ais = ais),
+        _ => t!("start.cannot_follow_many", mode = que, ais = ais),
     };
-    Some(format!("Has elegido «{que}», y {} {hacen}.", preguntan.join(" y ")))
+    Some(dicho.into_owned())
 }
 
 impl Render for Lanzador {
@@ -886,10 +929,11 @@ impl Render for Lanzador {
         if self.llegaron.is_some() {
             window.request_animation_frame();
         }
-        let titulo = efectos::se_enciende("¿Qué hacemos?", (self.hebras.read(cx).entrado() - 0.08) / 0.55, cx);
+        let titulo = efectos::se_enciende(t!("start.title").into_owned(), (self.hebras.read(cx).entrado() - 0.08) / 0.55, cx);
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);
         let borde = Some(self.borde.clone());
+        let flows = self.what_are_you_making(window, cx);
         div()
             .id("lanzador")
             .key_context("Lanzador")
@@ -902,7 +946,10 @@ impl Render for Lanzador {
             .capture_action(cx.listener(Self::intro))
             .capture_action(cx.listener(Self::tabulador))
             .capture_action(cx.listener(|este, _: &Escape, window, cx| este.escapa(window, cx)))
+            .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
             .on_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))
+            // A line with no height, only to know how wide the space is.
+            .child(colgador(Some(self.space.clone()), div().w_full().h_0()))
             .child(
                 div()
                     .v_flex()
@@ -918,6 +965,7 @@ impl Render for Lanzador {
                     .child(colgador(borde, Hebras::en_su_sitio(&self.hebras)).child(self.cuadro(window, cx)))
                     .children(self.tarjeta_de_ordenar(cx))
                     .children(self.las_copias(cx))
+                    .children(flows)
                     .children(self.aviso(cx))
                     .children(self.seguir(cx)),
             )
@@ -951,11 +999,11 @@ mod pruebas {
     fn se_dice_quien_no_sigue_lo_que_se_ha_elegido() {
         let dice = |modo, quienes: &[Ia]| no_lo_siguen(modo, quienes).unwrap_or_default();
         let (claude, copilot, antigravity) = (Ia::Claude, Ia::Copilot, Ia::Antigravity);
-        assert_eq!(dice("plan", &[claude, copilot]), "Has elegido «Solo planea», y Copilot no sabe hacer eso: pregunta antes.");
-        assert_eq!(dice("plan", &[copilot]), "Has elegido «Solo planea», y Copilot no sabe hacer eso: pregunta antes.");
+        assert_eq!(dice("plan", &[claude, copilot]), "You chose \"Plan only\", and Copilot can't do that: it asks first.");
+        assert_eq!(dice("plan", &[copilot]), "You chose \"Plan only\", and Copilot can't do that: it asks first.");
         assert_eq!(
             dice("acceptEdits", &[copilot, Ia::Grok, antigravity]),
-            "Has elegido «Edita sin preguntar», y Copilot y Grok no saben hacer eso: preguntan antes."
+            "You chose \"Edit without asking\", and Copilot and Grok can't do that: they ask first."
         );
         // Que no pregunten nada vale para todas: contesta Lup.
         assert_eq!(dice("bypassPermissions", &[claude, copilot, antigravity]), "");

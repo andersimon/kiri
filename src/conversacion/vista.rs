@@ -3,10 +3,12 @@
 //! Se prepara una vez, al llegar la pregunta: comparar un archivo con el disco o recorrer miles de
 //! líneas no es cosa de cada pintada.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::SharedString;
+use rust_i18n::t;
 use serde_json::Value;
 
 use crate::motor::herramienta::{self, Cambio, Clase, Como, Signo, a_la_vista, recorta};
@@ -28,7 +30,7 @@ pub struct Vista {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Archivo {
     pub ruta: String,
-    pub dicho: Option<&'static str>,
+    pub dicho: Option<Cow<'static, str>>,
     pub cuenta: (usize, usize),
 }
 
@@ -162,7 +164,7 @@ impl Vista {
         let mut avisos = permiso.avisos.clone();
         let (archivo, cuerpo) = if let Some(orden) = &orden {
             if orden.trim().is_empty() && avisos.is_empty() {
-                avisos.push("No dice qué quiere ejecutar.".into());
+                avisos.push(t!("card.nothing_to_run").into_owned());
             }
             (None, en_texto(orden))
         } else if !cambios.is_empty() {
@@ -172,8 +174,8 @@ impl Vista {
                 let ruta = texto(entrada, "file_path");
                 let nada = herramienta::entera(entrada, &["archivos", "description", "razon", "file_path"]).is_empty();
                 match (nada, ruta.is_empty()) {
-                    (true, true) => avisos.push("No dice qué archivos cambia.".into()),
-                    (true, false) => avisos.push("No enseña qué cambia.".into()),
+                    (true, true) => avisos.push(t!("card.no_files").into_owned()),
+                    (true, false) => avisos.push(t!("card.no_diff").into_owned()),
                     _ => {}
                 }
             }
@@ -182,33 +184,37 @@ impl Vista {
         if a_su_manera {
             avisos.extend(herramienta::ademas(entrada).iter().map(|aviso| a_la_vista(aviso)));
         }
-        Self { titulo: format!("{ia} {}", quiere(nombre, clase, entrada, cambios)), explica, avisos, archivo, cuerpo }
+        Self { titulo: quiere(ia, nombre, clase, entrada, cambios), explica, avisos, archivo, cuerpo }
     }
 }
 
-fn quiere(nombre: &str, clase: Clase, entrada: &Value, cambios: &[Cambio]) -> String {
+/// What it wants to do, as the card's title.
+fn quiere(ia: &str, nombre: &str, clase: Clase, entrada: &Value, cambios: &[Cambio]) -> String {
     let todos = |como| cambios.iter().all(|cambio| cambio.como == como);
+    let cuantos = cambios.len();
     match clase {
-        Clase::Orden => "quiere ejecutar esto".into(),
-        Clase::Edicion => {
-            let que = match cambios {
-                [] => "cambiar",
-                _ if todos(Como::Nuevo) => "crear",
-                _ if todos(Como::Borra) => "borrar",
-                _ => "cambiar",
-            };
-            let cuantos = if cambios.len() > 1 { format!("{} archivos", cambios.len()) } else { "un archivo".into() };
-            format!("quiere {que} {cuantos}")
+        Clase::Orden => t!("card.wants_run", ai = ia),
+        Clase::Edicion => match cambios {
+            [_, _, ..] if todos(Como::Nuevo) => t!("card.wants_create", ai = ia, count = cuantos),
+            [_, _, ..] if todos(Como::Borra) => t!("card.wants_delete", ai = ia, count = cuantos),
+            [_, _, ..] => t!("card.wants_change", ai = ia, count = cuantos),
+            [_] if todos(Como::Nuevo) => t!("card.wants_create_one", ai = ia),
+            [_] if todos(Como::Borra) => t!("card.wants_delete_one", ai = ia),
+            _ => t!("card.wants_change_one", ai = ia),
+        },
+        Clase::Lectura => t!("card.wants_read", ai = ia),
+        Clase::Busqueda => t!("card.wants_search", ai = ia),
+        Clase::Web if nombre == "WebSearch" => t!("card.wants_web_search", ai = ia),
+        Clase::Web => t!("card.wants_open", ai = ia),
+        Clase::Encargo => t!("card.wants_hand_off", ai = ia),
+        _ if nombre == "Skill" => t!("card.wants_skill", ai = ia, skill = recorta(&a_la_vista(texto(entrada, "skill")), 60)),
+        _ if nombre.is_empty() => t!("card.wants_permission", ai = ia),
+        _ => {
+            let herramienta = recorta(&a_la_vista(&herramienta::nombre_de_herramienta(nombre)), 60);
+            t!("card.wants_use", ai = ia, tool = herramienta)
         }
-        Clase::Lectura => "quiere leer un archivo".into(),
-        Clase::Busqueda => "quiere buscar en tus archivos".into(),
-        Clase::Web if nombre == "WebSearch" => "quiere buscar en internet".into(),
-        Clase::Web => "quiere abrir una página".into(),
-        Clase::Encargo => "quiere encargar algo a un ayudante".into(),
-        _ if nombre == "Skill" => format!("quiere usar la habilidad {}", recorta(&a_la_vista(texto(entrada, "skill")), 60)),
-        _ if nombre.is_empty() => "pide permiso".into(),
-        _ => format!("quiere usar {}", recorta(&a_la_vista(&herramienta::nombre_de_herramienta(nombre)), 60)),
     }
+    .into_owned()
 }
 
 #[cfg(test)]
@@ -251,26 +257,26 @@ mod pruebas {
     fn una_orden_sale_entera_y_con_todo_lo_que_la_acompana() {
         let orden = "npm test\u{202e} && \trm -rf x\n# fin";
         let v = vista("Bash", json!({"command":orden,"description":"Prueba","run_in_background":true}), &["Está fuera."]);
-        assert_eq!(v.titulo, "Claude quiere ejecutar esto");
+        assert_eq!(v.titulo, "Claude wants to run this");
         assert_eq!(v.explica, ["Prueba"]);
-        assert_eq!(v.avisos, ["Está fuera.", "Se queda trabajando de fondo."]);
+        assert_eq!(v.avisos, ["Está fuera.", "It keeps working in the background."]);
         assert_eq!(v.cuerpo, Cuerpo::Texto("npm test⟨U+202E⟩ &&     rm -rf x\n# fin".into()));
         assert_eq!(vista("Monitor", json!({"command":"tail -f x"}), &[]).cuerpo, Cuerpo::Texto("tail -f x".into()));
-        assert_eq!(vista("Bash", json!({"command":null}), &[]).avisos, ["No dice qué quiere ejecutar."]);
+        assert_eq!(vista("Bash", json!({"command":null}), &[]).avisos, ["It doesn't say what it wants to run."]);
     }
 
     #[test]
     fn de_lo_que_no_conoce_sale_todo() {
         let v = vista("mcp__correo__send_mail", json!({"to":"a@b.c","description":"hola","body":"uno\ndos"}), &[]);
-        assert_eq!(v.titulo, "Claude quiere usar send mail de correo");
+        assert_eq!(v.titulo, "Claude wants to use send mail from correo");
         assert!(v.explica.is_empty());
-        assert_eq!(v.cuerpo, Cuerpo::Texto("to: a@b.c\ndescripción: hola\nbody:\nuno\ndos".into()));
+        assert_eq!(v.cuerpo, Cuerpo::Texto("to: a@b.c\ndescription: hola\nbody:\nuno\ndos".into()));
         // La explicación, si es larga, se queda con lo demás en vez de cortarse.
         let larga = "a ".repeat(200);
         let v = vista("Task", json!({"description":larga,"prompt":"Revisa"}), &[]);
-        assert_eq!((v.titulo.as_str(), v.explica.len()), ("Claude quiere encargar algo a un ayudante", 0));
+        assert_eq!((v.titulo.as_str(), v.explica.len()), ("Claude wants to hand something to an agent", 0));
         let Cuerpo::Texto(dicho) = &v.cuerpo else { panic!() };
-        assert!(dicho.contains(larga.trim_end()) && dicho.contains("encargo: Revisa"), "{dicho}");
+        assert!(dicho.contains(larga.trim_end()) && dicho.contains("task: Revisa"), "{dicho}");
         assert_eq!(vista("Read", json!({"file_path":"C:\\casa\\a.txt"}), &[]).cuerpo, Cuerpo::Texto("C:\\casa\\a.txt".into()));
     }
 
@@ -279,20 +285,20 @@ mod pruebas {
         let v = vista("Edit", json!({"archivos":[
             {"ruta":"C:\\casa\\a.rs","clase":"cambia","parche":"@@ -1 +1 @@\n-1\n+2"},
             {"ruta":"b.rs","clase":"borra","parche":"3\n"}]}), &[]);
-        assert_eq!((v.titulo.as_str(), v.archivo.is_none()), ("Claude quiere cambiar 2 archivos", true));
-        assert_eq!(filas(&v.cuerpo), ["a.rs None (1, 1)", "Quita 1", "Pone 2", "b.rs Some(\"Lo borra\") (0, 1)", "Quita 3"]);
+        assert_eq!((v.titulo.as_str(), v.archivo.is_none()), ("Claude wants to change 2 files", true));
+        assert_eq!(filas(&v.cuerpo), ["a.rs None (1, 1)", "Quita 1", "Pone 2", "b.rs Some(\"Deletes it\") (0, 1)", "Quita 3"]);
         let v = vista("Edit", json!({"archivos":[{"ruta":"b.rs","clase":"borra","parche":"3\n"}]}), &[]);
-        assert_eq!(v.titulo, "Claude quiere borrar un archivo");
-        assert_eq!(v.archivo, Some(Archivo { ruta: "b.rs".into(), dicho: Some("Lo borra"), cuenta: (0, 1) }));
+        assert_eq!(v.titulo, "Claude wants to delete a file");
+        assert_eq!(v.archivo, Some(Archivo { ruta: "b.rs".into(), dicho: Some("Deletes it".into()), cuenta: (0, 1) }));
     }
 
     #[test]
     fn si_no_se_sabe_que_cambia_se_dice() {
-        assert_eq!(vista("Edit", json!({"file_path":null,"archivos":[]}), &[]).avisos, ["No dice qué archivos cambia."]);
-        assert_eq!(vista("Edit", json!({"file_path":"a.rs"}), &[]).avisos, ["No enseña qué cambia."]);
+        assert_eq!(vista("Edit", json!({"file_path":null,"archivos":[]}), &[]).avisos, ["It doesn't say which files it changes."]);
+        assert_eq!(vista("Edit", json!({"file_path":"a.rs"}), &[]).avisos, ["It doesn't show what changes."]);
         // De un cuaderno no se saca la comparación, pero lo que escribe sí se ve.
         let v = vista("NotebookEdit", json!({"notebook_path":"a.ipynb","new_source":"print(1)"}), &[]);
-        assert_eq!((v.avisos.len(), v.cuerpo), (0, Cuerpo::Texto("archivo: a.ipynb\nnew_source: print(1)".into())));
+        assert_eq!((v.avisos.len(), v.cuerpo), (0, Cuerpo::Texto("file: a.ipynb\nnew_source: print(1)".into())));
     }
 
     #[test]

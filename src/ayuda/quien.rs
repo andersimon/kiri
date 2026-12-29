@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use gpui_kit::App;
+use rust_i18n::t;
 
 use super::{Ayuda, LOS_DE_SIEMPRE, recado};
-use crate::claves::{self, Claves, Contestado, Elegido, con_coma};
+use crate::claves::{self, Claves, Contestado, Elegido, dollars, shown_name};
 use crate::cuentas::{Cuentas, Situacion};
 use crate::guardado;
 use crate::ias::{Ia, Instaladas};
@@ -19,11 +20,11 @@ pub enum Quien {
 }
 
 impl Quien {
-    /// Tarda: nunca en el hilo de la ventana.
-    pub(super) fn manda(&self, encargo: &str, dice: &str) -> Result<Contestado, String> {
+    /// Tarda: nunca en el hilo de la ventana. `quick` asks Claude to answer without thinking it over.
+    pub(super) fn manda(&self, encargo: &str, dice: &str, quick: bool) -> Result<Contestado, String> {
         match self {
             Self::Claude { programa, modelo } => {
-                recado::manda(programa, &guardado::sitio().join("recados"), modelo, encargo, dice)
+                recado::manda(programa, &guardado::sitio().join("recados"), modelo, encargo, dice, quick)
             }
             Self::Otro(elegido) => claves::pregunta(elegido, encargo, dice),
         }
@@ -36,12 +37,12 @@ impl Ayuda {
     pub fn quien(cx: &App) -> Result<Quien, String> {
         let ayuda = Self::puesta(cx);
         let Some(elegido) = ayuda.con else {
-            let claude = Instaladas::de(Ia::Claude, cx).ok_or("Hace falta Claude para esto, y no está instalado.")?;
+            let claude = Instaladas::de(Ia::Claude, cx).ok_or_else(|| t!("helper.needs_claude").into_owned())?;
             return Ok(Quien::Claude { programa: claude.programa, modelo: ayuda.modelo });
         };
-        let nombre = &elegido.proveedor.nombre;
+        let nombre = shown_name(&elegido.proveedor.nombre);
         let puesto = Claves::de(&elegido.proveedor.id, cx).filter(|puesto| puesto.listo());
-        let puesto = puesto.ok_or_else(|| format!("Tu clave de {nombre} ya no está. Ponla otra vez, o elige otro modelo en «El lobo te ayuda»."))?;
+        let puesto = puesto.ok_or_else(|| t!("helper.key_gone", name = nombre).into_owned())?;
         // Si ha cambiado de precio desde que se eligió, vale el de ahora.
         let modelo = puesto.modelos.iter().find(|uno| uno.id == elegido.modelo.id).cloned().unwrap_or(elegido.modelo);
         Ok(Quien::Otro(Box::new(Elegido { proveedor: puesto.proveedor.clone(), modelo })))
@@ -71,11 +72,13 @@ impl Ayuda {
     }
 
     /// Quién va a leer lo que se le mande: «Haiku, de tu Claude».
-    pub fn de_quien(&self) -> String {
+    pub fn de_quien(&self, locale: &str) -> String {
+        let model = self.su_modelo();
         match &self.con {
-            None => format!("{}, de tu Claude", self.su_modelo()),
-            Some(elegido) => format!("{}, de {}", self.su_modelo(), elegido.proveedor.nombre),
+            None => t!("helper.from_your_claude", locale = locale, model = model),
+            Some(elegido) => t!("helper.from", locale = locale, model = model, provider = elegido.proveedor.nombre),
         }
+        .into_owned()
     }
 
     /// Lo que costaría algo de esas fichas, si va por uso y se sabe su precio. Casi todo es leer.
@@ -87,9 +90,9 @@ impl Ayuda {
     }
 }
 
-/// «0,02 $». Nunca parece gratis si no lo es.
+/// "$0.02". It never looks free if it isn't.
 pub(super) fn dinero(dolares: f64) -> String {
-    if dolares == 0. { "gratis".into() } else { format!("{} $", con_coma(dolares)) }
+    if dolares == 0. { t!("wolf.free").into_owned() } else { dollars(dolares) }
 }
 
 #[cfg(test)]
@@ -105,19 +108,19 @@ mod pruebas {
 
     #[test]
     fn se_dice_quien_lo_va_a_leer() {
-        assert_eq!(Ayuda::default().de_quien(), "Haiku, de tu Claude");
+        assert_eq!(Ayuda::default().de_quien("es"), "Haiku, de tu Claude");
         assert_eq!(Ayuda { modelo: "claude-opus-5-6".into(), ..Ayuda::default() }.su_modelo(), "Opus 5.6");
-        assert_eq!(con(None).de_quien(), "GPT-6 Luna, de OpenAI");
+        assert_eq!(con(None).de_quien("es"), "GPT-6 Luna, de OpenAI");
     }
 
     #[test]
     fn se_dice_lo_que_costaria_solo_si_se_sabe() {
         assert_eq!(Ayuda::default().costaria(2_000), None, "con la cuenta no se paga por uso");
         assert_eq!(con(None).costaria(2_000), None);
-        assert_eq!(con(Some((0.1, 0.5))).costaria(2_000).unwrap(), "menos de 0,001 $");
-        assert_eq!(con(Some((5., 25.))).costaria(2_000).unwrap(), "0,014 $");
-        assert_eq!(con(Some((0., 0.))).costaria(2_000).unwrap(), "gratis");
-        assert_eq!(dinero(1.5), "1,50 $");
+        assert_eq!(con(Some((0.1, 0.5))).costaria(2_000).unwrap(), "less than $0.001");
+        assert_eq!(con(Some((5., 25.))).costaria(2_000).unwrap(), "$0.014");
+        assert_eq!(con(Some((0., 0.))).costaria(2_000).unwrap(), "free");
+        assert_eq!(dinero(1.5), "$1.50");
     }
 
     #[test]

@@ -1,6 +1,10 @@
 //! De qué va lo que hace cada agente: investigar, programar, revisar… Sale de cómo se llama su clase y de las palabras
 //! de su tarea, con las listas de aquí y sin preguntar a ninguna IA. Lo que no encaja se queda sin categoría.
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Clase {
     Investigar,
@@ -15,15 +19,15 @@ pub enum Clase {
 use Clase::*;
 
 impl Clase {
-    pub fn nombre(self) -> &'static str {
+    pub fn nombre(self) -> Cow<'static, str> {
         match self {
-            Investigar => "Investigar",
-            Planear => "Planear",
-            Programar => "Programar",
-            Dibujar => "Dibujar",
-            Escribir => "Escribir",
-            Probar => "Probar",
-            Revisar => "Revisar",
+            Investigar => t!("diagram.kind.research"),
+            Planear => t!("diagram.kind.plan"),
+            Programar => t!("diagram.kind.code"),
+            Dibujar => t!("diagram.kind.draw"),
+            Escribir => t!("diagram.kind.write"),
+            Probar => t!("diagram.kind.test"),
+            Revisar => t!("diagram.kind.review"),
         }
     }
 }

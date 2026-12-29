@@ -13,12 +13,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use rust_i18n::t;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::ayuda::Ayuda;
 use crate::charla::Pieza;
 use crate::claves::Proveedor;
+use crate::flows::ProjectFlow;
 use crate::ias::Ia;
 use crate::lleno::{Lleno, Tope};
 use crate::pestanas::Juntos;
@@ -64,6 +66,9 @@ pub struct Memoria {
     pub sin_copias: bool,
     /// Los proyectos en los que cada copia lleva sus archivos de claves.
     pub con_claves: Vec<PathBuf>,
+    /// What is made in each project, how the person wants to work and which steps have another model.
+    #[serde(deserialize_with = "los_conocidos")]
+    pub flows: Vec<ProjectFlow>,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
 }
@@ -89,6 +94,7 @@ impl Default for Memoria {
             discord: true,
             sin_copias: false,
             con_claves: vec![],
+            flows: vec![],
             ventana: None,
         }
     }
@@ -188,7 +194,7 @@ fn es_cero(cuantos: &usize) -> bool {
 }
 
 /// En una lista se salta solo lo que no se entiende: por una IA que no se conoce no se van los demás hilos.
-fn los_conocidos<'de, D: Deserializer<'de>, T: DeserializeOwned>(lee: D) -> Result<Vec<T>, D::Error> {
+pub(crate) fn los_conocidos<'de, D: Deserializer<'de>, T: DeserializeOwned>(lee: D) -> Result<Vec<T>, D::Error> {
     Ok(conocidos(Vec::deserialize(lee)?))
 }
 
@@ -273,18 +279,11 @@ impl Cuaderno {
             Lectura::Bien(memoria) => (memoria, None, false),
             Lectura::NoHay => (Memoria::default(), None, false),
             Lectura::Rota(apartada) => {
-                let aviso = format!(
-                    "Lo que Lup recordaba de otras veces estaba estropeado y se empieza de cero. No se ha borrado: \
-                     está en {}",
-                    apartada.display(),
-                );
+                let aviso = t!("memory.broken", path = apartada.display()).into_owned();
                 (Memoria::default(), Some(aviso), false)
             }
             Lectura::Cogida(error) => {
-                let aviso = format!(
-                    "Windows no deja leer lo que Lup recuerda de otras veces. Para no pisarlo, esta vez se abre vacío \
-                     y no se guarda nada: cierra Lup y vuelve a abrirlo en un rato. El motivo: {error}"
-                );
+                let aviso = t!("memory.locked", error = error).into_owned();
                 (Memoria::default(), Some(aviso), true)
             }
         };
@@ -297,10 +296,7 @@ impl Cuaderno {
             Ok(()) => self.avisado = false,
             Err(error) if !self.avisado => {
                 self.avisado = true;
-                self.aviso = Some(format!(
-                    "No se han podido guardar los hilos, las carpetas y los gustos. Se vuelve a intentar con cada \
-                     cambio. El motivo: {error}"
-                ));
+                self.aviso = Some(t!("memory.not_saved", error = error).into_owned());
             }
             Err(_) => {}
         }
@@ -339,14 +335,8 @@ pub fn lee_charla(sitio: &Path, hilo: u64) -> Vec<Pieza> {
     match lee_json(&ruta_charla(sitio, hilo)) {
         Lectura::Bien(piezas) => conocidos(piezas),
         Lectura::NoHay => vec![],
-        Lectura::Rota(apartada) => vec![Pieza::Aviso(format!(
-            "Lo que se habló aquí estaba estropeado y no se puede enseñar. No se ha borrado: está en {}",
-            apartada.display(),
-        ))],
-        Lectura::Cogida(error) => vec![Pieza::Aviso(format!(
-            "Windows no deja leer lo que se habló aquí. Para no pisarlo, lo que se hable ahora no se guarda: cierra \
-             Lup y vuelve a abrirlo en un rato. El motivo: {error}"
-        ))],
+        Lectura::Rota(apartada) => vec![Pieza::Aviso(t!("memory.chat_broken", path = apartada.display()).into_owned())],
+        Lectura::Cogida(error) => vec![Pieza::Aviso(t!("memory.chat_locked", error = error).into_owned())],
     }
 }
 
@@ -424,7 +414,7 @@ pub fn escribe_json(ruta: &Path, valor: &impl Serialize) -> anyhow::Result<()> {
     static TURNO: Mutex<()> = Mutex::new(());
     let _turno = TURNO.lock().unwrap();
     if INTOCABLES.lock().unwrap().contains(ruta) {
-        anyhow::bail!("No se escribe encima de {}: no se ha podido leer.", ruta.display());
+        anyhow::bail!("{}", t!("memory.not_overwritten", path = ruta.display()));
     }
     if let Some(carpeta) = ruta.parent() {
         fs::create_dir_all(carpeta)?;

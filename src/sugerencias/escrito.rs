@@ -62,8 +62,9 @@ fn nombrado_en(ruta: &str, (desde, hasta): (usize, usize), a_claude: bool) -> St
     match (a_claude, desde == hasta) {
         (true, true) => nombrado(&format!("{ruta}#L{desde}")),
         (true, false) => nombrado(&format!("{ruta}#L{desde}-{hasta}")),
-        (false, true) => format!("{} (línea {desde})", nombrado(ruta)),
-        (false, false) => format!("{} (líneas {desde} a {hasta})", nombrado(ruta)),
+        // Seen in the box and sent to the AI: in English whatever the language of the screens.
+        (false, true) => format!("{} (line {desde})", nombrado(ruta)),
+        (false, false) => format!("{} (lines {desde} to {hasta})", nombrado(ruta)),
     }
 }
 
@@ -187,8 +188,8 @@ mod pruebas {
         assert_eq!(di(r"C:\pan\src\horno.rs", Some((26, 29)), true), "@src/horno.rs#L26-29");
         assert_eq!(di(r"C:\pan\src\horno.rs", Some((26, 26)), true), "@src/horno.rs#L26");
         assert_eq!(di(r"C:\pan\mis datos\ñu.md", Some((1, 2)), true), "@\"mis datos/ñu.md#L1-2\"");
-        assert_eq!(di(r"C:\pan\src\horno.rs", Some((26, 29)), false), "@src/horno.rs (líneas 26 a 29)");
-        assert_eq!(di(r"C:\pan\mis datos\ñu.md", Some((7, 7)), false), "@\"mis datos/ñu.md\" (línea 7)");
+        assert_eq!(di(r"C:\pan\src\horno.rs", Some((26, 29)), false), "@src/horno.rs (lines 26 to 29)");
+        assert_eq!(di(r"C:\pan\mis datos\ñu.md", Some((7, 7)), false), "@\"mis datos/ñu.md\" (line 7)");
         // Sin nada marcado es el archivo entero, y de fuera de la carpeta va con toda su ruta.
         assert_eq!(di(r"C:\pan\src\horno.rs", None, true), "@src/horno.rs");
         assert_eq!(di(r"D:\otra\a.rs", Some((3, 4)), true), "@D:/otra/a.rs#L3-4");

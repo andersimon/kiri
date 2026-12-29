@@ -3,7 +3,7 @@ memoria {"mesa":[[1]]}
 key alt-home
 pausa 3000
 screenshot 1-con-una.png
-click label:"Comparar con otro"
+click label:"Compare with another"
 pausa 400
 type copilot
 pausa 300

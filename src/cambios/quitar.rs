@@ -9,6 +9,7 @@ use std::io::{Read as _, Seek as _, Write as _};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
 
+use rust_i18n::t;
 use super::indice::{self, Ficha, Puesto};
 use super::parche::{self, Trozo, huella};
 use crate::disco::{Clase, porque};
@@ -17,7 +18,10 @@ use crate::repo::{Tocado, en_bruto};
 /// Más grande que esto no se recuerda entero, y sin eso no se puede deshacer.
 const CABE: u64 = 20 * 1024 * 1024;
 
-pub const HA_CAMBIADO: &str = "El archivo ha cambiado mientras lo mirabas. No se ha tocado nada.";
+/// Only said, never saved or compared.
+pub fn ha_cambiado() -> String {
+    t!("change.file_changed").into_owned()
+}
 
 /// Cómo estaba un archivo antes de quitarle algo, y cómo se ha dejado.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,8 +45,8 @@ pub struct Quitado {
 fn abre(ruta: &Path) -> anyhow::Result<File> {
     const LEER: u32 = 1;
     let datos = ruta.symlink_metadata().map_err(|error| no_deja(ruta, error))?;
-    anyhow::ensure!(datos.is_file(), "«{}» no es un archivo corriente, y aquí no se toca.", nombre(ruta));
-    anyhow::ensure!(datos.len() <= CABE, "«{}» es demasiado grande para poder deshacerlo luego.", nombre(ruta));
+    anyhow::ensure!(datos.is_file(), t!("change.not_ordinary", name = nombre(ruta)).into_owned());
+    anyhow::ensure!(datos.len() <= CABE, t!("change.too_big", name = nombre(ruta)).into_owned());
     // Mientras está abierto, los demás pueden leerlo y no escribirlo.
     let abierto = OpenOptions::new().read(true).write(true).share_mode(LEER).open(ruta);
     abierto.map_err(|error| no_deja(ruta, error))
@@ -50,8 +54,8 @@ fn abre(ruta: &Path) -> anyhow::Result<File> {
 
 fn no_deja(ruta: &Path, error: std::io::Error) -> anyhow::Error {
     match error.kind() {
-        std::io::ErrorKind::NotFound => anyhow::anyhow!(HA_CAMBIADO),
-        _ => anyhow::anyhow!("No se puede tocar «{}». {}", nombre(ruta), porque(error, Clase::de(ruta))),
+        std::io::ErrorKind::NotFound => anyhow::anyhow!(ha_cambiado()),
+        _ => anyhow::anyhow!(t!("change.cannot_touch", name = nombre(ruta), why = porque(error, Clase::de(ruta))).into_owned()),
     }
 }
 
@@ -92,8 +96,8 @@ pub fn quita_trozo(raiz: &Path, tocado: &Tocado, trozo: &Trozo, vista: u64) -> a
     };
     let mut archivo = abre(&ruta)?;
     let antes = lee(&mut archivo)?;
-    anyhow::ensure!(huella(&antes) == vista, HA_CAMBIADO);
-    let ahora = parche::sin(&antes, &[trozo]).ok_or_else(|| anyhow::anyhow!(HA_CAMBIADO))?;
+    anyhow::ensure!(huella(&antes) == vista, ha_cambiado());
+    let ahora = parche::sin(&antes, &[trozo]).ok_or_else(|| anyhow::anyhow!(ha_cambiado()))?;
     let ficha_antes = indice::ficha(raiz, &tocado.ruta)?;
     let ficha_ahora = match preparado {
         Some((ficha, lleva)) => Some(indice::escribe(raiz, &tocado.ruta, &ficha, &lleva)?),
@@ -104,7 +108,7 @@ pub fn quita_trozo(raiz: &Path, tocado: &Tocado, trozo: &Trozo, vista: u64) -> a
         return Err(no_deja(&ruta, error));
     }
     let uno = Uno { ruta: tocado.ruta.clone(), antes: Some(antes), ahora: Some(ahora), ficha_antes, ficha_ahora };
-    Ok(Quitado { archivos: vec![uno], que: format!("un trozo de {}", nombre(&ruta)) })
+    Ok(Quitado { archivos: vec![uno], que: t!("change.part_of", name = nombre(&ruta)).into_owned() })
 }
 
 /// Deja un archivo como estaba en ese guardado, que casi siempre es el último («HEAD»). Uno que entonces no estaba se va a
@@ -124,12 +128,12 @@ pub fn quita_archivo(
         let entera = raiz.join(ruta);
         let antes = en_el_disco(&entera)?;
         let es_el_visto = antes.as_ref().map_or(0, |dentro| huella(dentro)) == vista;
-        anyhow::ensure!(es_el_visto || *ruta != tocado.ruta, HA_CAMBIADO);
+        anyhow::ensure!(es_el_visto || *ruta != tocado.ruta, ha_cambiado());
         // Donde estaba antes de cambiar de nombre puede haber ya otra cosa.
-        anyhow::ensure!(*ruta == tocado.ruta || antes.is_none(), "Donde estaba antes, en «{ruta}», ahora hay otro archivo.");
+        anyhow::ensure!(*ruta == tocado.ruta || antes.is_none(), t!("change.another_there", path = ruta).into_owned());
         let (ficha_ahora, entonces) = (indice::ficha_guardada(raiz, ruta)?, indice::ficha_en(raiz, guardado, ruta)?);
         let corriente = [&ficha_ahora, &entonces].into_iter().flatten().all(Ficha::es_archivo);
-        anyhow::ensure!(corriente, "«{ruta}» no es un archivo corriente, y aquí no se toca.");
+        anyhow::ensure!(corriente, t!("change.not_ordinary", name = ruta).into_owned());
         let ahora = match entonces {
             // Con los finales de línea y lo demás que git le pone al sacarlo.
             Some(_) => Some(en_bruto(raiz, &["cat-file", "--filters", &format!("{guardado}:{ruta}")], b"")?),
@@ -141,7 +145,7 @@ pub fn quita_archivo(
     for uno in &archivos {
         pon(raiz, uno, true, &tira)?;
     }
-    Ok(Quitado { archivos, que: format!("lo que cambiaba en {}", nombre(Path::new(&tocado.ruta))) })
+    Ok(Quitado { archivos, que: t!("change.changes_in", name = nombre(Path::new(&tocado.ruta))).into_owned() })
 }
 
 /// Pone un archivo como quedó (`quita`) o como estaba, si nadie lo ha tocado desde entonces.
@@ -154,11 +158,11 @@ fn pon(raiz: &Path, uno: &Uno, quita: bool, tira: &impl Fn(&Path, u64) -> Result
     match (hay, queda) {
         (Some(hay), Some(queda)) => {
             let mut archivo = abre(&ruta)?;
-            anyhow::ensure!(lee(&mut archivo)? == *hay, HA_CAMBIADO);
+            anyhow::ensure!(lee(&mut archivo)? == *hay, ha_cambiado());
             escribe(&mut archivo, queda).map_err(|error| no_deja(&ruta, error))?;
         }
         (Some(hay), None) => {
-            anyhow::ensure!(en_el_disco(&ruta)?.as_ref() == Some(hay), HA_CAMBIADO);
+            anyhow::ensure!(en_el_disco(&ruta)?.as_ref() == Some(hay), ha_cambiado());
             tira(&ruta, hay.len() as u64).map_err(|porque| anyhow::anyhow!(porque))?;
         }
         (None, Some(queda)) => {
@@ -168,7 +172,7 @@ fn pon(raiz: &Path, uno: &Uno, quita: bool, tira: &impl Fn(&Path, u64) -> Result
             // Si entretanto ha aparecido otro con ese nombre, no se pisa.
             let nuevo = OpenOptions::new().write(true).create_new(true).open(&ruta);
             let mut nuevo = nuevo.map_err(|error| match error.kind() {
-                std::io::ErrorKind::AlreadyExists => anyhow::anyhow!(HA_CAMBIADO),
+                std::io::ErrorKind::AlreadyExists => anyhow::anyhow!(ha_cambiado()),
                 _ => no_deja(&ruta, error),
             })?;
             nuevo.write_all(queda).map_err(|error| no_deja(&ruta, error))?;
@@ -182,7 +186,7 @@ fn pon(raiz: &Path, uno: &Uno, quita: bool, tira: &impl Fn(&Path, u64) -> Result
 pub fn deshaz(raiz: &Path, quitado: &Quitado, tira: impl Fn(&Path, u64) -> Result<(), String>) -> anyhow::Result<()> {
     for uno in &quitado.archivos {
         let igual = en_el_disco(&raiz.join(&uno.ruta))? == uno.ahora && indice::ficha(raiz, &uno.ruta)? == uno.ficha_ahora;
-        anyhow::ensure!(igual, "«{}» ha cambiado desde entonces, así que no se ha tocado.", uno.ruta);
+        anyhow::ensure!(igual, t!("change.changed_since", name = uno.ruta).into_owned());
     }
     quitado.archivos.iter().try_for_each(|uno| pon(raiz, uno, false, &tira))
 }
@@ -227,11 +231,11 @@ mod pruebas {
         let vista = huella_de(&base, ruta);
         let quitado = quita_trozo(&base, &archivo, &trozos(&base, &archivo)[0], vista).unwrap();
         assert_eq!(lee_disco(&base, ruta), largo(&[(25, "veinticinco")]));
-        assert_eq!(quitado.que, "un trozo de ñandú ágil.txt");
+        assert_eq!(quitado.que, "part of ñandú ágil.txt");
         deshaz(&base, &quitado, borra).unwrap();
         assert_eq!(lee_disco(&base, ruta), cambiado);
         // Dos veces no: ya no está como se dejó.
-        assert!(deshaz(&base, &quitado, borra).unwrap_err().to_string().contains("ha cambiado desde entonces"));
+        assert!(deshaz(&base, &quitado, borra).unwrap_err().to_string().contains("has changed since then"));
         assert_eq!(lee_disco(&base, ruta), cambiado);
     }
 
@@ -246,12 +250,12 @@ mod pruebas {
         let otra = largo(&[(3, "tres"), (28, "y esto lo acaba de escribir una IA")]);
         pon(&base, "a.txt", &otra);
         let error = quita_trozo(&base, &archivo, &visto[0], vista).unwrap_err().to_string();
-        assert!(error.contains("mientras lo mirabas"), "{error}");
-        assert!(quita_archivo(&base, &archivo, "HEAD", vista, borra).unwrap_err().to_string().contains("mientras lo mirabas"));
+        assert!(error.contains("while you were looking"), "{error}");
+        assert!(quita_archivo(&base, &archivo, "HEAD", vista, borra).unwrap_err().to_string().contains("while you were looking"));
         assert_eq!(lee_disco(&base, "a.txt"), otra);
         // Y si ya no está, tampoco.
         std::fs::remove_file(base.join("a.txt")).unwrap();
-        assert!(quita_trozo(&base, &archivo, &visto[0], vista).unwrap_err().to_string().contains("mientras lo mirabas"));
+        assert!(quita_trozo(&base, &archivo, &visto[0], vista).unwrap_err().to_string().contains("while you were looking"));
     }
 
     /// Si no, al guardar se guardaría algo que en el archivo ya no está.

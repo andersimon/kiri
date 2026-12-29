@@ -1,11 +1,14 @@
 //! El esquema de los agentes de un hilo: en el sitio de su chat, que es donde se abre, o en su propio hueco al lado. Solo hay
 //! uno: al ponerlo en un sitio se va del otro.
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rust_i18n::t;
 
 use super::{Puesto, Taller, VeEsquema, Vivo};
 use crate::conversacion::Hoja;
@@ -65,22 +68,22 @@ impl Taller {
             return None;
         }
         let t = cx.t();
-        let uno = |hoja: Hoja, nombre: &'static str, icono: IconName, explica: &'static str, cx: &mut Context<Self>| {
+        let uno = |hoja: Hoja, nombre: Cow<'static, str>, icono: IconName, explica: Cow<'static, str>, cx: &mut Context<Self>| {
             let aqui = hoja == esta;
             let color = if aqui { t.lana() } else { t.lana_tenue() };
-            Button::new((nombre, hueco))
+            Button::new((if hoja == Hoja::Chat { "chat" } else { "esquema" }, hueco))
                 .ghost()
                 .xsmall()
                 .selected(aqui)
                 .rounded(px(5.))
                 .map(|boton| if cabe { boton.label(nombre).px_2() } else { boton.icon(Icon::new(icono).text_color(color)) })
                 .text_color(color)
-                .tooltip(explica)
+                .tooltip(explica.clone())
                 .accessibility_label(explica)
                 .on_click(cx.listener(move |este, _, window, cx| este.ve_la_hoja(id, hoja, window, cx)))
         };
-        let chat = uno(Hoja::Chat, "Chat", IconName::MessageSquare, "Ver el chat", cx);
-        let esquema = uno(Hoja::Esquema, "Esquema", IconName::Workflow, "Ver el esquema de sus agentes (Ctrl Mayús E)", cx);
+        let chat = uno(Hoja::Chat, t!("diagram.chat_tab"), IconName::MessageSquare, t!("diagram.see_chat"), cx);
+        let esquema = uno(Hoja::Esquema, t!("diagram.tab"), IconName::Workflow, t!("diagram.see_tab"), cx);
         let caja = div().h_flex().flex_none().p(px(2.)).gap(px(2.)).rounded(px(8.)).border_1().border_color(t.hebra());
         Some(caja.child(chat).child(esquema).into_any_element())
     }

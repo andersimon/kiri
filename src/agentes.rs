@@ -1,11 +1,13 @@
 //! Lo que una IA ha puesto en marcha aparte: sus agentes y las órdenes que deja de fondo. Aquí solo está quién es cada
 //! uno, qué hace ahora y cómo ha acabado; cómo se ve, en `conversacion/en_marcha.rs`.
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use rust_i18n::t;
 use serde_json::Value;
 
 use crate::charla::{Charla, Pieza, Toque};
@@ -79,10 +81,10 @@ impl Agente {
     pub fn ahora(&self) -> String {
         let ultima = self.charla.piezas.iter().rev().find(|pieza| matches!(pieza, Pieza::Paso(_) | Pieza::Respuesta { .. }));
         match (self.va, ultima) {
-            (ComoVa::Bien, _) => "Ha acabado".into(),
-            (ComoVa::Mal, _) => "Ha fallado".into(),
-            (ComoVa::Parado, _) => "Parado".into(),
-            _ if self.tipo.is_none() && self.se_ve_por_dentro => "Sigue de fondo".into(),
+            (ComoVa::Bien, _) => t!("agent.done").into(),
+            (ComoVa::Mal, _) => t!("agent.failed").into(),
+            (ComoVa::Parado, _) => t!("agent.stopped").into(),
+            _ if self.tipo.is_none() && self.se_ve_por_dentro => t!("agent.behind").into(),
             (_, Some(Pieza::Paso(paso))) => {
                 let que = describe(&paso.nombre, &paso.entrada);
                 // De una página basta con de qué sitio es: la dirección entera no cabe ni se lee.
@@ -91,8 +93,8 @@ impl Agente {
                     None => que.frase(),
                 }
             }
-            (_, Some(_)) => "Cuenta lo que ha visto".into(),
-            (_, None) => "Se pone a ello".into(),
+            (_, Some(_)) => t!("agent.reporting").into(),
+            (_, None) => t!("agent.starting").into(),
         }
     }
 
@@ -264,8 +266,8 @@ impl Agentes {
     /// Quién pide un permiso, dicho antes de contestarlo. `de` es como le llama el motor.
     pub fn quien_lo_pide(&self, de: &str) -> String {
         match self.todos.iter().find(|uno| uno.para.as_deref() == Some(de)) {
-            Some(uno) => format!("Lo pide un agente: {}.", uno.tarea),
-            None => "Lo pide un agente.".into(),
+            Some(uno) => t!("agent.asks_named", task = uno.tarea).into_owned(),
+            None => t!("agent.asks").into_owned(),
         }
     }
 
@@ -299,7 +301,11 @@ impl Agentes {
     /// Cuántos agentes siguen, para donde no cabe más: «3 agentes». Una orden de fondo no es alguien trabajando.
     pub fn en_corto(&self) -> Option<String> {
         let siguen = self.todos.iter().filter(|uno| uno.en_marcha() && uno.tipo.is_some()).count();
-        (siguen > 0).then(|| con_mayuscula(&cuenta(siguen, "un agente", "agentes")))
+        let dicho = match siguen {
+            1 => t!("status.one_agent"),
+            _ => t!("status.agents", count = siguen),
+        };
+        (siguen > 0).then(|| dicho.into_owned())
     }
 
     /// «2 agentes trabajando», «Un agente y una orden de fondo», «3 agentes han acabado».
@@ -313,21 +319,36 @@ impl Agentes {
         let mal = cuantos(&|uno| uno.va == ComoVa::Mal && uno.tipo.is_some() == hay_agentes);
         let acabados = cuantos(&|uno| !uno.en_marcha() && uno.tipo.is_some() == hay_agentes);
         let en_marcha = [
-            (agentes > 0).then(|| format!("{} trabajando", cuenta(agentes, "un agente", "agentes"))),
-            (ordenes > 0).then(|| format!("{} de fondo", cuenta(ordenes, "una orden", "órdenes"))),
+            (agentes > 0).then(|| match agentes {
+                1 => t!("agent.working_one"),
+                _ => t!("agent.working", count = agentes),
+            }),
+            (ordenes > 0).then(|| match ordenes {
+                1 => t!("agent.behind_one"),
+                _ => t!("agent.behind_many", count = ordenes),
+            }),
         ];
-        let en_marcha: Vec<String> = en_marcha.into_iter().flatten().collect();
+        let en_marcha: Vec<String> = en_marcha.into_iter().flatten().map(Cow::into_owned).collect();
+        let running = crate::i18n::and(&en_marcha, &crate::i18n::current()).into_owned();
         let mut dicho = match (en_marcha.is_empty(), acabados) {
             (true, 0) => return None,
-            (true, _) => {
-                let (una, varias) = if hay_agentes { ("un agente", "agentes") } else { ("una orden", "órdenes") };
-                format!("{} {} acabado", cuenta(acabados, una, varias), if acabados == 1 { "ha" } else { "han" })
+            (true, _) => match (hay_agentes, acabados) {
+                (true, 1) => t!("agent.done_one_agent"),
+                (true, _) => t!("agent.done_agents", count = acabados),
+                (false, 1) => t!("agent.done_one_command"),
+                (false, _) => t!("agent.done_commands", count = acabados),
             }
-            (_, 0) => en_marcha.join(" y "),
-            (_, _) => format!("{}, {acabados} {} acabado", en_marcha.join(" y "), if acabados == 1 { "ha" } else { "han" }),
+            .into_owned(),
+            (_, 0) => running,
+            (_, 1) => t!("agent.and_done_one", running = running, count = acabados).into_owned(),
+            (_, _) => t!("agent.and_done", running = running, count = acabados).into_owned(),
         };
         if mal > 0 {
-            dicho += &if mal == acabados && mal == 1 { ", con un fallo".into() } else { format!(", {mal} con un fallo") };
+            dicho = match mal == acabados && mal == 1 {
+                true => t!("agent.one_failed", summary = dicho),
+                false => t!("agent.some_failed", summary = dicho, count = mal),
+            }
+            .into_owned();
         }
         Some(con_mayuscula(&dicho))
     }
@@ -351,10 +372,6 @@ pub fn lo_ultimo(ruta: &Path) -> Option<String> {
     // Cortado por donde caiga, la primera línea no está entera.
     let entero = if largo > LO_ULTIMO { dicho.split_once('\n').map_or("", |(_, resto)| resto) } else { &dicho };
     Some(entero.trim_end().to_string())
-}
-
-fn cuenta(cuantos: usize, uno: &str, varios: &str) -> String {
-    if cuantos == 1 { uno.into() } else { format!("{cuantos} {varios}") }
 }
 
 fn con_mayuscula(dicho: &str) -> String {
@@ -410,19 +427,19 @@ mod pruebas {
     fn el_nombre_de_su_tarea_no_cambia_y_lo_que_hace_si() {
         let mut a = con(&[encarga("a", "Contar los panes"), empieza("a", "Otra cosa", Some("Explore"), true)]);
         let ve = |a: &Agentes| a.el("a").map(|uno| (uno.tarea.clone(), uno.ahora())).unwrap();
-        assert_eq!(ve(&a), ("Contar los panes".into(), "Se pone a ello".into()));
+        assert_eq!(ve(&a), ("Contar los panes".into(), "Getting started".into()));
         a.aplica(&hace("a", "Read", json!({"file_path": "C:/horno/pan.md"})));
-        assert_eq!(ve(&a), ("Contar los panes".into(), "Lee pan.md".into()));
+        assert_eq!(ve(&a), ("Contar los panes".into(), "Reads pan.md".into()));
         // Entre un paso y otro se queda lo último: que dé tiempo a leerlo.
         a.aplica(&aparte("a", Aparte::Hace(Box::new(Suceso::Resultado { id: "a-Read".into(), texto: "pan".into(), error: false }))));
         a.aplica(&aparte("a", Aparte::Hace(Box::new(Suceso::Pensando(String::new())))));
-        assert_eq!(ve(&a).1, "Lee pan.md");
+        assert_eq!(ve(&a).1, "Reads pan.md");
         a.aplica(&hace("a", "WebFetch", json!({"url": "https://www.pan.es/masa/madre?dia=2"})));
-        assert_eq!(ve(&a).1, "Abre pan.es");
+        assert_eq!(ve(&a).1, "Opens pan.es");
         a.aplica(&aparte("a", Aparte::Hace(Box::new(Suceso::Texto("Hay tres".into())))));
-        assert_eq!(ve(&a).1, "Cuenta lo que ha visto");
+        assert_eq!(ve(&a).1, "Reporting what it found");
         a.aplica(&acaba("a", Final::Bien));
-        assert_eq!((ve(&a).1.as_str(), a.el("a").unwrap().va), ("Ha acabado", ComoVa::Bien));
+        assert_eq!((ve(&a).1.as_str(), a.el("a").unwrap().va), ("Finished", ComoVa::Bien));
     }
 
     #[test]
@@ -483,7 +500,7 @@ mod pruebas {
             aparte("o", Aparte::Empieza(Encargo { tarea: "Arranca la web".into(), tipo: None, encargo: String::new(), para: Some("b1".into()), de_fondo: true })),
         ]);
         let uno = a.el("o").unwrap();
-        assert_eq!((uno.tarea.as_str(), uno.ahora().as_str()), ("Arranca la web", "Sigue de fondo"));
+        assert_eq!((uno.tarea.as_str(), uno.ahora().as_str()), ("Arranca la web", "Running in the background"));
         assert!(matches!(&uno.charla.piezas[..], [Pieza::Paso(paso)] if paso.entrada["command"] == "npm run dev"));
         a.aplica(&aparte("o", Aparte::Escribe("C:/t/b1.output".into())));
         assert_eq!(a.el("o").unwrap().escribe, Some(PathBuf::from("C:/t/b1.output")));
@@ -523,34 +540,34 @@ mod pruebas {
         let orden = |id: &str| empieza(id, id, None, true);
         let dice = |sucesos: &[Suceso]| con(sucesos).dicho().unwrap_or_default();
         assert_eq!(dice(&[]), "");
-        assert_eq!(dice(&[uno("a")]), "Un agente trabajando");
-        assert_eq!(dice(&[uno("a"), uno("b"), orden("c")]), "2 agentes trabajando y una orden de fondo");
-        assert_eq!(dice(&[orden("c"), orden("d")]), "2 órdenes de fondo");
-        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Bien)]), "Un agente trabajando, 1 ha acabado");
-        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Bien), acaba("b", Final::Bien)]), "2 agentes han acabado");
-        assert_eq!(dice(&[uno("a"), acaba("a", Final::Bien)]), "Un agente ha acabado");
-        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Bien), acaba("b", Final::Mal)]), "2 agentes han acabado, 1 con un fallo");
+        assert_eq!(dice(&[uno("a")]), "One agent working");
+        assert_eq!(dice(&[uno("a"), uno("b"), orden("c")]), "2 agents working and one command in the background");
+        assert_eq!(dice(&[orden("c"), orden("d")]), "2 commands in the background");
+        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Bien)]), "One agent working, 1 finished");
+        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Bien), acaba("b", Final::Bien)]), "2 agents finished");
+        assert_eq!(dice(&[uno("a"), acaba("a", Final::Bien)]), "One agent finished");
+        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Bien), acaba("b", Final::Mal)]), "2 agents finished, 1 with an error");
         // Una orden que acaba no es un agente más.
-        assert_eq!(dice(&[uno("a"), uno("b"), orden("c"), acaba("c", Final::Parado)]), "2 agentes trabajando");
-        assert_eq!(dice(&[uno("a"), orden("c"), acaba("a", Final::Bien), acaba("c", Final::Mal)]), "Un agente ha acabado");
-        assert_eq!(dice(&[orden("c"), orden("d"), acaba("c", Final::Mal), acaba("d", Final::Bien)]), "2 órdenes han acabado, 1 con un fallo");
+        assert_eq!(dice(&[uno("a"), uno("b"), orden("c"), acaba("c", Final::Parado)]), "2 agents working");
+        assert_eq!(dice(&[uno("a"), orden("c"), acaba("a", Final::Bien), acaba("c", Final::Mal)]), "One agent finished");
+        assert_eq!(dice(&[orden("c"), orden("d"), acaba("c", Final::Mal), acaba("d", Final::Bien)]), "2 commands finished, 1 with an error");
     }
 
     #[test]
     fn en_la_lista_de_chats_solo_se_dice_cuantos_agentes_siguen() {
         let uno = |id: &str| empieza(id, id, Some("x"), true);
         let dice = |sucesos: &[Suceso]| con(sucesos).en_corto();
-        assert_eq!(dice(&[uno("a"), uno("b"), empieza("c", "c", None, true)]).as_deref(), Some("2 agentes"));
-        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Mal)]).as_deref(), Some("Un agente"));
+        assert_eq!(dice(&[uno("a"), uno("b"), empieza("c", "c", None, true)]).as_deref(), Some("2 agents"));
+        assert_eq!(dice(&[uno("a"), uno("b"), acaba("a", Final::Mal)]).as_deref(), Some("One agent"));
         assert_eq!(dice(&[uno("a"), acaba("a", Final::Bien), empieza("c", "c", None, true)]), None);
     }
 
     #[test]
     fn un_permiso_dice_que_agente_lo_pide_por_su_tarea() {
         let a = con(&[empieza("a", "Contar los panes", Some("Explore"), true), empieza("b", "Amasar", Some("x"), true)]);
-        assert_eq!(a.quien_lo_pide("t-b"), "Lo pide un agente: Amasar.");
+        assert_eq!(a.quien_lo_pide("t-b"), "An agent is asking: Amasar.");
         // Uno que ha lanzado otro agente no está en la barra.
-        assert_eq!(a.quien_lo_pide("t-z"), "Lo pide un agente.");
+        assert_eq!(a.quien_lo_pide("t-z"), "An agent is asking.");
     }
 
     #[test]
