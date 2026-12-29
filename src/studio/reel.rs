@@ -378,24 +378,22 @@ impl Reel {
         cx.notify();
         let (project, at) = (self.project().to_path_buf(), film.clone());
         let clips: Vec<Option<String>> = shots.iter().map(|shot| shot.clip.clone()).collect();
+        let queue = self.queue.clone();
         let makes = cx.background_spawn(async move {
             let clips: Option<Vec<PathBuf>> = clips.into_iter().map(|clip| clip_at(&project, &clip?)).collect();
             let clips = clips.ok_or_else(|| t!("studio.film.missing").into_owned())?;
             let failed = |why: String| t!("studio.film.failed", why = why).into_owned();
             let to = to_write(&project, &at).map_err(|error| failed(error.to_string()))?;
-            ffmpeg.stitch(&clips, &to).map_err(|(Ffmpegs::Said(why) | Ffmpegs::Disk(why))| failed(why))
+            ffmpeg.stitch(&clips, &to).map_err(|(Ffmpegs::Said(why) | Ffmpegs::Disk(why))| failed(why))?;
+            let shots = shots.into_iter().map(|shot| shot.id).collect();
+            queue.notes(|manifest| manifest.films.push(Film { clip: film, shots, created: ahora() }));
+            Ok(())
         });
         cx.spawn(async move |reel, cx| {
             let made = makes.await;
             reel.update(cx, |reel, cx| {
                 reel.stitching = false;
-                match made {
-                    Ok(()) => reel.queue.notes(|manifest| {
-                        let shots = shots.into_iter().map(|shot| shot.id).collect();
-                        manifest.films.push(Film { clip: film, shots, created: ahora() });
-                    }),
-                    Err(why) => reel.said = Some(SharedString::from(why)),
-                }
+                reel.said = made.err().map(|why: String| why.into());
                 cx.notify();
             })
             .ok();

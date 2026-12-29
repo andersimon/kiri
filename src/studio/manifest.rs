@@ -116,6 +116,12 @@ pub struct Shot {
 }
 
 impl Shot {
+    /// How much is known of it, to choose between two records of the same one: that it is here, how it ended, or at least what
+    /// its provider calls it.
+    fn says(&self) -> (bool, bool, bool) {
+        (self.state == State::Ready, self.state.is_over(), self.remote.is_some())
+    }
+
     /// Nobody knows how it ended, and its provider gave it a name: it can be asked about once more.
     pub fn can_be_looked_for(&self) -> bool {
         self.state == State::Unknown && self.remote.is_some()
@@ -185,9 +191,8 @@ impl Manifest {
         let mut shots: Vec<Shot> = vec![];
         for shot in std::mem::take(&mut self.shots) {
             match jobs.get(&shot.job) {
-                // Of the same one, what is known of its end.
-                Some(at) if shots[*at].state.is_over() || !shot.state.is_over() => {}
-                Some(at) => shots[*at] = shot,
+                Some(at) if shot.says() > shots[*at].says() => shots[*at] = shot,
+                Some(_) => {}
                 None => {
                     jobs.insert(shot.job.clone(), shots.len());
                     shots.push(shot);
@@ -206,7 +211,7 @@ impl Manifest {
         if owners.len() < self.shots.len() {
             let mut free = self.free_ids(project);
             for (_, shot) in self.shots.iter_mut().enumerate().filter(|(n, shot)| owners[&shot.id] != *n) {
-                shot.id = free();
+                (shot.id, shot.clip, shot.frames) = (free(), None, vec![]);
             }
         }
         self
@@ -236,6 +241,8 @@ impl Manifest {
                         (shot.id, shot.clip, shot.frames) = (ours.id.clone(), None, vec![]);
                     }
                     *ours = shot;
+                } else if ours.state == State::Unknown && ours.remote.is_none() {
+                    ours.remote = shot.remote;
                 }
                 continue;
             }
@@ -550,6 +557,34 @@ pub mod tests {
             here.takes_in(theirs.clone(), &project.0, &HashSet::new());
             assert_eq!((here.shots.len(), &here.shots[0].state), (1, &now));
         }
+    }
+
+    #[test]
+    fn one_that_has_to_change_its_name_does_not_keep_the_files_of_the_other() {
+        let project = Project::new("both");
+        let one = |job: &str| Shot { job: job.into(), clip: Some(clip_of("shot-002")), frames: vec![frame_of("shot-002", 1)], ..shot("shot-002", State::Ready) };
+        Manifest { shots: vec![one("a"), one("b")], ..Manifest::default() }.write(&project.0).unwrap();
+        let read = Manifest::read(&project.0).unwrap().0.shots;
+        assert_eq!(read[0], one("a"));
+        assert_eq!((read[1].job.as_str(), read[1].id == "shot-002", &read[1].clip, read[1].frames.len()), ("b", false, &None, 0));
+    }
+
+    #[test]
+    fn of_the_same_shot_the_one_that_says_more_stays() {
+        let project = Project::new("more");
+        let named = |state| Shot { remote: Some("764cabcf-b745".into()), ..shot("shot-001", state) };
+        let failed = shot("shot-001", State::Cancelled);
+        let ready = Shot { clip: Some(clip_of("shot-001")), ..named(State::Ready) };
+        for (less, more) in [(shot("shot-001", State::Unknown), named(State::Making)), (failed.clone(), ready.clone()), (named(State::Making), failed)] {
+            for shots in [vec![less.clone(), more.clone()], vec![more.clone(), less.clone()]] {
+                Manifest { shots, ..Manifest::default() }.write(&project.0).unwrap();
+                assert_eq!(Manifest::read(&project.0).unwrap().0.shots, [more.clone()]);
+            }
+        }
+        // The name its provider gave it is what it can be looked for by.
+        let mut here = Manifest { shots: vec![shot("shot-001", State::Unknown)], ..Manifest::default() };
+        here.takes_in(Manifest { shots: vec![named(State::Making)], ..Manifest::default() }, &project.0, &HashSet::new());
+        assert!(here.shots[0].can_be_looked_for());
     }
 
     #[test]

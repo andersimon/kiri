@@ -401,16 +401,19 @@ impl Queue {
     }
 
     fn becomes(&self, id: &str, state: State) {
-        self.changes(id, |shot| shot.state = state);
+        // It is said at each look, and most say the same.
+        if self.shot(id).is_some_and(|shot| shot.state != state) {
+            self.changes(id, |shot| shot.state = state);
+        }
     }
 
+    /// On the shot as it is once the file has been read, and not on what was known of it before.
     fn changes(&self, id: &str, change: impl FnOnce(&mut Shot)) {
-        let before = self.shot(id);
-        let Some(mut after) = before.clone() else { return };
-        change(&mut after);
-        if before.as_ref() != Some(&after) {
-            self.notes(|manifest| manifest.shot_mut(id).map(|shot| *shot = after));
-        }
+        self.notes(|manifest| {
+            if let Some(shot) = manifest.shot_mut(id) {
+                change(shot);
+            }
+        });
     }
 
     // -----------------------------------------------------------------------------------------
@@ -711,7 +714,12 @@ impl Queue {
     /// Asks again for one nobody knows how it ended, if it has a name to be asked for by. It costs nothing.
     pub async fn look_again(&self, id: &str) {
         if self.shot(id).is_some_and(|shot| shot.can_be_looked_for()) {
-            self.becomes(id, State::Waiting { ahead: None });
+            self.changes(id, |shot| {
+                // Reading the file may have said how it ended.
+                if shot.can_be_looked_for() {
+                    shot.state = State::Waiting { ahead: None };
+                }
+            });
             self.follow(id).await;
         }
     }
@@ -1214,6 +1222,20 @@ mod tests {
             block_on(queue.follow("shot-001").or(async { Timer::after(Duration::from_secs(2)).await; }));
             assert_eq!(queue.shot("shot-001").unwrap().state, state);
         }
+    }
+
+    #[test]
+    fn looking_again_does_not_undo_how_it_ended_elsewhere() {
+        let project = Project::new("undo");
+        let unknown = Shot { remote: Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into()), ..shot("shot-001", State::Unknown) };
+        Manifest { shots: vec![unknown.clone()], ..Manifest::default() }.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![(404, "{}")], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        // A pull brings its end, and here it still says that nobody knows.
+        let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of("shot-001")), state: State::Ready, ..unknown };
+        Manifest { shots: vec![ended.clone()], ..Manifest::default() }.write(&project.0).unwrap();
+        block_on(queue.look_again("shot-001"));
+        assert_eq!(Manifest::read(&project.0).unwrap().0.shots, [ended]);
     }
 
     #[test]
