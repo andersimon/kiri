@@ -102,10 +102,11 @@ impl Conversacion {
         cx.stop_propagation();
     }
 
-    pub(super) fn shot_above_the_box(&self) -> Option<impl IntoElement + use<>> {
+    pub(super) fn shot_above_the_box(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (card, _) = self.shot_card.as_ref()?;
         let tall = self.hueco.map_or(TALLEST, |place| (place.size.height * 0.62).min(TALLEST));
-        let place = div().id("shot-above").w_full().max_w(ANCHO).mx_auto().max_h(tall).overflow_y_scroll().pb_2();
+        card.update(cx, |card, cx| card.fits_in(tall, cx));
+        let place = div().id("shot-above").w_full().max_w(ANCHO).mx_auto().pb_2();
         Some(place.when(self.es_bajo(), |place| place.pb_1()).child(card.clone()))
     }
 }

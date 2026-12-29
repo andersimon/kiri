@@ -7,6 +7,7 @@
 use serde_json::{Value, json};
 
 use super::models::{Provider, Route, Shape};
+use super::price::{self, Price};
 use super::provider::{Kind, Look, Output, Pictures, Request, Sent, Stopped, Trouble, asks, is_plain_id, pays};
 use crate::claves::clave::Clave;
 use crate::claves::direccion::Direccion;
@@ -69,6 +70,19 @@ pub fn send(at: &Direccion, request: &Request, key: &Clave) -> Sent {
         Err(unanswered) if unanswered.may_have_arrived => Sent::Unknown,
         Err(unanswered) => Sent::NotSent(unanswered.why),
     }
+}
+
+/// What it would cost at the person's own prices, and whether that is exact. Asking is free. `None` if it does not say.
+pub fn estimate(at: &Direccion, request: &Request, key: &Clave) -> Option<Price> {
+    let (which, body) = body(request);
+    let asked = json!({"items": [{"endpoint_id": format!("{}/{which}", request.route.at), "input": body}]});
+    let answer = asks("POST", at.clone(), headers(key), Some(&asked)).filter(|answer| answer.estado == 200)?.json();
+    let item = &answer["items"][0];
+    if answer["currency"] != "USD" || item["status"] != "complete" {
+        return None;
+    }
+    let micro = price::micro_of(answer["cost_total"].as_str()?).filter(|micro| *micro > 0)?;
+    Some(Price { micro, about: answer["confidence"] != "exact" })
 }
 
 /// `detail` is a text, or a list of what is wrong with each field.
@@ -225,6 +239,24 @@ mod tests {
         // It may be running, and charged.
         for (status, says) in [(500, "{}"), (502, "<html>"), (504, "{}"), (200, "{}"), (200, "<html>"), (302, "")] {
             assert_eq!(sent(status, says), Sent::Unknown, "{status} {says}");
+        }
+    }
+
+    #[test]
+    fn a_price_is_only_what_it_says_for_sure() {
+        let asked = |says: &'static str| estimate(&at(vec![(200, says)]).0, &request("wan-3.0", Provider::Fal, Pictures::None), &key());
+        let exact = r#"{"currency":"USD","confidence":"exact","cost_total":"0.230000000","items":[{"status":"complete"}]}"#;
+        assert_eq!(asked(exact), Some(Price { micro: 230_000, about: false }));
+        assert_eq!(asked(r#"{"currency":"USD","confidence":"approximate","cost_total":"0.23","items":[{"status":"complete"}]}"#), Some(Price { micro: 230_000, about: true }));
+        for doubtful in [
+            r#"{"currency":"EUR","confidence":"exact","cost_total":"0.23","items":[{"status":"complete"}]}"#,
+            r#"{"currency":"USD","confidence":"exact","cost_total":null,"items":[{"status":"complete"}]}"#,
+            r#"{"currency":"USD","confidence":"exact","cost_total":"0.23","items":[{"status":"partial"}]}"#,
+            r#"{"currency":"USD","confidence":"exact","cost_total":"0.000000000","items":[{"status":"complete"}]}"#,
+            "{}",
+            "<html>",
+        ] {
+            assert_eq!(asked(doubtful), None, "{doubtful}");
         }
     }
 

@@ -22,8 +22,19 @@ const UNITS_IN_A_MICRO: u64 = 100;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Price {
     pub micro: u64,
-    /// It comes from a list with a date, and not from what the provider says now.
+    /// It may be charged a little differently: the provider says so, or it comes from a list with a date.
     pub about: bool,
+}
+
+/// "0.250000000", as fal writes it, in millionths. Up, never down.
+pub fn micro_of(dollars: &str) -> Option<u64> {
+    let (whole, part) = dollars.split_once('.').unwrap_or((dollars, ""));
+    let digits = |text: &str| text.bytes().all(|letter| letter.is_ascii_digit());
+    if whole.is_empty() || whole.len() > 9 || part.len() > 12 || !digits(whole) || !digits(part) {
+        return None;
+    }
+    let part: u64 = format!("{part:0<12}").parse().ok()?;
+    Some(whole.parse::<u64>().ok()? * 1_000_000 + part.div_ceil(1_000_000))
 }
 
 /// "$0.25". Up to the cent, so that nobody pays more than what they read.
@@ -118,6 +129,14 @@ mod tests {
         assert_eq!(micro(&odd), Some(511_850));
         assert_eq!(shown(511_850), "$0.52");
         assert_eq!([0, 1, 250_000, 250_001, 12_340_000].map(shown), ["$0.00", "$0.01", "$0.25", "$0.26", "$12.34"]);
+    }
+
+    #[test]
+    fn dollars_with_their_decimals_are_read_whole() {
+        assert_eq!(["0.250000000", "1", "12.5", "0.000000001", "0"].map(micro_of), [Some(250_000), Some(1_000_000), Some(12_500_000), Some(1), Some(0)]);
+        for bad in ["", ".5", "-1", "1e3", "0,25", "$1", "1.2.3", "99999999999"] {
+            assert_eq!(micro_of(bad), None, "{bad}");
+        }
     }
 
     #[test]

@@ -56,6 +56,8 @@ pub struct ShotCard {
     preview: Entity<Preview>,
     /// It is the studio's, which has its own way to close.
     in_studio: bool,
+    /// What it can take of the chat before it moves on the inside.
+    tallest: Option<Pixels>,
     ticks: Task<()>,
     focus: FocusHandle,
     _looks: Subscription,
@@ -168,6 +170,7 @@ impl ShotCard {
             wrong: None,
             preview,
             in_studio,
+            tallest: None,
             ticks: Task::ready(()),
             focus: cx.focus_handle(),
             _looks: looks,
@@ -177,6 +180,13 @@ impl ShotCard {
     /// The shot it shows, if it is not writing one.
     pub fn shot(&self) -> Option<&str> {
         self.shot.as_deref()
+    }
+
+    pub fn fits_in(&mut self, tallest: Pixels, cx: &mut Context<Self>) {
+        if self.tallest != Some(tallest) {
+            self.tallest = Some(tallest);
+            cx.notify();
+        }
     }
 
     pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
@@ -618,7 +628,8 @@ impl ShotCard {
         )
     }
 
-    fn writing(&self, cx: &mut Context<Self>) -> Div {
+    /// What it will be and, apart, the button with its price, which never goes out of sight.
+    fn writing(&self, cx: &mut Context<Self>) -> (Div, AnyElement) {
         let provider = self.order.provider;
         let (has_key, usable) = (self.reel.read(cx).has_key(provider), self.reel.read(cx).is_usable());
         let price = self.reel.update(cx, |reel, cx| reel.price(&self.order, cx));
@@ -664,7 +675,9 @@ impl ShotCard {
             div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(shoot).into_any_element()
         };
         let master_of = self.order.master_of.as_ref().map(|id| quiet(t!("studio.master_of", shot = id), cx));
-        div()
+        let wrong = self.wrong.clone().map(|wrong| wrong_line(wrong, cx));
+        let foot = div().v_flex().flex_none().gap_2().children(wrong).child(foot).into_any_element();
+        let body = div()
             .v_flex()
             .gap_2()
             .child(row)
@@ -679,9 +692,8 @@ impl ShotCard {
                     .child(Textarea::new(&self.prompt).appearance(false)),
             )
             .children(master_of)
-            .child(self.pictures(cx))
-            .children(self.wrong.clone().map(|wrong| wrong_line(wrong, cx)))
-            .child(foot)
+            .child(self.pictures(cx));
+        (body, foot)
     }
 
     /// Bringing it can be measured. Making it cannot: nobody says how far it is.
@@ -755,13 +767,11 @@ impl ShotCard {
                 })),
             )
         });
-        let (wide, tall) = if self.in_studio { (px(480.), px(270.)) } else { (px(288.), px(162.)) };
-        div()
-            .v_flex()
-            .gap_3()
-            .children(has_frames.then(|| div().w_full().max_w(wide).h(tall).child(self.preview.clone())))
-            .children(no_frames)
-            .child(row)
+        // What can be done goes beside the picture, where there is room: under it, on a low window, it would not be seen.
+        let (wide, tall) = if self.in_studio { (px(480.), px(270.)) } else { (px(256.), px(144.)) };
+        let picture = has_frames.then(|| div().flex_none().w(wide).max_w_full().h(tall).child(self.preview.clone()));
+        let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(row);
+        div().flex().flex_row().flex_wrap().items_start().gap_3().children(picture).child(rest)
     }
 
     fn told(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {
@@ -840,12 +850,15 @@ impl Render for ShotCard {
         let shot = self.shot.as_ref().and_then(|id| self.reel.read(cx).shot(id));
         let notice = self.reel.read(cx).notice().filter(|_| !self.in_studio);
         let head = self.head(shot.as_ref(), cx);
-        let body = match &shot {
+        let (body, foot) = match &shot {
             Some(shot) => {
                 let prompt = quiet(shot.prompt.clone(), cx).line_clamp(2);
-                div().v_flex().gap_2().child(prompt).child(self.told(shot, cx))
+                (div().v_flex().gap_2().child(prompt).child(self.told(shot, cx)), None)
             }
-            None => self.writing(cx),
+            None => {
+                let (body, foot) = self.writing(cx);
+                (body, Some(foot))
+            }
         };
         let t = cx.t();
         div()
@@ -853,6 +866,7 @@ impl Render for ShotCard {
             .track_focus(&self.focus)
             .v_flex()
             .w_full()
+            .when_some(self.tallest, |card, tallest| card.max_h(tallest))
             .gap_2()
             .p_3()
             .rounded(px(11.))
@@ -860,8 +874,9 @@ impl Render for ShotCard {
             .border_color(t.hebra())
             .bg(t.realce())
             .on_drop(cx.listener(Self::drops))
-            .child(head)
-            .children(notice.map(|notice| wrong_line(notice, cx)))
-            .child(body)
+            .child(head.flex_none())
+            .children(notice.map(|notice| wrong_line(notice, cx).flex_none()))
+            .child(div().id("shot-body").v_flex().min_h_0().overflow_y_scroll().child(body.flex_none()))
+            .children(foot)
     }
 }

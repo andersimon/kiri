@@ -38,18 +38,18 @@ impl Ffmpeg {
         whole.map(|folder| folder.join("ffmpeg.exe")).find(|program| program.is_file()).map(Self)
     }
 
-    fn command(&self) -> Command {
+    pub(super) fn command(&self) -> Command {
         let mut command = orden_sin_ventana(&self.0);
         command.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]).stdin(Stdio::null());
         command
     }
 
     /// A clip to read. If it names others inside, nothing from the internet is opened.
-    fn reads<'a>(command: &'a mut Command, clip: &Path) -> &'a mut Command {
+    pub(super) fn reads<'a>(command: &'a mut Command, clip: &Path) -> &'a mut Command {
         command.args(["-protocol_whitelist", "file", "-i"]).arg(clip)
     }
 
-    fn run(command: &mut Command) -> Result<(), Trouble> {
+    pub(super) fn run(command: &mut Command) -> Result<(), Trouble> {
         let ended = command.output()?;
         if ended.status.success() {
             return Ok(());
@@ -118,22 +118,22 @@ impl Ffmpeg {
     }
 
     /// What ffmpeg says of a file when it is only shown it. ffprobe says it better, but it is not always beside it.
-    fn describe(&self, clip: &Path) -> Result<String, Trouble> {
+    pub(super) fn describe(&self, clip: &Path) -> Result<String, Trouble> {
         let mut command = orden_sin_ventana(&self.0);
         command.args(["-hide_banner", "-nostdin"]).stdin(Stdio::null());
         // It ends badly because it is not told what to make. What matters is what it says.
         Ok(String::from_utf8_lossy(&Self::reads(&mut command, clip).output()?.stderr).into_owned())
     }
 
-    fn has_sound(&self, clip: &Path) -> bool {
+    pub(super) fn has_sound(&self, clip: &Path) -> bool {
         self.describe(clip).is_ok_and(|said| has_sound(&said))
     }
 
-    fn size(&self, clip: &Path) -> Result<(u32, u32), Trouble> {
+    pub(super) fn size(&self, clip: &Path) -> Result<(u32, u32), Trouble> {
         size(&self.describe(clip)?).ok_or_else(|| Trouble::Said(String::new()))
     }
 
-    fn seconds(&self, clip: &Path) -> Result<f64, Trouble> {
+    pub(super) fn seconds(&self, clip: &Path) -> Result<f64, Trouble> {
         seconds(&self.describe(clip)?).ok_or_else(|| Trouble::Said(String::new()))
     }
 }

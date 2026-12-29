@@ -20,6 +20,7 @@ use smol::channel::Sender;
 use smol::unblock;
 
 use super::clip::{self, NotSaved};
+use super::fal;
 use super::ffmpeg::Ffmpeg;
 use super::manifest::{Manifest, Shot, State, clip_of, existing, frame_of, place};
 use super::models::{Model, Provider, Quality, Route, Shape};
@@ -87,11 +88,18 @@ impl Default for Pace {
     }
 }
 
+/// The shots that cost the same: of a model, with or without a first frame, at a size and of a length.
+type Kindred = (&'static str, bool, Quality, u32);
+
 /// What is only known while Lup is open.
 #[derive(Default)]
 struct Live {
     /// The rate cards, and when they came.
     cards: HashMap<&'static str, (Option<Value>, Instant)>,
+    /// What fal says each kind of shot costs, and when. None if it did not say.
+    estimates: HashMap<Kindred, (Option<Price>, Instant)>,
+    /// Those that are being asked for right now.
+    asking: HashSet<Kindred>,
     /// How much of each clip has come, and of how much.
     coming: HashMap<String, (u64, Option<u64>)>,
     /// Those the person has asked to stop.
@@ -150,6 +158,24 @@ impl Order {
         let model = Model::of(self.model)?;
         let offered = model.lengths().any(|length| length == self.seconds);
         model.route(self.provider).filter(|_| offered).map(|route| (model, route))
+    }
+
+    fn kindred(&self) -> Kindred {
+        (self.model, self.first_frame.is_some(), self.quality, self.seconds)
+    }
+
+    /// The same request with nothing of the person's in it, to ask what it costs: neither the words nor the pictures change
+    /// that, and they have no reason to leave before the button is pressed. With the cast it costs what it does without.
+    fn without_the_persons(&self) -> Option<Request> {
+        /// The smallest PNG there is.
+        const DOT: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        let (model, route) = self.route()?;
+        let pictures = match self.first_frame {
+            Some(_) => Pictures::Frames { first: DOT.into(), last: self.last_frame.as_ref().map(|_| DOT.into()) },
+            None => Pictures::None,
+        };
+        let Self { quality, seconds, shape, .. } = *self;
+        Some(Request { job: String::new(), model, route, quality, seconds, shape, prompt: "shot".into(), seed: 1, pictures })
     }
 
     /// Everything that can be known to be wrong without asking anyone, and what would be sent.
@@ -269,7 +295,11 @@ impl Queue {
 
     /// The key has been changed: what was wrong with the other says nothing of this one.
     pub fn forget_account(&self, provider: Provider) {
-        hold(&self.live).account.remove(&provider);
+        let mut live = hold(&self.live);
+        live.account.remove(&provider);
+        // Each account has its own prices.
+        live.estimates.clear();
+        drop(live);
         self.says();
     }
 
@@ -322,23 +352,50 @@ impl Queue {
     pub fn price(&self, order: &Order) -> Option<Price> {
         let (_, route) = order.route()?;
         let live = hold(&self.live);
+        let estimate = live.estimates.get(&order.kindred()).filter(|(_, when)| when.elapsed() <= price::FRESH);
+        if let Some((Some(price), _)) = estimate {
+            return Some(*price);
+        }
         let card = live.cards.get(route.card).and_then(|(card, _)| card.as_ref());
         price::of(route.size(order.quality), order.seconds, card)
     }
 
-    /// Whether its rate card has never come, or came too long ago.
+    /// Whether its provider has never been asked, or was too long ago.
     pub fn needs_price(&self, order: &Order) -> bool {
-        let Some((_, route)) = order.route().filter(|(_, route)| !route.card.is_empty()) else { return false };
-        hold(&self.live).cards.get(route.card).is_none_or(|(_, when)| when.elapsed() > price::FRESH)
+        let Some((_, route)) = order.route() else { return false };
+        let live = hold(&self.live);
+        let when = match route.provider {
+            Provider::Fal => live.estimates.get(&order.kindred()).map(|(_, when)| when),
+            Provider::Runware => live.cards.get(route.card).map(|(_, when)| when),
+        };
+        when.is_none_or(|when| when.elapsed() > price::FRESH)
     }
 
-    /// Asks for its rate card if it is needed. One that does not come leaves the one there was, which is then too old to
-    /// send anything with.
+    /// Whether nobody is asking for it yet. From then on somebody is.
+    pub fn asks_first(&self, order: &Order) -> bool {
+        hold(&self.live).asking.insert(order.kindred())
+    }
+
+    /// Asks its provider if it is needed. A rate card that does not come leaves the one there was, which is then too old to
+    /// send anything with. Where fal does not answer, the price of its page is left, which says that it is only about that.
     pub async fn fetch_price(&self, order: &Order) {
-        let Some((_, route)) = order.route().filter(|_| self.needs_price(order)) else { return };
-        if let Ok(card) = unblock(move || price::fetch_card(route)).await {
-            hold(&self.live).cards.insert(route.card, (card, Instant::now()));
+        let Some((_, route)) = order.route().filter(|_| self.needs_price(order)) else {
+            hold(&self.live).asking.remove(&order.kindred());
+            return;
+        };
+        match route.provider {
+            Provider::Runware => {
+                if let Ok(card) = unblock(move || price::fetch_card(route)).await {
+                    hold(&self.live).cards.insert(route.card, (card, Instant::now()));
+                }
+            }
+            Provider::Fal => {
+                let (Some(asks), at) = (order.without_the_persons(), self.addresses.fal_prices.clone()) else { return };
+                let estimate = unblock(move || fal::estimate(&at, &asks, &almacen::lee(Provider::Fal.key_id())?)).await;
+                hold(&self.live).estimates.insert(order.kindred(), (estimate, Instant::now()));
+            }
         }
+        hold(&self.live).asking.remove(&order.kindred());
         self.says();
     }
 
@@ -584,6 +641,11 @@ mod tests {
 
     impl Fal {
         fn that(sends: Sends, looks: Vec<(u16, &'static str)>, clips: Vec<(u16, String)>) -> Self {
+            Self::pricing(None, sends, looks, clips)
+        }
+
+        /// With what it says a shot costs.
+        fn pricing(price: Option<&'static str>, sends: Sends, looks: Vec<(u16, &'static str)>, clips: Vec<(u16, String)>) -> Self {
             let listens = TcpListener::bind("127.0.0.1:0").unwrap();
             let at = format!("http://{}", listens.local_addr().unwrap());
             let heard: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -608,7 +670,11 @@ mod tests {
                     let text = String::from_utf8_lossy(&read).into_owned();
                     let first = text.lines().next().unwrap_or_default().to_string();
                     hold(&hears).push(text);
-                    let (status, says) = if first.starts_with("POST") {
+                    let (status, says) = if first.starts_with("POST /estimate") {
+                        price.map_or((500, String::new()), |total| {
+                            (200, json!({"currency": "USD", "confidence": "exact", "cost_total": total, "items": [{"status": "complete"}]}).to_string())
+                        })
+                    } else if first.starts_with("POST") {
                         match sends {
                             Sends::Says(status, says) => (status, says.to_string()),
                             Sends::HangsUp => continue,
@@ -646,6 +712,7 @@ mod tests {
         let (manifest, _) = Manifest::read(&project.0).unwrap();
         let mut queue = Queue::new(project.0.clone(), manifest, changed);
         queue.addresses.fal = Direccion::de(&fal.at).unwrap();
+        queue.addresses.fal_prices = Direccion::de(&format!("{}/estimate", fal.at)).unwrap();
         queue.pace = Pace { shortest: Duration::from_millis(5), longest: Duration::from_millis(10), settles: 0 };
         queue
     }
@@ -686,7 +753,7 @@ mod tests {
         let shot = shoot(&queue, order()).unwrap();
         assert_eq!((shot.state, shot.id.as_str(), shot.seed, shot.prompt.as_str()), (State::Ready, "shot-001", 99, "a harbour at dawn"));
         assert_eq!(std::fs::read_to_string(project.0.join(".lup/studio/shots/shot-001.mp4")).unwrap(), small_clip());
-        assert_eq!(fal.count("POST"), 1);
+        assert_eq!(fal.count("POST /alibaba"), 1);
         // What is on the disk is the same, and the key is nowhere in it.
         let written = std::fs::read_to_string(super::super::manifest::file(&project.0)).unwrap();
         assert!(written.contains("shot-001") && !written.contains("invented-key") && !written.contains("clip.mp4\""));
@@ -700,11 +767,11 @@ mod tests {
             let fal = Fal::that(sends, vec![DONE], vec![(200, small_clip())]);
             let queue = queue(&project, &fal);
             assert_eq!(shoot(&queue, order()).unwrap().state, State::Unknown);
-            assert_eq!(fal.count("POST"), 1);
+            assert_eq!(fal.count("POST /alibaba"), 1);
             // Nor when Lup is opened again.
             let again = self::queue(&project, &fal);
             assert!(again.picks_up().is_empty());
-            assert_eq!(fal.count("POST"), 1);
+            assert_eq!(fal.count("POST /alibaba"), 1);
         }
     }
 
@@ -721,7 +788,7 @@ mod tests {
         assert_eq!(queue.picks_up(), ["shot-001"]);
         block_on(queue.follow("shot-001"));
         assert_eq!((queue.shot("shot-001").unwrap().state, queue.shot("shot-002").unwrap().state), (State::Ready, State::Unknown));
-        assert_eq!(fal.count("POST"), 0);
+        assert_eq!(fal.count("POST /alibaba"), 0);
     }
 
     #[test]
@@ -732,7 +799,7 @@ mod tests {
         let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
         assert!(matches!(shoot(&queue, order()), Err(NotShot::Disk(_))));
-        assert_eq!(fal.count("POST"), 0);
+        assert_eq!(fal.count("POST /alibaba"), 0);
         assert!(queue.manifest().shots.is_empty());
     }
 
@@ -760,7 +827,28 @@ mod tests {
         }
         let master = Order { quality: Quality::Master, ..order() };
         assert_eq!(shoot(&queue, master).unwrap_err(), NotShot::PriceUp(Price { micro: 1_000_000, about: true }));
-        assert_eq!(fal.count("POST"), 0);
+        assert_eq!(fal.count("POST /alibaba"), 0);
+    }
+
+    #[test]
+    fn the_price_is_fals_own_and_asking_for_it_says_nothing_of_the_person() {
+        let project = Project::new("price");
+        project.put(".lup/studio/pictures/mine.png", b"\x89PNG\r\n\x1a\nmine");
+        let order = Order { first_frame: Some(".lup/studio/pictures/mine.png".into()), prompt: "my secret plan".into(), ..order() };
+        // It has gone up since the person read the price of its page.
+        let fal = Fal::pricing(Some("0.260000000"), TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        assert_eq!(queue.price(&order), Some(AGREED), "what its page said, until it is asked");
+        assert_eq!(shoot(&queue, order.clone()), Err(NotShot::PriceUp(Price { micro: 260_000, about: false })));
+        assert_eq!(fal.count("POST /alibaba"), 0);
+        let asked = hold(&fal.heard)[0].clone();
+        assert!(asked.contains("alibaba/wan-3.0/image-to-video") && !asked.contains("secret"));
+        assert!(!asked.contains(&base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nmine")));
+        // Agreed to, it goes, and the same price is not asked for twice.
+        let agreed = queue.price(&order).unwrap();
+        let written = block_on(queue.write_down(order, agreed)).unwrap();
+        assert_eq!(queue.shot(&written.id).unwrap().estimate_micro_usd, 260_000);
+        assert_eq!(fal.count("POST /estimate"), 1);
     }
 
     #[test]
@@ -784,7 +872,7 @@ mod tests {
         let half = small_clip()[..20].to_string();
         let fal = Fal::that(TAKEN, vec![DONE], vec![(200, half.clone()), (200, half), (200, small_clip())]);
         assert_eq!(shoot(&queue(&project, &fal), order()).unwrap().state, State::Ready);
-        assert_eq!(fal.count("POST"), 1);
+        assert_eq!(fal.count("POST /alibaba"), 1);
 
         let fal = Fal::that(TAKEN, vec![DONE], vec![(404, String::new()), (200, small_clip())]);
         let queue = queue(&project, &fal);
@@ -792,7 +880,7 @@ mod tests {
         assert_eq!(shot.state, State::NotSaved { why: NotSaved::Gone });
         block_on(queue.save_again(&shot.id));
         assert_eq!(queue.shot(&shot.id).unwrap().state, State::Ready);
-        assert_eq!(fal.count("POST"), 1);
+        assert_eq!(fal.count("POST /alibaba"), 1);
     }
 
     #[test]
@@ -818,7 +906,7 @@ mod tests {
         let order = Order { prompt: "@mira waves".into(), seed: Some(41), master_of: Some("shot-000".into()), ..order() };
         let shot = shoot(&queue, order).unwrap();
         assert_eq!((shot.cast[0].name.as_str(), shot.master_of.as_deref(), shot.prompt.as_str()), ("mira", Some("shot-000"), "@mira waves"));
-        let heard = hold(&fal.heard)[0].clone();
+        let heard = hold(&fal.heard).iter().find(|text| text.starts_with("POST /alibaba")).unwrap().clone();
         let sent: Value = serde_json::from_str(heard.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert!(heard.starts_with("POST /alibaba/wan-3.0/reference-to-video "));
         assert_eq!((&sent["seed"], &sent["prompt"]), (&json!(41), &json!("Image 1 waves")));

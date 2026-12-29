@@ -186,7 +186,7 @@ impl Reel {
 
     /// Its price, asking for it if it is not known or is old.
     pub fn price(&self, order: &Order, cx: &mut Context<Self>) -> Option<Price> {
-        if self.queue.needs_price(order) {
+        if self.queue.needs_price(order) && self.queue.asks_first(order) {
             let (queue, order) = (self.queue.clone(), order.clone());
             cx.background_spawn(async move { queue.fetch_price(&order).await }).detach();
         }

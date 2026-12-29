@@ -60,7 +60,8 @@ pub enum Shape {
 pub enum Rate {
     /// The label of the rate on the provider's live rate card.
     Card(&'static str),
-    /// In millionths of a dollar, as its page said on the date above. fal has no price that can be read without a key.
+    /// In millionths of a dollar, as its page said on the date above. It is only for when fal cannot be asked, as when there is
+    /// no key yet.
     Written(u64),
 }
 

@@ -1,0 +1,16 @@
+# The answer to a shot is lost: it may have been paid, so it is told, and never sent again by itself, nor on opening Lup again.
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"send":"hang up"}
+pausa 1500
+type /video a wolf in the snow
+pausa 300
+key enter
+hasta label:"Shoot, $0.25"
+click label:"Shoot, $0.25"
+hasta label:"Open fal.ai"
+pausa 300
+screenshot 01-nobody-knows.png
+reabre
+pausa 2500
+studio heard
+cierra

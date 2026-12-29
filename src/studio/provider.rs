@@ -126,13 +126,19 @@ pub enum Stopped {
 #[derive(Clone)]
 pub struct Addresses {
     pub fal: Direccion,
+    /// Where fal says what something would cost, at the person's own prices.
+    pub fal_prices: Direccion,
     pub runware: Direccion,
 }
 
 impl Default for Addresses {
     fn default() -> Self {
         let at = |address| Direccion::de(address).expect("address");
-        Self { fal: at("https://queue.fal.run"), runware: at("https://api.runware.ai/v1") }
+        Self {
+            fal: at("https://queue.fal.run"),
+            fal_prices: at("https://api.fal.ai/v1/models/pricing/estimate?expand=account_pricing"),
+            runware: at("https://api.runware.ai/v1"),
+        }
     }
 }
 

@@ -2577,7 +2577,7 @@ studio:
   shoot_for: "Shoot, %{price}"
   leaving: "Sending it"
   asking_price: "Asking %{who} for the price"
-  about_note: "%{who} gives no exact price beforehand. This is the one on its page on December 29, 2026."
+  about_note: "An estimate: what %{who} charges may be a little different."
   can_close: "You can close Lup: it goes on there, and it is brought here when you come back."
   stop: "Stop it"
   too_late: "It was too late to stop it: it is being made, and it will be here when it is done."

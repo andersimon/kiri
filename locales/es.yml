@@ -2576,7 +2576,7 @@ studio:
   shoot_for: "Rodar, %{price}"
   leaving: "Mandándolo"
   asking_price: "Preguntando el precio a %{who}"
-  about_note: "%{who} no da un precio exacto antes. Este es el de su página el 29 de diciembre de 2026."
+  about_note: "Es una estimación: lo que cobre %{who} puede variar un poco."
   can_close: "Puedes cerrar Lup: allí sigue, y se trae aquí cuando vuelvas."
   stop: "Pararlo"
   too_late: "Ya era tarde para pararlo: se está haciendo, y estará aquí cuando acabe."
