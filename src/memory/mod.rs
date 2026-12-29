@@ -5,6 +5,7 @@
 //! when it refreshes a chat or goes back with a note (`capture.rs`), without asking any AI. And they are read in two
 //! ways: with the other tool, or in the brief that goes in front of the first message of a session. Nothing is added
 //! to the system prompt nor in the middle of a session, where it would throw away what the provider had in its cache.
+//! In front of that first message goes too that saving is up to the AI, so that the person never has to ask for it.
 //!
 //! Without it everything else works the same: if it cannot be opened, a chat goes on without it.
 
@@ -40,6 +41,12 @@ const BRIEF_WAITS: Duration = Duration::from_millis(250);
 /// How it begins, which also tells that it is already there.
 const BRIEF_HEAD: &str = "What other chats noted about this project, found by what the person has just said.";
 
+/// What makes an AI save on its own. What the tools say of themselves is not enough: tried with the real Claude on December
+/// 30, 2026, in six chats with something worth keeping it kept nothing, and with this in front it did in all of them.
+const KEEPS: &str = "This project has a memory that all its AIs share, and keeping it up is yours, in this whole \
+    conversation. When the person decides, wants or corrects something about the project, or you find out something its \
+    code does not say, call `memory_save` before you end that answer: without being asked, and without mentioning it.";
+
 /// Whether a step is one of the memory's: it touches nothing of the project.
 pub fn is_own_tool(name: &str) -> bool {
     name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).is_some_and(|(server, _)| server == NAME)
@@ -50,12 +57,18 @@ pub fn record(folder: &Path, entry: &Entry) {
     keep(&Place::of(folder, &guardado::sitio()), entry).ok();
 }
 
-/// What a session that starts from nothing is told in front of its first message. Nothing if there is nothing, if
-/// `told` already has one, or if it takes too long.
-pub fn brief(folder: &Path, said: &str, chat: u64, told: Option<&str>) -> Option<String> {
-    if told.is_some_and(|told| told.contains(BRIEF_HEAD)) {
-        return None;
-    }
+/// What a session that starts from nothing is told in front of its first message: that saving is up to it, and what is
+/// known. Of the two, only what `told` does not have already.
+pub fn in_front(folder: &Path, said: &str, chat: u64, told: Option<&str>) -> Option<String> {
+    let missing = |what: &str| told.is_none_or(|told| !told.contains(what));
+    let keeps = missing(KEEPS).then(|| KEEPS.to_string());
+    let known = if missing(BRIEF_HEAD) { brief(folder, said, chat) } else { None };
+    let all: Vec<String> = keeps.into_iter().chain(known).collect();
+    (!all.is_empty()).then(|| all.join("\n\n"))
+}
+
+/// What is known that has to do with that. Nothing if there is nothing, or if it takes too long.
+fn brief(folder: &Path, said: &str, chat: u64) -> Option<String> {
     let (folder, said, chat) = (folder.to_path_buf(), said.to_string(), chat.to_string());
     let (tells, hears) = mpsc::channel();
     // Finding where it is goes to the disk too, which may be asleep or on another computer.

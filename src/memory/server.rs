@@ -88,7 +88,9 @@ impl Desk {
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": NAME, "title": "Lup's memory", "version": env!("CARGO_PKG_VERSION")},
                     "instructions": "The memory of this project. Every AI that works on it in Lup shares it, also from an \
-                        isolated copy and at the same time as you.",
+                        isolated copy and at the same time as you. Keeping it up is part of your work: the person never \
+                        has to ask for it. If you also have a memory of your own, what is about the project goes in this \
+                        one, as the other AIs cannot read yours.",
                 }))
             }
             "ping" => Ok(json!({})),
@@ -153,10 +155,12 @@ fn tools() -> Value {
     json!([
         {
             "name": SAVE,
-            "description": "Keep one thing about this project that took effort to find out and that another AI would need: \
-                a decision and why, a trap, how something really works, what was tried and failed. Not your progress, not \
-                what the code or its documents already say, never a key or a password. Saving the same topic again \
-                replaces yours.",
+            "description": "Keep one thing about this project that the next AI will need. Do it on your own, without being \
+                asked and without announcing it, as soon as you know it and before you end your answer: what the person \
+                decides, wants or corrects, and why; a trap; how something really works; what was tried and failed. If in \
+                doubt, save it. Not your progress, not what the code or its documents already say, never a key or a \
+                password. If a note is wrong or no longer so, save how it is now. Saving the same topic again replaces \
+                yours.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

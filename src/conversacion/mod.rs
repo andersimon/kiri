@@ -1048,8 +1048,8 @@ impl Conversacion {
         self.le_manda(Orden::Mensaje { texto, imagenes }, cx);
     }
 
-    /// In front of the first message of a session, what the project's memory has about it. Never later: that is where
-    /// it would cost, and an AI that needs more can look for it.
+    /// In front of the first message of a session, what the project's memory has about it, and that keeping it up is the
+    /// AI's own work. Never later: that is where it would cost, and an AI that needs more can look for it.
     fn brings_what_is_known(&mut self, says: &str) {
         let new = Newness {
             resumes: self.hilo.retoma().is_some(),
@@ -1068,7 +1068,7 @@ impl Conversacion {
             _ => None,
         });
         let said = [says].into_iter().chain(before.take(2)).collect::<Vec<_>>().join("\n");
-        let known = memory::brief(&self.hilo.proyecto, &said, self.hilo.id, self.hilo.mudado.as_deref());
+        let known = memory::in_front(&self.hilo.proyecto, &said, self.hilo.id, self.hilo.mudado.as_deref());
         self.hilo.mudado = juntas([self.hilo.mudado.take(), known]);
     }
 
