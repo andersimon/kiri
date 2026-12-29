@@ -1,0 +1,119 @@
+# Going back with a note: the card offers it, the AI writes what the attempt left learned (in a process apart that may
+# use no tool), and it goes under the message in the box. Then: undo, go on without it, give it up with Esc, the files
+# changing while it writes, and a note that fails. It opens the fake Claude, so it costs nothing.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+quita horario.md
+escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
+escribe notas.md # Notas\n\n- Llamar al molino\n- Pedir sal
+type cambia el helado por el pan de calabaza
+key enter
+hasta label:"Copy the answer"
+pausa 500
+type arregla los precios de la carta
+key enter
+pausa 3500
+click label:"Go back here: \"arregla los precios de la carta\""
+hasta label:"Go back with a note"
+pausa 600
+move label:"Go back with a note"
+pausa 900
+screenshot 01-the-card.png
+click label:"Go back with a note"
+pausa 900
+screenshot 02-writing.png
+hasta label:"Undo"
+move 900 700
+pausa 600
+screenshot 03-note-in-the-box.png
+enseña carta.md
+enseña notas.md
+ha oído
+click label:"Undo"
+pausa 1800
+screenshot 04-undone.png
+enseña carta.md
+enseña notas.md
+# Without waiting for it.
+click label:"Go back here: \"arregla los precios de la carta\""
+hasta label:"Go back with a note"
+pausa 600
+click label:"Go back with a note"
+pausa 900
+click label:"Go back without it"
+hasta label:"Undo"
+pausa 600
+screenshot 05-without-it.png
+click label:"Undo"
+pausa 1800
+# Given up with Esc: nothing has changed.
+click label:"Go back here: \"arregla los precios de la carta\""
+hasta label:"Go back with a note"
+pausa 600
+click label:"Go back with a note"
+pausa 900
+key escape
+pausa 4000
+screenshot 06-given-up.png
+enseña carta.md
+enseña notas.md
+# Closing the chat while it writes gives it up too: nothing goes back unseen.
+click label:"Go back here: \"arregla los precios de la carta\""
+hasta label:"Go back with a note"
+pausa 600
+click label:"Go back with a note"
+pausa 900
+key secondary-w
+pausa 4500
+enseña carta.md
+enseña notas.md
+click 130 141
+pausa 1500
+screenshot 06b-closed-and-back.png
+# A file changes while it writes: the card again, and the note is not asked for twice.
+ha oído
+click label:"Go back here: \"arregla los precios de la carta\""
+hasta label:"Go back with a note"
+pausa 600
+click label:"Go back with a note"
+pausa 900
+escribe notas.md # Notas\n\n- Llamar al molino (hecho)\n- Pedir sal\n- Comprar nueces
+pausa 5000
+screenshot 07-files-moved.png
+click label:"Go back with a note"
+hasta label:"Undo"
+pausa 600
+screenshot 08-with-the-kept-note.png
+enseña carta.md
+enseña notas.md
+ha oído
+click label:"Undo"
+pausa 1800
+# It fails: the card says why, and nothing has changed.
+type cambia broken
+key enter
+pausa 3500
+click label:"Go back here: \"cambia broken\""
+hasta label:"Go back with a note"
+pausa 600
+click label:"Go back with a note"
+pausa 5000
+screenshot 09-it-failed.png
+# Sending something while it writes gives it up.
+click label:"Don't touch anything (Esc)"
+type cambia slow
+key enter
+pausa 3500
+click label:"Go back here: \"cambia slow\""
+hasta label:"Go back with a note"
+pausa 600
+click label:"Go back with a note"
+pausa 1500
+screenshot 10-still-writing.png
+click 900 900
+type di hola
+key enter
+pausa 2500
+screenshot 11-sending-gives-it-up.png
+cierra
