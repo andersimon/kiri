@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::handoff::Line;
 use crate::historial::Pasado;
 use crate::motor::herramienta::describe;
-use crate::motor::told::refused_folder;
+use crate::motor::told::{after_hook_name, refused_folder};
 use crate::motor::{Aparte, DICHO_QUE_NO, DICHO_QUE_NO_BEFORE, Suceso, VACIA, texto};
 use crate::piezas::ahora;
 
@@ -88,7 +88,8 @@ pub struct Fin {
 impl Fin {
     /// No lo ha hecho porque la persona no ha querido: no hay nada que arreglar.
     pub fn es_un_no(&self) -> bool {
-        let dicho = self.texto.trim_start();
+        // The lock asks through a hook where Claude would ask nobody, and the no then comes back with its name.
+        let dicho = after_hook_name(&self.texto);
         let refused = [DICHO_QUE_NO, DICHO_QUE_NO_BEFORE].iter().any(|no| dicho.starts_with(no));
         self.error && (refused || self.outside_lock().is_some())
     }
@@ -552,6 +553,7 @@ mod pruebas {
     fn que_la_persona_diga_que_no_no_es_un_fallo() {
         let fin = |texto: &str, error| Fin { texto: texto.into(), error };
         assert!(fin(DICHO_QUE_NO, true).es_un_no());
+        assert!(fin(&format!("PreToolUse:Write hook error: {DICHO_QUE_NO}"), true).es_un_no());
         assert!(fin(&format!("{DICHO_QUE_NO} Mejor en otra carpeta"), true).es_un_no());
         // Saved by an older Lup.
         assert!(fin("La persona ha dicho que no.", true).es_un_no());

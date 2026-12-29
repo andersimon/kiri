@@ -32,15 +32,17 @@ pub fn refusal(folder: &str) -> String {
 
 const REFUSED: &str = ": nothing outside it can be changed.";
 
-/// The folder, if that is what a step answered because the lock refused it. Claude may put the hook's name before it.
+/// What a step answered, without the hook's name that Claude may put before what a hook said.
+pub fn after_hook_name(result: &str) -> &str {
+    let said = result.trim_start();
+    let named = said.strip_prefix("PreToolUse:").and_then(|named| named.split_once("hook error: "));
+    named.map_or(said, |(_, said)| said)
+}
+
+/// The folder, if that is what a step answered because the lock refused it.
 /// Read from what is kept, so a chat opened again says it too.
 pub fn refused_folder(result: &str) -> Option<&str> {
-    let said = result.trim_start();
-    let said = match said.strip_prefix("PreToolUse:") {
-        Some(named) => &named[named.find(LOCKED)?..],
-        None => said,
-    };
-    said.strip_prefix(LOCKED)?.strip_prefix(" \"")?.split_once(&format!("\"{REFUSED}")).map(|(folder, _)| folder)
+    after_hook_name(result).strip_prefix(LOCKED)?.strip_prefix(" \"")?.split_once(&format!("\"{REFUSED}")).map(|(folder, _)| folder)
 }
 
 /// Why the person is asked about a command.
