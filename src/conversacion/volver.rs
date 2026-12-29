@@ -101,7 +101,7 @@ fn short_line(texto: &str) -> String {
 fn que_se_puede(ia: Ia, piezas: &[Pieza], ix: usize) -> SePuede {
     let Some(pieza) = piezas.get(ix) else { return SePuede::default() };
     // Entre un sitio y otro no se ha empezado de nuevo.
-    let seguido = |hasta: usize| !piezas[ix..hasta].contains(&Pieza::DeNuevo);
+    let seguido = |hasta: usize| !piezas[ix..hasta].iter().any(Pieza::is_new_session);
     let de_ahora = seguido(piezas.len());
     match (ia.ficha().habla, pieza) {
         // Claude apunta esa orden detrás del resumen: volver a ella no sería volver a antes.
@@ -414,6 +414,7 @@ impl Conversacion {
             let de_cero = plan.corte.hasta.is_none();
             let en_otra = self.hilo.sesion.as_ref() != Some(&plan.sesion);
             (self.hilo.sesion, self.hilo.antes, self.hilo.lleno) = (Some(plan.sesion.clone()), plan.antes.clone(), None);
+            self.hilo.handoff = Default::default();
             self.hilo.corte = Some(plan.corte.clone());
             if de_cero {
                 self.empieza_sin_saber_nada(cx);
@@ -588,6 +589,7 @@ impl Conversacion {
             lleno: None,
             corte: None,
             vueltas: vec![],
+            handoff: Default::default(),
             ..self.hilo.clone()
         };
         let numero = hasta.and_then(|ix| match &self.charla.piezas[ix] {
@@ -697,7 +699,7 @@ fn corte_por_turnos(piezas: &[Pieza], ix: usize, numero: String) -> Option<Corte
 }
 
 /// Varias cosas que contarle, una detrás de otra.
-fn juntas<const N: usize>(notas: [Option<String>; N]) -> Option<String> {
+pub(super) fn juntas<const N: usize>(notas: [Option<String>; N]) -> Option<String> {
     let juntas = notas.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
     (!juntas.is_empty()).then_some(juntas)
 }

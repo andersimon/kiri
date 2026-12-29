@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::charla::Pieza;
 use crate::guardado::HiloGuardado;
+use crate::handoff::Line;
 use crate::lleno::Lleno;
 use crate::motor::Retoma;
 
@@ -44,11 +45,14 @@ pub struct Tramo {
     /// La siguiente no empezó de cero: sigue desde un resumen de esta, y lo lleva al principio.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sigue: bool,
+    /// The next one is a fresh session that Lup started here, with a note of this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed: Option<Line>,
 }
 
 impl Tramo {
     pub fn entero(sesion: &str) -> Self {
-        Self { sesion: sesion.into(), hasta: None, sigue: false }
+        Self { sesion: sesion.into(), hasta: None, sigue: false, refreshed: None }
     }
 }
 
@@ -98,7 +102,7 @@ impl HiloGuardado {
         let Some(Corte { hasta: Some(_), resumio: Some(resumio), .. }) = self.corte.take() else { return };
         let ya_esta = self.antes.last().is_some_and(|tramo| tramo.hasta.as_ref() == Some(&resumio));
         if let Some(sesion) = venia.filter(|_| !ya_esta) {
-            self.antes.push(Tramo { sesion, hasta: Some(resumio), sigue: true });
+            self.antes.push(Tramo { sesion, hasta: Some(resumio), sigue: true, refreshed: None });
         }
     }
 
@@ -106,7 +110,8 @@ impl HiloGuardado {
     pub fn empieza_otra(&mut self) {
         let corte = self.corte.take();
         if let Some(sesion) = self.sesion.take() {
-            self.antes.push(Tramo { sesion, hasta: corte.and_then(|corte| corte.antes_de), sigue: false });
+            let hasta = corte.and_then(|corte| corte.antes_de);
+            self.antes.push(Tramo { sesion, hasta, sigue: false, refreshed: None });
         }
     }
 
@@ -160,7 +165,7 @@ pub enum TurnoDeAntes {
 }
 
 pub fn turno_de_antes(piezas: &[Pieza], ix: usize) -> TurnoDeAntes {
-    let de_ahora = piezas[..ix].iter().rev().take_while(|pieza| **pieza != Pieza::DeNuevo);
+    let de_ahora = piezas[..ix].iter().rev().take_while(|pieza| !pieza.is_new_session());
     let mut habia = false;
     for pieza in de_ahora {
         if let Pieza::Persona { numero, .. } = pieza {
@@ -196,7 +201,7 @@ mod pruebas {
         assert_eq!(hilo.retoma(), Some(Retoma { sesion: "a", hasta: None }));
         hilo.corte = Some(Corte { hasta: Some("m3".into()), antes_de: Some("m4".into()), resumio: Some("r".into()) });
         assert_eq!(hilo.retoma(), Some(Retoma { sesion: "a", hasta: Some("m3") }));
-        let de_antes = [Tramo { sesion: "a".into(), hasta: Some("r".into()), sigue: true }];
+        let de_antes = [Tramo { sesion: "a".into(), hasta: Some("r".into()), sigue: true, refreshed: None }];
         hilo.esta_en("b".into());
         assert_eq!((hilo.sesion.as_deref(), &hilo.corte, &hilo.antes[..]), (Some("b"), &None, &de_antes[..]));
         // Si se vuelve otra vez sin que haya vuelto a resumir, lo de antes del resumen ya se sabe dónde está.

@@ -23,6 +23,7 @@ mod pago;
 mod permiso;
 mod piezas;
 mod redactar;
+mod refresh;
 mod retrato;
 mod suggestion;
 mod titulo;
@@ -76,6 +77,7 @@ use crate::tema::ConTintes as _;
 
 use medidor::Medidor;
 use nota::Nota;
+use refresh::Refresh;
 use volver::Volver;
 pub use volver::Aparte;
 use permiso::Borrador;
@@ -171,6 +173,8 @@ pub struct Conversacion {
     /// Lo último que se mandó, para devolverlo si no llegó a nada.
     enviado: Recado,
     nota: Nota,
+    /// The context refresh: when it happens and the wait for the fresh session.
+    refresh: Refresh,
     /// The next message as Claude suggests it, in grey in the empty box.
     suggestion: suggestion::Suggestion,
     /// The grey that finishes what is being typed.
@@ -305,6 +309,7 @@ impl Conversacion {
             cola: VecDeque::new(),
             enviado: Recado::default(),
             nota: Nota::default(),
+            refresh: Refresh::default(),
             suggestion: suggestion::Suggestion::default(),
             typed: Typed::default(),
             walk: Walk::default(),
@@ -482,22 +487,40 @@ impl Conversacion {
         self.motor = None;
         self.escucha = Task::ready(());
         self.sin_el_movil();
+        self.refresh.session_gone();
     }
 
     fn la_abre(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(encontrada) = Instaladas::de(self.hilo.ia, cx) else {
-            self.nueva_pieza(Pieza::Error(FALTA_PROGRAMA.into()), cx);
-            return false;
-        };
-        let (ia, clave_de) = (self.hilo.ia, self.hilo.clave_de.as_deref());
-        let Lleva { paga, delante, modelo } = match Claves::que_lleva(ia, clave_de, self.hilo.modelo.as_deref(), cx) {
-            Ok(lleva) => lleva,
-            Err(porque) => {
+        let (motor, sucesos) = match self.builds_engine(true, cx) {
+            Some(Ok(abierta)) => abierta,
+            Some(Err(porque)) => {
                 self.nueva_pieza(Pieza::Error(porque), cx);
                 return false;
             }
+            None => return false,
         };
-        let (retoma, modelo) = (self.hilo.retoma(), modelo.as_deref());
+        self.motor = Some(motor);
+        self.abierta_con = self.hilo.clave_de.clone();
+        self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
+        self.pide_el_movil();
+        self.escucha = cx.spawn(async move |este, cx| Self::hear(este, sucesos, cx).await);
+        true
+    }
+
+    /// Starts its AI's program, with what the chat has chosen. With `resume`, on the conversation the chat was on. It
+    /// does not take anything's place: that is for whoever asked. Nothing, for an AI that only has a terminal.
+    fn builds_engine(
+        &self,
+        resume: bool,
+        cx: &App,
+    ) -> Option<Result<(Motor, smol::channel::Receiver<Suceso>), String>> {
+        let Some(encontrada) = Instaladas::de(self.hilo.ia, cx) else { return Some(Err(FALTA_PROGRAMA.into())) };
+        let (ia, clave_de) = (self.hilo.ia, self.hilo.clave_de.as_deref());
+        let Lleva { paga, delante, modelo } = match Claves::que_lleva(ia, clave_de, self.hilo.modelo.as_deref(), cx) {
+            Ok(lleva) => lleva,
+            Err(porque) => return Some(Err(porque)),
+        };
+        let (retoma, modelo) = (self.hilo.retoma().filter(|_| resume), modelo.as_deref());
         let esfuerzo = self.hilo.esfuerzo.as_deref();
         let (proyecto, modo) = (self.hilo.proyecto.to_string_lossy().into_owned(), self.hilo.modo.as_str());
         let (argumentos, lengua): (Vec<String>, Box<dyn Lengua>) = match self.hilo.ia.ficha().habla {
@@ -513,7 +536,7 @@ impl Conversacion {
             Habla::Comun(argumentos) => {
                 (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into()))))
             }
-            Habla::SoloTerminal => return false,
+            Habla::SoloTerminal => return None,
         };
         let entorno = if self.hilo.ia == Ia::Claude { claude::entorno(Ayuda::puesta(cx).pasos) } else { vec![] };
         let arranque =
@@ -527,8 +550,7 @@ impl Conversacion {
                 } else {
                     t!("chat.folder_gone", folder = carpeta.display()).into_owned()
                 };
-                self.nueva_pieza(Pieza::Error(porque), cx);
-                return false;
+                return Some(Err(porque));
             }
         };
         // Claude ya lo lleva en sus argumentos; las demás se lo guardan hasta que están listas.
@@ -542,29 +564,27 @@ impl Conversacion {
         if se_le_dice && self.hilo.modo != "default" {
             motor.dice(Orden::Modo(self.hilo.modo.clone()));
         }
-        self.motor = Some(motor);
-        self.abierta_con = self.hilo.clave_de.clone();
-        self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
-        self.pide_el_movil();
-        self.escucha = cx.spawn(async move |este, cx| {
-            while let Ok(primero) = sucesos.recv().await {
-                let mut lote = vec![primero];
-                while let Ok(otro) = sucesos.try_recv() {
-                    lote.push(otro);
-                }
-                let sigue = este.update(cx, |este, cx| {
-                    for suceso in lote {
-                        este.pasa(suceso, cx);
-                    }
-                    cx.notify();
-                });
-                if sigue.is_err() {
-                    return;
-                }
-                cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+        Some(Ok((motor, sucesos)))
+    }
+
+    /// Passes on what an open engine says, until it says no more.
+    async fn hear(este: WeakEntity<Self>, sucesos: smol::channel::Receiver<Suceso>, cx: &mut AsyncApp) {
+        while let Ok(primero) = sucesos.recv().await {
+            let mut lote = vec![primero];
+            while let Ok(otro) = sucesos.try_recv() {
+                lote.push(otro);
             }
-        });
-        true
+            let sigue = este.update(cx, |este, cx| {
+                for suceso in lote {
+                    este.pasa(suceso, cx);
+                }
+                cx.notify();
+            });
+            if sigue.is_err() {
+                return;
+            }
+            cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+        }
     }
 
     fn pasa(&mut self, suceso: Suceso, cx: &mut Context<Self>) {
@@ -627,6 +647,7 @@ impl Conversacion {
             Suceso::Leido(id) => self.ha_leido(&id, cx),
             Suceso::Devuelto(id) => self.ha_devuelto(&id, cx),
             Suceso::Empieza => {
+                self.refresh.begins();
                 self.de_camino.entre_turnos = false;
                 self.ya_no_se_deshace(cx);
                 self.desde.get_or_insert_with(Instant::now);
@@ -640,6 +661,7 @@ impl Conversacion {
             Suceso::Cerrado(error) => {
                 self.se_ha_cerrado(error.as_deref());
                 self.motor = None;
+                self.refresh.session_gone();
                 self.sin_el_movil();
                 self.se_resiste = error.is_some();
                 if self.ocupada() || error.is_some() {
@@ -699,12 +721,14 @@ impl Conversacion {
             Cuentas::ha_dicho(self.hilo.ia, false, cx);
         }
         self.nota.acaba_el_turno(error.is_none() && !cerrado, &mut self.hilo);
+        self.turn_ended(error.is_none() && !cerrado);
         if ya_no_esta {
             // Si era de volver a un punto que ya no encuentra, lo hablado sigue estando en el suyo.
             if self.hilo.corte.is_some() {
                 self.hilo.empieza_otra();
             }
             (self.hilo.sesion, self.hilo.lleno) = (None, None);
+            self.hilo.handoff = Default::default();
             self.empieza_sin_saber_nada(cx);
         }
         // Lo que Claude ha dejado de fondo puede seguir preguntando con el turno ya acabado.
@@ -745,6 +769,7 @@ impl Conversacion {
         } else {
             self.pasa_a(Estado::Lista, cx);
         }
+        self.maybe_refresh(cx);
     }
 
     /// Lo que no guarda Claude lo guarda Lup. Si no puede, se dice aquí mismo una vez, no en cada turno.
@@ -909,6 +934,7 @@ impl Conversacion {
         }
         let abierta = motor.abierta();
         motor.dice(Orden::Interrumpir);
+        self.refresh.stopped_by_the_person();
         self.apunta_que_no_se_le_deja(cx);
         if !abierta {
             // Aún no atiende, y puede que no llegue a hacerlo nunca: se suelta y el turno se acaba aquí.

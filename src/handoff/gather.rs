@@ -60,7 +60,7 @@ pub fn from_files(
     session: Option<&str>,
 ) -> (Vec<String>, Option<String>) {
     // A whole one that nothing carries on from ends in a start from nothing: from there back, it was forgotten.
-    let from = before.iter().rposition(|part| !part.sigue).map_or(0, |at| at + 1);
+    let from = before.iter().rposition(|part| !part.sigue && part.refreshed.is_none()).map_or(0, |at| at + 1);
     let parts = before[from..].iter().map(|part| (part.sesion.as_str(), part.hasta.as_deref()));
     let mut read = Read::default();
     for (session, until) in parts.chain(session.map(|session| (session, None))) {

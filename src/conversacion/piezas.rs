@@ -45,7 +45,7 @@ fn aire(antes: Option<&Pieza>, esta: &Pieza) -> Pixels {
     use Pieza::*;
     match (antes, esta) {
         (None, _) => px(12.),
-        (_, Persona { .. } | DeNuevo | Resumido(_)) => px(28.),
+        (_, Persona { .. } | DeNuevo | Resumido(_) | Refreshed(_)) => px(28.),
         (Some(Persona { .. }), _) => px(14.),
         (Some(Paso(_) | Pensado { .. }), Paso(_) | Pensado { .. }) => px(6.),
         _ => px(12.),
@@ -79,6 +79,7 @@ impl Conversacion {
             Pieza::Aviso(aviso) => self.aviso(aviso, cx),
             Pieza::Error(error) => self.error(ix, error, es_ultima, cx),
             Pieza::DeNuevo => raya(t!("chat.fresh_from_here"), cx).into_any_element(),
+            Pieza::Refreshed(line) => self.refreshed_row(&line, cx),
             Pieza::Resumido(resumen) => self.resumido(ix, resumen, cx),
         };
         let dentro = con_su_tono(div().relative().w_full().max_w(ANCHO).mx_auto(), self.ya_no_lo_recuerda(ix));
@@ -190,7 +191,9 @@ impl Conversacion {
 
     fn respuesta(&mut self, ix: usize, texto: String, acabada: bool, cx: &mut Context<Self>) -> AnyElement {
         let cierra_el_turno = acabada
-            && matches!(self.la_charla().piezas.get(ix + 1), None | Some(Pieza::Persona { .. } | Pieza::DeNuevo | Pieza::Resumido(_)))
+            && self.la_charla().piezas.get(ix + 1).is_none_or(|next| {
+                matches!(next, Pieza::Persona { .. }) || next.es_raya() || next.is_new_session()
+            })
             && !(self.sigue_lo_que_se_ve() && ix + 1 == self.la_charla().piezas.len());
         div()
             .v_flex()

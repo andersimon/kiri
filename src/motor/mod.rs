@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::claves::Entorno;
+use crate::handoff::Line;
 use crate::ias::Ia;
 use crate::lleno::Lleno;
 use crate::sistema::{self, Atadura};
@@ -105,6 +106,8 @@ pub enum Suceso {
     Lleno(Lleno),
     /// Ha empezado de nuevo: de lo anterior ya no se acuerda.
     DeNuevo,
+    /// Lup changed the session behind the chat here. No engine says it: it is read back with what was said.
+    Refreshed(Line),
     Modelo(String),
     /// Cuánto piensa antes de contestar. `None` es que con ese modelo no se elige.
     Esfuerzo(Option<String>),

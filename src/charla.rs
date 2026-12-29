@@ -4,6 +4,7 @@ use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::handoff::Line;
 use crate::historial::Pasado;
 use crate::motor::herramienta::describe;
 use crate::motor::{Aparte, DICHO_QUE_NO, DICHO_QUE_NO_BEFORE, Suceso, VACIA, texto};
@@ -31,6 +32,8 @@ pub enum Pieza {
     Error(String),
     /// De lo de arriba la IA ya no se acuerda.
     DeNuevo,
+    /// From here on there is a fresh session behind the same chat, which knows what was above from a note.
+    Refreshed(Line),
     /// De lo de arriba la IA solo recuerda un resumen: este, si lo ha dejado escrito.
     Resumido(String),
 }
@@ -44,6 +47,11 @@ impl Pieza {
     /// Lo que hay por encima la IA ya no lo recuerda, o no entero.
     pub fn es_raya(&self) -> bool {
         matches!(self, Pieza::DeNuevo | Pieza::Resumido(_))
+    }
+
+    /// What is above was said to another session than what is below.
+    pub fn is_new_session(&self) -> bool {
+        matches!(self, Pieza::DeNuevo | Pieza::Refreshed(_))
     }
 }
 
@@ -257,6 +265,12 @@ impl Charla {
                 }
                 self.nueva(Pieza::DeNuevo)
             }
+            Suceso::Refreshed(line) => {
+                self.cierra();
+                // The fresh session numbers its own tasks from the start.
+                self.apuntado.clear();
+                self.nueva(Pieza::Refreshed(line.clone()))
+            }
             Suceso::Persona { texto, imagenes } => self.persona(texto.clone(), *imagenes),
             Suceso::Numero(suyo) => {
                 let ultima = self.piezas.iter_mut().rev().find_map(|pieza| match pieza {
@@ -295,7 +309,7 @@ impl Charla {
 
     /// Si desde la última vez que empezó de nuevo se le ha dicho algo. Pedirle que se olvide no cuenta.
     pub fn se_ha_hablado(&self) -> bool {
-        let mut desde_ahi = self.piezas.iter().rev().take_while(|pieza| **pieza != Pieza::DeNuevo);
+        let mut desde_ahi = self.piezas.iter().rev().take_while(|pieza| !pieza.is_new_session());
         desde_ahi.any(|pieza| matches!(pieza, Pieza::Persona { texto, .. } if texto != VACIA))
     }
 

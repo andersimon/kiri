@@ -587,6 +587,7 @@ impl Conversacion {
             .children(self.sin_leer(cx))
             .children(self.tarjeta_de_ordenar(cx))
             .children(self.tarjeta_de_volver(cx))
+            .children(self.refresh_line(cx))
             .child(self.sitio_de_la_hebra(cx))
             .child(
                 div()

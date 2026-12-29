@@ -153,6 +153,7 @@ impl Conversacion {
     /// Le contesta. Antes se mira cómo están los archivos que quiere tocar: en cuanto le llegue el sí, los cambia.
     pub(super) fn responde(&mut self, permiso: Permiso, respuesta: Respuesta, cx: &App) {
         self.apunta_lo_que_se_le_deja(&permiso, &respuesta, cx);
+        self.notes_what_is_allowed(&permiso, &respuesta);
         if let Some(motor) = &self.motor {
             motor.dice(Orden::Responder { permiso, respuesta });
         }

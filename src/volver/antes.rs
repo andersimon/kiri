@@ -74,7 +74,8 @@ pub fn trae(donde: Donde, arriba: Arriba, tope: u64) -> Traido {
         let (empieza, mut pasado) = parte(donde, &tramo.sesion, cabe, fin, ya_esta);
         // Entre una conversación y la que empezó de cero va su raya; la que sigue tras un resumen ya trae la suya.
         if entera && !tramo.sigue && !pasado.is_empty() {
-            pasado.push(Pasado::Suceso(Suceso::DeNuevo));
+            let between = tramo.refreshed.clone().map_or(Suceso::DeNuevo, Suceso::Refreshed);
+            pasado.push(Pasado::Suceso(between));
         }
         if partes.is_empty() {
             desde = empieza;
