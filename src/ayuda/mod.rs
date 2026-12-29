@@ -1,8 +1,9 @@
-//! Lo que el lobo hace por la persona con un modelo barato de los suyos. Todo viene apagado, nada se manda sin que lo
+//! Lo que el lobo hace por la persona con un modelo barato de los suyos. Todo lo que gasta viene apagado, nada se manda sin que lo
 //! haya encendido ella, y lo que gasta se le dice.
 
 pub mod al_dia;
 mod claves;
+pub(crate) use claves::tapa;
 mod elige;
 mod panel;
 pub mod peticion;
@@ -97,6 +98,8 @@ pub struct Ayuda {
     pub pasos: bool,
     /// Whether Claude suggests the next message. `None` is by default: only when the chat goes with the person's plan.
     pub suggest_next: Option<bool>,
+    /// Whether grey finishes what is typed with how an earlier message went on. It costs nothing: on by default.
+    pub type_ahead: bool,
     /// Lo que ya se le ha ofrecido una vez, que no se le vuelve a decir: los títulos y lo demás.
     pub ofrecida: bool,
     pub al_dia_ofrecido: bool,
@@ -127,6 +130,7 @@ impl Default for Ayuda {
             encargo_peticion: None,
             pasos: false,
             suggest_next: None,
+            type_ahead: true,
             ofrecida: false,
             al_dia_ofrecido: false,
             peticion_ofrecida: false,
@@ -406,6 +410,8 @@ mod pruebas {
         assert!(!ayuda.al_dia && !ayuda.peticion);
         // The suggested message is left to how each chat is paid for.
         assert_eq!(ayuda.suggest_next, None);
+        // Finishing what is typed is free: it is on, also for a memory saved before it existed.
+        assert!(ayuda.type_ahead);
         assert!(!ayuda.titula_a(Ia::Claude) && !ayuda.titula_a(Ia::Codex));
         // Lo de una versión que aún no se conoce no lo enciende.
         let rara: Ayuda = serde_json::from_str(r#"{"titulos":"SoloLosBuenos","otra":1}"#).unwrap();

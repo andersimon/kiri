@@ -2437,9 +2437,11 @@ connections:
   open_chat_first: "To see whether Claude's ones work, open one of its chats in this project and come back."
 wolf:
   title: "Writing help and titles"
-  all_off: "It tells you what each thing spends. Only the suggested message runs by itself, with your Claude plan: the rest is off, or waits for you to press its button."
+  all_off: "It tells you what each thing spends. Only two things run by themselves: finishing what you type, which is free, and the suggested message, with your Claude plan. The rest is off, or waits for you to press its button."
   suggest_next: "Suggest your next message"
   suggest_next_explain: "After an answer, Claude writes in grey what you might say next, and Tab puts it in the box. It uses a little of your plan, and starts off when you pay per use. Claude only, from the next time a chat opens."
+  type_ahead: "Finish what you type"
+  type_ahead_explain: "As you type, grey shows how a message of yours that began the same way went on. Tab takes it all, Ctrl → one word, Esc hides it. It is free: it comes from your own messages, and nothing leaves this computer."
   close: "Close (Esc)"
   tokens: "%{count} tokens"
   free: "free"

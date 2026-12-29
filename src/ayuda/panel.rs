@@ -258,6 +258,14 @@ impl PanelAyuda {
         self.una(t!("wolf.suggest_next"), choose, t!("wolf.suggest_next_explain").into_owned(), cx)
     }
 
+    fn typing_ahead(&self, ayuda: &Ayuda, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let choose = Switch::new("type-ahead")
+            .small()
+            .checked(ayuda.type_ahead)
+            .on_click(|yes: &bool, _, cx| Ayuda::cambia(cx, |ayuda| ayuda.type_ahead = *yes));
+        self.una(t!("wolf.type_ahead"), choose, t!("wolf.type_ahead_explain").into_owned(), cx)
+    }
+
     fn los_pasos(&self, ayuda: &Ayuda, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let elige = Switch::new("con-pasos")
             .small()
@@ -361,6 +369,7 @@ impl Render for PanelAyuda {
             .pb(px(20.))
             .children(self.falta_claude(cx))
             .child(self.next_message(&ayuda, cx))
+            .child(self.typing_ahead(&ayuda, cx))
             .child(raya())
             .child(self.el_modelo(&ayuda, cx))
             .child(raya())

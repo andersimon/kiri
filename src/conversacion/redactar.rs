@@ -1,13 +1,15 @@
 //! El pie de la conversación: lo que haya que decir, lo que espera turno, el sitio de la hebra y el cuadro de
 //! escribir.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use base64::Engine as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    Enter, Escape, IndentInline, InlineTokenClickEvent, MoveDown, MoveToNextWord, MoveUp, Paste, Textarea, TextareaState,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
@@ -18,9 +20,11 @@ use rust_i18n::t;
 use super::piezas::ANCHO;
 use super::suggestion;
 use super::twice::{self, Target};
-use super::{Conversacion, Hoja, Recado};
+use super::{AvisoHilo, Conversacion, Hoja, Recado};
 use crate::ayuda::Ayuda;
+use crate::charla::Pieza;
 use crate::claves::Claves;
+use crate::copias::Copias;
 use crate::efectos::{self, FRANJA, FRANJA_BAJA, Viva};
 use crate::flotante::ancho_en_un_cuadro;
 use crate::hilo::Estado;
@@ -28,9 +32,10 @@ use crate::ias::{Habla, Ia};
 use crate::esquema::CONTEXTO as EN_EL_ESQUEMA;
 use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
-use crate::motor::{ClasePermiso, Imagen, lee_a_mitad};
+use crate::motor::{ClasePermiso, Imagen, VACIA, lee_a_mitad};
 use crate::piezas::{boton, duracion};
-use crate::sugerencias::{Gris, nombrado};
+use crate::sugerencias::ahead::{first_word, to_walk};
+use crate::sugerencias::{Gris, named, nombrado, typed};
 use crate::tema::ConTintes as _;
 
 /// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
@@ -219,21 +224,59 @@ impl Conversacion {
         if !vacio && dormida && crate::ias::Instaladas::de(self.hilo.ia, cx).is_some() {
             self.arranca(cx);
         }
+        self.typed.changed();
         cx.notify();
     }
 
     pub(super) fn sube(&mut self, _: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
-        self.mueve_la_eleccion(-1, window, cx);
+        if !self.mueve_la_eleccion(-1, window, cx) {
+            self.walks(true, window, cx);
+        }
     }
 
     pub(super) fn baja(&mut self, _: &MoveDown, window: &mut Window, cx: &mut Context<Self>) {
-        self.mueve_la_eleccion(1, window, cx);
+        if !self.mueve_la_eleccion(1, window, cx) {
+            self.walks(false, window, cx);
+        }
     }
 
-    fn mueve_la_eleccion(&mut self, paso: isize, window: &Window, cx: &mut Context<Self>) {
-        if self.sugerencias.update(cx, |lista, cx| lista.mueve(paso, window, cx)) {
+    /// Whether the arrow was for the `/` or `@` list.
+    fn mueve_la_eleccion(&mut self, paso: isize, window: &Window, cx: &mut Context<Self>) -> bool {
+        let moved = self.sugerencias.update(cx, |lista, cx| lista.mueve(paso, window, cx));
+        if moved {
             cx.stop_propagation();
         }
+        moved
+    }
+
+    /// What was sent in this chat, the most recent first: also what it has not read yet.
+    fn sent_here(&self) -> Vec<String> {
+        let waiting: Vec<&str> = self.los_sin_leer().map(|recado| recado.texto.as_str()).collect();
+        let said = self.charla.piezas.iter().rev().filter_map(|pieza| match pieza {
+            Pieza::Persona { texto, .. } if texto != VACIA => Some(texto.as_str()),
+            _ => None,
+        });
+        to_walk(waiting.into_iter().rev().chain(said))
+    }
+
+    /// Up and Down through what was sent, from an empty box. Nothing is sent by it.
+    fn walks(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let entrada = self.entrada.read(cx);
+        let (written, cursor) = (entrada.value(), entrada.cursor());
+        let elsewhere = !self.entrada.focus_handle(cx).is_focused(window)
+            || entrada.is_composing()
+            || !entrada.selected_range().is_empty();
+        if elsewhere || self.hay_algo_abierto() || self.preparador.read(cx).is_working() {
+            return;
+        }
+        let sent = self.sent_here();
+        let Some(text) = self.walk.arrow(up, &written, cursor, &sent) else { return };
+        replace_box(&text, &self.entrada, window, cx);
+        // What comes back may end like a name: the arrows are not to be left to its list.
+        self.sugerencias.update(cx, |lista, cx| lista.calla(cx));
+        self.walk.landed(&self.entrada.read(cx).value());
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(super) fn acepta(&mut self, intro: &Enter, window: &mut Window, cx: &mut Context<Self>) {
@@ -269,10 +312,22 @@ impl Conversacion {
         }
         // El que elige de la lista, si se queda apretado, no se va del cuadro.
         let nueva = self.tecla.nueva(Instant::now());
-        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) && !self.takes_suggestion(window, cx) {
+        if nueva
+            && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx))
+            && !self.takes_typed(window, cx)
+            && !self.takes_suggestion(window, cx)
+        {
             window.focus_next(cx);
         }
         cx.stop_propagation();
+    }
+
+    /// A file named in the box opens beside the chat. A folder has nothing to open.
+    fn opens_a_label(&mut self, click: &InlineTokenClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let place = PathBuf::from(click.token().id().as_ref());
+        if place.is_file() {
+            cx.emit(AvisoHilo::Archivo(place, None));
+        }
     }
 
     /// Whether this chat's program is asked to suggest the next message.
@@ -299,6 +354,36 @@ impl Conversacion {
         recupera(&text, &self.entrada, window, cx);
         cx.notify();
         true
+    }
+
+    /// The grey that finishes what is being typed: also while the AI works, but not with something waiting for an
+    /// answer, the wolf tidying it or where nothing can be written.
+    fn grey_typed(&self, window: &Window, cx: &App) -> Option<SharedString> {
+        let hidden = !self.permisos.is_empty()
+            || self.abierta_en.is_some()
+            || self.hay_algo_abierto()
+            || self.preparador.read(cx).is_working()
+            // What an arrow brought back is not being typed.
+            || self.walk.on(&self.entrada.read(cx).value());
+        if hidden {
+            return None;
+        }
+        let project = Copias::proyecto_de(&self.hilo.proyecto, cx);
+        self.typed.grey(&self.entrada, &self.sugerencias, project, window, cx)
+    }
+
+    /// Tab puts all of it after what is typed. Returns whether there was one.
+    fn takes_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(rest) = self.grey_typed(window, cx) else { return false };
+        typed::take(&rest, &self.entrada, &self.sugerencias, window, cx)
+    }
+
+    /// Ctrl Right takes one word of it. With no grey, it moves the cursor as ever.
+    pub(super) fn takes_a_word(&mut self, _: &MoveToNextWord, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rest) = self.grey_typed(window, cx) else { return };
+        if typed::take(first_word(&rest), &self.entrada, &self.sugerencias, window, cx) {
+            cx.stop_propagation();
+        }
     }
 
     pub(super) fn escapa(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
@@ -336,7 +421,8 @@ impl Conversacion {
             self.suggestion.forget();
             true
         } else {
-            false
+            let grey = self.grey_typed(window, cx);
+            self.typed.hide(grey, &self.entrada, window, cx)
         };
         if harmless {
             self.armed.disarm();
@@ -481,7 +567,8 @@ impl Conversacion {
         // While the wolf works on it, what is written waits, dimmed.
         let tidying = self.preparador.read(cx).is_working();
         let tarjeta = self.tarjeta(window, cx);
-        let grey = self.grey_suggestion(cx).map(|text| {
+        // They never meet: one is for the empty box and the other needs something typed.
+        let grey = self.grey_suggestion(cx).or_else(|| self.grey_typed(window, cx)).map(|text| {
             deferred(Gris::nuevo(&self.entrada, text).then_key(t!("chat.box.tab_key").into_owned().into()))
         });
         let enfocado = self.entrada.focus_handle(cx).is_focused(window);
@@ -532,7 +619,7 @@ impl Conversacion {
                                 ))
                             })
                             .child(
-                                div().px_1p5().pt_1().when(tidying, |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).on_paste({
+                                div().px_1p5().pt_1().when(tidying, |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).token(|token, _, _| named::label(token)).on_token_click(cx.listener(Self::opens_a_label)).on_paste({
                                     let este = cx.entity().downgrade();
                                     move |cosa, _, cx| este.update(cx, |este, cx| este.pega(cosa, cx)).unwrap_or(false)
                                 })).children(grey),

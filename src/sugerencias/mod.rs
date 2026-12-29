@@ -2,10 +2,13 @@
 //!
 //! La lleva quien tiene el cuadro de escribir: le pasa las teclas y oye lo que se elige.
 
+pub mod ahead;
 mod archivos;
 mod busca;
 mod escrito;
 mod gris;
+pub mod named;
+pub mod typed;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -67,6 +70,8 @@ impl Sugerencias {
             // Las órdenes pueden llegar con la lista ya abierta.
             cx.observe_global::<Listas>(|este, cx| este.busca(cx)),
         ];
+        // A draft may bring files named in it. Whoever says the folder is still being made: a moment later.
+        Self::labels_later(cx);
         Self {
             entrada: entrada.clone(),
             contexto: Box::new(contexto),
@@ -101,7 +106,12 @@ impl Sugerencias {
         let ha_escrito = ahora.0 != self.visto.0;
         // Pasar por encima de algo ya escrito no abre nada, y Esc la quita hasta que se toque el texto.
         let sigue = ha_escrito || (self.escrito.is_some() && ahora.1 != self.visto.1);
+        // Typing adds or takes a letter; anything more came all at once, and has no name half typed.
+        let whole = ahora.0.len().abs_diff(self.visto.0.len()) > 4;
         self.visto = ahora;
+        if ha_escrito {
+            self.puts_labels(whole, cx);
+        }
         if !sigue {
             return;
         }
@@ -222,6 +232,40 @@ impl Sugerencias {
             (self.grupos, self.pide) = (vec![], None);
             cx.notify();
         }
+    }
+
+    /// Whether something of its own shows by the cursor: the list, or in grey what a command asks for.
+    pub fn ocupa(&self, window: &Window, cx: &App) -> bool {
+        self.se_ve(window, cx) || (self.escribe_aqui(window, cx) && self.gris().is_some())
+    }
+
+    /// What has just been put in the box from outside counts as seen: no list comes out for it.
+    pub fn calla(&mut self, cx: &mut Context<Self>) {
+        let entrada = self.entrada.read(cx);
+        self.visto = (entrada.value(), entrada.cursor());
+        self.cierra(cx);
+        Self::labels_later(cx);
+    }
+
+    /// Each file named in the box gets its label. The text does not change.
+    fn puts_labels(&self, whole: bool, cx: &mut Context<Self>) {
+        let entrada = self.entrada.read(cx);
+        let (text, before) = (entrada.value(), entrada.content());
+        if !text.contains('@') && before.tokens().is_empty() {
+            return;
+        }
+        let folder = (self.contexto)(cx).carpeta;
+        let content = named::labelled(&text, folder.as_deref(), whole, &before);
+        // With the cursor inside a name it is refused, and it stays as text until the next letter.
+        self.entrada.update(cx, |entrada, cx| entrada.set_tokens(content, cx).ok());
+    }
+
+    /// The same, once whoever is changing the box has finished.
+    fn labels_later(cx: &mut Context<Self>) {
+        let este = cx.weak_entity();
+        cx.defer(move |cx| {
+            este.update(cx, |este, cx| este.puts_labels(true, cx)).ok();
+        });
     }
 
     fn pasa_el_raton(&mut self, ix: usize, donde: Point<Pixels>, cx: &mut Context<Self>) {

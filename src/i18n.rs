@@ -723,8 +723,8 @@ mod tests {
         "Wix Madefor Text",
         "Cascadia Mono",
         "Zed::Window",
-        // For the code: the theme's name inside the toolkit, what is said to Discord, an error nobody reads and the frame
-        // around the wolf turned the other way.
+        // For the code: the theme's name inside the toolkit, what is said to Discord, an error nobody reads and the size
+        // of a drawing.
         "Negro",
         "Blanco",
         "SET_ACTIVITY",
@@ -732,6 +732,9 @@ mod tests {
         "too long",
         "String::is_empty",
         "<svg width=\"{doble}\" height=\"{doble}\" ",
+        // How begins what Claude Code writes in the person's place in its files.
+        "Another Claude session sent",
+        "This session is being continued",
         // Units, the same in every language.
         "GB",
         "MB",

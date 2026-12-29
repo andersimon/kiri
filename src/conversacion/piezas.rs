@@ -15,6 +15,7 @@ use super::{AvisoHilo, Conversacion};
 use crate::charla::{Hecho, Pieza};
 use crate::cuentas::Paso as Gestion;
 use crate::marcar::Texto;
+use crate::sugerencias::named;
 use crate::tema::{ConTintes as _, FIJA};
 
 
@@ -120,7 +121,7 @@ impl Conversacion {
             .rounded(px(11.))
             .bg(t.realce())
             .when(!visible.is_empty(), |caja| {
-                caja.child(div().font_weight(FontWeight::MEDIUM).child(trozo.pinta(0, visible, cx)))
+                caja.child(div().font_weight(FontWeight::MEDIUM).child(trozo.pinta_en_crudo(0, visible.clone(), &named::standing_out(&visible, &t), cx)))
             })
             .when(largo > LINEAS_PERSONA, |caja| {
                 let texto = if plegado { t!("chat.see_lines", count = largo) } else { t!("chat.show_less") };

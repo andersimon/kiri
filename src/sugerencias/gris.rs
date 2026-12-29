@@ -7,6 +7,9 @@ use gpui_kit::*;
 use crate::flotante::{LETRA_DEL_CUADRO, ancho_en_un_cuadro};
 use crate::tema::ConTintes as _;
 
+/// The least room worth drawing a long one in.
+const MINIMO: Pixels = px(50.);
+
 /// Va dentro de `deferred()`: así, al ponerlo, el cuadro ya sabe dónde tiene el cursor.
 pub struct Gris {
     entrada: Entity<TextareaState>,
@@ -23,6 +26,15 @@ impl Gris {
 
     pub fn then_key(self, key: SharedString) -> Self {
         Self { key: Some(key), ..self }
+    }
+
+    /// Whether there is room to draw it after the cursor, as the box was last painted.
+    pub fn fits(entrada: &Entity<TextareaState>, texto: &SharedString, window: &mut Window, cx: &App) -> bool {
+        let sitio = entrada.read(cx).prepaint_caret_geometry();
+        sitio.is_some_and(|sitio| {
+            let queda = sitio.input_bounds().right() - sitio.cursor_bounds().left();
+            queda >= ancho_en_un_cuadro(texto, window).min(MINIMO)
+        })
     }
 }
 
@@ -64,7 +76,7 @@ impl Element for Gris {
         let desde = point(cursor.left(), cursor.center().y + sitio.scroll_offset().y - alto / 2.);
         let queda = cuadro.right() - desde.x;
         // Al final de la línea, o cabe entero o se ve un buen trozo: unas letras sueltas no dicen nada.
-        if queda < ancho_en_un_cuadro(&self.texto, window).min(px(50.)) {
+        if queda < ancho_en_un_cuadro(&self.texto, window).min(MINIMO) {
             return;
         }
         let t = cx.t();
