@@ -15,8 +15,8 @@ use super::{AvisoHilo, Conversacion};
 use crate::guardado::HiloGuardado;
 use crate::ias::{Habla, Ia};
 use crate::lock::{Lock, NoLock};
-use crate::motor::claude::Guard;
-use crate::motor::told;
+use crate::motor::claude::{Guard, HOOKED};
+use crate::motor::{Orden, Respuesta, told};
 
 /// Whether that AI can be held to a folder. Claude asks before each tool, whatever the mode.
 fn holds(ia: Ia) -> bool {
@@ -79,6 +79,20 @@ impl Conversacion {
     /// What is open holds it to something else than what is now asked for.
     pub(super) fn locked_otherwise(&self) -> bool {
         self.motor.is_some() && holds(self.hilo.ia) && self.abierta_lock != self.hilo.lock
+    }
+
+    /// A card of Lup's own that a hook is waiting on is answered no, as on stopping the turn, closing the engine or
+    /// changing the lock. Returns whether there was one.
+    pub(super) fn refuse_what_waits_on_the_lock(&mut self) -> bool {
+        let Some(motor) = &self.motor else { return false };
+        let (waiting, rest): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.permisos).into_iter().partition(|card| card.para_contestar[HOOKED].is_string());
+        self.permisos = rest.into();
+        let any = !waiting.is_empty();
+        for permiso in waiting {
+            motor.dice(Orden::Responder { permiso, respuesta: Respuesta::No(String::new()) });
+        }
+        any
     }
 
     /// Closed, so that the next message opens it with the lock as it now is.
@@ -174,6 +188,10 @@ impl Conversacion {
             return;
         }
         self.hilo.lock = folder.clone();
+        // It asked about the lock as it was.
+        if self.refuse_what_waits_on_the_lock() {
+            self.siguiente_permiso(cx);
+        }
         // An AI that was never held to it has nothing to be told.
         if holds(self.hilo.ia) {
             // One that was never spoken to cannot have thought it was locked.

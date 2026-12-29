@@ -10,7 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
-- You can lock a chat with Claude to one folder of its project: type `/freeze src/studio`, or right click the folder beside the mode. From then on it cannot edit files outside it, also in "Never ask", and a command that looks like it changes files outside asks you first. That last part is a net, not a wall: a script can still write anywhere. `/unfreeze`, or the label's menu, takes it away. Off until you use it.
+- You can lock a chat with Claude to one folder of its project: type `/freeze src/studio`, or right click the folder beside the mode. Its edits to files then stay inside it, also in "Never ask", and a command that plainly writes outside asks you first. Scripts, build tools and connected programs can still change other files. `/unfreeze`, or the label's menu, takes it away. Off until you use it.
 - A chat says which folder it works in, beside the mode and the model, and whether it is a copy. Passing over it shows the whole path; a click opens it in Windows.
 - Images open large inside Lup: click one in a chat to see it over the whole window, zoom, move through the others, copy it or save a copy. `Esc` closes it without stopping the AI.
 - Images you could not see now have small frames: those you sent, those a tool answered with and the image files an answer names. In the box, a click opens an attached image and its X removes it.

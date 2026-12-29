@@ -3,6 +3,9 @@
 /// When a tool is asked for where only words are wanted.
 pub const WORDS_ONLY: &str = "Lup asked for words only here, so no tool can be used. Answer in plain text with what you already know.";
 
+/// When the person allows a command the lock asked about.
+pub const SAID_YES: &str = "The person said yes.";
+
 /// How the note about a lock starts, to tell it apart from the other notes waiting with it.
 const LOCKED: &str = "The person has locked this chat to the folder";
 

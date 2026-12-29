@@ -537,6 +537,7 @@ impl Conversacion {
 
     /// La IA se cierra y ya no se la oye. Con el mensaje siguiente se abre otra vez.
     fn suelta_el_motor(&mut self) {
+        self.refuse_what_waits_on_the_lock();
         self.motor = None;
         self.escucha = Task::ready(());
         self.sin_el_movil();
@@ -1001,6 +1002,9 @@ impl Conversacion {
     }
 
     pub fn para(&mut self, cx: &mut Context<Self>) {
+        if self.trabaja() && self.refuse_what_waits_on_the_lock() {
+            self.siguiente_permiso(cx);
+        }
         let Some(motor) = self.motor.as_ref().filter(|_| self.trabaja()) else { return };
         if self.de_camino.entre_turnos {
             // Aún no ha empezado con lo que se le escribió: no hay nada que parar, solo que no empiece.

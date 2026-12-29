@@ -37,7 +37,7 @@ type /freeze src/nothing
 key enter
 pausa 1200
 screenshot 05-no-such-folder.png
-click label:"It can only change files inside src/studio. Commands that look like they change files outside will ask you first."
+click label:"Edits to files stay inside src/studio. Commands that plainly write outside ask you first. Scripts, build tools and connected programs can still change other files."
 pausa 1200
 screenshot 06-the-menu.png
 click label:"Unlock"
