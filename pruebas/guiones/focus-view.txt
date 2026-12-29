@@ -1,0 +1,77 @@
+# The focus view: the same chat with it off, on, one turn opened, a turn under way, a permission asked for, a narrow column,
+# the white theme, and /focus in the list. With a Claude that costs nothing. TAM=3200x2000 with the screen at 200%.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type de todo 350
+key enter
+pausa 9000
+screenshot 01-off.png
+type /foc
+pausa 600
+screenshot 02-list.png
+key enter
+pausa 1000
+screenshot 03-on.png
+click 630 174
+pausa 800
+screenshot 04-opened.png
+scroll 800 400 0 -600
+pausa 500
+screenshot 05-opened-lower.png
+scroll 800 400 0 600
+pausa 500
+click 630 174
+pausa 800
+screenshot 06-folded-again.png
+type trabaja 4
+key enter
+tira 5 900 07-under-way
+pausa 3000
+screenshot 08-ended.png
+type permiso
+key enter
+hasta label:"No"
+screenshot 09-permission.png
+key escape
+pausa 1500
+key secondary-shift-g
+pausa 1500
+screenshot 10-narrow.png
+key secondary-w
+pausa 800
+key secondary-k
+pausa 400
+type White theme
+pausa 300
+key enter
+pausa 800
+screenshot 11-white.png
+type /focus
+key enter
+pausa 1000
+screenshot 12-off-again.png
+# The other two places it is switched from, and the box that starts a chat.
+click 250 963
+pausa 600
+screenshot 13-menu.png
+key escape
+pausa 400
+key secondary-k
+pausa 400
+type focus
+pausa 400
+screenshot 14-palette.png
+key enter
+pausa 600
+screenshot 15-on-from-palette.png
+key secondary-n
+pausa 1000
+type /focus
+pausa 400
+key escape
+key enter
+pausa 800
+screenshot 16-from-the-start-box.png
+cierra

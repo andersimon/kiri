@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Focus view, off until you ask for it: of each turn only your message, the last answer, warnings, errors, images and what needs you stay. Steps, thinking and what was said along the way fold into one line, which says how much there was, what it is doing while it works, and opens with a click. Switch it with `/focus` in any chat, in the menu beside "Text size" or with `Ctrl K`. `/focus`, `/freeze` and `/unfreeze` are Lup's own: they are never sent to an AI.
 - A chat says which folder it works in, beside the mode and the model, and whether it is a copy. Passing over it shows the whole path; a click opens it in Windows.
 - Images open large inside Lup: click one in a chat to see it over the whole window, zoom, move through the others, copy it or save a copy. `Esc` closes it without stopping the AI.
 - Images you could not see now have small frames: those you sent, those a tool answered with and the image files an answer names. In the box, a click opens an attached image and its X removes it.
