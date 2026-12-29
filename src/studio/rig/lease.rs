@@ -9,13 +9,14 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use super::super::provider::Trouble;
 use super::catalog::Sum;
-use super::runpod::{Client, Created, Look, STOPS_WITHIN, Typed};
+use super::runpod::{Client, Created, Found, Look, STOPS_WITHIN, Typed, is_pod_id};
 use crate::guardado::{self, escribe_json, insiste};
 
 /// How far ahead the machine's stop time is put.
@@ -24,8 +25,11 @@ pub const AHEAD: u64 = 15 * 60;
 pub const RENEW_EVERY: u64 = 5 * 60;
 /// How long the trial of step 1 lasts.
 pub const TRIAL: u64 = 15 * 60;
-/// How long after asking a machine can still not be in RunPod's list.
-const SETTLES: u64 = 2 * 60;
+/// The longest any rental may be on, and the most its limit may be: what is read from the disk is held to the same.
+const LONGEST: u64 = 60 * 60;
+const MOST_MICRO: u64 = 10_000_000;
+/// How far this computer's clock may be from RunPod's.
+const CLOCK: u64 = 5 * 60;
 /// What RunPod charges for the disk of a machine that is on: $0.10 a gigabyte a month (docs.runpod.io/pods/pricing,
 /// 2026-12-29). Counted on a month of 30 days.
 const DISK_MICRO_PER_GB_MONTH: u64 = 100_000;
@@ -120,6 +124,20 @@ pub struct Lease {
     pub state: Machine,
     /// Since when it costs nothing.
     pub gone: Option<u64>,
+    /// The latest time it has been looked at, and what has to be added to the clock since it was put back.
+    #[serde(default)]
+    pub seen: u64,
+    #[serde(default)]
+    pub skew: u64,
+    /// It is to be turned off: never renewed again, and deleted at every look until RunPod says that it is gone.
+    #[serde(default)]
+    pub off: bool,
+    /// Lup had not written it down: it was found in RunPod's list. It is shown, never renewed, and its limit is not known.
+    #[serde(default)]
+    pub found: bool,
+    /// Tells the account's key from another. None of it is in it.
+    #[serde(default)]
+    pub key_print: String,
 }
 
 impl Lease {
@@ -138,25 +156,92 @@ impl Lease {
         self.started.saturating_add(fits.min(self.longest))
     }
 
+    /// The time as the rental counts it: a clock put back does not take back what has gone by.
+    fn at(&self, now: u64) -> u64 {
+        now.saturating_add(self.skew)
+    }
+
+    /// Notes that it is being looked at now, and says what time that is for it.
+    fn sees(&mut self, now: u64) -> u64 {
+        if self.at(now) < self.seen {
+            self.skew = self.seen - now;
+        }
+        self.seen = self.at(now);
+        self.seen
+    }
+
     /// The stop time to give it now.
     pub fn next_stop(&self, now: u64) -> u64 {
-        now.saturating_add(AHEAD).min(self.hard_stop())
+        self.at(now).saturating_add(AHEAD).min(self.hard_stop())
     }
 
     /// How long until it is turned off, at the latest.
     pub fn seconds_left(&self, now: u64) -> u64 {
-        if self.is_running() { self.hard_stop().saturating_sub(now) } else { 0 }
+        if self.is_running() { self.hard_stop().saturating_sub(self.at(now)) } else { 0 }
     }
 
     /// What it has cost so far, or cost in all if it is gone. An estimate, never less than the minutes it was on.
     pub fn spent_micro(&self, now: u64) -> u64 {
-        cost_of(self.per_hour_micro, self.gone.unwrap_or(now).saturating_sub(self.started))
+        let end = self.gone.unwrap_or_else(|| self.at(now).max(self.seen));
+        cost_of(self.per_hour_micro, end.saturating_sub(self.started))
     }
 
     /// Since when it costs nothing, if RunPod says now that it does not run: no later than its stop time could have it.
-    fn ended(&mut self, now: u64) {
-        self.gone = Some(now.min(self.until.saturating_add(STOPS_WITHIN)).max(self.started));
+    fn ended(&mut self, at: u64) {
+        self.gone = Some(at.min(self.until.saturating_add(STOPS_WITHIN)).max(self.started));
         self.state = Machine::Gone;
+    }
+
+    /// Whether, not being found, it can be said to be gone: with the same key, and past the latest time it could be on.
+    fn is_surely_gone(&self, client: &Client, at: u64) -> bool {
+        client.print(&self.ticket) == self.key_print && at > self.until.saturating_add(STOPS_WITHIN)
+    }
+
+    /// The machine came dearer than was written: that is what it costs.
+    fn costs(&mut self, card_micro: Option<u64>) -> bool {
+        let Some(micro) = card_micro.filter(|micro| *micro > self.card_per_hour_micro) else { return false };
+        (self.card_per_hour_micro, self.per_hour_micro) = (micro, per_hour(micro, self.disk_gb));
+        true
+    }
+
+    /// Whether it could have been made here: the file may have been written by anybody.
+    fn adds_up(&self) -> bool {
+        self.longest <= LONGEST
+            && self.limit_micro <= MOST_MICRO
+            && self.per_hour_micro == per_hour(self.card_per_hour_micro, self.disk_gb)
+            && uuid::Uuid::parse_str(&self.ticket).is_ok()
+            && self.started <= self.renewed
+            && self.renewed <= self.seen
+            && self.until <= self.seen.saturating_add(AHEAD)
+            && (self.found || self.until <= self.started.saturating_add(LONGEST))
+            && self.machine.as_deref().is_none_or(is_pod_id)
+    }
+
+    /// The rental of a machine of Lup's that is on and was not written down.
+    fn of_found(client: &Client, machine: &Found, now: u64) -> Option<Self> {
+        let ticket = machine.name.strip_prefix("lup-").filter(|ticket| uuid::Uuid::parse_str(ticket).is_ok())?;
+        let card_per_hour_micro = machine.per_hour_micro.unwrap_or(0);
+        Some(Self {
+            limit_micro: 0,
+            per_hour_micro: per_hour(card_per_hour_micro, machine.disk_gb),
+            card_per_hour_micro,
+            card: machine.card.clone(),
+            card_name: machine.card.clone(),
+            disk_gb: machine.disk_gb,
+            started: machine.born.unwrap_or(now).min(now),
+            until: now.saturating_add(AHEAD),
+            renewed: now,
+            longest: 0,
+            ticket: ticket.into(),
+            machine: Some(machine.id.clone()),
+            state: Machine::On,
+            gone: None,
+            seen: now,
+            skew: 0,
+            off: false,
+            found: true,
+            key_print: client.print(ticket),
+        })
     }
 }
 
@@ -175,6 +260,12 @@ pub enum NotRented {
     Refused(Trouble),
     /// It came without its stop time, or dearer than agreed. It was told to go: the lease says whether it has.
     NotAsAgreed,
+    /// This computer's clock is not RunPod's. The machine was told to go.
+    ClockOff,
+    /// Something is still being done with the rental.
+    Busy,
+    /// It is being asked for: it will be turned off as soon as the answer comes.
+    OffLater,
 }
 
 impl NotRented {
@@ -186,6 +277,9 @@ impl NotRented {
             Self::Disk(why) => t!("rig_engine.disk", why = why),
             Self::Refused(trouble) => t!("rig_engine.refused", said = trouble.said),
             Self::NotAsAgreed => t!("rig_engine.not_as_agreed"),
+            Self::ClockOff => t!("rig_engine.clock_off"),
+            Self::Busy => t!("rig_engine.busy"),
+            Self::OffLater => t!("rig_engine.off_later"),
         };
         said.into_owned()
     }
@@ -205,11 +299,15 @@ impl Keeper {
         Self { file }
     }
 
-    /// The last rental, gone or not. One that cannot be read is left where it is: there may be a machine behind it.
+    /// The last rental, gone or not. One that cannot be read is said, and left where it is: there may be a machine behind
+    /// it. One that could not have been made here is as if it were not there.
     pub fn lease(&self) -> Result<Option<Lease>, NotRented> {
         let disk = |error: String| NotRented::Disk(error);
         match insiste(5, || fs::read(&self.file)) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|error| disk(error.to_string())),
+            Ok(bytes) => {
+                let lease: Lease = serde_json::from_slice(&bytes).map_err(|error| disk(error.to_string()))?;
+                Ok(Some(lease).filter(Lease::adds_up))
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(disk(error.to_string())),
         }
@@ -219,25 +317,33 @@ impl Keeper {
         escribe_json(&self.file, lease).map_err(|error| NotRented::Disk(error.to_string()))
     }
 
-    /// Held while something is done with the rental, by this Lup or by another.
-    fn holds(&self) -> Result<fs::File, NotRented> {
-        let disk = |error: std::io::Error| NotRented::Disk(error.to_string());
-        if let Some(folder) = self.file.parent() {
-            fs::create_dir_all(folder).map_err(disk)?;
-        }
-        let file = self.file.with_extension("lock");
-        insiste(100, || fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(&file)).map_err(disk)
+    /// Where "turn it off" is left while the rental is held by another.
+    fn off_wish(&self) -> PathBuf {
+        self.file.with_extension("off")
     }
 
-    /// Rents the machine of a plan. Only with what the person has written for that price.
+    /// Held while something is done with the rental, by this Lup or by another.
+    fn holds(&self) -> Result<fs::File, NotRented> {
+        if let Some(folder) = self.file.parent() {
+            fs::create_dir_all(folder).map_err(|error| NotRented::Disk(error.to_string()))?;
+        }
+        let file = self.file.with_extension("lock");
+        let open = || fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(&file);
+        insiste(100, open).map_err(|_| NotRented::Busy)
+    }
+
+    /// Rents the machine of a plan. Only with what the person has written for it.
     pub fn rent(&self, client: &Client, plan: &Plan, typed: Typed, now: u64) -> Result<Lease, NotRented> {
         let _held = self.holds()?;
+        // One from before says nothing of this rental.
+        fs::remove_file(self.off_wish()).ok();
         if self.lease()?.is_some_and(|lease| lease.is_running()) {
             return Err(NotRented::AlreadyOne);
         }
-        if typed.price() != plan.limit_micro {
+        if !typed.is_for(plan) || plan.per_hour_micro != per_hour(plan.card_per_hour_micro, plan.disk_gb) || plan.limit_micro > MOST_MICRO {
             return Err(NotRented::OtherPrice);
         }
+        let ticket = uuid::Uuid::new_v4().to_string();
         let mut lease = Lease {
             limit_micro: plan.limit_micro,
             per_hour_micro: plan.per_hour_micro,
@@ -248,28 +354,37 @@ impl Keeper {
             started: now,
             until: now,
             renewed: now,
-            longest: plan.longest,
-            ticket: uuid::Uuid::new_v4().to_string(),
+            longest: plan.longest.min(LONGEST),
+            key_print: client.print(&ticket),
+            ticket,
             machine: None,
             state: Machine::Asked,
             gone: None,
+            seen: now,
+            skew: 0,
+            off: false,
+            found: false,
         };
         if lease.hard_stop() < now.saturating_add(2 * 60) {
             return Err(NotRented::TooLittle);
         }
         lease.until = lease.next_stop(now);
+        // The file is not all there is: whatever it says, a machine of Lup's that is on stops another.
+        if self.takes_in_what_is_on(client, now)?.is_some() {
+            return Err(NotRented::AlreadyOne);
+        }
         self.write(&lease)?;
+        let asking = Instant::now();
+        let mut wrong = None;
         match client.create(&lease, typed) {
-            Created::Taken { id, timed, per_hour_micro } => {
-                (lease.machine, lease.state) = (Some(id.clone()), Machine::On);
-                let dearer = per_hour_micro.is_some_and(|micro| micro > lease.card_per_hour_micro);
-                if !timed || dearer {
-                    match client.stops(&id) {
-                        true => lease.ended(now),
-                        false => lease.state = Machine::Unknown,
-                    }
-                    self.write(&lease)?;
-                    return Err(NotRented::NotAsAgreed);
+            Created::Taken { id, timed, per_hour_micro, born } => {
+                (lease.machine, lease.state) = (Some(id), Machine::On);
+                let latest = now.saturating_add(asking.elapsed().as_secs() + CLOCK);
+                if born.is_some_and(|born| born < now.saturating_sub(CLOCK) || born > latest) {
+                    wrong = Some(NotRented::ClockOff);
+                }
+                if lease.costs(per_hour_micro) || !timed {
+                    wrong = wrong.or(Some(NotRented::NotAsAgreed));
                 }
             }
             Created::Refused(trouble) => {
@@ -279,49 +394,102 @@ impl Keeper {
             }
             Created::Unknown => lease.state = Machine::Unknown,
         }
+        lease.off = wrong.is_some() || self.off_wish().exists();
+        if lease.off {
+            // Written before going to delete it: if that fails, or Lup is closed, it is still to be deleted.
+            self.write(&lease).ok();
+            if let Some(id) = lease.machine.clone() {
+                if matches!(client.looks(&id, &lease.name()), Look::On { .. } | Look::Stopped) && client.deletes(&id) {
+                    (lease.gone, lease.state) = (Some(now), Machine::Gone);
+                } else {
+                    lease.state = Machine::Unknown;
+                }
+            }
+        }
         // One that cannot be written now is still found by its name, which is on the disk.
         self.write(&lease).ok();
-        Ok(lease)
+        match wrong {
+            Some(why) => Err(why),
+            None => Ok(lease),
+        }
+    }
+
+    /// Writes down a machine of Lup's that is on at RunPod and is in no file. Refused if RunPod cannot be asked.
+    fn takes_in_what_is_on(&self, client: &Client, now: u64) -> Result<Option<Lease>, NotRented> {
+        let list = client.lists().map_err(NotRented::Refused)?;
+        let mut on = list.iter().filter(|one| matches!(one.look, Look::On { .. } | Look::Unknown)).peekable();
+        if on.peek().is_none() {
+            return Ok(None);
+        }
+        // With a name that no rental of Lup's could have given, it is not written down, and it stops another all the same.
+        let Some(lease) = on.find_map(|one| Lease::of_found(client, one, now)) else { return Err(NotRented::AlreadyOne) };
+        self.write(&lease)?;
+        Ok(Some(lease))
+    }
+
+    /// When Lup opens with a key: a machine of Lup's that is on is shown, also without its file. It never rents.
+    pub fn opens(&self, client: &Client, now: u64) -> Result<Option<Lease>, NotRented> {
+        let _held = self.holds()?;
+        match self.lease()? {
+            Some(lease) if lease.is_running() => Ok(Some(lease)),
+            last => Ok(self.takes_in_what_is_on(client, now)?.or(last)),
+        }
     }
 
     /// Looks at the machine and does what is due: takes it up again, moves its stop time, or turns it off. When Lup opens
     /// and then every little while, while there is one running. It never rents.
     pub fn tend(&self, client: &Client, now: u64) -> Result<Option<Lease>, NotRented> {
+        let _held = self.holds()?;
         self.looks_at_it(client, now, false)
     }
 
     /// The person turns it off now.
     pub fn turn_off(&self, client: &Client, now: u64) -> Result<Option<Lease>, NotRented> {
-        self.looks_at_it(client, now, true)
+        match self.holds() {
+            Ok(_held) => self.looks_at_it(client, now, true),
+            Err(NotRented::Busy) => {
+                fs::write(self.off_wish(), "").map_err(|error| NotRented::Disk(error.to_string()))?;
+                Err(NotRented::OffLater)
+            }
+            Err(other) => Err(other),
+        }
     }
 
     fn looks_at_it(&self, client: &Client, now: u64, off: bool) -> Result<Option<Lease>, NotRented> {
-        let _held = self.holds()?;
         let Some(mut lease) = self.lease()?.filter(Lease::is_running) else { return self.lease() };
+        lease.off |= off || self.off_wish().exists();
+        let at = lease.sees(now);
+        if lease.off {
+            // The wish is on the disk before anything is asked.
+            self.write(&lease)?;
+            fs::remove_file(self.off_wish()).ok();
+        }
+        let name = lease.name();
         let look = match &lease.machine {
-            Some(id) => client.looks(id),
-            None => match client.finds(&lease.name()) {
-                Some(Some((id, look))) => {
-                    lease.machine = Some(id);
-                    look
-                }
-                Some(None) if now >= lease.started.saturating_add(SETTLES) => Look::Gone,
-                _ => Look::Unknown,
+            Some(id) => client.looks(id, &name),
+            None => match client.lists() {
+                Ok(list) => match list.into_iter().find(|one| one.name == name) {
+                    Some(one) => {
+                        lease.machine = Some(one.id);
+                        one.look
+                    }
+                    None => Look::NotFound,
+                },
+                Err(_) => Look::Unknown,
             },
         };
-        let due = off || now >= lease.hard_stop();
+        let dearer = match look {
+            Look::On { per_hour_micro } => lease.costs(per_hour_micro),
+            _ => false,
+        };
+        lease.off |= dearer;
+        let due = lease.off || (!lease.found && at >= lease.hard_stop());
         match (look, lease.machine.clone()) {
-            (Look::Gone, _) => lease.ended(now),
-            // A stopped one costs nothing, as it has no volume. It is deleted all the same.
-            (Look::Stopped, Some(id)) => match client.stops(&id) {
-                true => lease.ended(now),
-                false => lease.state = Machine::Unknown,
-            },
-            (Look::On { per_hour_micro }, Some(id)) => {
-                let dearer = per_hour_micro.is_some_and(|micro| micro > lease.card_per_hour_micro);
-                if due || dearer {
-                    match client.stops(&id) {
-                        true => (lease.gone, lease.state) = (Some(now), Machine::Gone),
+            (Look::On { .. }, Some(id)) => {
+                if due {
+                    // It was on just now: it has cost up to now.
+                    match client.deletes(&id) {
+                        true => (lease.gone, lease.state) = (Some(at), Machine::Gone),
                         false => lease.state = Machine::Unknown,
                     }
                 } else {
@@ -329,25 +497,38 @@ impl Keeper {
                     self.renews(client, &id, &mut lease, now)?;
                 }
             }
-            (_, id) => {
+            // A stopped one costs nothing, as it has no volume. It is deleted all the same.
+            (Look::Stopped, Some(id)) => match client.deletes(&id) {
+                true => lease.ended(at),
+                false => lease.state = Machine::Unknown,
+            },
+            (Look::Gone, _) => lease.ended(at),
+            (Look::NotFound, _) if lease.is_surely_gone(client, at) => lease.ended(at),
+            (Look::NotOurs, _) => (lease.machine, lease.state) = (None, Machine::Unknown),
+            (Look::Unknown, Some(id)) if due => {
                 lease.state = Machine::Unknown;
-                if due && id.is_some_and(|id| client.stops(&id)) {
-                    (lease.gone, lease.state) = (Some(now), Machine::Gone);
+                // Once more: it is only deleted if it can be read and is the rental's.
+                match client.looks(&id, &name) {
+                    Look::On { .. } | Look::Stopped if client.deletes(&id) => lease.ended(at),
+                    Look::NotFound if lease.is_surely_gone(client, at) => lease.ended(at),
+                    _ => {}
                 }
             }
+            _ => lease.state = Machine::Unknown,
         }
         self.write(&lease)?;
         Ok(Some(lease))
     }
 
     fn renews(&self, client: &Client, id: &str, lease: &mut Lease, now: u64) -> Result<(), NotRented> {
-        let next = lease.next_stop(now);
-        if now < lease.renewed.saturating_add(RENEW_EVERY) || next <= lease.until {
+        // Never further than 15 minutes from this computer's time either.
+        let next = lease.next_stop(now).min(now.saturating_add(AHEAD));
+        if lease.found || lease.seen < lease.renewed.saturating_add(RENEW_EVERY) || next <= lease.until {
             return Ok(());
         }
         // Written first: if the answer is lost, RunPod may have the later one.
         let before = lease.renewed;
-        (lease.until, lease.renewed) = (next, now);
+        (lease.until, lease.renewed) = (next, lease.seen);
         self.write(lease)?;
         if !client.renews(id, next) {
             lease.renewed = before;
@@ -392,11 +573,11 @@ mod tests {
     }
 
     fn typed(plan: &Plan) -> Typed {
-        Typed::from(&phrase(plan.limit_micro), plan.limit_micro).unwrap()
+        Typed::from(&phrase(plan.limit_micro), plan).unwrap()
     }
 
     const MADE: &str = r#"{"id":"pod123abc","status":"PROVISIONING","stopAt":"2027-01-15T08:15:00Z","cost":0.89}"#;
-    const ON: &str = r#"{"id":"pod123abc","status":"RUNNING","cost":0.89}"#;
+    const ON: &str = r#"{"id":"pod123abc","name":"$NAME","status":"RUNNING","cost":0.89}"#;
 
     fn rented(folder: &Folder, answers: Vec<(u16, &str)>) -> (Result<Lease, NotRented>, Fake) {
         let fake = fake(answers);
@@ -420,7 +601,10 @@ mod tests {
         let seen = Arc::new(Mutex::new(String::new()));
         let fake = super::super::runpod::tests::fake_with({
             let seen = seen.clone();
-            move |_| {
+            move |request| {
+                if request.starts_with("GET ") {
+                    return Some((200, r#"{"pods":[]}"#.into()));
+                }
                 *seen.lock().unwrap() = fs::read_to_string(&file).unwrap();
                 Some((201, MADE.into()))
             }
@@ -430,7 +614,8 @@ mod tests {
         assert_eq!((lease.machine.as_deref(), lease.state, lease.until), (Some("pod123abc"), Machine::On, START + TRIAL));
         assert!(seen.lock().unwrap().contains(&lease.ticket), "written before asking");
         let asked = fake.asked();
-        let [create] = asked.as_slice() else { panic!("{asked:?}") };
+        let [list, create] = asked.as_slice() else { panic!("{asked:?}") };
+        assert!(list.starts_with("GET /v2/pods "), "asked before renting: {list}");
         assert!(create.starts_with("POST /v2/pods HTTP/1.1\r\n"), "{create}");
         assert!(create.contains(&format!("Idempotency-Key: {}\r\n", lease.ticket)), "{create}");
         for inside in [r#""stopAt":"2027-01-15T08:15:00Z""#, r#""terminateOnExit":true"#, r#""policy":"NEVER""#, &lease.name()] {
@@ -495,7 +680,7 @@ mod tests {
     #[test]
     fn a_stopped_one_is_deleted_and_one_that_cannot_be_still_counts() {
         let folder = Folder::new("stopped");
-        let exited = r#"{"id":"pod123abc","status":"EXITED"}"#;
+        let exited = r#"{"id":"pod123abc","name":"$NAME","status":"EXITED"}"#;
         let fake = fake(vec![(201, MADE), (200, exited), (500, "{}"), (200, exited), (204, "")]);
         let plan = plan();
         folder.keeper().rent(&fake.client, &plan, typed(&plan), START).unwrap();
@@ -518,11 +703,46 @@ mod tests {
     fn without_its_stop_time_or_dearer_it_is_deleted_at_once() {
         for made in [r#"{"id":"pod123abc","status":"PROVISIONING","stopAt":null,"cost":0.89}"#, r#"{"id":"pod123abc","stopAt":"2027-01-15T08:15:00Z","cost":1.39}"#] {
             let folder = Folder::new("odd");
-            let (lease, fake) = rented(&folder, vec![(201, made), (204, "")]);
+            let (lease, fake) = rented(&folder, vec![(201, made), (200, ON), (204, "")]);
             assert_eq!(lease, Err(NotRented::NotAsAgreed), "{made}");
-            assert!(fake.asked()[1].starts_with("DELETE "));
+            assert!(fake.asked()[2].starts_with("DELETE "), "{:?}", fake.asked());
             assert!(!folder.keeper().lease().unwrap().unwrap().is_running());
         }
+    }
+
+    #[test]
+    fn a_machine_in_a_later_page_is_found_written_down_and_left_on() {
+        let folder = Folder::new("pages");
+        let first = r#"{"pods":[{"id":"other123","name":"mine","status":"RUNNING"}],"pagination":{"hasNextPage":true,"nextCursor":"a b&c"}}"#;
+        let then = r#"{"pods":[{"id":"pod123abc","name":"lup-3f2b8c1a-1111-4222-8333-444455556666","status":"RUNNING","cost":0.89,"disk":60}],"pagination":{"hasNextPage":false}}"#;
+        let fake = fake(vec![(200, first), (200, then), (200, r#"{"id":"pod123abc","name":"lup-3f2b8c1a-1111-4222-8333-444455556666","status":"RUNNING","cost":0.89}"#)]);
+        let lease = folder.keeper().opens(&fake.client, START).unwrap().unwrap();
+        assert!(lease.found && lease.is_running() && folder.keeper().lease().unwrap() == Some(lease));
+        assert!(folder.keeper().tend(&fake.client, START + 3600).unwrap().unwrap().is_running(), "it is the person who turns it off");
+        let asked = fake.asked();
+        assert!(asked[1].starts_with("GET /v2/pods?cursor=a%20b%26c "), "{}", asked[1]);
+        assert!(asked.iter().all(|one| one.starts_with("GET ")), "{asked:?}");
+    }
+
+    #[test]
+    fn a_turn_off_asked_while_it_is_being_rented_is_done_as_soon_as_it_answers() {
+        let folder = Folder::new("wish");
+        let wish = folder.0.join("rented.off");
+        let fake = super::super::runpod::tests::fake_with(move |request| {
+            Some(match request.split(' ').next().unwrap() {
+                "POST" => {
+                    fs::write(&wish, "").unwrap();
+                    (201, MADE.into())
+                }
+                "DELETE" => (204, String::new()),
+                _ if request.starts_with("GET /v2/pods ") => (200, r#"{"pods":[]}"#.into()),
+                _ => (200, ON.replace("\"name\":\"$NAME\",", "")),
+            })
+        });
+        let plan = plan();
+        // The read has no name, so it is not deleted yet: it stays marked.
+        let lease = folder.keeper().rent(&fake.client, &plan, typed(&plan), START).unwrap();
+        assert!(lease.off && lease.is_running(), "{lease:?}");
     }
 
     #[test]
@@ -530,7 +750,7 @@ mod tests {
         let folder = Folder::new("wrong");
         let fake = fake(vec![]);
         let plan = plan();
-        let other = Typed::from(&phrase(1_000_000), 1_000_000).unwrap();
+        let other = typed(&Plan { limit_micro: 1_000_000, ..plan.clone() });
         assert_eq!(folder.keeper().rent(&fake.client, &plan, other, START), Err(NotRented::OtherPrice));
         assert_eq!(folder.keeper().lease(), Ok(None));
         fs::write(Path::new(&folder.0).join("rented.json"), "{half").unwrap();
