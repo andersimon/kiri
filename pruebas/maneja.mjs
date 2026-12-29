@@ -12,6 +12,7 @@
 //   sistema {}               antes de abrir, una casa y un proyecto con todo lo de «Tu sistema» (sistema.mjs). Se trabaja
 //                            en ese proyecto, y no en la carpeta que se diga
 //   proveedores {"puestos":["openrouter"]}   antes de abrir, unos proveedores de mentira (proveedores.mjs). Va la última
+//   studio {"looks":3}      antes de abrir, un fal.ai y un Runware de mentira (studio.mjs): se hacen planos sin gastar
 //   entorno {"ANTHROPIC_API_KEY":"…"}   antes de abrir, lo que la persona tendría en las variables de Windows
 //                            with "{datos}/home" in one, a folder of its own in the script's throwaway memory
 //   pausa 800                espera
@@ -50,6 +51,7 @@ import { prepara } from './memoria.mjs'
 import { repositorio } from './repositorio.mjs'
 import { sistema } from './sistema.mjs'
 import { proveedores } from './proveedores.mjs'
+import { studio } from './studio.mjs'
 
 const aqui = fileURLToPath(new URL('.', import.meta.url))
 const [guion, ...carpetas] = process.argv.slice(2)
@@ -126,6 +128,9 @@ if (deWindows >= 0) {
 }
 const conClave = ordenes.findIndex(orden => orden.startsWith('proveedores '))
 if (conClave >= 0) Object.assign(entorno, await proveedores(datos, JSON.parse(ordenes.splice(conClave, 1)[0].slice('proveedores '.length))))
+
+const filming = ordenes.findIndex(orden => orden.startsWith('studio '))
+if (filming >= 0) Object.assign(entorno, await studio(datos, JSON.parse(ordenes.splice(filming, 1)[0].slice('studio '.length))))
 
 const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
 const esperan = []
@@ -261,6 +266,10 @@ for (const orden of ordenes) {
       console.log(`${nombre}:\n${existsSync(archivo) ? readFileSync(archivo, 'utf8') : '(nada)\n'}---`)
       rmSync(archivo, { force: true })
     }
+  } else if (orden === 'studio heard') {
+    const heard = join(datos, 'studio-heard.txt')
+    console.log(`The studio has asked:\n${existsSync(heard) ? readFileSync(heard, 'utf8') : '(nothing)\n'}---`)
+    rmSync(heard, { force: true })
   } else if (que === 'toca') {
     const [derecha, y, espera] = resto
     const x = Number((process.env.TAM ?? '1600x1000').split('x')[0]) - 16 - Number(derecha)

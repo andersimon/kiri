@@ -1,0 +1,11 @@
+# Without a key: it is asked for in the card, it is hidden, and a bad one is told.
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"key":false}
+pausa 1500
+type /video
+pausa 500
+key enter
+pausa 1500
+screenshot 01-asks-for-a-key.png
+find label:"Get one"
+cierra

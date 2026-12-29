@@ -10,6 +10,12 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Video, in any chat: type `/video` and what happens in it. A card opens above the box with the model, a draft or a master, how long it lasts and its price on the button; nothing is sent until you press it. You pay fal.ai or Runware directly, with your own key, which Windows keeps encrypted.
+- The clip is saved in your project, in `.lup/studio`, with its frames, so that you or an AI can use it. Move the mouse over its picture to look through it; "Play" opens it in your video player.
+- "Next shot" starts where the last one ended, "Make the master" prepares the same shot at full size, and a picture called `mira.png` in the cast is `@mira` in any shot.
+- The Studio, with `Ctrl Shift M`: all the project's shots in a strip, beside your chats. Choose the good ones and put them together in a film.
+- In the Studio, "New video" asks for the most it may cost. Lup says what is gone of it and does not send a shot that does not fit.
+- If you close Lup while a clip is being made, it is brought when you come back. If an answer is lost, Lup tells you it may have been charged and does not send it again by itself.
 - A chat says which folder it works in, beside the mode and the model, and whether it is a copy. Passing over it shows the whole path; a click opens it in Windows.
 - Images open large inside Lup: click one in a chat to see it over the whole window, zoom, move through the others, copy it or save a copy. `Esc` closes it without stopping the AI.
 - Images you could not see now have small frames: those you sent, those a tool answered with and the image files an answer names. In the box, a click opens an attached image and its X removes it.

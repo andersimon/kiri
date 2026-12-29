@@ -59,6 +59,14 @@ A place of its own for working with many AIs at once, instead of VS Code. It is 
 - **It remembers everything:** when you open it, the same threads are in the same place, the conversations are where they were and what you had typed and not sent is still in its box. The ones you already had with Claude in VS Code appear too: to carry one on here, close it there first, since two programs at once would overwrite each other.
 - **It shows in Discord,** if you have it open: which AI you are with, how many threads are running, since when and a button to install Lup, which only others see. Never which folder or what it is about. You can turn it off in Settings, "Show in Discord".
 
+- **Video.** `/video a paper boat in a flooded street` in a chat opens a card above the box: which model makes it, a draft or a master, how long it lasts, its shape, a first and a last picture, and the price on the button. The AI of the chat hears nothing of it. While it is being made it says how it goes, and you can close Lup. When it is ready you can look through it with the mouse, play it in your own player, prepare its master, start the next shot where it ends, or name its file to the AI. The Studio (`Ctrl Shift M`, or `Ctrl K` and "Studio") has all the project's shots, the film and the cast.
+  - *Draft and master* are the smallest and the largest size of each model: 480p and 1080p in Wan 3.0, the one it starts with. A master is asked for with the same words, pictures and seed. It looks alike, not identical: it is another take.
+  - *A video with a limit.* In the Studio, "New video" asks for its name and the most it may cost, in dollars. A line says what is gone of it and what is on its way: click it to change the limit. Lup never raises it by itself; if you share the project, the limit is the one in its list when you open it. A shot that does not fit is not sent. One that may have been charged counts as spent; if your provider's panel says it was not, "It was not charged" gives it back. The clips of `/video` in a chat are loose: they have no other limit than the price on their button.
+  - *Your words* go to the model as you write them. Veo 3.1 Fast rewrites them by itself, and the card says so.
+  - *The cast* is the pictures in `.lup/studio/cast`: `mira.png` is `@mira` in a shot. No model takes the cast and a first picture at once.
+  - *Prices.* Runware's come from the rate card it publishes; fal's, from fal itself, for your account, once there is a key. The question carries neither your words nor your pictures. If the price has gone up since you read it, nothing is sent.
+  - *ffmpeg*, if you have it, takes the frames out and puts the film together. Without it everything else works.
+
 ## With which AI
 Claude, Codex, Copilot, OpenCode, Grok, Gemini and Antigravity. All of them talk in Lup's chats: none opens in a terminal.
 
@@ -120,6 +128,8 @@ In `%APPDATA%\Lup`: the list of threads, where each one was, what you have typed
 A clean context leaves two things in the project: the note and what you have written in that chat, in `.lup/handoff/`, which git ignores, and the checkpoints, under `refs/lup/` in its git, the last ten of each thread; what was there just before going back is kept at least thirty days. An ordinary push takes neither.
 
 The copies of the project go in `%LOCALAPPDATA%\Lup\copias`, each on its own git branch, `lup/…` (the older ones, `llop/…`, stay where they were), and the list of them, in `copias.json`, with the rest. They do not carry what git does not track, such as `node_modules`; the keys, only if you ask. What was in your folder before you kept one is saved in the project's `.git/lup` until you remove it. If Lup closed halfway through bringing something over, what was set aside then is never removed on its own.
+
+In each project where you make videos, `.lup/studio`: `manifest.json` has every shot with its words, seed, pictures, price and files; `shots`, `frames` and `films` have what was made, and stay out of git; `cast` has your pictures and does go into git. Your keys are in none of them.
 
 ## The brand
 - **The name.** "Lup" is wolf in Romanian. Until December 27, 2026 it was called Llop, and the threads, preferences and copies from then still work.

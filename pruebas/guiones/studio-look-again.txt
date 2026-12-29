@@ -1,0 +1,19 @@
+# The provider says over and over that it knows of no such shot, which was paid. It is told, and looking for it again brings it.
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"lost":8,"looks":1}
+pausa 1500
+type /video a wolf in the snow
+pausa 300
+key enter
+hasta label:"Shoot, $0.25"
+click label:"Shoot, $0.25"
+hasta label:"Stop it"
+pausa 26000
+hasta label:"Look for it again, for free"
+screenshot 01-not-found.png
+click label:"Look for it again, for free"
+hasta label:"Play"
+pausa 700
+screenshot 02-it-came.png
+studio heard
+cierra

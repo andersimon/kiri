@@ -1,0 +1,37 @@
+# /video in a chat, from the words to the clip, its master ready to go and the next shot, with a fake fal. The AIs are fake too.
+# node pruebas/maneja.mjs pruebas/guiones/studio.txt <throwaway folder>
+memoria {"english":true,"mesa":[[1]],"piezas":5,"lateral":false}
+studio {"looks":4}
+pausa 1500
+type /vid
+pausa 700
+screenshot 01-in-the-list.png
+key escape
+pausa 200
+key secondary-a
+type /video a paper boat crosses a flooded street at dawn, slow push in
+pausa 400
+key enter
+hasta label:"Shoot, $0.25"
+pausa 500
+screenshot 02-the-card.png
+# Enter in the card is a new line: it sends nothing and answers nobody.
+key enter
+pausa 500
+studio heard
+click label:"Shoot, $0.25"
+pausa 1500
+screenshot 03-going.png
+hasta label:"Play"
+pausa 1500
+screenshot 04-ready.png
+studio heard
+click label:"Make the master"
+hasta label:"Shoot, $1.00"
+pausa 500
+screenshot 05-master.png
+key secondary-shift-m
+pausa 1500
+screenshot 06-the-studio.png
+enseña .lup/studio/manifest.json
+cierra

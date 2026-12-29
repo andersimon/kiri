@@ -194,6 +194,7 @@ pub enum HuecoGuardado {
     Hilo(u64),
     Archivo(PathBuf),
     Cambios(PathBuf),
+    Studio(PathBuf),
 }
 
 /// Lo que haya puesto otra versión de Lup y esta no entienda se queda como de fábrica.
@@ -489,7 +490,7 @@ mod pruebas {
         memoria.con_claves = vec!["C:\\ñu".into()];
         memoria.gustos = vec![Gusto { ia: Ia::Claude, modelo: Some("haiku".into()), esfuerzo: Some("low".into()), clave_de: None }];
         memoria.proveedores = vec![Proveedor::del_catalogo("openrouter", "OpenRouter", None, None, None)];
-        memoria.mesa = vec![vec![HuecoGuardado::Hilo(7), HuecoGuardado::Cambios("C:\\ñu".into())]];
+        memoria.mesa = vec![vec![HuecoGuardado::Hilo(7), HuecoGuardado::Cambios("C:\\ñu".into()), HuecoGuardado::Studio("C:\\ñu".into())]];
         let (uno, otro) = (PathBuf::from("C:\\ñu\\a.md"), PathBuf::from("C:\\ñu\\b.md"));
         memoria.mesa.push(vec![HuecoGuardado::Archivo(otro.clone())]);
         memoria.pestanas = vec![Juntos { se_ve: otro.clone(), todos: vec![uno, otro.clone()], de_paso: Some(otro) }];

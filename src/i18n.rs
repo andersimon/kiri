@@ -801,6 +801,37 @@ mod tests {
         "CLAVE",
         "CREDENTIAL",
         "PRIVATE KEY",
+        // The studio: names of models and providers, which are the same in every language.
+        "Runware",
+        "Wan 3.0",
+        "MiniMax H3 Max Turbo",
+        "Seedance 2.6 Flash",
+        "Veo 3.1 Fast",
+        // How Runware's rate cards and answers call things.
+        "Text/Image to Video · 720p",
+        "Text/Image to Video · 1080p",
+        "720p · with audio",
+        "1080p · with audio",
+        "USD",
+        "Credits",
+        "Balance",
+        "NotFound",
+        "N/A",
+        // What fal is asked with and answers with.
+        "PUT",
+        "Key {}",
+        "X-Fal-Store-IO",
+        "X-Fal-Object-Lifecycle-Preference",
+        "IN_QUEUE",
+        "IN_PROGRESS",
+        "COMPLETED",
+        // How a model knows the pictures it is sent.
+        "Image {}",
+        // What ffmpeg says of a file.
+        "Stream #",
+        " Audio: ",
+        " Video: ",
+        "Duration: ",
     ];
 
     fn outside_braces(text: &str) -> String {

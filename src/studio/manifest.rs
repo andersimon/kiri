@@ -1,0 +1,746 @@
+//! What is known of every shot, inside the project: `.lup/studio/manifest.json`. The clips and pictures are beside it, so that
+//! whoever works in the folder, a person or an AI, finds them by their path.
+//!
+//! The project may come from someone else, and this file with it. So nothing written here is ever taken as a place to send a
+//! key, a file outside the studio's folder is never read, sent nor written, what is not a clip is never opened as one, and
+//! nothing that costs money starts because of it.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+use rust_i18n::t;
+use serde::{Deserialize, Serialize};
+
+use super::budget::{self, Purse, Video};
+use super::clip::{NotSaved, is_whole};
+use super::models::{Provider, Quality, Shape};
+use super::provider::Trouble;
+use crate::guardado::{Lectura, escribe_json, lee_json};
+
+/// Goes up when an older Lup could no longer read it, or would lose something that matters: 2 brought the videos' limits.
+const VERSION: u32 = 2;
+const FOLDER: &str = ".lup/studio";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "at")]
+pub enum State {
+    /// Written down, and leaving. If it is still here when Lup opens, nobody knows whether it arrived.
+    Sending,
+    /// Its answer was lost, or was not clear. It may have been charged.
+    Unknown,
+    Waiting { ahead: Option<u32> },
+    Making,
+    /// Finished there, on its way here.
+    Saving,
+    /// Finished there, and it could not be written here. Trying again costs nothing.
+    NotSaved { why: NotSaved },
+    Ready,
+    Failed { why: Trouble },
+    Cancelled,
+}
+
+impl State {
+    /// There is something at the provider to ask for.
+    pub fn is_going(&self) -> bool {
+        matches!(self, Self::Sending | Self::Waiting { .. } | Self::Making | Self::Saving)
+    }
+
+    pub fn is_over(&self) -> bool {
+        matches!(self, Self::Ready | Self::Failed { .. } | Self::Cancelled)
+    }
+}
+
+/// Someone or something of the cast that was in the shot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Member {
+    pub name: String,
+    pub picture: String,
+}
+
+/// One shot. The paths are from the project's folder, with `/`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shot {
+    /// "shot-007", which is also how its files are called.
+    pub id: String,
+    /// The name Lup gave the job before sending it.
+    pub job: String,
+    /// The provider's name for it, once it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    pub state: State,
+    pub model: String,
+    pub provider: Provider,
+    pub quality: Quality,
+    /// "480p", as it was asked for.
+    pub size: String,
+    pub seconds: u32,
+    pub shape: Shape,
+    /// As the person wrote it, with the `@names` of the cast.
+    pub prompt: String,
+    pub seed: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_frame: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_frame: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cast: Vec<Member>,
+    /// The shot whose last frame this one starts from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
+    /// The draft this one is the master of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_of: Option<String>,
+    /// The chat it was asked from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<u64>,
+    /// What the person said yes to, in millionths of a dollar, and whether it was only about that.
+    pub estimate_micro_usd: u64,
+    #[serde(default)]
+    pub estimate_is_approximate: bool,
+    /// What the provider says it has charged, if it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charged_micro_usd: Option<u64>,
+    /// The person has looked at their panel, and it was not charged. It only says something of one that gave no clip.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_charged: bool,
+    /// The video it is of, whose limit it counts for. None is a loose one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
+    /// In seconds since 1970.
+    pub created: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    /// The pictures taken out of the clip: the first, some in between and the last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<String>,
+    /// Chosen by the person for the film.
+    #[serde(default)]
+    pub kept: bool,
+}
+
+impl Shot {
+    /// How much is known of it, to choose between two records of the same one: that it is here, how it ended, or at least what
+    /// its provider calls it.
+    fn says(&self) -> (bool, bool, bool) {
+        (self.state == State::Ready, self.state.is_over(), self.remote.is_some())
+    }
+
+    /// Nobody knows how it ended, and its provider gave it a name: it can be asked about once more.
+    pub fn can_be_looked_for(&self) -> bool {
+        self.state == State::Unknown && self.remote.is_some()
+    }
+}
+
+/// Several clips put together.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Film {
+    pub clip: String,
+    pub shots: Vec<String>,
+    /// The video it is of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
+    pub created: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub version: u32,
+    #[serde(default)]
+    pub shots: Vec<Shot>,
+    #[serde(default)]
+    pub films: Vec<Film>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub videos: Vec<Video>,
+}
+
+impl Default for Manifest {
+    fn default() -> Self {
+        Self { version: VERSION, shots: vec![], films: vec![], videos: vec![] }
+    }
+}
+
+/// Why a project's shots cannot be used. Nothing is made while it is so: there would be nowhere to write it down.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Unusable {
+    /// A newer Lup wrote it.
+    Newer,
+    Locked(String),
+}
+
+/// What was read, and the file that had to be put aside because it could not be understood.
+pub type Read = Result<(Manifest, Option<PathBuf>), Unusable>;
+
+impl Manifest {
+    pub fn read(project: &Path) -> Read {
+        // Looked at first on its own: a newer one could not be understood whole, and it must not be put aside.
+        let file = file(project);
+        // Putting a broken one aside changes its name: through a link, that would be somebody else's file.
+        without_links(project, &file).map_err(|error| Unusable::Locked(error.to_string()))?;
+        #[derive(Deserialize)]
+        struct Head {
+            version: u32,
+        }
+        let head = fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Head>(&bytes).ok());
+        if head.is_some_and(|head| head.version > VERSION) {
+            return Err(Unusable::Newer);
+        }
+        match lee_json(&file) {
+            Lectura::Bien(manifest) => Ok((Self { version: VERSION, ..manifest }.one_of_each(project), None)),
+            Lectura::NoHay => Ok((Self::default(), None)),
+            Lectura::Rota(aside) => Ok((Self::default(), Some(aside))),
+            Lectura::Cogida(error) => Err(Unusable::Locked(error.to_string())),
+        }
+    }
+
+    /// Two branches put together by hand can leave the same shot twice, or two with one name. Everything is looked for by its
+    /// name, so the second would never be found, and its clip could be written over.
+    fn one_of_each(mut self, project: &Path) -> Self {
+        let mut jobs: HashMap<String, usize> = HashMap::new();
+        let mut shots: Vec<Shot> = vec![];
+        for shot in std::mem::take(&mut self.shots) {
+            match jobs.get(&shot.job) {
+                Some(at) if shot.says() > shots[*at].says() => shots[*at] = shot,
+                Some(_) => {}
+                None => {
+                    jobs.insert(shot.job.clone(), shots.len());
+                    shots.push(shot);
+                }
+            }
+        }
+        self.shots = shots;
+        self.videos = budget::one_of_each(std::mem::take(&mut self.videos));
+        // The files are called like the shot: the name stays with the one that has its clip.
+        let mut owners: HashMap<String, usize> = HashMap::new();
+        for (n, shot) in self.shots.iter().enumerate() {
+            let owner = owners.entry(shot.id.clone()).or_insert(n);
+            if self.shots[*owner].clip.is_none() && shot.clip.is_some() {
+                *owner = n;
+            }
+        }
+        if owners.len() < self.shots.len() {
+            let mut free = self.free_ids(project);
+            for (_, shot) in self.shots.iter_mut().enumerate().filter(|(n, shot)| owners[&shot.id] != *n) {
+                (shot.id, shot.clip, shot.frames) = (free(), None, vec![]);
+            }
+        }
+        self
+    }
+
+    /// It is whole on the disk when this returns.
+    pub fn write(&self, project: &Path) -> anyhow::Result<()> {
+        let file = file(project);
+        without_links(project, &file)?;
+        // It is written here first, and then takes the other's name.
+        without_links(project, &file.with_extension("nuevo"))?;
+        keep_clips_out_of_git(project)?;
+        escribe_json(&file, self)
+    }
+
+    /// Takes in the shots and films that somebody else has written in the file meanwhile, as a `git pull` does. Those that are
+    /// here already stay as they are here, unless only there it is known how they ended. `gone` are the jobs the person has
+    /// taken off the list.
+    pub fn takes_in(&mut self, theirs: Self, project: &Path, gone: &HashSet<String>) {
+        self.videos = budget::one_of_each(std::mem::take(&mut self.videos).into_iter().chain(theirs.videos));
+        let known: HashMap<String, usize> = self.shots.iter().enumerate().map(|(n, shot)| (shot.job.clone(), n)).collect();
+        let mut names: HashSet<String> = self.shots.iter().map(|shot| shot.id.clone()).collect();
+        let mut free = self.free_ids(project);
+        for mut shot in theirs.shots {
+            if let Some(ours) = known.get(&shot.job).map(|n| &mut self.shots[*n]) {
+                if ours.state == State::Unknown && shot.state.is_over() {
+                    if shot.id != ours.id {
+                        (shot.id, shot.clip, shot.frames) = (ours.id.clone(), None, vec![]);
+                    }
+                    // How it ended is theirs to say. What it is of and what was agreed to are known here.
+                    *ours = Shot {
+                        video: ours.video.take(),
+                        estimate_micro_usd: ours.estimate_micro_usd,
+                        estimate_is_approximate: ours.estimate_is_approximate,
+                        not_charged: ours.not_charged,
+                        ..shot
+                    };
+                } else if ours.state == State::Unknown && ours.remote.is_none() {
+                    ours.remote = shot.remote;
+                }
+                continue;
+            }
+            if gone.contains(&shot.job) {
+                continue;
+            }
+            while names.contains(&shot.id) {
+                // The files with that name are those of the one that is here.
+                (shot.id, shot.clip, shot.frames) = (free(), None, vec![]);
+            }
+            names.insert(shot.id.clone());
+            if shot.state.is_going() {
+                // Nobody is asking for it here. It can be looked for by hand.
+                shot.state = State::Unknown;
+            }
+            self.shots.push(shot);
+        }
+        let mut clips: HashSet<String> = self.films.iter().map(|film| film.clip.clone()).collect();
+        self.films.extend(theirs.films.into_iter().filter(|film| clips.insert(film.clip.clone())));
+    }
+
+    pub fn shot(&self, id: &str) -> Option<&Shot> {
+        self.shots.iter().find(|shot| shot.id == id)
+    }
+
+    pub fn shot_mut(&mut self, id: &str) -> Option<&mut Shot> {
+        self.shots.iter_mut().find(|shot| shot.id == id)
+    }
+
+    /// One that no shot has nor any file on the disk, so that nothing is ever written over.
+    pub fn next_id(&self, project: &Path) -> String {
+        self.free_ids(project)()
+    }
+
+    /// One after another, each different, without looking through all the shots for each.
+    fn free_ids(&self, project: &Path) -> impl FnMut() -> String + use<> {
+        let (taken, project) = (self.shots.iter().map(|shot| shot.id.clone()).collect::<HashSet<_>>(), project.to_path_buf());
+        let mut ids = (self.shots.len() + 1..).map(|n| format!("shot-{n:03}"));
+        let used = move |id: &String| taken.contains(id) || place(&project, &clip_of(id)).is_some_and(|path| path.exists());
+        move || ids.find(|id| !used(id)).expect("endless")
+    }
+
+    pub fn next_film(&self, project: &Path) -> String {
+        let used = |path: &String| place(project, path).is_some_and(|path| path.exists());
+        (self.films.len() + 1..).map(|n| format!("{FOLDER}/films/film-{n:03}.mp4")).find(|path| !used(path)).expect("endless")
+    }
+
+    pub fn video(&self, id: &str) -> Option<&Video> {
+        self.videos.iter().find(|video| video.id == id)
+    }
+
+    pub fn video_mut(&mut self, id: &str) -> Option<&mut Video> {
+        self.videos.iter_mut().find(|video| video.id == id)
+    }
+
+    /// Whether what says it is of `of` is of that video or, with None, is loose: also when its video is not in the list.
+    fn is_of<'a>(&'a self, video: Option<&'a str>) -> impl Fn(Option<&str>) -> bool + 'a {
+        // Once, and not for each: the list may be somebody else's, with thousands.
+        let known: HashSet<&str> = self.videos.iter().map(|video| video.id.as_str()).collect();
+        move |of| of.filter(|id| known.contains(id)) == video
+    }
+
+    pub fn shots_of<'a>(&'a self, video: Option<&'a str>) -> impl Iterator<Item = &'a Shot> {
+        let is_of = self.is_of(video);
+        self.shots.iter().filter(move |shot| is_of(shot.video.as_deref()))
+    }
+
+    pub fn last_film_of(&self, video: Option<&str>) -> Option<&Film> {
+        let is_of = self.is_of(video);
+        self.films.iter().rev().find(|film| is_of(film.video.as_deref()))
+    }
+
+    pub fn purse(&self, video: &str) -> Option<Purse> {
+        Some(self.video(video)?.purse(self.shots_of(Some(video))))
+    }
+
+    /// The one that was being worked on in the studio: the last to be started or to have a shot. None if that shot was a loose
+    /// one. Those made in a chat say nothing of it: after one, the studio would open where there is no limit.
+    pub fn last_video(&self) -> Option<String> {
+        let known: HashSet<&str> = self.videos.iter().map(|video| video.id.as_str()).collect();
+        let of = |shot: &'_ Shot| shot.video.clone().filter(|id| known.contains(id.as_str()));
+        let shots = self.shots.iter().filter(|shot| shot.thread.is_none()).max_by_key(|shot| shot.created);
+        let video = self.videos.iter().max_by_key(|video| video.created);
+        match (shots, video) {
+            // Of two of the same second, the shot: its video was there before.
+            (Some(shot), Some(video)) if shot.created >= video.created => of(shot),
+            (_, video) => video.map(|video| video.id.clone()),
+        }
+    }
+
+    /// Those chosen for a film, in the order they were made.
+    pub fn kept<'a>(&'a self, video: Option<&'a str>) -> impl Iterator<Item = &'a Shot> {
+        self.shots_of(video).filter(|shot| shot.kept && shot.state == State::Ready)
+    }
+}
+
+pub fn file(project: &Path) -> PathBuf {
+    project.join(FOLDER).join("manifest.json")
+}
+
+pub fn cast_folder(project: &Path) -> PathBuf {
+    project.join(FOLDER).join("cast")
+}
+
+pub fn clip_of(id: &str) -> String {
+    format!("{FOLDER}/shots/{id}.mp4")
+}
+
+pub fn frame_of(id: &str, n: usize) -> String {
+    format!("{FOLDER}/frames/{id}/{n:02}.png")
+}
+
+pub fn picture(name: &str) -> String {
+    format!("{FOLDER}/pictures/{name}")
+}
+
+/// Where one of the manifest's paths is. None if it leaves the studio's folder.
+pub fn place(project: &Path, path: &str) -> Option<PathBuf> {
+    let inside = Path::new(path).strip_prefix(FOLDER).ok()?;
+    let plain = inside.components().all(|part| matches!(part, Component::Normal(_)));
+    // A colon names another drive, or a hidden part of a file.
+    (plain && !path.contains([':', '\\'])).then(|| project.join(path))
+}
+
+/// The same for one that is there and is going to be read or sent: a link inside the folder does not lead out of it.
+pub fn existing(project: &Path, path: &str) -> Option<PathBuf> {
+    real(project, path).map(|(place, _)| place)
+}
+
+/// Where it is, and what Windows says that is in truth.
+fn real(project: &Path, path: &str) -> Option<(PathBuf, PathBuf)> {
+    let place = place(project, path)?;
+    let (real, folder) = (place.canonicalize().ok()?, project.canonicalize().ok()?.join(FOLDER));
+    (real.is_file() && real.starts_with(folder)).then_some((place, real))
+}
+
+/// One called as a clip is. It is only enough to show its button: before it is opened or given to ffmpeg, `clip_at`.
+pub fn called_a_clip(project: &Path, path: &str) -> Option<PathBuf> {
+    let (place, real) = real(project, path)?;
+    // Windows opens a file with the program its name says, so an `.exe` would be run. The short name of another can end the same.
+    let is_mp4 = |path: &Path| path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("mp4"));
+    (is_mp4(&place) && is_mp4(&real)).then_some(place)
+}
+
+/// A clip that is there and is one, also on the inside. It reads the file: not while the window is being drawn.
+pub fn clip_at(project: &Path, path: &str) -> Option<PathBuf> {
+    called_a_clip(project, path).filter(|clip| is_whole(clip))
+}
+
+/// Where one of the manifest's paths is going to be written, with its folder made.
+pub fn to_write(project: &Path, path: &str) -> io::Result<PathBuf> {
+    let to = place(project, path).ok_or(io::ErrorKind::InvalidFilename)?;
+    without_links(project, &to)?;
+    if let Some(folder) = to.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    Ok(to)
+}
+
+/// An error if there is a link anywhere from the project to there: the project may have come with one, and what is written
+/// through it would go to another folder of this computer.
+fn without_links(project: &Path, to: &Path) -> io::Result<()> {
+    let mut so_far = project.to_path_buf();
+    for part in to.strip_prefix(project).map_err(io::Error::other)?.components() {
+        so_far.push(part);
+        match fs::symlink_metadata(&so_far) {
+            // Junctions too.
+            Ok(what) if what.is_symlink() => return Err(io::Error::other(t!("studio.linked", path = so_far.display()))),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// The folder itself, however it was written: `C:\Dev` and `c:\dev` are one, and so is a drive that leads to it.
+pub fn real_folder(project: &Path) -> PathBuf {
+    project.canonicalize().unwrap_or_else(|_| project.to_path_buf())
+}
+
+/// Clips weigh too much for git. The manifest and the cast do go in.
+fn keep_clips_out_of_git(project: &Path) -> io::Result<()> {
+    let file = project.join(FOLDER).join(".gitignore");
+    without_links(project, &file)?;
+    if file.exists() {
+        return Ok(());
+    }
+    fs::create_dir_all(project.join(FOLDER))?;
+    fs::write(file, "/shots/\n/frames/\n/films/\n/pictures/\n*.part\n*.nuevo\n*.roto-*\n")
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::super::budget::tests::video;
+    use super::super::provider::Kind;
+    use super::*;
+
+    /// A folder of its own for each test, gone at the end.
+    pub struct Project(pub PathBuf);
+
+    impl Project {
+        pub fn new(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!("lup-studio-{name}-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&folder).unwrap();
+            Self(folder)
+        }
+
+        pub fn put(&self, path: &str, bytes: &[u8]) {
+            let path = self.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    pub fn shot(id: &str, state: State) -> Shot {
+        Shot {
+            id: id.into(),
+            // Each has its own, as they do.
+            job: uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, id.as_bytes()).to_string(),
+            remote: None,
+            state,
+            model: "wan-3.0".into(),
+            provider: Provider::Fal,
+            quality: Quality::Draft,
+            size: "480p".into(),
+            seconds: 5,
+            shape: Shape::Wide,
+            prompt: "@mira crosses the harbour".into(),
+            seed: 7,
+            first_frame: None,
+            last_frame: None,
+            cast: vec![Member { name: "mira".into(), picture: ".lup/studio/cast/mira.png".into() }],
+            follows: None,
+            master_of: None,
+            thread: Some(3),
+            estimate_micro_usd: 250_000,
+            estimate_is_approximate: true,
+            charged_micro_usd: None,
+            not_charged: false,
+            video: None,
+            created: 1,
+            finished: None,
+            clip: None,
+            frames: vec![],
+            kept: false,
+        }
+    }
+
+    #[test]
+    fn what_is_written_is_read_back_the_same() {
+        let project = Project::new("back");
+        let failed = State::Failed { why: Trouble { kind: Kind::Refused, said: "no".into() } };
+        let states = [State::Sending, State::Unknown, State::Waiting { ahead: Some(2) }, State::Making, State::NotSaved { why: NotSaved::Disk("full".into()) }, State::Ready, failed, State::Cancelled];
+        let shots = states.into_iter().enumerate().map(|(n, state)| shot(&format!("shot-{n:03}"), state)).collect();
+        let manifest = Manifest { shots, ..Manifest::default() };
+        manifest.write(&project.0).unwrap();
+        assert_eq!(Manifest::read(&project.0), Ok((manifest, None)));
+        let ignored = fs::read_to_string(project.0.join(".lup/studio/.gitignore")).unwrap();
+        assert!(ignored.contains("/shots/") && !ignored.contains("manifest") && !ignored.contains("cast"));
+    }
+
+    #[test]
+    fn one_from_a_newer_lup_is_left_alone() {
+        let project = Project::new("newer");
+        let text = br#"{"version": 3, "shots": {"another": "shape"}}"#;
+        project.put(".lup/studio/manifest.json", text);
+        assert_eq!(Manifest::read(&project.0), Err(Unusable::Newer));
+        assert_eq!(fs::read(file(&project.0)).unwrap(), text);
+    }
+
+    #[test]
+    fn a_broken_one_is_put_aside_and_not_lost() {
+        let project = Project::new("broken");
+        project.put(".lup/studio/manifest.json", b"{ half");
+        let (manifest, aside) = Manifest::read(&project.0).unwrap();
+        assert!(manifest.shots.is_empty());
+        assert_eq!(fs::read(aside.unwrap()).unwrap(), b"{ half");
+    }
+
+    #[test]
+    fn a_path_never_leaves_the_studio() {
+        let project = Project::new("paths");
+        project.put("secret.txt", b"x");
+        project.put(".lup/studio/cast/mira.png", b"x");
+        for bad in ["secret.txt", "../secret.txt", ".lup/studio/../../secret.txt", "C:\\Users\\x\\.ssh\\id_rsa", "C:/Users/x", "//server/share/x", ".lup/studio/cast/mira.png:hidden", ".lup/studio\\..\\..\\secret.txt", "/etc/passwd", ""] {
+            assert_eq!(existing(&project.0, bad), None, "{bad}");
+        }
+        assert!(existing(&project.0, ".lup/studio/cast/mira.png").is_some());
+        assert_eq!(existing(&project.0, ".lup/studio/cast/nobody.png"), None);
+    }
+
+    /// A junction, which needs no special permission. It has to be taken away before the folder is.
+    fn link(project: &Project, at: &str, to: &Path) -> PathBuf {
+        let link = project.0.join(at);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link.to_string_lossy().replace('/', "\\")).arg(to).output();
+        assert!(made.unwrap().status.success());
+        link
+    }
+
+    #[test]
+    fn a_link_inside_the_folder_does_not_lead_out() {
+        let (project, elsewhere) = (Project::new("link"), Project::new("elsewhere"));
+        elsewhere.put("id_rsa.png", b"secret");
+        let link = link(&project, ".lup/studio/cast", &elsewhere.0);
+        assert_eq!(existing(&project.0, ".lup/studio/cast/id_rsa.png"), None);
+        assert!(to_write(&project.0, ".lup/studio/cast/mira.png").is_err());
+        assert!(to_write(&project.0, ".lup/studio/pictures/mira.png").is_ok());
+        fs::remove_dir(link).unwrap();
+        assert!(to_write(&project.0, ".lup/studio/../../mira.png").is_err());
+    }
+
+    #[test]
+    fn nothing_is_put_aside_nor_written_in_another_folder() {
+        for at in [".lup", ".lup/studio"] {
+            let (project, elsewhere) = (Project::new("away"), Project::new("theirs"));
+            let inside = if at == ".lup" { "studio/manifest.json" } else { "manifest.json" };
+            elsewhere.put(inside, b"{ not ours");
+            let link = link(&project, at, &elsewhere.0);
+            assert!(matches!(Manifest::read(&project.0), Err(Unusable::Locked(_))));
+            assert!(Manifest::default().write(&project.0).is_err());
+            assert_eq!(fs::read(elsewhere.0.join(inside)).unwrap(), b"{ not ours");
+            assert_eq!(fs::read_dir(elsewhere.0.join(inside).parent().unwrap()).unwrap().count(), 1, "nothing was left there");
+            fs::remove_dir(link).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_a_clip_is_taken_for_one() {
+        let project = Project::new("clips");
+        let whole = super::super::clip::tests::small_clip();
+        for (file, inside) in [("a.mp4", whole.as_str()), ("b.MP4", &whole), ("a.mp4.exe", &whole), ("a.lnk", &whole), ("list.mp4", "#EXTM3U\nC:/secret.ts")] {
+            project.put(&format!(".lup/studio/shots/{file}"), inside.as_bytes());
+        }
+        project.put("outside.mp4", whole.as_bytes());
+        let is_one = |path: &str| clip_at(&project.0, path).is_some();
+        assert!(is_one(".lup/studio/shots/a.mp4") && is_one(".lup/studio/shots/b.MP4"));
+        for bad in [".lup/studio/shots/a.mp4.exe", ".lup/studio/shots/a.lnk", ".lup/studio/shots/list.mp4", ".lup/studio/shots/none.mp4", "outside.mp4"] {
+            assert!(!is_one(bad), "{bad}");
+        }
+        assert_eq!(called_a_clip(&project.0, ".lup/studio/shots/a.mp4.exe"), None);
+    }
+
+    #[test]
+    fn how_it_ended_elsewhere_is_taken_by_one_that_nobody_knows_how_it_ended() {
+        let project = Project::new("ended");
+        let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of("shot-001")), ..shot("shot-001", State::Ready) };
+        // What it is of and what was agreed to do not change because of what comes.
+        let theirs = Manifest { shots: vec![Shot { video: Some("another".into()), estimate_micro_usd: 0, not_charged: true, ..ended.clone() }], ..Manifest::default() };
+        for (ours, now) in [(State::Unknown, State::Ready), (State::Making, State::Making), (State::Cancelled, State::Cancelled)] {
+            let mut here = Manifest { shots: vec![shot("shot-001", ours)], ..Manifest::default() };
+            here.takes_in(theirs.clone(), &project.0, &HashSet::new());
+            assert_eq!((here.shots.len(), &here.shots[0].state), (1, &now));
+            if now == State::Ready {
+                assert_eq!(here.shots[0], ended);
+            }
+        }
+    }
+
+    #[test]
+    fn one_that_has_to_change_its_name_does_not_keep_the_files_of_the_other() {
+        let project = Project::new("both");
+        let one = |job: &str| Shot { job: job.into(), clip: Some(clip_of("shot-002")), frames: vec![frame_of("shot-002", 1)], ..shot("shot-002", State::Ready) };
+        Manifest { shots: vec![one("a"), one("b")], ..Manifest::default() }.write(&project.0).unwrap();
+        let read = Manifest::read(&project.0).unwrap().0.shots;
+        assert_eq!(read[0], one("a"));
+        assert_eq!((read[1].job.as_str(), read[1].id == "shot-002", &read[1].clip, read[1].frames.len()), ("b", false, &None, 0));
+    }
+
+    #[test]
+    fn of_the_same_shot_the_one_that_says_more_stays() {
+        let project = Project::new("more");
+        let named = |state| Shot { remote: Some("764cabcf-b745".into()), ..shot("shot-001", state) };
+        let failed = shot("shot-001", State::Cancelled);
+        let ready = Shot { clip: Some(clip_of("shot-001")), ..named(State::Ready) };
+        for (less, more) in [(shot("shot-001", State::Unknown), named(State::Making)), (failed.clone(), ready.clone()), (named(State::Making), failed)] {
+            for shots in [vec![less.clone(), more.clone()], vec![more.clone(), less.clone()]] {
+                Manifest { shots, ..Manifest::default() }.write(&project.0).unwrap();
+                assert_eq!(Manifest::read(&project.0).unwrap().0.shots, [more.clone()]);
+            }
+        }
+        // The name its provider gave it is what it can be looked for by.
+        let mut here = Manifest { shots: vec![shot("shot-001", State::Unknown)], ..Manifest::default() };
+        here.takes_in(Manifest { shots: vec![named(State::Making)], ..Manifest::default() }, &project.0, &HashSet::new());
+        assert!(here.shots[0].can_be_looked_for());
+    }
+
+    #[test]
+    fn the_same_job_twice_is_one_shot() {
+        let project = Project::new("twice");
+        let shots = vec![shot("shot-001", State::Making), shot("shot-001", State::Ready)];
+        Manifest { shots, ..Manifest::default() }.write(&project.0).unwrap();
+        let (read, _) = Manifest::read(&project.0).unwrap();
+        assert_eq!((read.shots.len(), &read.shots[0].state), (1, &State::Ready));
+    }
+
+    #[test]
+    fn a_folder_is_one_however_it_is_written() {
+        let project = Project::new("Case");
+        let shouted = PathBuf::from(project.0.to_string_lossy().to_uppercase());
+        assert_ne!(shouted, project.0);
+        assert_eq!(real_folder(&shouted), real_folder(&project.0));
+    }
+
+    #[test]
+    fn what_comes_from_elsewhere_goes_beside_what_is_here() {
+        let project = Project::new("beside");
+        let named = |id: &str, job: &str, state| Shot { job: job.into(), clip: Some(clip_of(id)), ..shot(id, state) };
+        let mut ours = Manifest { shots: vec![named("shot-001", "a", State::Ready)], ..Manifest::default() };
+        let film = Film { clip: ".lup/studio/films/film-001.mp4".into(), shots: vec![], video: None, created: 1 };
+        let theirs = Manifest {
+            shots: vec![named("shot-001", "a", State::Making), named("shot-001", "b", State::Ready), named("shot-007", "c", State::Making), named("shot-008", "gone", State::Unknown)],
+            films: vec![film.clone()],
+            ..Manifest::default()
+        };
+        let gone = HashSet::from(["gone".to_string()]);
+        for _ in 0..2 {
+            ours.takes_in(theirs.clone(), &project.0, &gone);
+        }
+        let now: Vec<_> = ours.shots.iter().map(|shot| (shot.id.as_str(), shot.job.as_str(), &shot.state, shot.clip.is_some())).collect();
+        assert_eq!(now, [("shot-001", "a", &State::Ready, true), ("shot-002", "b", &State::Ready, false), ("shot-007", "c", &State::Unknown, true)]);
+        assert_eq!(ours.films, [film]);
+    }
+
+    #[test]
+    fn a_list_from_before_there_were_videos_is_read_and_all_in_it_is_loose() {
+        let project = Project::new("before");
+        let before = Manifest { shots: vec![shot("shot-001", State::Ready)], ..Manifest::default() };
+        before.write(&project.0).unwrap();
+        let written = fs::read_to_string(file(&project.0)).unwrap();
+        assert!(!written.contains("video") && !written.contains("not_charged"), "{written}");
+        let read = Manifest::read(&project.0).unwrap().0;
+        assert_eq!((read.shots_of(None).count(), read.last_video()), (1, None));
+    }
+
+    #[test]
+    fn a_pull_brings_the_others_videos_and_raises_no_limit() {
+        let project = Project::new("videos");
+        let of = |id: &str, video: &str| Shot { video: Some(video.into()), ..shot(id, State::Ready) };
+        let mut ours = Manifest { shots: vec![of("shot-001", "a")], videos: vec![video("a", 1_000_000)], ..Manifest::default() };
+        let theirs = Manifest { shots: vec![of("shot-002", "b"), of("shot-003", "nobody")], videos: vec![video("a", 9_000_000), video("b", 500_000)], ..Manifest::default() };
+        for _ in 0..2 {
+            ours.takes_in(theirs.clone(), &project.0, &HashSet::new());
+        }
+        assert_eq!(ours.videos, [video("a", 1_000_000), video("b", 500_000)]);
+        assert_eq!(ours.purse("b").map(Purse::left), Some(250_000));
+        assert_eq!(ours.shots_of(None).map(|shot| shot.id.as_str()).collect::<Vec<_>>(), ["shot-003"], "of a video that is not here");
+    }
+
+    #[test]
+    fn it_opens_on_the_video_that_was_being_worked_on() {
+        let at = |id: &str, created, video: Option<&str>| Shot { created, video: video.map(Into::into), thread: None, ..shot(id, State::Ready) };
+        let videos = vec![video("a", 1), Video { created: 20, ..video("b", 1) }];
+        let last = |shots| Manifest { shots, videos: videos.clone(), ..Manifest::default() }.last_video();
+        assert_eq!(last(vec![at("shot-001", 10, Some("a"))]).as_deref(), Some("b"));
+        assert_eq!(last(vec![at("shot-001", 30, Some("a"))]).as_deref(), Some("a"));
+        assert_eq!(last(vec![at("shot-001", 30, None)]), None);
+        // A clip made in a chat does not take the studio away from its video, and from its limit.
+        assert_eq!(last(vec![at("shot-001", 30, Some("a")), Shot { thread: Some(3), ..at("shot-002", 40, None) }]).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_name_is_never_used_twice() {
+        let project = Project::new("names");
+        let mut manifest = Manifest::default();
+        assert_eq!(manifest.next_id(&project.0), "shot-001");
+        // A clip that is there, though the manifest was lost.
+        project.put(&clip_of("shot-001"), b"x");
+        assert_eq!(manifest.next_id(&project.0), "shot-002");
+        manifest.shots.push(shot("shot-002", State::Ready));
+        assert_eq!(manifest.next_id(&project.0), "shot-003");
+    }
+}

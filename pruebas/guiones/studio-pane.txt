@@ -1,0 +1,24 @@
+# The studio beside a chat, with several shots: chain from the last frame, keep two and put the film together.
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"looks":0}
+pausa 1500
+key secondary-shift-m
+pausa 1200
+screenshot 01-empty.png
+type a wolf in the snow
+hasta label:"Shoot, $0.25"
+click label:"Shoot, $0.25"
+hasta label:"Next shot"
+pausa 1500
+click label:"Next shot"
+pausa 700
+type it looks back at us
+hasta label:"Shoot, $0.25"
+pausa 400
+screenshot 02-chained.png
+click label:"Shoot, $0.25"
+hasta label:"Next shot"
+pausa 1500
+screenshot 03-two-shots.png
+studio heard
+cierra

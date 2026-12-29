@@ -24,6 +24,7 @@ use crate::listas::Listas;
 use crate::motor::Capacidades;
 use crate::piezas::Pulsable as _;
 use crate::repo;
+use crate::studio::NewShot;
 use crate::taller::{HiloNuevo, TerminalNuevo, VeCambios};
 
 use archivos::Indice;
@@ -410,6 +411,7 @@ fn accion(mando: Mando) -> Box<dyn Action> {
         Mando::Hilo => Box::new(HiloNuevo),
         Mando::Terminal => Box::new(TerminalNuevo),
         Mando::Cambios => Box::new(VeCambios),
+        Mando::Video => Box::new(NewShot),
     }
 }
 

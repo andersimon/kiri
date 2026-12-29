@@ -20,6 +20,7 @@ mod principio;
 mod rastreo;
 mod repetidas;
 mod revisar;
+mod studio;
 mod text_size;
 mod tu_sistema;
 
@@ -68,6 +69,7 @@ use crate::rastreo::Rastreo;
 use crate::repo::{self, Foto};
 use crate::selector::Selector;
 use crate::tema::{self, ConTintes as _, Tintes};
+use crate::studio::{SeeStudio, Studio};
 use crate::terminal::{AvisoTerminal, Terminal};
 use crate::tu_sistema::PanelSistema;
 use crate::ventana::Ventana;
@@ -124,6 +126,7 @@ pub fn teclas() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-shift-b", MuestraLateral, None),
         KeyBinding::new("ctrl-shift-g", VeCambios, None),
         KeyBinding::new("ctrl-shift-e", VeEsquema, None),
+        KeyBinding::new("ctrl-shift-m", SeeStudio, None),
         KeyBinding::new("ctrl-tab", Siguiente, None),
         KeyBinding::new("ctrl-shift-tab", Anterior, None),
         KeyBinding::new("ctrl-j", AlQueEspera, None),
@@ -159,6 +162,8 @@ enum Puesto {
     Hilo(u64),
     Archivos(Pestanas<Entity<Archivo>>, Tira),
     Cambios(PathBuf, Entity<Cambios>),
+    /// The shots of that project.
+    Studio(PathBuf, Entity<Studio>),
     /// Los agentes de ese hilo.
     Esquema(u64, Entity<Esquema>),
 }
@@ -327,6 +332,7 @@ impl Taller {
             suscripciones: vec![],
         };
         este.pon_tema(window, cx);
+        este.wakes_the_shots(cx);
         cx.observe(&este.cuerpo, |_, _, cx| cx.notify()).detach();
         cx.observe(&este.anchos, |_, _, cx| cx.notify()).detach();
         este.repone_la_mesa(mesa, window, cx);
@@ -410,6 +416,10 @@ impl Taller {
                     }
                     HuecoGuardado::Cambios(proyecto) if proyecto.is_dir() => {
                         Puesto::Cambios(proyecto.clone(), self.nuevos_cambios(proyecto, window, cx))
+                    }
+                    HuecoGuardado::Studio(proyecto) if proyecto.is_dir() => {
+                        let studio = self.new_studio(&proyecto, window, cx);
+                        Puesto::Studio(proyecto, studio)
                     }
                     _ => continue,
                 };
@@ -583,6 +593,7 @@ impl Taller {
                 self.avisa(Notification::warning(t!("panel.message_gone")), cx);
             }
             AvisoHilo::VeCambios => self.ensena_lo_ultimo(id, window, cx),
+            AvisoHilo::Studio(shot) => self.studio_from_a_chat(id, shot.as_deref(), window, cx),
         }
     }
 
@@ -841,6 +852,7 @@ impl Taller {
             Puesto::Lanzador(lanzador) => lanzador.focus_handle(cx),
             Puesto::Archivos(pestanas, _) => pestanas.activa().focus_handle(cx),
             Puesto::Cambios(_, cambios) => cambios.focus_handle(cx),
+            Puesto::Studio(_, studio) => studio.focus_handle(cx),
             Puesto::Esquema(_, esquema) => esquema.focus_handle(cx),
             Puesto::Hilo(id) => match self.vivos.get(id) {
                 Some(Vivo::Charla(charla)) => charla.focus_handle(cx),
@@ -995,6 +1007,7 @@ impl Taller {
             AvisoLanzador::OtraCarpeta => self.elige_carpeta(window, cx),
             AvisoLanzador::Conecta(ia, paso) => self.abre_tus_ias(*ia, *paso, window, cx),
             AvisoLanzador::Claves => self.abre_las_claves(window, cx),
+            AvisoLanzador::Video(prompt) => self.writes_shot_saying(prompt, window, cx),
             AvisoLanzador::Flows => {
                 self.memoria.flows = lanzador.read(cx).flows.clone();
                 self.guarda(cx);
@@ -1245,7 +1258,7 @@ impl Taller {
                     self.dice_los_chats(&cambios, cx);
                     cambios.update(cx, |cambios, cx| cambios.repasa(cx));
                 }
-                Puesto::Lanzador(_) | Puesto::Hilo(_) | Puesto::Esquema(..) => {}
+                Puesto::Lanzador(_) | Puesto::Hilo(_) | Puesto::Esquema(..) | Puesto::Studio(..) => {}
             }
         }
         if let Some(lanzador) = &self.lanzador {
@@ -1608,6 +1621,7 @@ impl Taller {
                 Mando::TerminalNuevo => self.al_terminal_nuevo(&TerminalNuevo, window, cx),
                 Mando::Buscar => self.al_buscar_en_todos(&BuscaEnTodos, window, cx),
                 Mando::Cambios => self.al_ver_cambios(&VeCambios, window, cx),
+                Mando::Studio => self.sees_studio(&SeeStudio, window, cx),
                 Mando::Esquema => self.al_ver_esquema(&VeEsquema, window, cx),
                 Mando::OtraCarpeta => self.elige_carpeta(window, cx),
                 Mando::TusIas => self.abre_tus_ias(None, None, window, cx),
@@ -1632,6 +1646,7 @@ fn para_guardar(puesto: &Puesto, cx: &App) -> Option<HuecoGuardado> {
             Puesto::Hilo(id) => Some(HuecoGuardado::Hilo(*id)),
             Puesto::Archivos(pestanas, _) => Some(HuecoGuardado::Archivo(pestanas.activa().read(cx).ruta.clone())),
             Puesto::Cambios(proyecto, _) => Some(HuecoGuardado::Cambios(proyecto.clone())),
+            Puesto::Studio(proyecto, _) => Some(HuecoGuardado::Studio(proyecto.clone())),
             // Lo que enseña no sigue ahí al volver a abrir Lup.
             Puesto::Lanzador(_) | Puesto::Esquema(..) => None,
     }
@@ -1734,6 +1749,8 @@ impl Render for Taller {
             .on_action(cx.listener(Self::al_terminal_nuevo))
             .on_action(cx.listener(Self::al_ver_cambios))
             .on_action(cx.listener(Self::al_ver_esquema))
+            .on_action(cx.listener(Self::sees_studio))
+            .on_action(cx.listener(Self::writes_shot))
             .on_action(cx.listener(Self::al_cerrar_hueco))
             .on_action(cx.listener(Self::al_lateral))
             .on_action(cx.listener(Self::al_buscar_en_todos))

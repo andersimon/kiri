@@ -4,18 +4,18 @@
 //! Lo que no puede pasar es que alguien pague sin querer. Por eso lo normal es siempre la suscripción, una clave solo
 //! se usa si se ha elegido, y mientras se usa se ve.
 
-mod almacen;
+pub(crate) mod almacen;
 mod catalogo;
-mod clave;
+pub(crate) mod clave;
 mod conocidos;
-mod direccion;
+pub(crate) mod direccion;
 mod entorno;
 mod lista;
 mod panel;
 mod pide;
 mod proveedor;
 mod prueba;
-mod red;
+pub(crate) mod red;
 mod surtido;
 
 pub use entorno::Entorno;

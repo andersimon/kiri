@@ -28,6 +28,7 @@ mod piezas;
 mod redactar;
 mod refresh;
 mod retrato;
+mod shot;
 mod suggestion;
 mod titulo;
 mod twice;
@@ -40,7 +41,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::component::input::{Enter, Escape, IndentInline, InputEvent, MoveDown, MoveToNextWord, MoveUp, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 
 use gpui_kit::assets::IconName;
@@ -87,10 +88,11 @@ pub use volver::Aparte;
 use permiso::Borrador;
 pub use desde_fuera::nombre_del_estado;
 pub use hojas::Hoja;
-pub use pasos::sitio_de;
+pub use pasos::{DeDonde, open_picture, sitio_de};
 pub use permiso::Tecla;
 
 pub use permiso::{Dejar, Permitir};
+pub use shot::video_order;
 pub use retrato::{AgenteAnterior, AgenteSiguiente, Retrato, Suyo};
 pub use redactar::{
     Adjunto, Modo, SIN_PREGUNTAR, a_la_izquierda, boton_de_modo, invita, modo_con, modo_para, modos, modos_de, recupera,
@@ -134,6 +136,8 @@ pub enum AvisoHilo {
     VeCambios,
     /// Abrir al lado otro hilo que sigue desde un mensaje de este.
     Aparte(Box<Aparte>),
+    /// The project's shots, on this one if it says which.
+    Studio(Option<String>),
 }
 
 #[derive(Clone, Default)]
@@ -249,6 +253,8 @@ pub struct Conversacion {
     volver: Volver,
     /// Quien apunta cómo estaban los archivos. Se pone la primera vez que hace falta.
     apuntador: Option<volver::Apuntador>,
+    /// The shot that is being written or made from here.
+    shot_card: shot::OpenCard,
     _oyen: [Subscription; 9],
 }
 
@@ -366,6 +372,7 @@ impl Conversacion {
             held: false,
             volver: Volver::default(),
             apuntador: None,
+            shot_card: None,
             _oyen: [
                 oye_entrada, mira_listas, mira_cuentas, mira_claves, oye_sugerencias, oye_preparador, mira_preparador,
                 mira_ayuda, mira_archivos,
@@ -378,6 +385,7 @@ impl Conversacion {
         } else if este.hilo.mudado.is_none() {
             este.empieza_sin_saber_nada(cx);
         }
+        este.brings_back_its_card(window, cx);
         este
     }
 
@@ -894,6 +902,9 @@ impl Conversacion {
             return;
         }
         let texto = self.entrada.read(cx).value().trim().to_string();
+        if self.takes_for_the_studio(&texto, window, cx) {
+            return;
+        }
         let recado = Recado { texto, adjuntos: std::mem::take(&mut self.adjuntos) };
         if recado.vacio() {
             if ya {
@@ -1097,16 +1108,31 @@ impl Render for Conversacion {
             .size_full()
             .key_context("Conversacion")
             .on_key_down(cx.listener(Self::escribe_desde_fuera))
-            .capture_action(cx.listener(Self::sube))
-            .capture_action(cx.listener(Self::baja))
-            .capture_action(cx.listener(Self::acepta))
-            .capture_action(cx.listener(Self::acepta_con_tabulador))
-            .capture_action(cx.listener(Self::takes_a_word))
-            .capture_action(cx.listener(Self::escapa))
-            .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
+            .capture_action(cx.listener(|este, key: &MoveUp, window, cx| if !este.is_in_card(window, cx) { este.sube(key, window, cx) }))
+            .capture_action(cx.listener(|este, key: &MoveDown, window, cx| if !este.is_in_card(window, cx) { este.baja(key, window, cx) }))
+            .capture_action(cx.listener(|este, key: &Enter, window, cx| if !este.is_in_card(window, cx) { este.acepta(key, window, cx) }))
+            .capture_action(cx.listener(|este, key: &IndentInline, window, cx| {
+                if !este.is_in_card(window, cx) {
+                    este.acepta_con_tabulador(key, window, cx);
+                }
+            }))
+            .capture_action(cx.listener(|este, key: &MoveToNextWord, window, cx| {
+                if !este.is_in_card(window, cx) {
+                    este.takes_a_word(key, window, cx);
+                }
+            }))
+            .capture_action(cx.listener(|este, key: &Escape, window, cx| match este.is_in_card(window, cx) {
+                true => este.leaves_card(window, cx),
+                false => este.escapa(key, window, cx),
+            }))
+            .on_action(cx.listener(Self::new_shot))
+            .on_action(cx.listener(|este, _: &Tidy, window, cx| if !este.is_in_card(window, cx) { este.que_lo_ordene(cx) }))
             .capture_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))
-            .on_action(cx.listener(Self::permitir))
-            .on_action(cx.listener(|este, _: &Dejar, window, cx| este.deja(window, cx)))
+            .on_action(cx.listener(|este, key: &Permitir, window, cx| if !este.is_in_card(window, cx) { este.permitir(key, window, cx) }))
+            .on_action(cx.listener(|este, _: &Dejar, window, cx| match este.is_in_card(window, cx) {
+                true => este.leaves_card(window, cx),
+                false => este.deja(window, cx),
+            }))
             .on_action(cx.listener(|este, _: &AgenteAnterior, _, cx| este.mira_al_otro(false, cx)))
             .on_action(cx.listener(|este, _: &AgenteSiguiente, _, cx| este.mira_al_otro(true, cx)))
             .child(canvas(mide, |_, _, _, _| {}).absolute().size_full())

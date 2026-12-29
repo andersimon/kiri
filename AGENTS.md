@@ -33,6 +33,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/cuentas/`: installing and signing in with each one's account
 - `src/conversacion/`, `src/lanzador.rs`: the chat and the start of a thread
 - `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
+- `src/studio/`: `/video`, the shots of a project and their film. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
 - `src/terminal.rs`: the terminal, on Alacritty's engine
 - `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
 - `src/tema.rs`: the only place with colors
@@ -44,6 +45,8 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - Nobody pays by accident: the subscription is the normal way, and a key is only used if the person chooses it.
 - Keys go to the Windows Credential Manager. Never to a file, a log or a program's arguments.
 - Lup does not touch passwords or account sign-ins: each AI opens its own with its own program.
+- What pays for a video is sent from one place, `studio/queue.rs`, once, after being written on the disk. An unclear answer is `Unknown` and is never repeated.
+- `.lup/studio/manifest.json` may come from someone else's project: nothing in it is taken as an address for a key, nor as a file outside its folder.
 - In `copias/`, `cambios/`, `volver/`, `rastreo/` and `papelera.rs`, a bug deletes someone's work: the test comes first.
 - Blue only to point at something, red only if something has failed. The brands' logos are the one exception.
 - Tests marked `#[ignore]` can use real accounts and spend money: they are not run without permission.

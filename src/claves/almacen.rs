@@ -139,6 +139,8 @@ mod de_mentira {
     }
 
     pub fn lee(nombre: &str) -> Option<Clave> {
+        // Without waiting its turn, it could find the file halfway through being written.
+        let _solo_uno = DE_UNA_EN_UNA.lock().unwrap_or_else(|roto| roto.into_inner());
         Clave::nueva(todas().get(nombre)?)
     }
 
