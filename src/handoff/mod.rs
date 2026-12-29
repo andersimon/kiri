@@ -12,6 +12,7 @@ pub mod when;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
+use crate::guardado::HiloGuardado;
 use crate::lleno::Lleno;
 use crate::volver::{Corte, Tramo};
 use when::Since;
@@ -74,5 +75,47 @@ pub struct History {
 impl History {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+}
+
+impl HiloGuardado {
+    /// Whether the note a fresh session starts with may still be waiting to be read: no turn of it has ended well.
+    pub fn note_unread(&self) -> bool {
+        self.mudado.is_some() && self.handoff.since.is_some_and(|since| since.turns == 0)
+    }
+
+    /// What it has to be told after moving to another folder. An unread note is not written over: it goes first.
+    pub fn moved(&mut self, note: String) {
+        self.mudado = match self.mudado.take() {
+            Some(unread) if self.handoff.since.is_some() => Some(format!("{unread}\n\n{note}")),
+            _ => Some(note),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{History, Since};
+    use crate::guardado::HiloGuardado;
+
+    fn thread() -> HiloGuardado {
+        let thread = json!({"id": 7, "ia": "Codex", "proyecto": "C:\\bakery", "titulo": "Menu", "modo": "", "cuando": 0});
+        serde_json::from_value(thread).unwrap()
+    }
+
+    #[test]
+    fn a_move_does_not_write_over_an_unread_note() {
+        let fresh = History { since: Some(Since::default()), ..History::default() };
+        let mut thread = HiloGuardado { mudado: Some("the note".into()), handoff: fresh, ..thread() };
+        assert!(thread.note_unread());
+        thread.moved("you are in another folder".into());
+        assert_eq!(thread.mudado.as_deref(), Some("the note\n\nyou are in another folder"));
+        // Without a refresh, the last move is what counts, as before.
+        thread.handoff = History::default();
+        assert!(!thread.note_unread());
+        thread.moved("and now back".into());
+        assert_eq!(thread.mudado.as_deref(), Some("and now back"));
     }
 }

@@ -253,6 +253,7 @@ mod tests {
         "Input",
         "Option::is_none",
         "Vec::is_empty",
+        "History::is_empty",
         "Esc",
         // Matched against what is saved or said elsewhere, not shown: two plan limits and the end of a provider's name.
         "Semana",

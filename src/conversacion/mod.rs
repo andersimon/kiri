@@ -728,8 +728,11 @@ impl Conversacion {
                 self.hilo.empieza_otra();
             }
             (self.hilo.sesion, self.hilo.lleno) = (None, None);
-            self.hilo.handoff = Default::default();
-            self.empieza_sin_saber_nada(cx);
+            // A fresh session that is lost before its first turn takes nothing with it: its note still goes.
+            if !self.hilo.note_unread() {
+                self.hilo.handoff = Default::default();
+                self.empieza_sin_saber_nada(cx);
+            }
         }
         // Lo que Claude ha dejado de fondo puede seguir preguntando con el turno ya acabado.
         let cerrado = cerrado || falta_entrar || ya_no_esta;
@@ -1010,7 +1013,7 @@ impl Conversacion {
         self.ha_cambiado = ha_cambiado::HaCambiado::default();
         self.hilo.proyecto = carpeta;
         self.olvida_lo_apuntado(cx);
-        self.hilo.mudado = Some(nota);
+        self.hilo.moved(nota);
         self.nueva_pieza(Pieza::Aviso(dice), cx);
         self.guarda(cx);
         // Quien lo sigue en el móvil no está aquí para volver a abrirlo.

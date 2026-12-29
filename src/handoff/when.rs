@@ -98,6 +98,16 @@ pub fn possible(setting: Setting, now: &Moment) -> bool {
     now.can && now.talked && now.fill.is_some_and(|fill| fill >= setting.limit) && !under_way.contains(&true)
 }
 
+/// Whether one that has started still goes ahead: it is asked again before the fresh session is opened, and before it
+/// takes the place of the one before. By hand there is no limit to reach.
+pub fn goes_ahead(setting: Setting, now: &Moment, by_hand: bool) -> bool {
+    if by_hand {
+        possible(Setting { limit: 0, ..setting }, now)
+    } else {
+        what(setting, now) == What::Refresh
+    }
+}
+
 /// What happens by itself at this moment.
 pub fn what(setting: Setting, now: &Moment) -> What {
     // `possible` has seen to it that there is a reading.

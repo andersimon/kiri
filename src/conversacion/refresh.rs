@@ -8,7 +8,6 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 use smol::channel::Receiver;
@@ -17,6 +16,7 @@ use super::piezas::ANCHO;
 use super::volver::juntas;
 use super::{AvisoHilo, Conversacion, Recado, Volver, nota};
 use crate::charla::{Pieza, Toque};
+use crate::claves::Claves;
 use crate::copias::Copias;
 use crate::guardado;
 use crate::handoff::prepare::{Job, Prepared, prepare};
@@ -59,9 +59,9 @@ impl Refresh {
         self.under_way = None;
     }
 
-    /// The session that was open is gone, and with it what it had been allowed.
+    /// The session that was open is gone, and with it what it had been allowed. What it left is no turn of the next.
     pub fn session_gone(&mut self) {
-        (self.allowed, self.under_way) = (false, None);
+        (self.allowed, self.ended_well, self.under_way) = (false, false, None);
     }
 
     pub fn stopped_by_the_person(&mut self) {
@@ -98,7 +98,11 @@ impl Conversacion {
             asking: !self.permisos.is_empty(),
             background: !self.de_fondo.is_empty(),
             helpers: self.agentes.trabajando() > 0,
-            moving: self.de_mudanza || !matches!(self.volver, Volver::Nada | Volver::Dice { .. }) || self.la_estan_cambiando(cx),
+            // With the chat still being read, the note would be made of part of it.
+            moving: self.de_mudanza
+                || self.cargando
+                || !matches!(self.volver, Volver::Nada | Volver::Dice { .. })
+                || self.la_estan_cambiando(cx),
             // In Claude's app on the phone it is that session that is followed.
             elsewhere: self.abierta_en.is_some() || self.sigue_en_el_movil(),
             since: self.hilo.handoff.since,
@@ -126,15 +130,17 @@ impl Conversacion {
 
     /// The person asks for it, from the ring, its panel or the line.
     pub(super) fn refresh_by_hand(&mut self, cx: &mut Context<Self>) {
-        if self.refresh.under_way.is_some() || self.la_tiene_otro(cx) || !self.can_be_refreshed_by_hand(cx) {
+        let can = when::goes_ahead(Setting::get(cx), &self.moment(cx), true);
+        if self.refresh.under_way.is_some() || self.la_tiene_otro(cx) || !can {
             return;
         }
         self.start_refresh(true, cx);
     }
 
-    /// By hand there is no limit to reach.
-    fn can_be_refreshed_by_hand(&self, cx: &App) -> bool {
-        when::possible(Setting { limit: 0, ..Setting::get(cx) }, &self.moment(cx))
+    /// Whether what is under way still goes ahead: neither the chat nor the choice has changed under it.
+    fn still_goes_ahead(&self, stamp: &Stamp, cx: &App) -> bool {
+        let Some(under_way) = &self.refresh.under_way else { return false };
+        self.stamp() == *stamp && when::goes_ahead(Setting::get(cx), &self.moment(cx), under_way.by_hand)
     }
 
     fn start_refresh(&mut self, by_hand: bool, cx: &mut Context<Self>) {
@@ -169,7 +175,7 @@ impl Conversacion {
                     false
                 }
             });
-            if swapped == Ok(true) {
+            if matches!(swapped, Ok(true)) {
                 Self::hear(this, events, cx).await;
             }
         });
@@ -188,7 +194,7 @@ impl Conversacion {
             self.refresh_failed(format!("{error:#}"), cx);
             return None;
         }
-        if self.stamp() != *stamp || !self.can_be_refreshed_by_hand(cx) {
+        if !self.still_goes_ahead(stamp, cx) {
             self.refresh.stop();
             cx.notify();
             return None;
@@ -212,7 +218,7 @@ impl Conversacion {
 
     /// The fresh one takes the place of the one before, and the chat stays as it was, with one line more.
     fn swap(&mut self, motor: Motor, prepared: Prepared, held: Vec<Suceso>, stamp: &Stamp, cx: &mut Context<Self>) -> bool {
-        if self.stamp() != *stamp || !self.can_be_refreshed_by_hand(cx) {
+        if !self.still_goes_ahead(stamp, cx) {
             self.refresh.stop();
             cx.notify();
             return false;
@@ -256,8 +262,11 @@ impl Conversacion {
         self.nueva_pieza(Pieza::Refreshed(line), cx);
         self.empieza_otro_archivo();
         self.motor = Some(motor);
+        self.abierta_con = self.hilo.clave_de.clone();
+        self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
         self.se_resiste = false;
         self.refresh.told_why = false;
+        self.refresh.ended_well = false;
         self.escucha = under_way._task;
         self.medidor_al_dia(false);
         self.guarda(cx);

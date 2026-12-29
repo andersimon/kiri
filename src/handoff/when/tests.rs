@@ -1,6 +1,6 @@
 //! Every condition of the refresh, one by one.
 
-use super::{LIMITS, Mode, Moment, Setting, Since, What, possible, what};
+use super::{LIMITS, Mode, Moment, Setting, Since, What, goes_ahead, possible, what};
 
 fn ready() -> Moment {
     Moment { can: true, fill: Some(50), talked: true, ended_well: true, ..Moment::default() }
@@ -99,6 +99,25 @@ fn not_now_lasts_until_it_has_grown_fifteen_points_more() {
     let now = Moment { dismissed: Some(52), ..ready() };
     assert_eq!(does(now), What::Refresh);
     assert!(possible(by(Mode::AskMe), &now));
+}
+
+#[test]
+fn one_that_has_started_goes_ahead_only_while_it_still_could() {
+    // By itself: all that started it has to hold still, the choice too.
+    assert!(goes_ahead(Setting::default(), &ready(), false));
+    for mode in [Mode::AskMe, Mode::Never] {
+        assert!(!goes_ahead(by(mode), &ready(), false), "the choice was changed while it was being prepared");
+    }
+    assert!(!goes_ahead(Setting { limit: 60, ..Setting::default() }, &ready(), false));
+    assert!(!goes_ahead(Setting::default(), &Moment { ended_well: false, ..ready() }, false));
+    // By hand: whatever was chosen and however full, with nothing under way.
+    for mode in Mode::ALL {
+        assert!(goes_ahead(by(mode), &Moment { fill: Some(3), ended_well: false, ..ready() }, true));
+    }
+    for by_hand in [false, true] {
+        assert!(!goes_ahead(Setting::default(), &Moment { asking: true, ..ready() }, by_hand));
+        assert!(!goes_ahead(Setting::default(), &Moment { waiting: true, ..ready() }, by_hand));
+    }
 }
 
 #[test]
