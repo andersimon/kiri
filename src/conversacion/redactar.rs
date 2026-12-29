@@ -16,17 +16,21 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::piezas::ANCHO;
+use super::suggestion;
 use super::twice::{self, Target};
 use super::{Conversacion, Hoja, Recado};
+use crate::ayuda::Ayuda;
+use crate::claves::Claves;
 use crate::efectos::{self, FRANJA, FRANJA_BAJA, Viva};
 use crate::flotante::ancho_en_un_cuadro;
 use crate::hilo::Estado;
 use crate::ias::{Habla, Ia};
 use crate::esquema::CONTEXTO as EN_EL_ESQUEMA;
+use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
 use crate::motor::{ClasePermiso, Imagen, lee_a_mitad};
 use crate::piezas::{boton, duracion};
-use crate::sugerencias::nombrado;
+use crate::sugerencias::{Gris, nombrado};
 use crate::tema::ConTintes as _;
 
 /// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
@@ -257,10 +261,36 @@ impl Conversacion {
         }
         // El que elige de la lista, si se queda apretado, no se va del cuadro.
         let nueva = self.tecla.nueva(Instant::now());
-        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) {
+        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) && !self.takes_suggestion(window, cx) {
             window.focus_next(cx);
         }
         cx.stop_propagation();
+    }
+
+    /// Whether this chat's program is asked to suggest the next message.
+    pub(super) fn asks_for_suggestions(&self, cx: &App) -> bool {
+        let propias = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
+        let paid = Claves::cobro(self.hilo.ia, self.hilo.clave_de.as_deref(), self.hilo.modelo.as_deref(), &propias, cx);
+        suggestion::wanted(Ayuda::puesta(cx).suggest_next, paid)
+    }
+
+    /// The suggestion as it is seen: not while working, with a request waiting or where nothing can be written.
+    fn grey_suggestion(&self, cx: &App) -> Option<SharedString> {
+        let hidden = self.trabaja()
+            || !self.permisos.is_empty()
+            || self.abierta_en.is_some()
+            || Ayuda::puesta(cx).suggest_next == Some(false);
+        let shown = self.suggestion.shown(&self.entrada.read(cx).value())?;
+        (!hidden).then(|| shown.to_string().into())
+    }
+
+    /// Tab puts it in the box to be changed or sent. Returns whether there was one.
+    fn takes_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let typing = self.entrada.focus_handle(cx).is_focused(window);
+        let Some(text) = self.grey_suggestion(cx).filter(|_| typing) else { return false };
+        recupera(&text, &self.entrada, window, cx);
+        cx.notify();
+        true
     }
 
     pub(super) fn escapa(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
@@ -293,6 +323,9 @@ impl Conversacion {
             true
         } else if self.se_ve_el_esquema() {
             self.pon(Hoja::Chat, window, cx);
+            true
+        } else if self.grey_suggestion(cx).is_some() {
+            self.suggestion.forget();
             true
         } else {
             false
@@ -408,6 +441,10 @@ impl Conversacion {
 
     /// Lo que se lee en el cuadro vacío, según lo ancha que sea la columna.
     pub(super) fn invitacion(&self, window: &Window, cx: &App) -> SharedString {
+        // The suggested message takes its place.
+        if self.grey_suggestion(cx).is_some() {
+            return "".into();
+        }
         // Los dos márgenes de la columna y los dos del cuadro.
         const LADOS: Pixels = px(66.);
         let ancho = self.hueco.map_or(ANCHO, |hueco| hueco.size.width).min(ANCHO + LADOS) - LADOS;
@@ -428,6 +465,9 @@ impl Conversacion {
         self.pon_la_invitacion(window, cx);
         let t = cx.t();
         let tarjeta = self.tarjeta(window, cx);
+        let grey = self.grey_suggestion(cx).map(|text| {
+            deferred(Gris::nuevo(&self.entrada, text).then_key(t!("chat.box.tab_key").into_owned().into()))
+        });
         let enfocado = self.entrada.focus_handle(cx).is_focused(window);
         div()
             .v_flex()
@@ -479,7 +519,7 @@ impl Conversacion {
                                 div().px_1p5().pt_1().child(Textarea::new(&self.entrada).appearance(false).on_paste({
                                     let este = cx.entity().downgrade();
                                     move |cosa, _, cx| este.update(cx, |este, cx| este.pega(cosa, cx)).unwrap_or(false)
-                                })),
+                                })).children(grey),
                             )
                             .child(self.mandos(cx)),
                     ),

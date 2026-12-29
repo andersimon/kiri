@@ -47,6 +47,8 @@ let turnos = 0
 let cola = []
 let enMarcha = false
 let corta = () => {}
+/// Whether it was asked to suggest the next message.
+let sugiere = false
 
 // Un recado suelto, como los del lobo: contesta y se va.
 if (process.argv.includes('--system-prompt')) {
@@ -359,6 +361,8 @@ async function turno(todo) {
       five_hour: { utilization: 0.24, resetsAt: en(2.4) }, seven_day: { utilization: Number(process.env.LUP_GASTADO ?? 0.61), resetsAt: en(98) } } } })
   }
   manda({ type: 'result', subtype: 'success', is_error: false })
+  // As the real one: a moment after the answer, and only if it was asked for.
+  if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
 }
 
 const NIVELES = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -422,6 +426,10 @@ for await (const linea of createInterface({ input: process.stdin })) {
     apunta(`${request.dry_run ? 'le preguntan qué volvería' : 'le piden que vuelvan los archivos'}`)
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: apuntes.devuelve(request) } })
   } else if (type === 'control_request') {
+    if (request.subtype === 'initialize' && request.promptSuggestions) {
+      sugiere = true
+      apunta('le piden sugerencias')
+    }
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: CONTESTA[request.subtype] ?? {} } })
   } else if (type === 'user') {
     const texto = message.content.map(parte => parte.text ?? '').join(' ')

@@ -449,6 +449,7 @@ impl Conversacion {
     /// Lo que venía desde ese mensaje se deja de ver.
     fn recorta_lo_hablado(&mut self, numero: &str, en_otra: bool, cx: &mut Context<Self>) {
         self.agentes.de_nuevo();
+        self.suggestion.forget();
         (self.desde, self.tardo) = (None, None);
         self.marcado.desmarca(cx);
         let suyo = |pieza: &Pieza| matches!(pieza, Pieza::Persona { numero: Some(otro), .. } if otro == numero);

@@ -1,4 +1,5 @@
-//! «El lobo te ayuda»: qué puede hacer solo, con qué modelo, lo que gasta y lo que se le dice. Todo viene apagado.
+//! «El lobo te ayuda»: qué puede hacer solo, con qué modelo, lo que gasta y lo que se le dice. Todo viene apagado,
+//! menos el siguiente mensaje sugerido, que va con el plan de la persona.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -243,6 +244,16 @@ impl PanelAyuda {
         Some(fila.when(puesto, |fila| fila.child(self.lo_que_se_le_dice(cosa, ayuda, cx))))
     }
 
+    fn next_message(&self, ayuda: &Ayuda, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        // Without having chosen, what a chat of Claude's does as it is set up now.
+        let on = ayuda.suggest_next.unwrap_or(self.sabe.cobra != Some(true));
+        let choose = Switch::new("suggest-next")
+            .small()
+            .checked(on)
+            .on_click(|yes: &bool, _, cx| Ayuda::cambia(cx, |ayuda| ayuda.suggest_next = Some(*yes)));
+        self.una(t!("wolf.suggest_next"), choose, t!("wolf.suggest_next_explain").into_owned(), cx)
+    }
+
     fn los_pasos(&self, ayuda: &Ayuda, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let elige = Switch::new("con-pasos")
             .small()
@@ -345,6 +356,8 @@ impl Render for PanelAyuda {
             .pt(px(2.))
             .pb(px(20.))
             .children(self.falta_claude(cx))
+            .child(self.next_message(&ayuda, cx))
+            .child(raya())
             .child(self.el_modelo(&ayuda, cx))
             .child(raya())
             .child(self.los_titulos(&ayuda, cx))

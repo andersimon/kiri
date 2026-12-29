@@ -1124,6 +1124,7 @@ chat:
     attach_tip: "Adjuntar archivos o imágenes"
     stop: "Parar (Esc dos veces)"
     esc_again: "Pulsa Esc otra vez para parar"
+    tab_key: "Tab"
     send_reading: "Mandar: lo lee sin parar (Intro)"
     send_when_done: "Mandar: lo lee en cuanto acabe (Intro)"
     send: "Mandar (Intro)"
@@ -2430,7 +2431,9 @@ connections:
   open_chat_first: "Para ver si funcionan las de Claude, abre un chat suyo en este proyecto y vuelve."
 wolf:
   title: "El lobo te ayuda"
-  all_off: "Todo viene apagado. Hace solo lo que enciendas aquí, y te dice lo que gasta."
+  all_off: "Solo hace lo que esté encendido aquí, y te dice lo que gasta. Solo el mensaje sugerido viene puesto, con tu plan de Claude."
+  suggest_next: "Sugerir tu siguiente mensaje"
+  suggest_next_explain: "Después de una respuesta, Claude escribe en gris lo que podrías decir, y Tab lo pone en el cuadro. Gasta un poco de tu plan, y viene apagado si pagas por uso. Solo Claude, desde que se vuelva a abrir un chat."
   close: "Cerrar (Esc)"
   tokens: "%{count} fichas"
   free: "gratis"

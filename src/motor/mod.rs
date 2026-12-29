@@ -114,6 +114,8 @@ pub enum Suceso {
     },
     /// El número con el que la IA reconoce lo último que ha dicho la persona.
     Numero(String),
+    /// What the person might say next. It comes once the turn is over, and only the box shows it.
+    Suggestion(String),
     /// Ha resumido lo anterior para hacer sitio. Si se sabe, en qué se ha quedado.
     Resumido(String),
     /// Cómo va lo de seguir el chat en el móvil.

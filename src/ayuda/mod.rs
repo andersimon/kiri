@@ -94,6 +94,8 @@ pub struct Ayuda {
     pub encargo_peticion: Option<String>,
     /// Que Claude se apunte los pasos que le quedan. Suma fichas a cada chat: por eso él lo trae apagado.
     pub pasos: bool,
+    /// Whether Claude suggests the next message. `None` is by default: only when the chat goes with the person's plan.
+    pub suggest_next: Option<bool>,
     /// Lo que ya se le ha ofrecido una vez, que no se le vuelve a decir: los títulos y lo demás.
     pub ofrecida: bool,
     pub al_dia_ofrecido: bool,
@@ -123,6 +125,7 @@ impl Default for Ayuda {
             peticion: false,
             encargo_peticion: None,
             pasos: false,
+            suggest_next: None,
             ofrecida: false,
             al_dia_ofrecido: false,
             peticion_ofrecida: false,
@@ -398,6 +401,8 @@ mod pruebas {
         let ayuda = Ayuda::default();
         assert_eq!((ayuda.titulos, ayuda.pasos, ayuda.veces), (Titulos::No, false, 0));
         assert!(!ayuda.al_dia && !ayuda.peticion);
+        // The suggested message is left to how each chat is paid for.
+        assert_eq!(ayuda.suggest_next, None);
         assert!(!ayuda.titula_a(Ia::Claude) && !ayuda.titula_a(Ia::Codex));
         // Lo de una versión que aún no se conoce no lo enciende.
         let rara: Ayuda = serde_json::from_str(r#"{"titulos":"SoloLosBuenos","otra":1}"#).unwrap();

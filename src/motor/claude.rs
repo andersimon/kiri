@@ -59,6 +59,8 @@ pub struct Claude {
     ha_resumido: bool,
     /// Dónde se sigue desde el móvil, y cuál de las veces que se ha encendido es.
     enlace: Option<(String, u64)>,
+    /// Whether it is asked to suggest the next message after each turn.
+    suggests: bool,
 }
 
 pub fn argumentos(
@@ -107,6 +109,10 @@ impl Claude {
     /// que se abra no es lo suyo de siempre.
     pub fn nueva(elegido: bool) -> Self {
         Self { elegido, ..Default::default() }
+    }
+
+    pub fn suggesting(self, suggests: bool) -> Self {
+        Self { suggests, ..self }
     }
 
     fn control(&mut self, pedido: Value) -> Value {
@@ -481,7 +487,11 @@ impl Lengua for Claude {
 
     fn saludo(&mut self) -> Vec<Value> {
         // Contesta en orden: al decir lo que sabe hacer ya se sabe con qué modelo.
-        vec![self.como_esta(), self.control(json!({"subtype": "initialize"})), self.cuanto_lleva()]
+        let mut hello = json!({"subtype": "initialize"});
+        if self.suggests {
+            hello["promptSuggestions"] = true.into();
+        }
+        vec![self.como_esta(), self.control(hello), self.cuanto_lleva()]
     }
 
     fn oye(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
@@ -528,6 +538,7 @@ impl Lengua for Claude {
                 vec![Suceso::Resumido(String::new())]
             }
             ("conversation_reset", _) => vec![Suceso::DeNuevo],
+            ("prompt_suggestion", _) => vec![Suceso::Suggestion(texto(linea, "suggestion").into())],
             ("system", "background_tasks_changed") => {
                 self.de_fondo = tareas_de_fondo(linea);
                 vec![Suceso::DeFondo(self.de_fondo.iter().map(|una| una.frase.clone()).collect())]
@@ -942,6 +953,17 @@ mod pruebas {
         for no_se_sabe in [json!({"tokenSource": "none", "apiProvider": "firstParty"}), Value::Null] {
             assert_eq!(cobra(&no_se_sabe), None);
         }
+    }
+
+    #[test]
+    fn the_next_message_is_only_asked_for_when_wanted() {
+        let hello = |claude: &mut Claude| claude.saludo()[1]["request"].clone();
+        assert_eq!(hello(&mut Claude::default()), json!({"subtype": "initialize"}));
+        let mut claude = Claude::default().suggesting(true);
+        assert_eq!(hello(&mut claude), json!({"subtype": "initialize", "promptSuggestions": true}));
+        // As the real one sends it, a moment after the result.
+        let line = json!({"type":"prompt_suggestion","suggestion":"more options","uuid":"u","session_id":"s"});
+        assert_eq!(oye(&mut claude, line), [Suceso::Suggestion("more options".into())]);
     }
 
     #[test]

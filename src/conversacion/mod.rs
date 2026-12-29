@@ -24,6 +24,7 @@ mod permiso;
 mod piezas;
 mod redactar;
 mod retrato;
+mod suggestion;
 mod titulo;
 mod twice;
 mod vista;
@@ -167,6 +168,8 @@ pub struct Conversacion {
     /// Lo último que se mandó, para devolverlo si no llegó a nada.
     enviado: Recado,
     nota: Nota,
+    /// The next message as Claude suggests it, in grey in the empty box.
+    suggestion: suggestion::Suggestion,
     motor: Option<Motor>,
     /// Con qué se paga lo que está abierto: si se ha elegido otra cosa, vale desde el próximo mensaje.
     abierta_con: Option<String>,
@@ -295,6 +298,7 @@ impl Conversacion {
             cola: VecDeque::new(),
             enviado: Recado::default(),
             nota: Nota::default(),
+            suggestion: suggestion::Suggestion::default(),
             motor: None,
             abierta_con: None,
             claves_dadas: String::new(),
@@ -437,6 +441,10 @@ impl Conversacion {
     }
 
     fn pasa_a(&mut self, estado: Estado, cx: &mut Context<Self>) {
+        // A turn starts: what was suggested was for before it.
+        if estado == Estado::Trabaja {
+            self.suggestion.forget();
+        }
         if self.estado != estado {
             self.estado = estado;
             self.hebra.update(cx, |hebra, cx| hebra.pasa_a(estado, cx));
@@ -486,7 +494,8 @@ impl Conversacion {
         let (argumentos, lengua): (Vec<String>, Box<dyn Lengua>) = match self.hilo.ia.ficha().habla {
             Habla::Claude => {
                 let elegido = retoma.is_some() || modelo.is_some() || esfuerzo.is_some();
-                (claude::argumentos(retoma, modelo, esfuerzo, modo), Box::new(Claude::nueva(elegido)))
+                let claude = Claude::nueva(elegido).suggesting(self.asks_for_suggestions(cx));
+                (claude::argumentos(retoma, modelo, esfuerzo, modo), Box::new(claude))
             }
             Habla::Codex => {
                 let argumentos = delante.into_iter().chain(["app-server".into()]).collect();
@@ -555,6 +564,11 @@ impl Conversacion {
             Suceso::Cerrado(None) if self.trabaja() => Suceso::Cerrado(Some(t!("chat.closed_halfway").into_owned())),
             otro => otro,
         };
+        // It comes when the turn is over, and changes nothing else: not the state, not the chat, not what is saved.
+        if let Suceso::Suggestion(text) = &suceso {
+            let working = self.trabaja();
+            return self.suggestion.arrives(text, working);
+        }
         if suceso == Suceso::DeNuevo {
             self.apunta_de_donde_viene();
         }
@@ -588,6 +602,7 @@ impl Conversacion {
             Suceso::Limites(limites) => cx.emit(AvisoHilo::Limites(limites)),
             Suceso::Lleno(lleno) => self.se_llena(lleno, cx),
             Suceso::DeNuevo => {
+                self.suggestion.forget();
                 self.se_ha_vaciado(cx);
                 self.empieza_otro_archivo();
                 self.empieza_sin_saber_nada(cx);
@@ -810,6 +825,7 @@ impl Conversacion {
 
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
+        self.suggestion.forget();
         // Lo que se le escriba a mitad lo pagaría lo de antes: si se ha elegido otra cosa, espera a que acabe.
         if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) {
             return self.le_escribe(recado, ya, cx);
@@ -830,6 +846,7 @@ impl Conversacion {
 
     fn manda(&mut self, recado: Recado, cx: &mut Context<Self>) {
         self.suelta_si_paga_de_otra_manera(cx);
+        self.suggestion.forget();
         self.empieza_su_turno(cx);
         self.cuenta_un_mensaje(&recado.texto);
         self.hilo.cuando = ahora();

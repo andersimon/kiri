@@ -28,7 +28,7 @@ pub use busca::{Contexto, Elegido};
 use busca::{Clase, Cosa, Grupo, Hace, Hay, Mando};
 pub use escrito::{nombra, nombrado, pon_aparte};
 use escrito::{AMedias, Que};
-use gris::Gris;
+pub use gris::Gris;
 
 pub struct Sugerencias {
     entrada: Entity<TextareaState>,
