@@ -16,6 +16,7 @@ pausa 500
 key down
 key down
 key down
+key down
 key enter
 pausa 9000
 screenshot 02-se-contesta-solo.png

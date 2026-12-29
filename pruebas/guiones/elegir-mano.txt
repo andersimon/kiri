@@ -6,6 +6,7 @@ pausa 700
 screenshot 01-al-empezar.png
 key down
 key down
+key down
 pausa 300
 screenshot 02-con-las-flechas.png
 key enter
@@ -14,6 +15,7 @@ screenshot 03-solo-planea.png
 # El espacio también elige. Esc, el mismo botón y pulsar fuera la cierran sin cambiar nada.
 click label:"Plan only"
 pausa 500
+key up
 key up
 key space
 pausa 500
