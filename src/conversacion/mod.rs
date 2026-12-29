@@ -46,7 +46,7 @@ use rust_i18n::t;
 
 use crate::agentes::Agentes;
 use crate::archivo::Punto;
-use crate::ayuda::{Ayuda, Preparador};
+use crate::ayuda::{Ayuda, Preparador, Tidy};
 use crate::cambios::Turnos;
 use crate::charla::{Charla, Pieza, Toque};
 use crate::claves::{Claves, Lleva};
@@ -86,6 +86,7 @@ pub use permiso::{Dejar, Permitir};
 pub use retrato::{AgenteAnterior, AgenteSiguiente, Retrato, Suyo};
 pub use redactar::{
     Adjunto, Modo, SIN_PREGUNTAR, a_la_izquierda, boton_de_modo, invita, modo_con, modo_para, modos, modos_de, recupera,
+    replace_box,
 };
 
 /// Told apart by its words and saved in chats with them: it stays as it is, and `dicho_ya` says it in the person's language.
@@ -819,7 +820,8 @@ impl Conversacion {
         }
         self.vacia_el_cuadro(window, cx);
         // Con algo ya mandado, lo que enseñaba el lobo es de antes.
-        while self.quita_lo_del_lobo(cx) {}
+        self.preparador.update(cx, |preparador, cx| preparador.olvida(cx));
+        self.olvida_lo_contado(cx);
         self.entrega(recado, ya, cx);
     }
 
@@ -1003,6 +1005,7 @@ impl Render for Conversacion {
             .capture_action(cx.listener(Self::acepta))
             .capture_action(cx.listener(Self::acepta_con_tabulador))
             .capture_action(cx.listener(Self::escapa))
+            .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
             .capture_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))
             .on_action(cx.listener(Self::permitir))
             .on_action(cx.listener(|este, _: &Dejar, window, cx| este.deja(window, cx)))

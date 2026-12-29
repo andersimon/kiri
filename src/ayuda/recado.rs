@@ -18,13 +18,20 @@ use crate::sistema;
 const PACIENCIA: Duration = Duration::from_secs(45);
 
 /// Lo manda y espera a que conteste. `programa` es el Claude de la persona, y `carpeta`, una vacía.
-pub fn manda(programa: &Path, carpeta: &Path, modelo: &str, encargo: &str, dice: &str) -> Result<Contestado, String> {
+pub fn manda(
+    programa: &Path,
+    carpeta: &Path,
+    modelo: &str,
+    encargo: &str,
+    dice: &str,
+    quick: bool,
+) -> Result<Contestado, String> {
     let no_va = |error: std::io::Error| t!("helper.claude_wont_open", why = error).into_owned();
     std::fs::create_dir_all(carpeta).map_err(no_va)?;
     let mut orden = orden_sin_ventana(programa);
     // Con el plan de la persona, aunque tenga una clave en Windows.
     Claves::solo_con_la_cuenta().viste(&mut orden);
-    orden.args(argumentos(modelo, encargo)).current_dir(carpeta);
+    orden.args(argumentos(modelo, encargo, quick)).current_dir(carpeta);
     orden.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let (mut hijo, atadura) = sistema::abre_atado(&mut orden).map_err(no_va)?;
     let (entrada, salida) = (hijo.stdin.take(), hijo.stdout.take());
@@ -44,11 +51,12 @@ pub fn manda(programa: &Path, carpeta: &Path, modelo: &str, encargo: &str, dice:
 
 /// Lo que se le pide va en una sola línea: el Claude que viene con npm se abre con un archivo de órdenes, y a esos
 /// Windows no les deja pasar más de una.
-fn argumentos(modelo: &str, encargo: &str) -> Vec<String> {
+fn argumentos(modelo: &str, encargo: &str, quick: bool) -> Vec<String> {
     let encargo = &encargo.split_whitespace().collect::<Vec<_>>().join(" ");
     ["-p", "--model", modelo, "--safe-mode", "--strict-mcp-config", "--tools", "", "--no-session-persistence"]
         .into_iter()
         .chain(["--output-format", "json", "--system-prompt", encargo])
+        .chain(quick.then_some(["--effort", "low"]).into_iter().flatten())
         .map(String::from)
         .collect()
 }
@@ -72,14 +80,18 @@ mod pruebas {
 
     #[test]
     fn va_sin_nada_de_lo_suyo_y_no_se_guarda() {
-        let van = argumentos("haiku", "Pon un título");
+        let van = argumentos("haiku", "Pon un título", false);
+        assert!(!van.iter().any(|uno| uno == "--effort"));
+        // Only tidying goes without thinking first, and the rest stays.
+        let quick = argumentos("haiku", "Pon un título", true);
+        assert_eq!(quick, [van.clone(), vec!["--effort".to_string(), "low".to_string()]].concat());
         for hace_falta in ["-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence"] {
             assert!(van.iter().any(|uno| uno == hace_falta), "{hace_falta}");
         }
         let detras = |de: &str| van.iter().position(|uno| uno == de).map(|ix| van[ix + 1].as_str());
         assert_eq!((detras("--model"), detras("--tools")), (Some("haiku"), Some("")));
         assert_eq!((detras("--system-prompt"), detras("--output-format")), (Some("Pon un título"), Some("json")));
-        assert!(argumentos("haiku", "En verso.\nY corto").contains(&"En verso. Y corto".to_string()));
+        assert!(argumentos("haiku", "En verso.\nY corto", false).contains(&"En verso. Y corto".to_string()));
         // Con esto dejaría de ir con el plan de la persona y pediría una clave.
         assert!(!van.iter().any(|uno| uno == "--bare"));
     }

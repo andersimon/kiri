@@ -115,6 +115,9 @@ fn main() {
         cx.bind_keys(esquema::teclas());
         cx.bind_keys([
             KeyBinding::new("ctrl-enter", conversacion::Permitir, Some("Conversacion")),
+            // Only where a request is written: not in the terminal nor in the editor.
+            KeyBinding::new("ctrl-e", ayuda::Tidy, Some("Conversacion")),
+            KeyBinding::new("ctrl-e", ayuda::Tidy, Some("Lanzador")),
             KeyBinding::new("escape", conversacion::Dejar, Some("Conversacion")),
             KeyBinding::new("alt-up", conversacion::AgenteAnterior, Some("Conversacion")),
             KeyBinding::new("alt-down", conversacion::AgenteSiguiente, Some("Conversacion")),

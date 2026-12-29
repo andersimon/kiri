@@ -23,7 +23,7 @@ key escape
 pausa 400
 key secondary-k
 pausa 400
-type The wolf helps
+type Writing help
 pausa 400
 key enter
 pausa 900

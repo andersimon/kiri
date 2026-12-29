@@ -174,6 +174,15 @@ pub fn recupera(borrador: &str, entrada: &Entity<TextareaState>, window: &mut Wi
     }
 }
 
+/// Puts a text where all of the box was, with the cursor behind it, so that Ctrl Z brings back what there was.
+pub fn replace_box(text: &str, entrada: &Entity<TextareaState>, window: &mut Window, cx: &mut App) {
+    entrada.update(cx, |entrada, cx| {
+        entrada.replace_all(text.to_string(), window, cx);
+        entrada.set_selected_range(text.len()..text.len(), cx);
+        entrada.focus(window, cx);
+    });
+}
+
 /// En un solo texto: lo que aún no ha leído y, detrás, lo del cuadro.
 fn sin_mandar<'a>(sin_leer: impl Iterator<Item = &'a Recado>, cuadro: &'a str) -> String {
     let textos = sin_leer.map(|recado| recado.texto.as_str()).chain([cuadro]);
@@ -464,6 +473,8 @@ impl Conversacion {
     pub(super) fn pie(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.pon_la_invitacion(window, cx);
         let t = cx.t();
+        // While the wolf works on it, what is written waits, dimmed.
+        let tidying = self.preparador.read(cx).is_working();
         let tarjeta = self.tarjeta(window, cx);
         let grey = self.grey_suggestion(cx).map(|text| {
             deferred(Gris::nuevo(&self.entrada, text).then_key(t!("chat.box.tab_key").into_owned().into()))
@@ -516,7 +527,7 @@ impl Conversacion {
                                 ))
                             })
                             .child(
-                                div().px_1p5().pt_1().child(Textarea::new(&self.entrada).appearance(false).on_paste({
+                                div().px_1p5().pt_1().when(tidying, |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).on_paste({
                                     let este = cx.entity().downgrade();
                                     move |cosa, _, cx| este.update(cx, |este, cx| este.pega(cosa, cx)).unwrap_or(false)
                                 })).children(grey),

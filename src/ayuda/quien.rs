@@ -20,11 +20,11 @@ pub enum Quien {
 }
 
 impl Quien {
-    /// Tarda: nunca en el hilo de la ventana.
-    pub(super) fn manda(&self, encargo: &str, dice: &str) -> Result<Contestado, String> {
+    /// Tarda: nunca en el hilo de la ventana. `quick` asks Claude to answer without thinking it over.
+    pub(super) fn manda(&self, encargo: &str, dice: &str, quick: bool) -> Result<Contestado, String> {
         match self {
             Self::Claude { programa, modelo } => {
-                recado::manda(programa, &guardado::sitio().join("recados"), modelo, encargo, dice)
+                recado::manda(programa, &guardado::sitio().join("recados"), modelo, encargo, dice, quick)
             }
             Self::Otro(elegido) => claves::pregunta(elegido, encargo, dice),
         }

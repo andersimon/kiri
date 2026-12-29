@@ -5,7 +5,7 @@ claude de mentira
 proveedores {"puestos":["openrouter","nearai"]}
 key secondary-k
 pausa 400
-type The wolf helps
+type Writing help
 pausa 300
 key enter
 pausa 900

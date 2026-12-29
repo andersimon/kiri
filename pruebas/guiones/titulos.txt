@@ -10,7 +10,7 @@ pausa 2500
 screenshot 01-apagado.png
 key secondary-k
 pausa 400
-type The wolf helps
+type Writing help
 pausa 300
 key enter
 pausa 900
@@ -32,7 +32,7 @@ key enter
 pausa 4000
 key secondary-k
 pausa 400
-type The wolf helps
+type Writing help
 pausa 300
 key enter
 pausa 700

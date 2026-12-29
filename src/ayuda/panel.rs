@@ -233,12 +233,16 @@ impl PanelAyuda {
             Cosa::Peticion => (
                 "con-peticion",
                 t!("wolf.tidy"),
-                ayuda.peticion,
+                // Its button is there unless they have said no.
+                ayuda.peticion || !ayuda.peticion_ofrecida,
                 t!("wolf.tidy_explain", spend = lo_que_gasta(ayuda, DE_UNA_PETICION)).into_owned(),
             ),
         };
         let elige = Switch::new(id).small().checked(puesto).on_click(move |si: &bool, _, cx| {
-            Ayuda::cambia(cx, |ayuda| if cosa == Cosa::AlDia { ayuda.al_dia = *si } else { ayuda.peticion = *si });
+            Ayuda::cambia(cx, |ayuda| match cosa {
+                Cosa::AlDia => ayuda.al_dia = *si,
+                _ => (ayuda.peticion, ayuda.peticion_ofrecida) = (*si, true),
+            });
         });
         let fila = self.una(nombre, elige, explica, cx);
         Some(fila.when(puesto, |fila| fila.child(self.lo_que_se_le_dice(cosa, ayuda, cx))))

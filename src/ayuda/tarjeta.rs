@@ -41,6 +41,25 @@ pub fn linea(
         .into_any_element()
 }
 
+/// A line with its buttons and no cross: it stays until the message goes.
+pub fn fila(dicho: impl Into<SharedString>, botones: Vec<AnyElement>, cx: &App) -> AnyElement {
+    caja(cx)
+        .child(
+            div()
+                .h_flex()
+                .flex_wrap()
+                .gap_2()
+                .pl_3()
+                .pr_2()
+                .py(px(5.))
+                .min_h(px(36.))
+                .child(marca::lobo(20., Cara::Tranquila, cx))
+                .child(div().flex_1().min_w_0().line_height(rems(1.25)).child(dicho.into()))
+                .children(botones),
+        )
+        .into_any_element()
+}
+
 /// Con más que decir: un título, lo que sea y sus botones debajo.
 pub fn hoja(
     titulo: impl Into<SharedString>,

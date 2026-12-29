@@ -426,6 +426,10 @@ for await (const linea of createInterface({ input: process.stdin })) {
     apunta(`${request.dry_run ? 'le preguntan qué volvería' : 'le piden que vuelvan los archivos'}`)
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: apuntes.devuelve(request) } })
   } else if (type === 'control_request') {
+    // As the real one: once changed, that is what it says it is on.
+    const { applied } = CONTESTA.get_settings
+    if (request.subtype === 'set_model') applied.model = request.model
+    if (request.subtype === 'apply_flag_settings' && request.settings.effortLevel) applied.effort = request.settings.effortLevel
     if (request.subtype === 'initialize' && request.promptSuggestions) {
       sugiere = true
       apunta('le piden sugerencias')

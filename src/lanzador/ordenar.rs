@@ -6,18 +6,19 @@ use gpui_kit::*;
 
 use super::Lanzador;
 use crate::ayuda::{AvisoPreparador, Borrador, Preparador};
-use crate::conversacion::recupera;
+use crate::conversacion::replace_box;
 use crate::guardado::Gusto;
 use crate::ias::Ia;
 
 impl Lanzador {
     pub(super) fn boton_de_ordenar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        Some(Preparador::boton(cx)?.on_click(cx.listener(|este, _, _, cx| este.que_lo_ordene(cx))))
+        let letters = self.entrada.read(cx).value().trim().chars().count();
+        let button = Preparador::boton(&self.preparador, letters, cx)?;
+        Some(button.on_click(cx.listener(|este, _, _, cx| este.que_lo_ordene(cx))))
     }
 
     pub(super) fn tarjeta_de_ordenar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let letras = self.entrada.read(cx).value().chars().count();
-        Preparador::tarjeta(&self.preparador, letras, cx)
+        Preparador::tarjeta(&self.preparador, cx)
     }
 
     /// La única con la que se va a empezar. Con varias, cada una sigue con el suyo.
@@ -25,7 +26,7 @@ impl Lanzador {
         <[Ia; 1]>::try_from(self.quienes(cx)).ok().map(|[ia]| ia)
     }
 
-    fn que_lo_ordene(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn que_lo_ordene(&mut self, cx: &mut Context<Self>) {
         let una = self.con_una_sola(cx);
         let sabe = una.map_or_else(Arc::default, |ia| self.sabe(ia, cx));
         let borrador = Borrador {
@@ -37,6 +38,16 @@ impl Lanzador {
         self.preparador.update(cx, |preparador, cx| preparador.pide(borrador, cx));
     }
 
+    /// Changes to the model the wolf proposes, for one thread. Returns what there was.
+    fn take_model(&mut self, (model, thinking): &(String, Option<String>), cx: &mut Context<Self>) -> Option<Gusto> {
+        let ia = self.con_una_sola(cx)?;
+        let before = Gusto::de(ia, &self.gustos);
+        let new = self.uso(ia).con_los_dos(model, thinking.as_deref(), &self.sabe(ia, cx));
+        self.pon_gusto(&new, cx);
+        self.antes_del_lobo.get_or_insert_with(|| before.clone());
+        Some(before)
+    }
+
     pub(super) fn oye_al_preparador(
         &mut self,
         _: &Entity<Preparador>,
@@ -44,25 +55,31 @@ impl Lanzador {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let now = self.entrada.read(cx).value().to_string();
         match aviso {
-            AvisoPreparador::Pide => self.que_lo_ordene(cx),
-            AvisoPreparador::Usa { texto, modelo } => {
-                let suyo = self.entrada.read(cx).value().to_string();
-                let gusto = modelo.as_ref().zip(self.con_una_sola(cx)).map(|((modelo, piensa), ia)| {
-                    let antes = Gusto::de(ia, &self.gustos);
-                    let nuevo = self.uso(ia).con_los_dos(modelo, piensa.as_deref(), &self.sabe(ia, cx));
-                    self.pon_gusto(&nuevo, cx);
-                    self.antes_del_lobo.get_or_insert_with(|| antes.clone());
-                    antes
-                });
-                self.pon_en_el_cuadro(texto, window, cx);
-                self.preparador.update(cx, |preparador, cx| preparador.ha_puesto(suyo, gusto, cx));
+            AvisoPreparador::Arrived(proposal) => {
+                let proposal = (**proposal).clone();
+                let tidy = self.preparador.update(cx, |preparador, cx| preparador.arrived(proposal, &now, cx));
+                if let Some(text) = tidy {
+                    replace_box(&text, &self.entrada, window, cx);
+                }
+            }
+            AvisoPreparador::Use { proposal, with_model } => {
+                let gusto = proposal.modelo.as_ref().filter(|_| *with_model).and_then(|model| self.take_model(model, cx));
+                replace_box(&proposal.texto, &self.entrada, window, cx);
+                let proposal = (**proposal).clone();
+                self.preparador.update(cx, |preparador, cx| preparador.replaced(&now, proposal, gusto, cx));
+            }
+            AvisoPreparador::Model(model) => {
+                if let Some(before) = self.take_model(model, cx) {
+                    self.preparador.update(cx, |preparador, cx| preparador.model_taken(before, cx));
+                }
             }
             AvisoPreparador::Vuelve { texto, gusto } => {
                 if let Some(gusto) = gusto {
                     self.elige_gusto(gusto, cx);
                 }
-                self.pon_en_el_cuadro(texto, window, cx);
+                replace_box(texto, &self.entrada, window, cx);
             }
         }
     }
@@ -72,10 +89,5 @@ impl Lanzador {
         if let Some(gusto) = self.antes_del_lobo.take() {
             self.pon_gusto(&gusto, cx);
         }
-    }
-
-    fn pon_en_el_cuadro(&mut self, texto: &str, window: &mut Window, cx: &mut Context<Self>) {
-        recupera(texto, &self.entrada, window, cx);
-        self.entrada.update(cx, |entrada, cx| entrada.focus(window, cx));
     }
 }

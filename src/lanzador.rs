@@ -20,7 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use crate::ayuda::{Ayuda, Preparador};
+use crate::ayuda::{Tidy, Ayuda, Preparador};
 use crate::claves::{Claves, Cobro};
 use crate::conversacion::{
     Adjunto, Recado, Tecla, a_la_izquierda, boton_de_modo, invita, modo_con, modo_para, modos_de, recupera,
@@ -359,7 +359,7 @@ impl Lanzador {
 
     fn escapa(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx))
-            || self.preparador.update(cx, |preparador, cx| preparador.olvida(cx))
+            || self.preparador.update(cx, |preparador, cx| preparador.dismiss(cx))
         {
             cx.stop_propagation();
         }
@@ -730,7 +730,8 @@ impl Lanzador {
                     }),
                 ))
             })
-            .child(div().px_1p5().pt_1().child(Textarea::new(&self.entrada).appearance(false).disabled(self.copias.en_ello().is_some()).on_paste({
+            // While the wolf works on it, what is written waits, dimmed.
+            .child(div().px_1p5().pt_1().when(self.preparador.read(cx).is_working(), |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).disabled(self.copias.en_ello().is_some()).on_paste({
                 let este = cx.entity().downgrade();
                 move |cosa, _, cx| {
                     este.update(cx, |este, cx| {
@@ -945,6 +946,7 @@ impl Render for Lanzador {
             .capture_action(cx.listener(Self::intro))
             .capture_action(cx.listener(Self::tabulador))
             .capture_action(cx.listener(|este, _: &Escape, window, cx| este.escapa(window, cx)))
+            .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
             .on_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))
             // A line with no height, only to know how wide the space is.
             .child(colgador(Some(self.space.clone()), div().w_full().h_0()))

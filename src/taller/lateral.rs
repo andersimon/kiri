@@ -669,12 +669,26 @@ mod pruebas {
 
     #[test]
     fn el_principio_se_encuentra_se_llame_como_se_llame() {
-        for pide in ["start", "back", "beginning", "house", "wolf", "logo"] {
+        for pide in ["start", "back", "beginning", "house", "logo"] {
             let hallado = mandos(false)
                 .iter()
                 .any(|cosa| cosa.eleccion == Eleccion::Mando(Mando::Principio) && cosa.se_busca_con(pide));
             assert!(hallado, "{pide}");
         }
+    }
+
+    #[test]
+    fn the_writing_help_is_found_by_what_it_does() {
+        let found = |asked: &str| {
+            mandos(false).into_iter().filter(|cosa| cosa.se_busca_con(asked)).map(|cosa| cosa.eleccion).collect::<Vec<_>>()
+        };
+        for asked in [
+            "wolf", "tidy", "improve", "enhance", "prompt", "suggest", "next message", "titles", "catch up", "ordenar",
+            "mejorar", "lobo", "writing help",
+        ] {
+            assert!(found(asked).contains(&Eleccion::Mando(Mando::Ayuda)), "{asked}");
+        }
+        assert!(!found("wolf").contains(&Eleccion::Mando(Mando::Principio)));
     }
 
     #[test]
