@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::guardado::HiloGuardado;
 use crate::ias::Ia;
 use crate::lleno::Lleno;
+use crate::memory;
 use crate::volver::{Corte, Tramo};
 use when::Since;
 
@@ -152,11 +153,12 @@ impl HiloGuardado {
         self.handoff = History { since: Some(Since::default()), ..History::default() };
     }
 
-    /// What it has to be told after moving to another folder. An unread note is not written over: it goes first.
+    /// What it has to be told after moving to another folder. An unread note is not written over: it goes first. Without
+    /// one, neither is what is told only once and holds in any folder.
     pub fn moved(&mut self, note: String) {
         self.mudado = match self.mudado.take() {
             Some(unread) if self.handoff.since.is_some() => Some(format!("{unread}\n\n{note}")),
-            _ => Some(note),
+            waits => Some(memory::after_moving(waits).into_iter().chain([note]).collect::<Vec<_>>().join("\n\n")),
         };
     }
 }

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::server::{Desk, Tools, serves};
 use super::stale::{Change, Now, Print, look};
 use super::store::{Ask, MOST, Saved, Store, keep};
-use super::{BRIEF_HEAD, Entry, KEEPS, Kind, Place, brief_in, capture, in_front, is_own_tool};
+use super::{BRIEF_HEAD, Entry, KEEPS, Kind, Place, brief_in, capture, after_moving, in_front, is_own_tool};
 use crate::charla::{Fin, Hecho, Paso, Pieza};
 use crate::handoff::note::Facts;
 use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
@@ -394,6 +394,9 @@ fn a_session_is_told_once_that_saving_is_up_to_it() {
     let first = in_front(&base, "change the rounding of the till", 2, Some("you are in a copy")).unwrap();
     let parts: Vec<&str> = first.split("\n\n").collect();
     assert!(parts.len() == 2 && parts[0] == KEEPS && parts[1].starts_with(BRIEF_HEAD), "{first}");
+    // Moved before it is told, it still has to be, and what is known of the folder it leaves does not.
+    assert_eq!(after_moving(Some(first.clone())).as_deref(), Some(KEEPS));
+    assert_eq!((after_moving(Some("you are in a copy".into())), after_moving(None)), (None, None));
     // If that message did not get through, the next one carries it already.
     assert_eq!(in_front(&base, "change the rounding of the till", 2, Some(&first)), None);
 }

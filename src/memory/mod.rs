@@ -67,6 +67,12 @@ pub fn in_front(folder: &Path, said: &str, chat: u64, told: Option<&str>) -> Opt
     (!all.is_empty()).then(|| all.join("\n\n"))
 }
 
+/// Of what waits to be told, what holds in any folder: that saving is up to the AI. What was known is of the project it
+/// was in.
+pub fn after_moving(waits: Option<String>) -> Option<String> {
+    waits.filter(|waits| waits.contains(KEEPS)).map(|_| KEEPS.to_string())
+}
+
 /// What is known that has to do with that. Nothing if there is nothing, or if it takes too long.
 fn brief(folder: &Path, said: &str, chat: u64) -> Option<String> {
     let (folder, said, chat) = (folder.to_path_buf(), said.to_string(), chat.to_string());
