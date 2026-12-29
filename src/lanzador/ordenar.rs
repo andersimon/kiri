@@ -14,7 +14,10 @@ impl Lanzador {
     pub(super) fn boton_de_ordenar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let letters = self.entrada.read(cx).value().trim().chars().count();
         let button = Preparador::boton(&self.preparador, letters, cx)?;
-        Some(button.on_click(cx.listener(|este, _, _, cx| este.que_lo_ordene(cx))))
+        Some(button.on_click(cx.listener(|este, _, window, cx| {
+            este.entrada.update(cx, |entrada, cx| entrada.focus(window, cx));
+            este.que_lo_ordene(cx);
+        })))
     }
 
     pub(super) fn tarjeta_de_ordenar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -56,6 +59,10 @@ impl Lanzador {
         cx: &mut Context<Self>,
     ) {
         let now = self.entrada.read(cx).value().to_string();
+        // What they press leaves the keyboard in the box. An answer that arrives does not move it: they may be elsewhere.
+        if !matches!(aviso, AvisoPreparador::Arrived(_)) {
+            self.entrada.update(cx, |entrada, cx| entrada.focus(window, cx));
+        }
         match aviso {
             AvisoPreparador::Arrived(proposal) => {
                 let proposal = (**proposal).clone();

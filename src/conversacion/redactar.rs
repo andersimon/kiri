@@ -179,7 +179,6 @@ pub fn replace_box(text: &str, entrada: &Entity<TextareaState>, window: &mut Win
     entrada.update(cx, |entrada, cx| {
         entrada.replace_all(text.to_string(), window, cx);
         entrada.set_selected_range(text.len()..text.len(), cx);
-        entrada.focus(window, cx);
     });
 }
 
