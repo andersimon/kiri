@@ -1219,6 +1219,8 @@ handoff:
   detail: "Un contexto limpio, y se acuerda de la tarea"
   not_now: "Ahora no"
   word: "Renovar"
+  back:
+    changed_file: "%{path} ha vuelto a cambiar."
   under_way: "Renovando el contexto…"
   see_note: "Ver la nota"
   note_gone: "Esa nota ya no está en el proyecto."

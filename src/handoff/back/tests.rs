@@ -1,0 +1,451 @@
+//! Going back to a checkpoint, with throwaway repositories and a Recycle Bin of their own: what goes back, and above
+//! all what is left alone.
+
+use std::cell::RefCell;
+use std::fs;
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::path::Path;
+use std::time::Duration;
+
+use super::{Change, Plan, Stays, Stop, apply, bad_name, plan};
+use crate::handoff::checkpoint::tests::{git, made};
+use crate::handoff::checkpoint::{Checkpoint, TOO_BIG, Why};
+use crate::repo::en_bruto;
+use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
+
+const PLENTY: Duration = Duration::from_secs(60);
+
+/// A Recycle Bin that is a folder, and can be told to refuse a name.
+struct Bin {
+    folder: Carpeta,
+    took: RefCell<Vec<String>>,
+    refuses: &'static str,
+}
+
+impl Bin {
+    fn new(name: &str) -> Self {
+        Self { folder: Carpeta::nueva(&format!("bin-{name}")), took: RefCell::default(), refuses: "" }
+    }
+
+    fn take(&self, path: &Path) -> Result<(), String> {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == self.refuses {
+            return Err("the Recycle Bin is off".into());
+        }
+        let mut took = self.took.borrow_mut();
+        fs::rename(path, self.folder.join(format!("{}-{name}", took.len()))).map_err(|error| error.to_string())?;
+        took.push(name);
+        Ok(())
+    }
+
+    fn took(&self) -> Vec<String> {
+        let mut took = self.took.borrow().clone();
+        took.sort();
+        took
+    }
+}
+
+fn look(project: &Path, target: &Checkpoint) -> Plan {
+    plan(project, 7, target, PLENTY).unwrap()
+}
+
+fn go(plan: &Plan, bin: &Bin) -> Result<(), Stop> {
+    apply(plan, &|path, _| bin.take(path), PLENTY)
+}
+
+fn steps(plan: &Plan) -> Vec<(&str, Change)> {
+    plan.steps.iter().map(|step| (step.path.as_str(), step.change)).collect()
+}
+
+fn stays(plan: &Plan) -> Vec<(&str, Stays)> {
+    plan.stays.iter().map(|(path, why)| (path.as_str(), *why)).collect()
+}
+
+fn says(base: &Path, path: &str) -> Option<String> {
+    fs::read(base.join(path)).ok().map(|bytes| String::from_utf8(bytes).unwrap())
+}
+
+/// Every file under a folder with what it says, without git's own.
+fn all(base: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(base: &Path, folder: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+        for entry in fs::read_dir(folder).unwrap().flatten() {
+            let (path, kind) = (entry.path(), entry.file_type().unwrap());
+            if entry.file_name() == ".git" || kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                walk(base, &path, found);
+            } else {
+                let name = path.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+                found.push((name, fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut found = vec![];
+    walk(base, base, &mut found);
+    found.sort();
+    found
+}
+
+/// All of git's that going back must not move.
+fn theirs(base: &Path) -> Vec<Vec<u8>> {
+    let asked = [
+        &["rev-parse", "HEAD"][..],
+        &["symbolic-ref", "HEAD"],
+        &["ls-files", "--stage"],
+        &["stash", "list"],
+        &["for-each-ref", "refs/heads", "refs/stash", "refs/tags"],
+    ];
+    let said = asked.map(|args| en_bruto(base, args, b"").unwrap());
+    said.into_iter().chain([fs::read(base.join(".git/index")).unwrap()]).collect()
+}
+
+fn junction(link: &Path, to: &Path) {
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(to).output().unwrap();
+    assert!(made.status.success(), "{made:?}");
+}
+
+#[test]
+fn what_changed_goes_back_and_what_is_new_goes_to_the_bin() {
+    let base = repo_de_usar_y_tirar("back-plain");
+    pon(&base, "menu.md", "bread\n");
+    pon(&base, "gone.md", "still here\n");
+    pon(&base, "same.md", "same\n");
+    guarda_todo(&base, "first");
+    pon(&base, "staged.md", "staged\n");
+    git(&base, &["add", "staged.md"]);
+    pon(&base, "notes.md", "not in git yet\n");
+    let target = made(&base);
+    pon(&base, "menu.md", "rye\n");
+    fs::remove_file(base.join("gone.md")).unwrap();
+    pon(&base, "notes.md", "changed\n");
+    pon(&base, "staged.md", "staged and more\n");
+    pon(&base, "new/deep/made.md", "made since\n");
+    for hook in ["reference-transaction", "post-index-change", "post-checkout"] {
+        pon(&base, &format!(".git/hooks/{hook}"), "#!/bin/sh\necho ran >> ran-a-hook.txt\n");
+    }
+    let before = theirs(&base);
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [
+        ("new/deep/made.md", Change::Recycled), ("gone.md", Change::Returns), ("menu.md", Change::Rewritten),
+        ("notes.md", Change::Rewritten), ("staged.md", Change::Rewritten),
+    ]);
+    assert_eq!((found.stays.len(), found.outside), (0, 0));
+    // How it is now is kept before anything.
+    assert_eq!(git(&base, &["show", &format!("{}:menu.md", found.saved)]), "rye");
+    assert_eq!(git(&base, &["rev-parse", "refs/lup/before-back/7/1"]), found.saved);
+    let bin = Bin::new("plain");
+    go(&found, &bin).unwrap();
+    assert_eq!(all(&base), [
+        ("gone.md".to_string(), b"still here\n".to_vec()), ("menu.md".into(), b"bread\n".to_vec()),
+        ("notes.md".into(), b"not in git yet\n".to_vec()), ("same.md".into(), b"same\n".to_vec()),
+        ("staged.md".into(), b"staged\n".to_vec()),
+    ]);
+    assert_eq!(bin.took(), ["made.md"]);
+    assert!(!base.join("new").exists(), "the folders made for it are gone");
+    assert_eq!(theirs(&base), before);
+    assert!(!base.join("ran-a-hook.txt").exists());
+}
+
+#[test]
+fn what_was_there_and_is_in_no_checkpoint_is_never_made_since() {
+    let base = repo_de_usar_y_tirar("back-left-out");
+    pon(&base, ".gitignore", "*.log\nbuild/\n");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    pon(&base, ".env", "KEY=made up\n");
+    pon(&base, "certs/server.pem", "made up\n");
+    pon(&base, "old.log", "ignored\n");
+    pon(&base, "build/out.bin", "built\n");
+    fs::File::create(base.join("video.bin")).unwrap().set_len(TOO_BIG + 1).unwrap();
+    let target = made(&base);
+    // Nothing is ignored any more, the big one is small now, and there is a new secret.
+    pon(&base, ".gitignore", "");
+    pon(&base, "video.bin", "small now\n");
+    pon(&base, ".env", "KEY=another\n");
+    pon(&base, "new.key", "made up\n");
+    pon(&base, "new.md", "made since\n");
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [("new.md", Change::Recycled), (".gitignore", Change::Rewritten)]);
+    let kept: Vec<(&str, Stays)> = stays(&found);
+    assert_eq!(kept, [
+        (".env", Stays::NotInIt(Why::Secret)), ("certs/server.pem", Stays::NotInIt(Why::Secret)),
+        ("video.bin", Stays::NotInIt(Why::TooBig)),
+    ]);
+    let bin = Bin::new("left-out");
+    go(&found, &bin).unwrap();
+    assert_eq!(bin.took(), ["new.md"]);
+    for (path, text) in [
+        (".env", "KEY=another\n"), ("certs/server.pem", "made up\n"), ("old.log", "ignored\n"),
+        ("build/out.bin", "built\n"), ("video.bin", "small now\n"), ("new.key", "made up\n"),
+    ] {
+        assert_eq!(says(&base, path).as_deref(), Some(text), "{path}");
+    }
+}
+
+#[test]
+fn what_no_copy_holds_is_not_written_over() {
+    let base = repo_de_usar_y_tirar("back-no-copy");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    pon(&base, "plan.md", "the plan\n");
+    let target = made(&base);
+    // Ignored from now on and written again: the copy made now does not hold it.
+    pon(&base, ".gitignore", "plan.md\n");
+    pon(&base, "plan.md", "only here\n");
+    let found = look(&base, &target);
+    assert_eq!(stays(&found), [("plan.md", Stays::NotSaved)]);
+    let bin = Bin::new("no-copy");
+    go(&found, &bin).unwrap();
+    assert_eq!(says(&base, "plan.md").as_deref(), Some("only here\n"));
+    assert_eq!(bin.took(), [".gitignore"]);
+}
+
+#[test]
+fn what_changes_between_the_list_and_the_yes_stops_it_all() {
+    let base = repo_de_usar_y_tirar("back-meanwhile");
+    pon(&base, "a.md", "one\n");
+    pon(&base, "b.md", "one\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    pon(&base, "a.md", "two\n");
+    pon(&base, "made.md", "new\n");
+    for (path, text) in [("a.md", "three\n"), ("b.md", "two\n"), ("made.md", "newer\n")] {
+        let found = look(&base, &target);
+        let was = says(&base, path);
+        pon(&base, path, text);
+        let before = all(&base);
+        let bin = Bin::new("meanwhile");
+        assert_eq!(go(&found, &bin), Err(Stop::Changed), "{path}");
+        assert_eq!((all(&base), bin.took().len()), (before, 0), "{path}");
+        pon(&base, path, was.as_deref().unwrap());
+    }
+}
+
+#[test]
+fn nothing_is_reached_through_a_junction() {
+    let base = repo_de_usar_y_tirar("back-junction");
+    pon(&base, "web/page.md", "page\n");
+    pon(&base, "web/other.md", "other\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    // The folder is now a way out to another one, with files of the same names that are not the project's.
+    let outside = Carpeta::nueva("back-outside");
+    pon(&outside, "page.md", "theirs\n");
+    pon(&outside, "secret-of-theirs.md", "theirs\n");
+    fs::remove_dir_all(base.join("web")).unwrap();
+    junction(&base.join("web"), &outside);
+    let found = look(&base, &target);
+    assert!(found.steps.is_empty(), "{:?}", steps(&found));
+    assert_eq!(stays(&found), [("web/other.md", Stays::Link), ("web/page.md", Stays::Link)]);
+    let bin = Bin::new("junction");
+    go(&found, &bin).unwrap();
+    assert_eq!(bin.took().len(), 0);
+    assert_eq!(says(&outside, "page.md").as_deref(), Some("theirs\n"));
+    assert_eq!(says(&outside, "secret-of-theirs.md").as_deref(), Some("theirs\n"));
+    assert!(!outside.join("other.md").exists());
+    fs::remove_dir(base.join("web")).unwrap();
+}
+
+#[test]
+fn a_folder_where_a_file_was_and_a_file_where_a_folder_was() {
+    let base = repo_de_usar_y_tirar("back-swapped");
+    pon(&base, "one", "a file\n");
+    pon(&base, "two/inside.md", "inside\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    fs::remove_file(base.join("one")).unwrap();
+    pon(&base, "one/now.md", "a folder now\n");
+    fs::remove_dir_all(base.join("two")).unwrap();
+    pon(&base, "two", "a file now\n");
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [
+        ("one/now.md", Change::Recycled), ("two", Change::Recycled), ("one", Change::Returns),
+        ("two/inside.md", Change::Returns),
+    ]);
+    let bin = Bin::new("swapped");
+    go(&found, &bin).unwrap();
+    assert_eq!(all(&base), [("one".to_string(), b"a file\n".to_vec()), ("two/inside.md".into(), b"inside\n".to_vec())]);
+    assert_eq!(bin.took(), ["now.md", "two"]);
+}
+
+#[test]
+fn a_folder_with_something_that_must_stay_is_left_as_it_is() {
+    let base = repo_de_usar_y_tirar("back-in-the-way");
+    pon(&base, ".gitignore", "*.log\n");
+    pon(&base, "one", "a file\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    fs::remove_file(base.join("one")).unwrap();
+    pon(&base, "one/now.md", "new\n");
+    pon(&base, "one/keep.log", "ignored: in no copy\n");
+    let found = look(&base, &target);
+    assert!(found.steps.is_empty(), "{:?}", steps(&found));
+    assert_eq!(stays(&found), [("one", Stays::InTheWay), ("one/now.md", Stays::InTheWay)]);
+    let bin = Bin::new("in-the-way");
+    go(&found, &bin).unwrap();
+    assert_eq!(says(&base, "one/keep.log").as_deref(), Some("ignored: in no copy\n"));
+    assert_eq!(says(&base, "one/now.md").as_deref(), Some("new\n"));
+}
+
+#[test]
+fn names_that_differ_only_in_capitals_lose_nothing() {
+    let base = repo_de_usar_y_tirar("back-capitals");
+    pon(&base, "start.md", "start\n");
+    guarda_todo(&base, "first");
+    pon(&base, "Menu.md", "bread\n");
+    pon(&base, "Same.md", "same\n");
+    let target = made(&base);
+    fs::rename(base.join("Menu.md"), base.join("menu.md")).unwrap();
+    pon(&base, "menu.md", "rye\n");
+    fs::rename(base.join("Same.md"), base.join("same.md")).unwrap();
+    let found = look(&base, &target);
+    assert!(found.stays.is_empty(), "{:?}", stays(&found));
+    let bin = Bin::new("capitals");
+    go(&found, &bin).unwrap();
+    let names: Vec<(String, Vec<u8>)> = all(&base);
+    assert_eq!(names, [
+        ("Menu.md".to_string(), b"bread\n".to_vec()), ("Same.md".into(), b"same\n".to_vec()),
+        ("start.md".into(), b"start\n".to_vec()),
+    ]);
+    assert_eq!(bin.took(), ["menu.md", "same.md"]);
+}
+
+#[test]
+fn another_git_inside_is_not_touched() {
+    let base = repo_de_usar_y_tirar("back-nested");
+    pon(&base, "lib/a.md", "ours\n");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let other = base.join("theirs");
+    fs::create_dir_all(&other).unwrap();
+    git(&other, &["init", "-q"]);
+    pon(&base, "theirs/file.md", "theirs\n");
+    let target = made(&base);
+    // The folder that was the project's gets a git of its own, and theirs stops having one.
+    pon(&base, "lib/a.md", "changed\n");
+    git(&base.join("lib"), &["init", "-q"]);
+    pon(&base, "lib/new.md", "new in there\n");
+    fs::remove_dir_all(other.join(".git")).unwrap();
+    let found = look(&base, &target);
+    assert!(found.steps.is_empty(), "{:?}", steps(&found));
+    assert_eq!(stays(&found), [("lib/a.md", Stays::OtherGit), ("lib/new.md", Stays::OtherGit)]);
+    let bin = Bin::new("nested");
+    go(&found, &bin).unwrap();
+    assert_eq!(says(&base, "lib/a.md").as_deref(), Some("changed\n"));
+    assert_eq!(says(&base, "theirs/file.md").as_deref(), Some("theirs\n"));
+    assert_eq!(bin.took().len(), 0);
+}
+
+#[test]
+fn a_repository_without_commits_goes_back_too() {
+    let base = repo_de_usar_y_tirar("back-unborn");
+    pon(&base, "one.md", "one\n");
+    let target = made(&base);
+    pon(&base, "one.md", "two\n");
+    pon(&base, "made.md", "new\n");
+    let found = look(&base, &target);
+    go(&found, &Bin::new("unborn")).unwrap();
+    assert_eq!(all(&base), [("one.md".to_string(), b"one\n".to_vec())]);
+    assert!(en_bruto(&base, &["rev-parse", "--verify", "HEAD"], b"").is_err());
+}
+
+#[test]
+fn in_a_worktree_only_the_worktree_goes_back() {
+    let base = repo_de_usar_y_tirar("back-main-tree");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let apart = Carpeta::nueva("back-worktree");
+    let folder = apart.join("copy");
+    git(&base, &["worktree", "add", "-q", "-b", "copy", folder.to_str().unwrap()]);
+    let target = made(&folder);
+    pon(&folder, "menu.md", "in the copy\n");
+    pon(&base, "menu.md", "in the main one\n");
+    let found = look(&folder, &target);
+    go(&found, &Bin::new("worktree")).unwrap();
+    assert_eq!(says(&folder, "menu.md").as_deref(), Some("bread\n"));
+    assert_eq!(says(&base, "menu.md").as_deref(), Some("in the main one\n"));
+    // Its checkpoint is not for another folder.
+    assert_eq!(plan(&base, 7, &target, PLENTY).err(), Some(Stop::Moved));
+}
+
+#[test]
+fn a_project_that_is_a_folder_of_the_repository_touches_only_its_own() {
+    let base = repo_de_usar_y_tirar("back-subfolder");
+    pon(&base, "web/page.md", "page\n");
+    pon(&base, "api/server.md", "server\n");
+    guarda_todo(&base, "first");
+    let target = made(&base.join("web"));
+    pon(&base, "web/page.md", "new page\n");
+    pon(&base, "web/made.md", "made\n");
+    pon(&base, "api/server.md", "someone else's work\n");
+    pon(&base, "api/made.md", "theirs too\n");
+    let found = look(&base.join("web"), &target);
+    assert_eq!(steps(&found), [("web/made.md", Change::Recycled), ("web/page.md", Change::Rewritten)]);
+    assert_eq!(found.outside, 2);
+    go(&found, &Bin::new("subfolder")).unwrap();
+    assert_eq!(says(&base, "web/page.md").as_deref(), Some("page\n"));
+    assert_eq!(says(&base, "api/server.md").as_deref(), Some("someone else's work\n"));
+    assert_eq!(says(&base, "api/made.md").as_deref(), Some("theirs too\n"));
+}
+
+#[test]
+fn if_the_bin_refuses_one_all_is_as_it_was() {
+    let base = repo_de_usar_y_tirar("back-refused");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    pon(&base, "menu.md", "rye\n");
+    pon(&base, "a.md", "new a\n");
+    pon(&base, "deep/b.md", "new b\n");
+    let found = look(&base, &target);
+    let before = all(&base);
+    let bin = Bin { refuses: "b.md", ..Bin::new("refused") };
+    assert_eq!(go(&found, &bin), Err(Stop::Undone { why: "the Recycle Bin is off".into() }));
+    assert_eq!(all(&base), before);
+}
+
+#[test]
+fn if_one_cannot_be_written_all_is_as_it_was() {
+    let base = repo_de_usar_y_tirar("back-held");
+    for file in ["a.md", "b.md", "c.md"] {
+        pon(&base, file, "old\n");
+    }
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    for file in ["a.md", "b.md", "c.md", "made.md"] {
+        pon(&base, file, "new\n");
+    }
+    fs::remove_file(base.join("a.md")).unwrap();
+    let found = look(&base, &target);
+    let before = all(&base);
+    // Another program has it open: it can be read, and not taken away from under it.
+    let held = fs::File::options().read(true).share_mode(1).open(base.join("c.md")).unwrap();
+    let bin = Bin::new("held");
+    let stopped = go(&found, &bin);
+    drop(held);
+    assert!(matches!(stopped, Err(Stop::Undone { .. })), "{stopped:?}");
+    assert_eq!(all(&base), before);
+}
+
+#[test]
+fn a_checkpoint_that_is_no_longer_there_is_said() {
+    let base = repo_de_usar_y_tirar("back-gone");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let target = Checkpoint { commit: "0123456789012345678901234567890123456789".into(), ..made(&base) };
+    assert_eq!(plan(&base, 7, &target, PLENTY).err(), Some(Stop::Gone));
+}
+
+#[test]
+fn a_name_windows_cannot_keep_is_never_written() {
+    for path in [
+        ".git/config", "web/.GIT/hooks/post-checkout", "git~1/config", "a:b", "nul", "web/CON.txt", "com1.md", "dot.",
+        "space ", "../up.md", "a//b", r"back\slash", "what?.md",
+    ] {
+        assert!(bad_name(path), "{path}");
+    }
+    for path in [".gitignore", "web/.github/ci.yml", "console.md", "a b/c.d.md", "año.md", "com10.md"] {
+        assert!(!bad_name(path), "{path}");
+    }
+}

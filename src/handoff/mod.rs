@@ -2,6 +2,7 @@
 //! fresh one before it fills up, with a note of where things stood and a way back. What does it without the screen is
 //! here; the screen's part is in `conversacion/refresh.rs`.
 
+pub mod back;
 pub mod checkpoint;
 pub mod gather;
 mod git;

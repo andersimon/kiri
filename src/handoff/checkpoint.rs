@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,8 @@ pub enum Why {
     Link,
     /// A folder with a git of its own.
     OwnGit,
+    /// Windows did not let it be looked at. It is there, and it was not made since.
+    Unread,
 }
 
 /// Where its name is kept.
@@ -147,7 +150,15 @@ fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
             left_out.push((folder, Why::OwnGit));
             continue;
         }
-        let Ok(about) = fs::symlink_metadata(git.folder.join(&path)) else { continue };
+        let about = match fs::symlink_metadata(git.folder.join(&path)) {
+            Ok(about) => about,
+            // One that is in git and has been deleted.
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+            Err(_) => {
+                left_out.push((path, Why::Unread));
+                continue;
+            }
+        };
         if about.is_dir() {
             continue;
         }

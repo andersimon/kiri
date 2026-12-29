@@ -1220,6 +1220,8 @@ handoff:
   detail: "A clean context, and it remembers the task"
   not_now: "Not now"
   word: "Refresh"
+  back:
+    changed_file: "%{path} has changed again."
   under_way: "Refreshing the context…"
   see_note: "See the note"
   note_gone: "That note is no longer in the project."
