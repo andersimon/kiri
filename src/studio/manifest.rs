@@ -2,15 +2,18 @@
 //! whoever works in the folder, a person or an AI, finds them by their path.
 //!
 //! The project may come from someone else, and this file with it. So nothing written here is ever taken as a place to send a
-//! key, a file outside the studio's folder is never read nor sent, and nothing that costs money starts because of it.
+//! key, a file outside the studio's folder is never read, sent nor written, what is not a clip is never opened as one, and
+//! nothing that costs money starts because of it.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use super::clip::NotSaved;
+use super::clip::{NotSaved, is_whole};
 use super::models::{Provider, Quality, Shape};
 use super::provider::Trouble;
 use crate::guardado::{Lectura, escribe_json, lee_json};
@@ -112,6 +115,13 @@ pub struct Shot {
     pub kept: bool,
 }
 
+impl Shot {
+    /// Nobody knows how it ended, and its provider gave it a name: it can be asked about once more.
+    pub fn can_be_looked_for(&self) -> bool {
+        self.state == State::Unknown && self.remote.is_some()
+    }
+}
+
 /// Several clips put together.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Film {
@@ -150,6 +160,8 @@ impl Manifest {
     pub fn read(project: &Path) -> Read {
         // Looked at first on its own: a newer one could not be understood whole, and it must not be put aside.
         let file = file(project);
+        // Putting a broken one aside changes its name: through a link, that would be somebody else's file.
+        without_links(project, &file).map_err(|error| Unusable::Locked(error.to_string()))?;
         #[derive(Deserialize)]
         struct Head {
             version: u32,
@@ -168,8 +180,37 @@ impl Manifest {
 
     /// It is whole on the disk when this returns.
     pub fn write(&self, project: &Path) -> anyhow::Result<()> {
+        let file = file(project);
+        without_links(project, &file)?;
+        // It is written here first, and then takes the other's name.
+        without_links(project, &file.with_extension("nuevo"))?;
         keep_clips_out_of_git(project)?;
-        escribe_json(&file(project), self)
+        escribe_json(&file, self)
+    }
+
+    /// Takes in the shots and films that somebody else has written in the file meanwhile, as a `git pull` does. Those that are
+    /// here already stay as they are here, and `gone` are the jobs the person has taken off the list.
+    pub fn takes_in(&mut self, theirs: Self, project: &Path, gone: &HashSet<String>) {
+        let mut known: HashSet<String> = self.shots.iter().map(|shot| shot.job.clone()).collect();
+        for mut shot in theirs.shots {
+            if gone.contains(&shot.job) || !known.insert(shot.job.clone()) {
+                continue;
+            }
+            if self.shot(&shot.id).is_some() {
+                // The files with that name are those of the one that is here.
+                (shot.id, shot.clip, shot.frames) = (self.next_id(project), None, vec![]);
+            }
+            if shot.state.is_going() {
+                // Nobody is asking for it here. It can be looked for by hand.
+                shot.state = State::Unknown;
+            }
+            self.shots.push(shot);
+        }
+        for film in theirs.films {
+            if !self.films.iter().any(|ours| ours.clip == film.clip) {
+                self.films.push(film);
+            }
+        }
     }
 
     pub fn shot(&self, id: &str) -> Option<&Shot> {
@@ -227,14 +268,65 @@ pub fn place(project: &Path, path: &str) -> Option<PathBuf> {
 
 /// The same for one that is there and is going to be read or sent: a link inside the folder does not lead out of it.
 pub fn existing(project: &Path, path: &str) -> Option<PathBuf> {
+    real(project, path).map(|(place, _)| place)
+}
+
+/// Where it is, and what Windows says that is in truth.
+fn real(project: &Path, path: &str) -> Option<(PathBuf, PathBuf)> {
     let place = place(project, path)?;
     let (real, folder) = (place.canonicalize().ok()?, project.canonicalize().ok()?.join(FOLDER));
-    (real.is_file() && real.starts_with(folder)).then_some(place)
+    (real.is_file() && real.starts_with(folder)).then_some((place, real))
+}
+
+/// One called as a clip is. It is only enough to show its button: before it is opened or given to ffmpeg, `clip_at`.
+pub fn called_a_clip(project: &Path, path: &str) -> Option<PathBuf> {
+    let (place, real) = real(project, path)?;
+    // Windows opens a file with the program its name says, so an `.exe` would be run. The short name of another can end the same.
+    let is_mp4 = |path: &Path| path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("mp4"));
+    (is_mp4(&place) && is_mp4(&real)).then_some(place)
+}
+
+/// A clip that is there and is one, also on the inside. It reads the file: not while the window is being drawn.
+pub fn clip_at(project: &Path, path: &str) -> Option<PathBuf> {
+    called_a_clip(project, path).filter(|clip| is_whole(clip))
+}
+
+/// Where one of the manifest's paths is going to be written, with its folder made.
+pub fn to_write(project: &Path, path: &str) -> io::Result<PathBuf> {
+    let to = place(project, path).ok_or(io::ErrorKind::InvalidFilename)?;
+    without_links(project, &to)?;
+    if let Some(folder) = to.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    Ok(to)
+}
+
+/// An error if there is a link anywhere from the project to there: the project may have come with one, and what is written
+/// through it would go to another folder of this computer.
+fn without_links(project: &Path, to: &Path) -> io::Result<()> {
+    let mut so_far = project.to_path_buf();
+    for part in to.strip_prefix(project).map_err(io::Error::other)?.components() {
+        so_far.push(part);
+        match fs::symlink_metadata(&so_far) {
+            // Junctions too.
+            Ok(what) if what.is_symlink() => return Err(io::Error::other(t!("studio.linked", path = so_far.display()))),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// The folder itself, however it was written: `C:\Dev` and `c:\dev` are one, and so is a drive that leads to it.
+pub fn real_folder(project: &Path) -> PathBuf {
+    project.canonicalize().unwrap_or_else(|_| project.to_path_buf())
 }
 
 /// Clips weigh too much for git. The manifest and the cast do go in.
 fn keep_clips_out_of_git(project: &Path) -> io::Result<()> {
     let file = project.join(FOLDER).join(".gitignore");
+    without_links(project, &file)?;
     if file.exists() {
         return Ok(());
     }
@@ -344,17 +436,84 @@ pub mod tests {
         assert_eq!(existing(&project.0, ".lup/studio/cast/nobody.png"), None);
     }
 
+    /// A junction, which needs no special permission. It has to be taken away before the folder is.
+    fn link(project: &Project, at: &str, to: &Path) -> PathBuf {
+        let link = project.0.join(at);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link.to_string_lossy().replace('/', "\\")).arg(to).output();
+        assert!(made.unwrap().status.success());
+        link
+    }
+
     #[test]
     fn a_link_inside_the_folder_does_not_lead_out() {
         let (project, elsewhere) = (Project::new("link"), Project::new("elsewhere"));
         elsewhere.put("id_rsa.png", b"secret");
-        fs::create_dir_all(project.0.join(".lup/studio")).unwrap();
-        let link = project.0.join(".lup/studio/cast");
-        // A junction, which needs no special permission.
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link.to_string_lossy().replace('/', "\\")).arg(&elsewhere.0).output();
-        assert!(made.unwrap().status.success());
+        let link = link(&project, ".lup/studio/cast", &elsewhere.0);
         assert_eq!(existing(&project.0, ".lup/studio/cast/id_rsa.png"), None);
+        assert!(to_write(&project.0, ".lup/studio/cast/mira.png").is_err());
+        assert!(to_write(&project.0, ".lup/studio/pictures/mira.png").is_ok());
         fs::remove_dir(link).unwrap();
+        assert!(to_write(&project.0, ".lup/studio/../../mira.png").is_err());
+    }
+
+    #[test]
+    fn nothing_is_put_aside_nor_written_in_another_folder() {
+        for at in [".lup", ".lup/studio"] {
+            let (project, elsewhere) = (Project::new("away"), Project::new("theirs"));
+            let inside = if at == ".lup" { "studio/manifest.json" } else { "manifest.json" };
+            elsewhere.put(inside, b"{ not ours");
+            let link = link(&project, at, &elsewhere.0);
+            assert!(matches!(Manifest::read(&project.0), Err(Unusable::Locked(_))));
+            assert!(Manifest::default().write(&project.0).is_err());
+            assert_eq!(fs::read(elsewhere.0.join(inside)).unwrap(), b"{ not ours");
+            assert_eq!(fs::read_dir(elsewhere.0.join(inside).parent().unwrap()).unwrap().count(), 1, "nothing was left there");
+            fs::remove_dir(link).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_a_clip_is_taken_for_one() {
+        let project = Project::new("clips");
+        let whole = super::super::clip::tests::small_clip();
+        for (file, inside) in [("a.mp4", whole.as_str()), ("b.MP4", &whole), ("a.mp4.exe", &whole), ("a.lnk", &whole), ("list.mp4", "#EXTM3U\nC:/secret.ts")] {
+            project.put(&format!(".lup/studio/shots/{file}"), inside.as_bytes());
+        }
+        project.put("outside.mp4", whole.as_bytes());
+        let is_one = |path: &str| clip_at(&project.0, path).is_some();
+        assert!(is_one(".lup/studio/shots/a.mp4") && is_one(".lup/studio/shots/b.MP4"));
+        for bad in [".lup/studio/shots/a.mp4.exe", ".lup/studio/shots/a.lnk", ".lup/studio/shots/list.mp4", ".lup/studio/shots/none.mp4", "outside.mp4"] {
+            assert!(!is_one(bad), "{bad}");
+        }
+        assert_eq!(called_a_clip(&project.0, ".lup/studio/shots/a.mp4.exe"), None);
+    }
+
+    #[test]
+    fn a_folder_is_one_however_it_is_written() {
+        let project = Project::new("Case");
+        let shouted = PathBuf::from(project.0.to_string_lossy().to_uppercase());
+        assert_ne!(shouted, project.0);
+        assert_eq!(real_folder(&shouted), real_folder(&project.0));
+    }
+
+    #[test]
+    fn what_comes_from_elsewhere_goes_beside_what_is_here() {
+        let project = Project::new("beside");
+        let named = |id: &str, job: &str, state| Shot { job: job.into(), clip: Some(clip_of(id)), ..shot(id, state) };
+        let mut ours = Manifest { shots: vec![named("shot-001", "a", State::Ready)], ..Manifest::default() };
+        let film = Film { clip: ".lup/studio/films/film-001.mp4".into(), shots: vec![], created: 1 };
+        let theirs = Manifest {
+            shots: vec![named("shot-001", "a", State::Making), named("shot-001", "b", State::Ready), named("shot-007", "c", State::Making), named("shot-008", "gone", State::Unknown)],
+            films: vec![film.clone()],
+            ..Manifest::default()
+        };
+        let gone = HashSet::from(["gone".to_string()]);
+        for _ in 0..2 {
+            ours.takes_in(theirs.clone(), &project.0, &gone);
+        }
+        let now: Vec<_> = ours.shots.iter().map(|shot| (shot.id.as_str(), shot.job.as_str(), &shot.state, shot.clip.is_some())).collect();
+        assert_eq!(now, [("shot-001", "a", &State::Ready, true), ("shot-002", "b", &State::Ready, false), ("shot-007", "c", &State::Unknown, true)]);
+        assert_eq!(ours.films, [film]);
     }
 
     #[test]

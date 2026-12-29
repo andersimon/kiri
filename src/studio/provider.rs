@@ -110,6 +110,8 @@ pub enum Look {
     Account(Trouble),
     /// It knows of no such shot.
     NoRecord,
+    /// It says that it is over, and nothing that is understood of how. It is asked again, but not for ever.
+    Unclear,
     /// No usable answer: it is asked again.
     NoAnswer,
 }

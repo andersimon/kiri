@@ -14,6 +14,8 @@ use crate::claves::red::{self, Peticion};
 /// Far more than thirty seconds at full size.
 const HEAVIEST: usize = 2 << 30;
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
+/// What it can go without a word. After that it is asked for again.
+const SILENCE: Duration = Duration::from_secs(60);
 const MOST_BOXES: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,10 +37,12 @@ pub fn save(address: &str, to: &Path, progress: impl FnMut(u64, Option<u64>)) ->
         fs::create_dir_all(folder).map_err(on_disk)?;
     }
     let part = to.with_extension("mp4.part");
-    let mut file = File::create(&part).map_err(on_disk)?;
+    // What is left of another time, or a link that came with the project: what is taken away is the link.
+    fs::remove_file(&part).ok();
+    let mut file = File::create_new(&part).map_err(on_disk)?;
     // No key goes with it: whoever has the address can open it.
     let request = Peticion { a, cabeceras: vec![("accept", "*/*".into())], cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
-    let brought = red::downloads(&request, &mut file, progress);
+    let brought = red::downloads(&request, SILENCE, &mut file, progress);
     let written = file.sync_all().map_err(on_disk);
     drop(file);
     let whole = match brought {

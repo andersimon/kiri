@@ -1,7 +1,7 @@
 //! The cast: pictures of someone or something that has to look the same in every shot. Each one is a file in
 //! `.lup/studio/cast/`, and is called by the file's name: `mira.png` is `@mira` in a prompt.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::manifest::{Member, cast_folder};
 use super::models::{MOST_CAST, Naming};
@@ -27,8 +27,8 @@ fn in_a_name(letter: char) -> bool {
     letter.is_alphanumeric() || matches!(letter, '-' | '_')
 }
 
-/// Where a new picture for the cast goes, called after the file it comes from.
-pub fn place_for(project: &Path, from: &Path) -> Option<PathBuf> {
+/// Where a new picture for the cast goes, as the manifest writes it, called after the file it comes from.
+pub fn place_for(project: &Path, from: &Path) -> Option<String> {
     let kind = from.extension()?.to_str()?.to_lowercase();
     let name: String = from.file_stem()?.to_str()?.to_lowercase().chars().map(|letter| if in_a_name(letter) { letter } else { '-' }).collect();
     let name = name.trim_matches('-');
@@ -38,7 +38,7 @@ pub fn place_for(project: &Path, from: &Path) -> Option<PathBuf> {
     let taken = all(project);
     let free = |name: &String| !taken.iter().any(|member| member.name == *name);
     let name = std::iter::once(name.to_string()).chain((2..).map(|n| format!("{name}-{n}"))).find(free)?;
-    Some(cast_folder(project).join(format!("{name}.{kind}")))
+    Some(format!(".lup/studio/cast/{name}.{kind}"))
 }
 
 /// Every `@name` in a prompt, and where it is.
@@ -118,10 +118,10 @@ mod tests {
     #[test]
     fn a_new_one_is_called_after_its_file_and_writes_over_nobody() {
         let project = Project::new("newcast");
-        let place = |from: &str| place_for(&project.0, Path::new(from)).map(|to| to.file_name().unwrap().to_string_lossy().into_owned());
-        assert_eq!(place("C:/x/My Dog (1).PNG").as_deref(), Some("my-dog--1.png"));
+        let place = |from: &str| place_for(&project.0, Path::new(from));
+        assert_eq!(place("C:/x/My Dog (1).PNG").as_deref(), Some(".lup/studio/cast/my-dog--1.png"));
         project.put(".lup/studio/cast/mira.png", b"x");
-        assert_eq!(place("mira.jpg").as_deref(), Some("mira-2.jpg"));
+        assert_eq!(place("mira.jpg").as_deref(), Some(".lup/studio/cast/mira-2.jpg"));
         assert_eq!((place("mira.exe"), place("???.png")), (None, None));
     }
 }

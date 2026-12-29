@@ -139,15 +139,21 @@ pub fn pide(peticion: &Peticion) -> Result<Respuesta, Fallo> {
 /// The same with the verb said, and telling whether an unanswered request may have arrived.
 pub fn asks(verb: &str, peticion: &Peticion) -> Result<Respuesta, Unanswered> {
     let mut cuerpo = vec![];
-    let estado = llama(verb, peticion, &mut cuerpo, |_| true, |_, _| {})?;
+    let estado = llama(verb, peticion, peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
     Ok(Respuesta { estado, cuerpo })
 }
 
 /// Brings a file piece by piece, without having it whole in memory. `to` is only written when the answer is a 200, and
-/// `progress` hears how much has come and how much there is, if they say. Returns the status and what was written.
-pub fn downloads(peticion: &Peticion, to: &mut impl Write, progress: impl FnMut(u64, Option<u64>)) -> Result<(u16, u64), Fallo> {
+/// `progress` hears how much has come and how much there is, if they say. A big file can take long, but not go so long in
+/// `silence`. Returns the status and what was written.
+pub fn downloads(
+    peticion: &Peticion,
+    silence: Duration,
+    to: &mut impl Write,
+    progress: impl FnMut(u64, Option<u64>),
+) -> Result<(u16, u64), Fallo> {
     let mut counted = Counted { to, written: 0 };
-    let estado = llama("GET", peticion, &mut counted, |estado| estado == 200, progress).map_err(|unanswered| unanswered.why)?;
+    let estado = llama("GET", peticion, silence, &mut counted, |estado| estado == 200, progress).map_err(|unanswered| unanswered.why)?;
     Ok((estado, counted.written))
 }
 
@@ -186,6 +192,7 @@ fn lo_que_mide(abierta: &Asa) -> Option<u64> {
 fn llama(
     verbo: &str,
     peticion: &Peticion,
+    silence: Duration,
     donde: &mut dyn Write,
     se_escribe: impl FnOnce(u16) -> bool,
     mut progreso: impl FnMut(u64, Option<u64>),
@@ -207,8 +214,9 @@ fn llama(
         unsafe {
             let sesion = Asa::nueva(WinHttpOpen(quien.as_ptr(), por_donde, nada, nada, 0))?;
             sesion.pon(WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3);
-            let espera = i32::try_from(peticion.paciencia.as_millis()).unwrap_or(i32::MAX);
-            bien(WinHttpSetTimeouts(sesion.0, A_QUE_CONTESTE, A_QUE_CONTESTE, espera, espera))?;
+            let millis = |time: Duration| i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
+            let (sends, hears) = (millis(peticion.paciencia), millis(silence.min(peticion.paciencia)));
+            bien(WinHttpSetTimeouts(sesion.0, A_QUE_CONTESTE, A_QUE_CONTESTE, sends, hears))?;
             let conexion = Asa::nueva(WinHttpConnect(sesion.0, servidor.as_ptr(), a.puerto, 0))?;
             let cifrada = if a.cifrada { WINHTTP_FLAG_SECURE } else { 0 };
             let abierta =
@@ -388,10 +396,10 @@ mod pruebas {
     fn a_file_is_brought_piece_by_piece_and_only_if_it_is_there() {
         let (direccion, _pedido) = de_mentira::servidor(vec![(200, "doce letras."), (404, "no está")]);
         let (mut file, mut heard) = (vec![], vec![]);
-        let brought = downloads(&a(&direccion), &mut file, |come, whole| heard.push((come, whole)));
+        let brought = downloads(&a(&direccion), Duration::from_secs(5), &mut file, |come, whole| heard.push((come, whole)));
         assert_eq!((brought, file.as_slice(), heard.last()), (Ok((200, 12)), b"doce letras.".as_slice(), Some(&(12, Some(12)))));
         let mut file = vec![];
-        assert_eq!((downloads(&a(&direccion), &mut file, |_, _| {}), file.len()), (Ok((404, 0)), 0));
+        assert_eq!((downloads(&a(&direccion), Duration::from_secs(5), &mut file, |_, _| {}), file.len()), (Ok((404, 0)), 0));
     }
 
     #[test]
@@ -404,7 +412,26 @@ mod pruebas {
             llama.read(&mut [0; 4096]).unwrap();
             llama.write_all(b"HTTP/1.1 200 X\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhalf").unwrap();
         });
-        assert_eq!(downloads(&a(&direccion), &mut vec![], |_, _| {}), Err(Fallo::NoLlega));
+        assert_eq!(downloads(&a(&direccion), Duration::from_secs(5), &mut vec![], |_, _| {}), Err(Fallo::NoLlega));
+    }
+
+    #[test]
+    fn a_file_that_stops_coming_is_not_waited_for_until_the_end() {
+        let oye = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let direccion = format!("http://{}", oye.local_addr().unwrap());
+        let (ends, ended) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            use std::io::{Read as _, Write as _};
+            let (mut llama, _) = oye.accept().unwrap();
+            llama.read(&mut [0; 4096]).unwrap();
+            llama.write_all(b"HTTP/1.1 200 X\r\nContent-Length: 100\r\n\r\nhalf").unwrap();
+            ended.recv().ok();
+        });
+        let patient = Peticion { paciencia: Duration::from_secs(20), ..a(&direccion) };
+        let started = Instant::now();
+        assert_eq!(downloads(&patient, Duration::from_millis(300), &mut vec![], |_, _| {}), Err(Fallo::Tarda));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        drop(ends);
     }
 
     /// `prueba.sh claves por_internet_de_verdad --ignored`: solo pregunta algo público, sin clave ninguna.

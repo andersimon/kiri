@@ -10,11 +10,11 @@ use rust_i18n::t;
 
 use super::cast;
 use super::ffmpeg::{Ffmpeg, Trouble as Ffmpegs};
-use super::manifest::{self, Film, Manifest, Member, Shot, State, Unusable, existing, place};
+use super::manifest::{self, Film, Manifest, Member, Shot, Unusable, called_a_clip, clip_at, existing, real_folder, to_write};
 use super::models::Provider;
 use super::price::Price;
 use super::provider::Stopped;
-use super::queue::{NotShot, Order, Queue};
+use super::queue::{AT_ONCE, NotShot, Order, Queue};
 use crate::claves::almacen;
 use crate::claves::clave::Clave;
 use crate::conversacion::{DeDonde, open_picture};
@@ -26,6 +26,7 @@ pub enum Picture {
     Pasted(Vec<u8>),
 }
 
+/// By the folder itself and not by how it is written: two for one folder would write over each other's shots.
 #[derive(Default)]
 struct Reels(HashMap<PathBuf, Entity<Reel>>);
 
@@ -48,11 +49,12 @@ pub struct Reel {
 
 impl Reel {
     pub fn of(project: &Path, cx: &mut App) -> Entity<Self> {
-        if let Some(reel) = cx.default_global::<Reels>().0.get(project) {
+        let folder = real_folder(project);
+        if let Some(reel) = cx.default_global::<Reels>().0.get(&folder) {
             return reel.clone();
         }
         let reel = cx.new(|cx| Self::opens(project.to_path_buf(), cx));
-        cx.update_global(|reels: &mut Reels, _| reels.0.insert(project.to_path_buf(), reel.clone()));
+        cx.update_global(|reels: &mut Reels, _| reels.0.insert(folder, reel.clone()));
         reel
     }
 
@@ -65,7 +67,7 @@ impl Reel {
 
     /// The shot that chat asked for, if it is still being made.
     pub fn going_in(project: &Path, thread: u64, cx: &App) -> Option<String> {
-        let reel = cx.try_global::<Reels>()?.0.get(project)?;
+        let reel = cx.try_global::<Reels>()?.0.get(&real_folder(project))?;
         let manifest = reel.read(cx).queue.manifest();
         manifest.shots.iter().rev().find(|shot| shot.thread == Some(thread) && shot.state.is_going()).map(|shot| shot.id.clone())
     }
@@ -79,9 +81,19 @@ impl Reel {
         };
         let queue = Queue::new(project, manifest, changed);
         if unusable.is_none() {
-            for id in queue.picks_up() {
-                let queue = queue.clone();
-                cx.background_spawn(async move { queue.follow(&id).await }).detach();
+            let (halfway, (tells, those)) = (queue.halfway(), smol::channel::unbounded());
+            let picks = queue.clone();
+            if !halfway.is_empty() {
+                cx.background_spawn(async move {
+                    for id in picks.picks_up(&halfway) {
+                        tells.try_send(id).ok();
+                    }
+                })
+                .detach();
+                for _ in 0..AT_ONCE {
+                    let (queue, those) = (queue.clone(), those.clone());
+                    cx.background_spawn(async move { queue.follows_in_turn(those).await }).detach();
+                }
             }
         }
         let hears = cx.spawn(async move |reel, cx| {
@@ -168,7 +180,8 @@ impl Reel {
             Some(Unusable::Locked(why)) => Some(t!("studio.locked", why = why).into_owned().into()),
             None => {
                 let unwritten = self.queue.unwritten().map(|why| t!("studio.not_written", why = why).into_owned().into());
-                unwritten.or_else(|| self.said.clone())
+                let aside = || self.queue.set_aside().map(|path| t!("studio.set_aside", path = path.display()).into_owned().into());
+                unwritten.or_else(aside).or_else(|| self.said.clone())
             }
         }
     }
@@ -177,8 +190,27 @@ impl Reel {
         self.unusable.is_none()
     }
 
-    pub fn path_of(&self, path: &str) -> Option<PathBuf> {
-        existing(self.project(), path)
+    /// A clip or a film, to show what can be done with it.
+    pub fn clip(&self, path: &str) -> Option<PathBuf> {
+        called_a_clip(self.project(), path)
+    }
+
+    /// Opens a clip in the person's own player, once it is seen to be one: the list that names it may be somebody else's.
+    pub fn plays(&self, path: &str, cx: &mut Context<Self>) {
+        let (project, path) = (self.project().to_path_buf(), path.to_string());
+        let looks = cx.background_spawn(async move { clip_at(&project, &path) });
+        cx.spawn(async move |reel, cx| {
+            let clip = looks.await;
+            reel.update(cx, |reel, cx| match clip {
+                Some(clip) => cx.open_with_system(&clip),
+                None => {
+                    reel.said = Some(t!("studio.not_a_clip").into_owned().into());
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     // -----------------------------------------------------------------------------------------
@@ -235,17 +267,15 @@ impl Reel {
         cx.background_spawn(async move { queue.save_again(&id).await }).detach();
     }
 
+    pub fn looks_again(&self, id: &str, cx: &mut Context<Self>) {
+        let (queue, id) = (self.queue.clone(), id.to_string());
+        cx.background_spawn(async move { queue.look_again(&id).await }).detach();
+    }
+
     /// Takes the frames of one that has none, once there is an ffmpeg.
     pub fn takes_frames(&self, id: &str, cx: &mut Context<Self>) {
         let (queue, id) = (self.queue.clone(), id.to_string());
         cx.background_spawn(async move { queue.takes_frames(&id).await }).detach();
-    }
-
-    /// Takes out of the list one that gave no clip. Those that did stay: their files are the person's.
-    pub fn forgets(&self, id: &str) {
-        self.queue.notes(|manifest| {
-            manifest.shots.retain(|shot| shot.id != id || !(shot.state.is_over() || shot.state == State::Unknown) || shot.clip.is_some());
-        });
     }
 
     pub fn keeps(&self, id: &str, kept: bool) {
@@ -292,8 +322,7 @@ impl Reel {
             };
             // The same picture twice is the same file.
             let path = manifest::picture(&format!("{}.{kind}", uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &bytes)));
-            let to = place(&project, &path).ok_or_else(String::new)?;
-            puts(&to, &bytes)?;
+            puts(&project, &path, &bytes)?;
             Ok(path)
         })
     }
@@ -303,7 +332,7 @@ impl Reel {
         let adds = cx.background_spawn(async move {
             let to = cast::place_for(&project, &from);
             let to = to.ok_or_else(|| t!("studio.wrong.picture", name = name_of(&from)).into_owned())?;
-            puts(&to, &std::fs::read(&from).map_err(|error| error.to_string())?)
+            puts(&project, &to, &std::fs::read(&from).map_err(|error| error.to_string())?)
         });
         cx.spawn(async move |reel, cx| {
             let added = adds.await;
@@ -345,14 +374,17 @@ impl Reel {
             let manifest = self.queue.manifest();
             (manifest.kept().cloned().collect::<Vec<Shot>>(), manifest.next_film(self.queue.project()))
         };
-        let clips: Vec<PathBuf> = shots.iter().filter_map(|shot| self.path_of(shot.clip.as_deref()?)).collect();
-        let Some(to) = place(self.project(), &film).filter(|_| clips.len() == shots.len()) else {
-            self.said = Some(t!("studio.film.missing").into_owned().into());
-            return cx.notify();
-        };
         (self.stitching, self.said) = (true, None);
         cx.notify();
-        let makes = cx.background_spawn(async move { ffmpeg.stitch(&clips, &to) });
+        let (project, at) = (self.project().to_path_buf(), film.clone());
+        let clips: Vec<Option<String>> = shots.iter().map(|shot| shot.clip.clone()).collect();
+        let makes = cx.background_spawn(async move {
+            let clips: Option<Vec<PathBuf>> = clips.into_iter().map(|clip| clip_at(&project, &clip?)).collect();
+            let clips = clips.ok_or_else(|| t!("studio.film.missing").into_owned())?;
+            let failed = |why: String| t!("studio.film.failed", why = why).into_owned();
+            let to = to_write(&project, &at).map_err(|error| failed(error.to_string()))?;
+            ffmpeg.stitch(&clips, &to).map_err(|(Ffmpegs::Said(why) | Ffmpegs::Disk(why))| failed(why))
+        });
         cx.spawn(async move |reel, cx| {
             let made = makes.await;
             reel.update(cx, |reel, cx| {
@@ -362,9 +394,7 @@ impl Reel {
                         let shots = shots.into_iter().map(|shot| shot.id).collect();
                         manifest.films.push(Film { clip: film, shots, created: ahora() });
                     }),
-                    Err(Ffmpegs::Said(why) | Ffmpegs::Disk(why)) => {
-                        reel.said = Some(t!("studio.film.failed", why = why).into_owned().into());
-                    }
+                    Err(why) => reel.said = Some(SharedString::from(why)),
                 }
                 cx.notify();
             })
@@ -378,10 +408,6 @@ fn name_of(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn puts(to: &Path, bytes: &[u8]) -> Result<(), String> {
-    let writes = || {
-        std::fs::create_dir_all(to.parent().unwrap_or(to))?;
-        std::fs::write(to, bytes)
-    };
-    writes().map_err(|error: std::io::Error| error.to_string())
+fn puts(project: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {
+    to_write(project, path).and_then(|to| std::fs::write(to, bytes)).map_err(|error| error.to_string())
 }

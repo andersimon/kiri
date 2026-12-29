@@ -1,6 +1,8 @@
 //! `/video` in a chat: a card with the shot, right above the box. The AI hears nothing of it: it is something between the
 //! person and their video provider, and when there is a clip its file can be named to the AI like any other.
 
+use std::time::Instant;
+
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -98,6 +100,9 @@ impl Conversacion {
     }
 
     pub(super) fn leaves_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // From here on the keyboard is the chat's: if Esc is held down, it does not also ask the AI to stop.
+        self.tecla.nueva(Instant::now());
+        self.armed.disarm();
         self.entrada.update(cx, |box_, cx| box_.focus(window, cx));
         cx.stop_propagation();
     }

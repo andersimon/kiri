@@ -1,7 +1,7 @@
 //! The studio: a pane like that of the changes, with the project's shots in a strip and, under it, the card of the one that is
 //! chosen or of the next. Here the film is put together and the cast is kept.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -128,7 +128,7 @@ impl Studio {
     fn film(&self, shots: &[Shot], cx: &mut Context<Self>) -> Option<Div> {
         let reel = self.reel.read(cx);
         let kept = shots.iter().filter(|shot| shot.kept && shot.state == State::Ready).count();
-        let film: Option<PathBuf> = reel.last_film().and_then(|film| reel.path_of(&film.clip));
+        let film: Option<String> = reel.last_film().map(|film| film.clip).filter(|film| reel.clip(film).is_some());
         let (ffmpeg, stitching) = (reel.has_ffmpeg(), reel.is_stitching());
         if kept == 0 && film.is_none() {
             return None;
@@ -148,7 +148,9 @@ impl Studio {
             .child(div().min_w_0().flex_1().text_sm().text_color(cx.t().lana_tenue()).child(said))
             .child(stitch.on_click(cx.listener(|this, _, _, cx| this.reel.update(cx, |reel, cx| reel.stitches(cx)))));
         Some(row.children(film.map(|film| {
-            Button::new("play-film").small().ghost().icon(Icon::new(IconName::Play)).label(t!("studio.film.play")).on_click(move |_, _, cx| cx.open_with_system(&film))
+            Button::new("play-film").small().ghost().icon(Icon::new(IconName::Play)).label(t!("studio.film.play")).on_click(cx.listener(
+                move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.plays(&film, cx)),
+            ))
         })))
     }
 

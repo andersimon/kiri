@@ -2606,6 +2606,11 @@ studio:
   locked: "No se puede abrir la lista de planos, así que no se puede hacer ninguno: %{why}"
   not_written: "La lista de planos no se está guardando: %{why}"
   unknown_why: "Se ha perdido la respuesta de %{who}. Puede que se haya hecho y cobrado (%{price}), así que no se manda otra vez solo. Mira tu panel allí."
+  unknown_end: "%{who} no dice cómo acabó este plano. Puede que se haya hecho y cobrado (%{price}), así que no se manda otra vez solo. Buscarlo otra vez no cuesta nada."
+  look_for_it: "Buscarlo otra vez, gratis"
+  set_aside: "Alguien ha cambiado la lista de planos desde fuera y no se ha podido leer. Esa está apartada en %{path}, y Lup sigue con la suya."
+  linked: "%{path} es un acceso a otra carpeta, y Lup no escribe a través de él."
+  not_a_clip: "Ese archivo no es un clip de vídeo, así que no se ha abierto."
   state:
     sending: "Mandándolo"
     unknown: "No se sabe"
@@ -2625,6 +2630,8 @@ studio:
   trouble:
     said: "%{what} Dice: %{said}"
     key: "%{who} no acepta tu clave."
+    key_going: "%{who} no acepta tu clave, así que no dice cómo va este plano. Se le vuelve a preguntar cuando la cambies."
+    balance_going: "No queda saldo en %{who}, y no dice cómo va este plano. Se le vuelve a preguntar solo."
     balance: "No queda saldo en %{who}. No se ha cobrado nada."
     invalid: "%{who} no admite el plano tal como está."
     refused: "%{who} no quiere hacer esto."

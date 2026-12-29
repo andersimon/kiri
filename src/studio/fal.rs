@@ -152,7 +152,9 @@ fn read_result(answer: &Respuesta, key: &Clave) -> Look {
     if answer.estado == 200 {
         return match body["video"]["url"].as_str() {
             Some(address) => Look::Done(Output { address: address.into(), seed: body["seed"].as_u64(), micro: None }),
-            None => Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key)),
+            None if body.is_object() => Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key)),
+            // Something on the way answered for it.
+            None => Look::Unclear,
         };
     }
     match trouble(answer, key) {
@@ -163,7 +165,11 @@ fn read_result(answer: &Respuesta, key: &Clave) -> Look {
         None if answer.estado >= 500 && !their_words(&body).is_empty() => {
             Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key))
         }
-        None => Look::NoAnswer,
+        // It was stopped there, or is no longer kept. Only these two ask to come back later.
+        None if (400..500).contains(&answer.estado) && !matches!(answer.estado, 408 | 429) => {
+            Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key))
+        }
+        None => Look::Unclear,
     }
 }
 
@@ -268,10 +274,17 @@ mod tests {
         assert_eq!(done, Look::Done(Output { address: "https://v3.fal.media/a.mp4".into(), seed: Some(7), micro: None }));
         let failed = looked(vec![(200, r#"{"status":"COMPLETED","error":"x"}"#), (422, r#"{"detail":"The picture cannot be read"}"#)]);
         assert_eq!(failed, Look::Failed(Trouble { kind: Kind::Invalid, said: "The picture cannot be read".into() }));
+        // It was stopped, or left out, and that is its end too: nothing else is ever going to come.
+        for status in [409, 410, 499] {
+            assert!(matches!(looked(vec![(200, r#"{"status":"COMPLETED"}"#), (status, "{}")]), Look::Failed(_)), "{status}");
+        }
         assert!(matches!(looked(vec![(401, "{}")]), Look::Account(_)));
         assert_eq!(looked(vec![(404, "{}")]), Look::NoRecord);
-        for answers in [vec![(500, "{}")], vec![(200, "<html>")], vec![(200, r#"{"status":"COMPLETED"}"#), (503, "")]] {
+        for answers in [vec![(500, "{}")], vec![(200, "<html>")]] {
             assert_eq!(looked(answers), Look::NoAnswer);
+        }
+        for (status, says) in [(503, ""), (429, "{}"), (200, "<html>")] {
+            assert_eq!(looked(vec![(200, r#"{"status":"COMPLETED"}"#), (status, says)]), Look::Unclear, "{status}");
         }
     }
 

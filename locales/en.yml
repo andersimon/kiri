@@ -2607,6 +2607,11 @@ studio:
   locked: "The list of shots cannot be opened, so none can be made: %{why}"
   not_written: "The list of shots is not being saved: %{why}"
   unknown_why: "The answer from %{who} was lost. It may have been made and charged (%{price}), so it is not sent again by itself. Look at your panel there."
+  unknown_end: "%{who} does not say how this shot ended. It may have been made and charged (%{price}), so it is not sent again by itself. Looking for it again costs nothing."
+  look_for_it: "Look for it again, for free"
+  set_aside: "The list of shots was changed from outside and could not be read. That one is set aside at %{path}, and Lup goes on with its own."
+  linked: "%{path} is a link to another folder, and Lup does not write through it."
+  not_a_clip: "That file is not a video clip, so it was not opened."
   state:
     sending: "Sending it"
     unknown: "Nobody knows"
@@ -2626,6 +2631,8 @@ studio:
   trouble:
     said: "%{what} It says: %{said}"
     key: "%{who} does not accept your key."
+    key_going: "%{who} does not accept your key, so it does not say how this shot is going. It is asked again when you change it."
+    balance_going: "There is no credit left at %{who}, and it does not say how this shot is going. It is asked again by itself."
     balance: "There is no credit left at %{who}. Nothing was charged."
     invalid: "%{who} does not take the shot as it is."
     refused: "%{who} does not want to make this."

@@ -80,6 +80,7 @@ fn like_the_last(reel: &Reel, thread: Option<u64>) -> Order {
         seconds: FIRST_LENGTH,
         shape: Shape::Wide,
         prompt: String::new(),
+        cast: 0,
         seed: None,
         first_frame: None,
         last_frame: None,
@@ -118,11 +119,14 @@ fn why_not(why: &NotShot, provider: Provider) -> SharedString {
     .into()
 }
 
-/// What went wrong, and what it said if it said something.
-fn trouble_said(why: &Trouble, provider: Provider) -> String {
+/// What went wrong, and what it said if it said something. `going`: the shot is there, and this only keeps it from being asked
+/// for, so nothing is said of whether it was charged.
+fn trouble_said(why: &Trouble, provider: Provider, going: bool) -> String {
     let who = provider.name();
     let what = match why.kind {
+        Kind::Key if going => t!("studio.trouble.key_going", who = who),
         Kind::Key => t!("studio.trouble.key", who = who),
+        Kind::Balance if going => t!("studio.trouble.balance_going", who = who),
         Kind::Balance => t!("studio.trouble.balance", who = who),
         Kind::Invalid => t!("studio.trouble.invalid", who = who),
         Kind::Refused => t!("studio.trouble.refused", who = who),
@@ -401,6 +405,7 @@ fn again(shot: &Shot, thread: Option<u64>) -> Option<Order> {
         seconds: model.nearest_length(shot.seconds),
         shape: shot.shape,
         prompt: String::new(),
+        cast: 0,
         seed: None,
         first_frame: shot.first_frame.clone(),
         last_frame: shot.last_frame.clone(),
@@ -632,7 +637,8 @@ impl ShotCard {
     fn writing(&self, cx: &mut Context<Self>) -> (Div, AnyElement) {
         let provider = self.order.provider;
         let (has_key, usable) = (self.reel.read(cx).has_key(provider), self.reel.read(cx).is_usable());
-        let price = self.reel.update(cx, |reel, cx| reel.price(&self.order, cx));
+        let named = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast()).0.len();
+        let price = self.reel.update(cx, |reel, cx| reel.price(&Order { cast: named, ..self.order.clone() }, cx));
         let sizes = self.order.route().map(|(_, route)| (route.draft.name, route.master.name));
         let mut row = div().h_flex().flex_wrap().gap_1p5().child(self.model_button(cx));
         if let Some((draft, master)) = sizes {
@@ -724,19 +730,21 @@ impl ShotCard {
                 })))
             });
         div().v_flex().gap_2().child(line).child(quiet(t!("studio.can_close"), cx)).children(account.map(|why| {
-            wrong_line(trouble_said(&why, shot.provider), cx)
+            wrong_line(trouble_said(&why, shot.provider, true), cx)
         }))
     }
 
     fn ready(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {
         let reel = self.reel.read(cx);
-        let (clip, ffmpeg) = (shot.clip.as_deref().and_then(|clip| reel.path_of(clip)), reel.has_ffmpeg());
+        let (clip, ffmpeg) = (shot.clip.as_deref().and_then(|clip| reel.clip(clip)), reel.has_ffmpeg());
         let Some(clip) = clip else { return div().child(wrong_line(t!("studio.clip_gone"), cx)) };
         let button = |id: &'static str, label: Cow<'static, str>| Button::new(id).small().outline().label(label);
-        let (plays, gives, shows) = (clip.clone(), clip.clone(), clip);
+        let (plays, gives, shows) = (shot.clip.clone().unwrap_or_default(), clip.clone(), clip);
         let has_frames = shot.frames.len() > 1;
         let mut row = div().h_flex().flex_wrap().gap_2().child(
-            Button::new("play").small().primary().icon(Icon::new(IconName::Play)).label(t!("studio.play")).tooltip(t!("studio.play_tip")).on_click(move |_, _, cx| cx.open_with_system(&plays)),
+            Button::new("play").small().primary().icon(Icon::new(IconName::Play)).label(t!("studio.play")).tooltip(t!("studio.play_tip")).on_click(cx.listener(
+                move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.plays(&plays, cx)),
+            )),
         );
         if shot.quality == Quality::Draft {
             let shot = shot.clone();
@@ -779,7 +787,10 @@ impl ShotCard {
         let body = match &shot.state {
             State::Ready => return self.ready(shot, cx),
             state if state.is_going() => return self.going(shot, cx),
-            State::Failed { why } => wrong_line(trouble_said(why, shot.provider), cx),
+            State::Failed { why } => wrong_line(trouble_said(why, shot.provider, false), cx),
+            State::Unknown if shot.can_be_looked_for() => {
+                wrong_line(t!("studio.unknown_end", who = shot.provider.name(), price = shown(shot.estimate_micro_usd)), cx)
+            }
             State::Unknown => wrong_line(t!("studio.unknown_why", who = shot.provider.name(), price = shown(shot.estimate_micro_usd)), cx),
             State::NotSaved { why } => {
                 let why = match why {
@@ -797,8 +808,13 @@ impl ShotCard {
                 this.reel.update(cx, |reel, cx| reel.saves_again(&id, cx));
             })));
         } else {
-            let (again, page) = (shot.clone(), shot.provider.keys_page());
+            let (again, page, looked) = (shot.clone(), shot.provider.keys_page(), id.clone());
             row = row
+                .when(shot.can_be_looked_for(), |row| {
+                    row.child(Button::new("look-for-it").small().primary().label(t!("studio.look_for_it")).on_click(cx.listener(
+                        move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.looks_again(&looked, cx)),
+                    )))
+                })
                 .child(Button::new("again").small().outline().label(t!("studio.change_it")).on_click(cx.listener(
                     move |this, _, window, cx| this.makes_again(&again, window, cx),
                 )))
@@ -806,7 +822,7 @@ impl ShotCard {
                     row.child(Button::new("panel").small().ghost().label(t!("studio.open_panel", who = shot.provider.name())).on_click(move |_, _, cx| cx.open_url(page)))
                 })
                 .child(Button::new("forget").small().ghost().label(t!("studio.forget")).on_click(cx.listener(move |this, _, window, cx| {
-                    this.reel.read(cx).forgets(&id);
+                    this.reel.read(cx).queue().forgets(&id);
                     this.writes("", window, cx);
                     if !this.in_studio {
                         cx.emit(CardEvent::Close);

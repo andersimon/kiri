@@ -14,15 +14,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use rust_i18n::t;
 use serde_json::Value;
 use smol::Timer;
-use smol::channel::Sender;
+use smol::channel::{Receiver, Sender};
 use smol::unblock;
 
 use super::clip::{self, NotSaved};
 use super::fal;
-use super::ffmpeg::Ffmpeg;
-use super::manifest::{Manifest, Shot, State, clip_of, existing, frame_of, place};
+use super::ffmpeg::{FRAMES, Ffmpeg};
+use super::manifest::{Manifest, Shot, State, Unusable, clip_at, clip_of, existing, frame_of, to_write};
 use super::models::{Model, Provider, Quality, Route, Shape};
 use super::price::{self, Price};
 use super::provider::{Addresses, Kind, Look, Pictures, Request, Sent, Stopped, Trouble};
@@ -35,6 +36,12 @@ use crate::piezas::ahora;
 const SETTLES: u64 = 30;
 /// What a picture can weigh. They go inside the request.
 const HEAVIEST_PICTURE: u64 = 10 << 20;
+/// How many times in a row it has to say that it knows of no such shot to be believed.
+const NOT_FOUND: u32 = 3;
+/// How many times in a row it can say that a shot is over without saying how. Some minutes.
+const UNCLEAR: u32 = 20;
+/// How many of those left halfway are asked for at once when Lup opens. The list may be somebody else's, with thousands.
+pub const AT_ONCE: usize = 8;
 
 /// What the person asks for. The paths are the manifest's.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +52,8 @@ pub struct Order {
     pub seconds: u32,
     pub shape: Shape,
     pub prompt: String,
+    /// How many of the cast it names, for its price. When it is sent they are counted again.
+    pub cast: usize,
     /// The one of its draft. Without it, a new one.
     pub seed: Option<u64>,
     pub first_frame: Option<String>,
@@ -88,8 +97,16 @@ impl Default for Pace {
     }
 }
 
-/// The shots that cost the same: of a model, with or without a first frame, at a size and of a length.
-type Kindred = (&'static str, bool, Quality, u32);
+/// The pictures a shot goes with. Each kind is asked of another version of the model, which could have another price.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum With {
+    Nothing,
+    Frames { last: bool },
+    Cast(usize),
+}
+
+/// The shots that cost the same: of a model, with those pictures, at a size and of a length.
+type Kindred = (&'static str, With, Quality, u32);
 
 /// What is only known while Lup is open.
 #[derive(Default)]
@@ -110,6 +127,10 @@ struct Live {
     account: HashMap<Provider, Trouble>,
     /// The last time the manifest could not be written.
     unwritten: Option<String>,
+    /// One that somebody else had changed and could not be understood, and where it was put.
+    aside: Option<PathBuf>,
+    /// The jobs the person has taken off the list, so that they do not come back from the file.
+    gone: HashSet<String>,
 }
 
 /// The shots of one project. Its copies are all the same one.
@@ -122,6 +143,9 @@ pub struct Queue {
     pace: Pace,
     changed: Sender<()>,
 }
+
+/// Reading the file, adding to it and writing it is one thing. Of all the queues, in case two were of the same folder.
+static TURN: Mutex<()> = Mutex::new(());
 
 /// A shot that is written down and has not left yet.
 pub struct Written {
@@ -160,19 +184,28 @@ impl Order {
         model.route(self.provider).filter(|_| offered).map(|route| (model, route))
     }
 
-    fn kindred(&self) -> Kindred {
-        (self.model, self.first_frame.is_some(), self.quality, self.seconds)
+    fn with(&self) -> With {
+        match self.cast {
+            _ if self.first_frame.is_some() => With::Frames { last: self.last_frame.is_some() },
+            cast if cast > 0 && self.route().is_some_and(|(_, route)| route.cast) => With::Cast(cast),
+            _ => With::Nothing,
+        }
     }
 
-    /// The same request with nothing of the person's in it, to ask what it costs: neither the words nor the pictures change
-    /// that, and they have no reason to leave before the button is pressed. With the cast it costs what it does without.
+    fn kindred(&self) -> Kindred {
+        (self.model, self.with(), self.quality, self.seconds)
+    }
+
+    /// The same request with nothing of the person's in it, to ask what it costs: what the words say and what is in the
+    /// pictures does not change that, and they have no reason to leave before the button is pressed.
     fn without_the_persons(&self) -> Option<Request> {
         /// The smallest PNG there is.
         const DOT: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
         let (model, route) = self.route()?;
-        let pictures = match self.first_frame {
-            Some(_) => Pictures::Frames { first: DOT.into(), last: self.last_frame.as_ref().map(|_| DOT.into()) },
-            None => Pictures::None,
+        let pictures = match self.with() {
+            With::Nothing => Pictures::None,
+            With::Frames { last } => Pictures::Frames { first: DOT.into(), last: last.then(|| DOT.into()) },
+            With::Cast(many) => Pictures::Cast(vec![DOT.into(); many]),
         };
         let Self { quality, seconds, shape, .. } = *self;
         Some(Request { job: String::new(), model, route, quality, seconds, shape, prompt: "shot".into(), seed: 1, pictures })
@@ -288,6 +321,11 @@ impl Queue {
         hold(&self.live).account.get(&provider).cloned()
     }
 
+    /// Where the list of shots is that somebody else changed while Lup was open, if it could not be understood.
+    pub fn set_aside(&self) -> Option<PathBuf> {
+        hold(&self.live).aside.clone()
+    }
+
     /// Why the manifest is not being written, if it is so.
     pub fn unwritten(&self) -> Option<String> {
         hold(&self.live).unwritten.clone()
@@ -308,10 +346,24 @@ impl Queue {
         self.changed.try_send(()).ok();
     }
 
+    /// Before writing over the file, what somebody else may have put in it since: a `git pull` with Lup open brings shots.
+    fn takes_in_the_file(&self, held: &mut Manifest) -> Result<(), String> {
+        let (theirs, aside) = Manifest::read(&self.project).map_err(|why| match why {
+            Unusable::Newer => t!("studio.newer").into_owned(),
+            Unusable::Locked(why) => why,
+        })?;
+        let mut live = hold(&self.live);
+        live.aside = aside.or(live.aside.take());
+        held.takes_in(theirs, &self.project, &live.gone);
+        Ok(())
+    }
+
     /// A change that has to be on the disk before going on. If it cannot be written it is as if it had not happened.
     fn writes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> Result<T, String> {
+        let _turn = hold(&TURN);
         let mut held = self.manifest();
         let mut next = held.clone();
+        self.takes_in_the_file(&mut next)?;
         let result = change(&mut next);
         next.write(&self.project).map_err(|error| error.to_string())?;
         *held = next;
@@ -323,13 +375,24 @@ impl Queue {
 
     /// A change that has already happened out there: it is kept even if it cannot be written, and goes in with the next.
     pub fn notes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> T {
+        let _turn = hold(&TURN);
         let mut held = self.manifest();
+        let read = self.takes_in_the_file(&mut held);
         let result = change(&mut held);
-        let written = held.write(&self.project);
+        // One that cannot be read is not written over.
+        let written = read.and_then(|()| held.write(&self.project).map_err(|error| error.to_string()));
         drop(held);
-        hold(&self.live).unwritten = written.err().map(|error| error.to_string());
+        hold(&self.live).unwritten = written.err();
         self.says();
         result
+    }
+
+    /// Takes out of the list one that gave no clip. Those that did stay: their files are the person's.
+    pub fn forgets(&self, id: &str) {
+        let has_ended = |shot: &Shot| (shot.state.is_over() || shot.state == State::Unknown) && shot.clip.is_none();
+        let Some(shot) = self.shot(id).filter(has_ended) else { return };
+        hold(&self.live).gone.insert(shot.job);
+        self.notes(|manifest| manifest.shots.retain(|shot| shot.id != id));
     }
 
     fn becomes(&self, id: &str, state: State) {
@@ -412,6 +475,12 @@ impl Queue {
     /// Everything up to the moment before paying: the shot is on the disk when this returns.
     pub async fn write_down(&self, order: Order, agreed: Price) -> Result<Written, NotShot> {
         order.route().ok_or(NotShot::NotOffered)?;
+        let project = self.project.clone();
+        let order = unblock(move || {
+            let (named, _) = cast::named(&order.prompt, &cast::all(&project));
+            Order { cast: named.len(), ..order }
+        })
+        .await;
         self.fetch_price(&order).await;
         if self.needs_price(&order) {
             return Err(NotShot::NoPrice);
@@ -467,17 +536,36 @@ impl Queue {
         self.becomes(&id, state);
     }
 
-    /// What was left halfway when Lup was closed. Nothing here sends anything that costs money. Returns those to follow.
-    pub fn picks_up(&self) -> Vec<String> {
-        let halfway: Vec<Shot> = self.manifest().shots.iter().filter(|shot| shot.state.is_going()).cloned().collect();
-        for shot in halfway.iter().filter(|shot| shot.remote.is_none()) {
-            if shot.provider.finds_lost_shots() {
-                self.changes(&shot.id, |shot| shot.remote = Some(shot.job.clone()));
-            } else {
-                self.becomes(&shot.id, State::Unknown);
-            }
-        }
+    /// What was left halfway when Lup was closed. It has to be asked before anything new is sent.
+    pub fn halfway(&self) -> HashSet<String> {
         self.manifest().shots.iter().filter(|shot| shot.state.is_going()).map(|shot| shot.id.clone()).collect()
+    }
+
+    /// Goes on with those. Nothing here sends anything that costs money. Returns those to follow. It writes on the disk, once:
+    /// not on the window's thread.
+    pub fn picks_up(&self, halfway: &HashSet<String>) -> Vec<String> {
+        let nobody_heard = |shot: &Shot| halfway.contains(&shot.id) && shot.state.is_going() && shot.remote.is_none();
+        let some = self.manifest().shots.iter().any(nobody_heard);
+        if some {
+            self.notes(|manifest| {
+                for shot in manifest.shots.iter_mut().filter(|shot| nobody_heard(shot)) {
+                    if shot.provider.finds_lost_shots() {
+                        shot.remote = Some(shot.job.clone());
+                    } else {
+                        shot.state = State::Unknown;
+                    }
+                }
+            });
+        }
+        let manifest = self.manifest();
+        manifest.shots.iter().filter(|shot| halfway.contains(&shot.id) && shot.state.is_going()).map(|shot| shot.id.clone()).collect()
+    }
+
+    /// Follows, one after another, those that nobody has taken yet.
+    pub async fn follows_in_turn(&self, those: Receiver<String>) {
+        while let Ok(id) = those.recv().await {
+            self.follow(&id).await;
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -498,7 +586,7 @@ impl Queue {
     }
 
     async fn asks_until_over(&self, id: &str) {
-        let (mut wait, mut unknown_there, mut lost) = (self.pace.shortest, 0, 0);
+        let (mut wait, mut not_found, mut unclear, mut lost) = (self.pace.shortest, 0, 0, 0);
         loop {
             let Some(shot) = self.shot(id).filter(|shot| shot.state.is_going()) else { return };
             let route = Model::of(&shot.model).and_then(|model| model.route(shot.provider));
@@ -514,6 +602,9 @@ impl Queue {
             if !matches!(look, Some(Look::Account(_)) | None) {
                 hold(&self.live).account.remove(&shot.provider);
             }
+            // In a row: one of them now and then, in the hours a shot can take, says nothing.
+            not_found = if look == Some(Look::NoRecord) { not_found + 1 } else { 0 };
+            unclear = if look == Some(Look::Unclear) { unclear + 1 } else { 0 };
             match look {
                 // Without a key it cannot be asked. It is still there.
                 None => {}
@@ -528,13 +619,14 @@ impl Queue {
                     let state = if self.is_stopping(id) { State::Cancelled } else { State::Failed { why } };
                     return self.changes(id, |shot| (shot.state, shot.finished) = (state, Some(ahora())));
                 }
+                Some(Look::Unclear) if unclear >= UNCLEAR => return self.becomes(id, State::Unknown),
+                Some(Look::Unclear) => {}
                 Some(Look::NoRecord) => {
-                    if self.is_stopping(id) {
-                        return self.becomes(id, State::Cancelled);
-                    }
-                    unknown_there += 1;
-                    if unknown_there >= 3 && ahora().saturating_sub(shot.created) >= self.pace.settles {
-                        return self.becomes(id, State::Unknown);
+                    let stopping = self.is_stopping(id);
+                    // A date that has not come yet is not to be believed: it is as good as an old one.
+                    let settled = ahora().checked_sub(shot.created).is_none_or(|age| age >= self.pace.settles);
+                    if not_found >= NOT_FOUND && (stopping || settled) {
+                        return self.becomes(id, if stopping { State::Cancelled } else { State::Unknown });
                     }
                 }
                 Some(Look::Done(output)) => {
@@ -557,9 +649,9 @@ impl Queue {
 
     async fn saves(&self, id: &str, address: String) -> Result<(), NotSaved> {
         let path = clip_of(id);
-        let to = place(&self.project, &path).ok_or(NotSaved::Lost)?;
-        let (this, name) = (self.clone(), id.to_string());
+        let (this, name, at) = (self.clone(), id.to_string(), path.clone());
         unblock(move || {
+            let to = to_write(&this.project, &at).map_err(|error| NotSaved::Disk(error.to_string()))?;
             let mut said = Instant::now();
             clip::save(&address, &to, |come, whole| {
                 hold(&this.live).coming.insert(name.clone(), (come, whole));
@@ -577,12 +669,13 @@ impl Queue {
     /// The pictures to look through the clip. Without ffmpeg there are none, and the clip is as good.
     pub async fn takes_frames(&self, id: &str) {
         let Some(shot) = self.shot(id).filter(|shot| shot.state == State::Ready && shot.frames.is_empty()) else { return };
-        let clip = shot.clip.as_deref().and_then(|clip| existing(&self.project, clip));
-        let (Some(clip), project, name) = (clip, self.project.clone(), id.to_string()) else { return };
+        let (Some(clip), project, name) = (shot.clip, self.project.clone(), id.to_string()) else { return };
         let taken = unblock(move || {
             let ffmpeg = Ffmpeg::find()?;
-            let to = |n: usize| place(&project, &frame_of(&name, n)).unwrap_or_default();
-            ffmpeg.frames(&clip, shot.seconds, to).ok()
+            let clip = clip_at(&project, &clip)?;
+            // Each of them, and not only their folder: any could be a link.
+            let to: Vec<PathBuf> = (1..=FRAMES).map(|n| to_write(&project, &frame_of(&name, n))).collect::<Result<_, _>>().ok()?;
+            ffmpeg.frames(&clip, shot.seconds, |n| to[n - 1].clone()).ok()
         });
         if let Some(taken) = taken.await {
             self.changes(id, |shot| shot.frames = (1..=taken).map(|n| frame_of(&shot.id, n)).collect());
@@ -593,6 +686,14 @@ impl Queue {
     pub async fn save_again(&self, id: &str) {
         if self.shot(id).is_some_and(|shot| matches!(shot.state, State::NotSaved { .. })) {
             self.becomes(id, State::Saving);
+            self.follow(id).await;
+        }
+    }
+
+    /// Asks again for one nobody knows how it ended, if it has a name to be asked for by. It costs nothing.
+    pub async fn look_again(&self, id: &str) {
+        if self.shot(id).is_some_and(|shot| shot.can_be_looked_for()) {
+            self.becomes(id, State::Waiting { ahead: None });
             self.follow(id).await;
         }
     }
@@ -634,6 +735,8 @@ mod tests {
     struct Fal {
         at: String,
         heard: Arc<Mutex<Vec<String>>>,
+        /// The status of the answer with the clip's address.
+        result: Arc<Mutex<u16>>,
     }
 
     /// What it answers when it is sent a shot.
@@ -656,7 +759,8 @@ mod tests {
             let listens = TcpListener::bind("127.0.0.1:0").unwrap();
             let at = format!("http://{}", listens.local_addr().unwrap());
             let heard: Arc<Mutex<Vec<String>>> = Arc::default();
-            let (own, hears) = (at.clone(), heard.clone());
+            let result = Arc::new(Mutex::new(200));
+            let (own, hears, ends) = (at.clone(), heard.clone(), result.clone());
             std::thread::spawn(move || {
                 let (mut looked, mut brought) = (0, 0);
                 for call in listens.incoming() {
@@ -692,6 +796,8 @@ mod tests {
                         looked += 1;
                         let (status, says) = looks[(looked - 1).min(looks.len() - 1)];
                         (status, says.to_string())
+                    } else if first.contains("/requests/") && *hold(&ends) != 200 {
+                        (*hold(&ends), String::new())
                     } else if first.contains("/requests/") {
                         (200, json!({"video": {"url": format!("{own}/clip.mp4")}, "seed": 99}).to_string())
                     } else {
@@ -701,7 +807,12 @@ mod tests {
                     write!(call, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{says}", says.len()).ok();
                 }
             });
-            Self { at, heard }
+            Self { at, heard, result }
+        }
+
+        fn with_result(self, status: u16) -> Self {
+            *hold(&self.result) = status;
+            self
         }
 
         fn count(&self, starts: &str) -> usize {
@@ -732,6 +843,7 @@ mod tests {
             seconds: 5,
             shape: Shape::Wide,
             prompt: " a harbour at dawn ".into(),
+            cast: 0,
             seed: None,
             first_frame: None,
             last_frame: None,
@@ -777,7 +889,7 @@ mod tests {
             assert_eq!(fal.count("POST /alibaba"), 1);
             // Nor when Lup is opened again.
             let again = self::queue(&project, &fal);
-            assert!(again.picks_up().is_empty());
+            assert!(again.picks_up(&again.halfway()).is_empty());
             assert_eq!(fal.count("POST /alibaba"), 1);
         }
     }
@@ -792,7 +904,7 @@ mod tests {
         Manifest { shots: vec![waiting, leaving], ..Manifest::default() }.write(&project.0).unwrap();
         let fal = Fal::that(TAKEN, vec![MAKING, DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
-        assert_eq!(queue.picks_up(), ["shot-001"]);
+        assert_eq!(queue.picks_up(&queue.halfway()), ["shot-001"]);
         block_on(queue.follow("shot-001"));
         assert_eq!((queue.shot("shot-001").unwrap().state, queue.shot("shot-002").unwrap().state), (State::Ready, State::Unknown));
         assert_eq!(fal.count("POST /alibaba"), 0);
@@ -868,7 +980,7 @@ mod tests {
             assert_eq!((why.kind, queue.account(Provider::Fal).is_some()), (kind, kind == Kind::Balance));
         }
         // Nobody is listening there.
-        let nobody = Fal { at: "http://127.0.0.1:9".into(), heard: Arc::default() };
+        let nobody = Fal { at: "http://127.0.0.1:9".into(), heard: Arc::default(), result: Arc::default() };
         let State::Failed { why } = shoot(&queue(&project, &nobody), order()).unwrap().state else { panic!() };
         assert_eq!(why.kind, Kind::Offline);
     }
@@ -918,5 +1030,133 @@ mod tests {
         assert!(heard.starts_with("POST /alibaba/wan-3.0/reference-to-video "));
         assert_eq!((&sent["seed"], &sent["prompt"]), (&json!(41), &json!("Image 1 waves")));
         assert!(sent["reference_image_urls"][0].as_str().unwrap().starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn a_shot_that_is_not_found_now_and_then_is_not_given_up() {
+        let project = Project::new("flicker");
+        const NOT_FOUND: (u16, &str) = (404, "{}");
+        let looks = vec![NOT_FOUND, MAKING, NOT_FOUND, NOT_FOUND, IN_LINE, NOT_FOUND, MAKING, DONE];
+        let fal = Fal::that(TAKEN, looks, vec![(200, small_clip())]);
+        assert_eq!(shoot(&queue(&project, &fal), order()).unwrap().state, State::Ready);
+    }
+
+    #[test]
+    fn stopping_does_not_take_one_not_found_for_the_end() {
+        let project = Project::new("stopping");
+        let mut going = shot("shot-001", State::Waiting { ahead: Some(1) });
+        going.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
+        Manifest { shots: vec![going], ..Manifest::default() }.write(&project.0).unwrap();
+        // It was too late: it was being made, is charged and has to be here.
+        let fal = Fal::that(TAKEN, vec![(404, "{}"), MAKING, DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        assert_eq!(block_on(queue.stop("shot-001")), Stopped::Yes);
+        block_on(queue.follow("shot-001"));
+        assert_eq!(queue.shot("shot-001").unwrap().state, State::Ready);
+    }
+
+    #[test]
+    fn one_dated_in_the_future_is_not_asked_for_for_ever() {
+        let project = Project::new("future");
+        let mut going = shot("shot-001", State::Making);
+        (going.remote, going.created) = (Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into()), u64::MAX);
+        Manifest { shots: vec![going], ..Manifest::default() }.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![(404, "{}")], vec![(200, small_clip())]);
+        let mut queue = queue(&project, &fal);
+        queue.pace.settles = SETTLES;
+        block_on(smol::future::or(queue.follow("shot-001"), async {
+            Timer::after(Duration::from_secs(3)).await;
+        }));
+        assert_eq!(queue.shot("shot-001").unwrap().state, State::Unknown);
+    }
+
+    #[test]
+    fn one_that_says_it_is_over_and_not_how_does_not_go_on_for_ever_and_can_be_looked_for_again() {
+        let project = Project::new("unclear");
+        // After so many looks, it says it knows nothing of it. The last is when it is there again.
+        let fal = Fal::that(TAKEN, vec![(404, "{}"), (404, "{}"), (404, "{}"), DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let shot = shoot(&queue, order()).unwrap();
+        assert_eq!((&shot.state, shot.can_be_looked_for()), (&State::Unknown, true));
+        block_on(queue.look_again(&shot.id));
+        assert_eq!(queue.shot(&shot.id).unwrap().state, State::Ready);
+        assert_eq!(fal.count("POST /alibaba"), 1);
+
+        let fal = Fal::that(TAKEN, vec![DONE], vec![]).with_result(503);
+        let shot = shoot(&self::queue(&project, &fal), order()).unwrap();
+        assert_eq!((&shot.state, shot.can_be_looked_for()), (&State::Unknown, true));
+        assert_eq!(fal.count("POST /alibaba"), 1);
+    }
+
+    #[test]
+    fn a_list_with_thousands_halfway_is_written_once_and_followed_a_few_at_a_time() {
+        let project = Project::new("thousands");
+        let shots = (0..3_000).map(|n| Shot { job: format!("job-{n}"), ..shot(&format!("shot-{n:04}"), State::Sending) }).collect();
+        Manifest { shots, ..Manifest::default() }.write(&project.0).unwrap();
+        let (changed, heard) = smol::channel::unbounded();
+        let queue = Queue::new(project.0.clone(), Manifest::read(&project.0).unwrap().0, changed);
+        assert!(queue.picks_up(&queue.halfway()).is_empty());
+        assert_eq!(heard.len(), 1, "each time it is written, it is told");
+        assert!(Manifest::read(&project.0).unwrap().0.shots.iter().all(|shot| shot.state == State::Unknown));
+    }
+
+    #[test]
+    fn one_taken_off_the_list_does_not_come_back_from_the_file() {
+        let project = Project::new("gone");
+        let list = Manifest { shots: vec![shot("shot-001", State::Cancelled)], ..Manifest::default() };
+        list.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        queue.forgets("shot-001");
+        // A `git checkout` puts it back.
+        list.write(&project.0).unwrap();
+        shoot(&queue, order()).unwrap();
+        assert_eq!(Manifest::read(&project.0).unwrap().0.shots.len(), 1);
+    }
+
+    #[test]
+    fn a_list_left_with_the_marks_of_a_merge_is_put_aside_and_told() {
+        let project = Project::new("marks");
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        shoot(&queue, order()).unwrap();
+        project.put(".lup/studio/manifest.json", b"<<<<<<< HEAD");
+        shoot(&queue, order()).unwrap();
+        assert_eq!(std::fs::read(queue.set_aside().unwrap()).unwrap(), b"<<<<<<< HEAD");
+        assert_eq!(Manifest::read(&project.0).unwrap().0.shots.len(), 2);
+        // One of a newer Lup is not touched, and nothing is paid for that could not be written down.
+        project.put(".lup/studio/manifest.json", br#"{"version": 2}"#);
+        assert!(matches!(shoot(&queue, order()), Err(NotShot::Disk(_))));
+        assert_eq!(fal.count("POST /alibaba"), 2);
+        assert_eq!(std::fs::read(super::super::manifest::file(&project.0)).unwrap(), br#"{"version": 2}"#);
+    }
+
+    #[test]
+    fn with_the_cast_the_price_is_that_of_the_version_that_takes_it() {
+        let project = Project::new("castprice");
+        project.put(".lup/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
+        let fal = Fal::pricing(Some("0.40"), TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let order = Order { prompt: "@mira waves".into(), ..order() };
+        // The card said the price without knowing of her: it is more, so it is not sent.
+        assert_eq!(shoot(&queue, order.clone()), Err(NotShot::PriceUp(Price { micro: 400_000, about: false })));
+        let asked = hold(&fal.heard)[0].clone();
+        assert!(asked.starts_with("POST /estimate") && asked.contains("alibaba/wan-3.0/reference-to-video"), "{asked}");
+        assert_eq!(queue.price(&Order { cast: 1, ..order.clone() }), Some(Price { micro: 400_000, about: false }));
+        assert!(queue.needs_price(&order), "without her it is another");
+        assert_eq!(fal.count("POST /alibaba"), 0);
+    }
+
+    #[test]
+    fn what_somebody_else_writes_meanwhile_is_not_lost() {
+        let project = Project::new("meanwhile");
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        // Both have read the list when it was empty, as happens with a `git pull` or with the folder written in another way.
+        let (one, other) = (queue(&project, &fal), queue(&project, &fal));
+        shoot(&one, order()).unwrap();
+        shoot(&other, order()).unwrap();
+        let (written, _) = Manifest::read(&project.0).unwrap();
+        assert_eq!(written.shots.iter().map(|shot| shot.id.as_str()).collect::<Vec<_>>(), ["shot-001", "shot-002"]);
+        assert_ne!(written.shots[0].job, written.shots[1].job);
     }
 }

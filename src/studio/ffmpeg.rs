@@ -49,6 +49,12 @@ impl Ffmpeg {
         command.args(["-protocol_whitelist", "file", "-i"]).arg(clip)
     }
 
+    /// One of the studio's, which is an MP4 or nothing. Left to guess, ffmpeg would take a list of other files for a clip, and
+    /// open what it names.
+    fn reads_mp4<'a>(command: &'a mut Command, clip: &Path) -> &'a mut Command {
+        Self::reads(command.args(["-f", "mov"]), clip)
+    }
+
     pub(super) fn run(command: &mut Command) -> Result<(), Trouble> {
         let ended = command.output()?;
         if ended.status.success() {
@@ -65,7 +71,7 @@ impl Ffmpeg {
         fs::create_dir_all(&folder)?;
         // One more than fit, so that the rhythm covers it whole. What goes past is not kept.
         let rhythm = format!("fps={}/{},scale='min({WIDE},iw)':-2", FRAMES - 1, seconds.max(1));
-        Self::run(Self::reads(&mut self.command(), clip).args(["-an", "-vf", &rhythm, "-frames:v", &(FRAMES - 1).to_string()]).arg(folder.join("%02d.png")))?;
+        Self::run(Self::reads_mp4(&mut self.command(), clip).args(["-an", "-vf", &rhythm, "-frames:v", &(FRAMES - 1).to_string()]).arg(folder.join("%02d.png")))?;
         let taken = (1..FRAMES).take_while(|n| to(*n).is_file()).count();
         if taken == 0 {
             return Err(Trouble::Said(String::new()));
@@ -77,7 +83,7 @@ impl Ffmpeg {
     /// The very last picture, as it is. It goes through the last second writing each one over the one before.
     pub fn last_frame(&self, clip: &Path, to: &Path) -> Result<(), Trouble> {
         fs::remove_file(to).ok();
-        let ended = Self::run(Self::reads(self.command().args(["-sseof", "-1"]), clip).args(["-an", "-update", "1"]).arg(to));
+        let ended = Self::run(Self::reads_mp4(self.command().args(["-sseof", "-1"]), clip).args(["-an", "-update", "1"]).arg(to));
         ended.and_then(|()| if to.is_file() { Ok(()) } else { Err(Trouble::Said(String::new())) })
     }
 
@@ -87,7 +93,7 @@ impl Ffmpeg {
         let (width, height) = self.size(first)?;
         let mut command = self.command();
         for clip in clips {
-            Self::reads(&mut command, clip);
+            Self::reads_mp4(&mut command, clip);
         }
         let silence = clips.len();
         command.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
@@ -108,6 +114,7 @@ impl Ffmpeg {
             fs::create_dir_all(folder)?;
         }
         let part = to.with_extension("part");
+        fs::remove_file(&part).ok();
         command.args(["-filter_complex", &plan, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "18", "-preset", "medium"]);
         command.args(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4"]).arg(&part);
         let made = Self::run(&mut command).and_then(|()| Ok(fs::rename(&part, to)?));
@@ -119,22 +126,26 @@ impl Ffmpeg {
 
     /// What ffmpeg says of a file when it is only shown it. ffprobe says it better, but it is not always beside it.
     pub(super) fn describe(&self, clip: &Path) -> Result<String, Trouble> {
+        self.describes(clip, Self::reads)
+    }
+
+    fn describes(&self, clip: &Path, reads: for<'a> fn(&'a mut Command, &Path) -> &'a mut Command) -> Result<String, Trouble> {
         let mut command = orden_sin_ventana(&self.0);
         command.args(["-hide_banner", "-nostdin"]).stdin(Stdio::null());
         // It ends badly because it is not told what to make. What matters is what it says.
-        Ok(String::from_utf8_lossy(&Self::reads(&mut command, clip).output()?.stderr).into_owned())
+        Ok(String::from_utf8_lossy(&reads(&mut command, clip).output()?.stderr).into_owned())
     }
 
     pub(super) fn has_sound(&self, clip: &Path) -> bool {
-        self.describe(clip).is_ok_and(|said| has_sound(&said))
+        self.describes(clip, Self::reads_mp4).is_ok_and(|said| has_sound(&said))
     }
 
     pub(super) fn size(&self, clip: &Path) -> Result<(u32, u32), Trouble> {
-        size(&self.describe(clip)?).ok_or_else(|| Trouble::Said(String::new()))
+        size(&self.describes(clip, Self::reads_mp4)?).ok_or_else(|| Trouble::Said(String::new()))
     }
 
     pub(super) fn seconds(&self, clip: &Path) -> Result<f64, Trouble> {
-        seconds(&self.describe(clip)?).ok_or_else(|| Trouble::Said(String::new()))
+        seconds(&self.describes(clip, Self::reads_mp4)?).ok_or_else(|| Trouble::Said(String::new()))
     }
 }
 
@@ -215,6 +226,11 @@ mod tests {
         assert_eq!((size(&said), has_sound(&said)), (Some((320, 180)), true));
         assert!((seconds(&said).unwrap() - 6.).abs() < 0.3, "{said}");
         assert!(super::super::clip::is_whole(&film));
+
+        // A list that names another file is not opened as one, though ffmpeg would know how.
+        let list = format!("ffconcat version 1.0\nfile 'other.mp4'\n");
+        project.put("list.mp4", list.as_bytes());
+        assert!(ffmpeg.last_frame(&project.0.join("list.mp4"), &project.0.join("list.png")).is_err());
 
         // Something that is not a clip is said, and leaves nothing behind.
         project.put("bad.mp4", b"not a clip");

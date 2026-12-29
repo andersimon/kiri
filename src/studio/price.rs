@@ -83,7 +83,8 @@ pub fn of(size: &Size, seconds: u32, card: Option<&Value>) -> Option<Price> {
         Rate::Written(micro) => Some(Price { micro: micro * u64::from(seconds), about: true }),
         Rate::Card(label) => {
             let units = per_second(card?, label)? * u64::from(seconds);
-            Some(Price { micro: units.div_ceil(UNITS_IN_A_MICRO), about: false })
+            // The card's own examples come out a little dearer than its rate: $0.504 for five seconds at $0.10.
+            Some(Price { micro: units.div_ceil(UNITS_IN_A_MICRO), about: true })
         }
     }
 }
@@ -122,8 +123,8 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_card_gives_the_exact_price() {
-        assert_eq!(micro(&card(known())), Some(250_000));
+    fn a_plain_card_gives_its_price_which_is_only_about_that() {
+        assert_eq!(of(wan(), 5, Some(&card(known()))), Some(Price { micro: 250_000, about: true }));
         // 0.10237 a second is not a round number of cents: up, never down.
         let odd = card(json!([{"amount": 0.10237, "unit": "durationSecond", "label": "480p"}]));
         assert_eq!(micro(&odd), Some(511_850));
