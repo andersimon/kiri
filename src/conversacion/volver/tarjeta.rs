@@ -82,7 +82,7 @@ fn como_ha_quedado(vuelta: &Vuelta) -> String {
     .into_owned()
 }
 
-fn caja(cx: &App) -> Div {
+pub(in crate::conversacion) fn caja(cx: &App) -> Div {
     let t = cx.t();
     div().v_flex().w_full().rounded(px(11.)).border_1().border_color(t.hebra()).bg(t.hondo()).text_sm()
 }
@@ -127,6 +127,7 @@ impl Conversacion {
                 Some(linea(icono, *mal, que.clone(), vec![cierra(cx)], cx).into_any_element())
             }
             Volver::Ensena(plan) => Some(self.lo_que_va_a_pasar(plan, cx)),
+            Volver::Back(offer) => Some(self.going_back_card(offer, self.lo_que_cabe(), cx)),
         };
         // Con la tarjeta delante, deshacer lo de antes solo confundiría.
         let deshace = self.hilo.vueltas.last().filter(|_| matches!(self.volver, Volver::Nada | Volver::Dice { .. }));

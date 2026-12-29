@@ -31,6 +31,8 @@ fn pieza(de: &charla::Pieza) -> Pieza {
         charla::Pieza::Aviso(texto) => Pieza::Aviso { texto: tapa(texto) },
         charla::Pieza::Error(texto) => Pieza::Error { texto: tapa(texto) },
         charla::Pieza::DeNuevo => Pieza::DeNuevo,
+        // To the phone it is one more notice.
+        charla::Pieza::Refreshed(line) => Pieza::Aviso { texto: line.text() },
         charla::Pieza::Resumido(_) => Pieza::Resumido,
     }
 }
@@ -86,6 +88,7 @@ fn huella(de: &charla::Pieza) -> u64 {
         }
         charla::Pieza::Lista(cosas) => cosas.iter().for_each(|(texto, hecho)| (texto, dicho(*hecho)).hash(&mut sale)),
         charla::Pieza::Aviso(texto) | charla::Pieza::Error(texto) => un_texto(texto),
+        charla::Pieza::Refreshed(line) => un_texto(&line.text()),
         charla::Pieza::DeNuevo | charla::Pieza::Resumido(_) => {}
     }
     sale.finish()
@@ -187,7 +190,7 @@ mod pruebas {
 
     fn paso(nombre: &str, entrada: Value, resultado: Option<&str>) -> charla::Pieza {
         let resultado = resultado.map(|texto| Fin { texto: texto.into(), error: false });
-        charla::Pieza::Paso(Paso { id: "1".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![] })
+        charla::Pieza::Paso(Paso { id: "1".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![], kept: vec![] })
     }
 
     fn avisos(cuantos: usize) -> Vec<charla::Pieza> {

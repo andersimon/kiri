@@ -3,6 +3,8 @@
 //! La hablan Antigravity, Copilot, OpenCode, Gemini y Grok, cada una desde su propio programa. Las formas de
 //! los mensajes salen de https://agentclientprotocol.com/protocol (leído el 2026-12-26).
 
+use crate::kept::Picture;
+use crate::motor::with_images;
 use std::collections::{HashMap, VecDeque};
 use std::mem::discriminant;
 use std::time::Duration;
@@ -695,10 +697,11 @@ fn traduce(llamada: &Value) -> (String, Value) {
     (nombre.to_string(), entrada)
 }
 
-fn resultado(novedad: &Value) -> Option<Suceso> {
+/// How it ended, and the images it answered with.
+fn resultado(novedad: &Value) -> Vec<Suceso> {
     let estado = texto(novedad, "status");
     if !matches!(estado, "completed" | "failed") {
-        return None;
+        return vec![];
     }
     let trozos: Vec<&str> = novedad["content"]
         .as_array()
@@ -708,11 +711,12 @@ fn resultado(novedad: &Value) -> Option<Suceso> {
         .map(|c| texto(&c["content"], "text"))
         .filter(|t| !t.is_empty())
         .collect();
-    Some(Suceso::Resultado {
-        id: texto(novedad, "toolCallId").into(),
-        texto: trozos.join("\n"),
-        error: estado == "failed",
-    })
+    let id = texto(novedad, "toolCallId");
+    let parts = novedad["content"].as_array().into_iter().flatten().map(|c| &c["content"]);
+    let parts = parts.filter(|part| texto(part, "type") == "image");
+    let images = parts.filter_map(|part| Picture::from_base64(texto(part, "data")));
+    let result = Suceso::Resultado { id: id.into(), texto: trozos.join("\n"), error: estado == "failed" };
+    [result].into_iter().chain(with_images(id, images)).collect()
 }
 
 #[cfg(test)]
@@ -729,6 +733,13 @@ mod pruebas {
         assert_eq!(pide[0]["method"], "session/new");
         acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
         acp
+    }
+
+    #[test]
+    fn the_images_of_a_tool_come_apart() {
+        let content = json!([{"type":"content","content":{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","mimeType":"image/png"}}]);
+        let events = resultado(&json!({"toolCallId":"c","status":"completed","content":content}));
+        assert!(matches!(&events[..], [Suceso::Resultado { .. }, Suceso::Pictures { pictures, .. }] if pictures.len() == 1));
     }
 
     #[test]

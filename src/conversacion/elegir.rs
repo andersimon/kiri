@@ -2,19 +2,22 @@
 
 use std::path::Path;
 
-use gpui_kit::component::Sizable as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion, Recado, boton_de_modo, modos};
+use crate::copias::Copias;
 use crate::flotante::Junto;
 use crate::guardado::{Gusto, HiloGuardado};
 use crate::ias::{Ia, Instaladas};
 use crate::logos::Casa;
 use crate::modelos::{Uso, para_pedir};
 use crate::motor::{Capacidades, Orden, Suceso};
+use crate::piezas::nombre_de;
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
 use crate::sugerencias::{nombra, pon_aparte};
 use crate::tema::ConTintes as _;
@@ -75,6 +78,41 @@ impl Conversacion {
     /// Dónde cuelga la lista abierta, si es la de ese botón.
     fn percha(&self, de: Cual, cx: &App) -> Option<Percha> {
         self.selector.as_ref()?.0.read(cx).percha(de)
+    }
+
+    /// The folder this chat works in, to know at a glance which one it is. In a copy, the name is the project's, and it
+    /// says that it is a copy. It cannot be changed halfway through a chat: a click opens it in Windows.
+    pub(super) fn which_folder(&self, cx: &App) -> impl IntoElement + use<> {
+        /// The icon and three or four letters: in a narrow column, one still tells it from the one beside it.
+        const LEAST: Pixels = px(56.);
+        let folder = self.hilo.proyecto.clone();
+        let copy = Copias::de(&folder, cx).map(|copy| nombre_de(&copy.proyecto));
+        let name = copy.clone().unwrap_or_else(|| nombre_de(&folder));
+        let explains = match &copy {
+            Some(project) => t!("chat.box.folder_copy", project = project, folder = folder.display()),
+            None => t!("chat.box.folder", folder = folder.display()),
+        };
+        let mark = copy.map(|_| div().flex_none().text_color(cx.t().lana_tenue()).child(t!("chat.box.copy")));
+        let mut button = Button::new("which-folder")
+            .ghost()
+            .small()
+            .flex_initial()
+            // One that is as short as that gives nothing away.
+            .min_w(if name.chars().count() > 4 { LEAST } else { Pixels::ZERO })
+            .icon(Icon::new(IconName::Folder))
+            .child(div().max_w(px(180.)).truncate().child(name))
+            .children(mark)
+            .tooltip(explains.clone().into_owned())
+            .accessibility_label(explains.into_owned())
+            .on_click(move |_, _, cx| {
+                // It would come out on the screen of whoever is running the tests.
+                if !cfg!(feature = "manejo") {
+                    cx.open_with_system(&folder);
+                }
+            });
+        // It gives way after the ring and before the model.
+        button.style().flex_shrink = Some(30.);
+        button
     }
 
     /// «Pregunta antes», si es de las que se dejan decir cuánto pueden hacer solas.

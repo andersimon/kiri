@@ -231,6 +231,21 @@ tintes!(
     azul, azul_vivo, sobre_azul, azul_letra, grana
 );
 
+/// The image viewer's: dark in both themes, with light words on it.
+impl Tintes {
+    pub fn veil(&self) -> Hsla {
+        black().opacity(0.93)
+    }
+
+    pub fn on_veil(&self) -> Hsla {
+        rgb(0xF2F2F2).into()
+    }
+
+    pub fn on_veil_faint(&self) -> Hsla {
+        rgb(0xA6A6A6).into()
+    }
+}
+
 pub trait ConTintes {
     fn t(&self) -> Tintes;
 }

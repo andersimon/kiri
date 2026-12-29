@@ -1,0 +1,92 @@
+# An image of a chat seen large: a click opens it, the wheel and + bring it closer, the arrows go through the others and
+# Esc closes only the viewer, without counting to stop the AI.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type de todo 40
+key enter
+hasta label:"Copy the answer"
+pausa 4000
+screenshot 00-chat.png
+click 659 491
+pausa 900
+screenshot 01-open.png
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+pausa 400
+screenshot 02-closer.png
+drag 800 450 300 300
+pausa 400
+screenshot 03-dragged.png
+key 0
+key right
+pausa 900
+screenshot 04-next.png
+key left
+key left
+pausa 900
+screenshot 05-first.png
+key right
+pausa 400
+click 604 964
+pausa 400
+copiado
+screenshot 06-copied.png
+key escape
+pausa 500
+screenshot 07-closed.png
+click 659 491
+pausa 600
+click 100 200
+pausa 500
+screenshot 07b-closed-by-veil.png
+click 659 491
+pausa 600
+click 1553 58
+pausa 500
+screenshot 07c-closed-by-x.png
+# Tab goes round its buttons: the first is the X, and Enter presses it.
+click 659 491
+pausa 600
+key tab
+pausa 300
+screenshot 07d-tab.png
+key enter
+pausa 500
+screenshot 07e-closed-by-enter.png
+# What would act on what is behind does nothing.
+click 659 491
+pausa 600
+key secondary-k
+key secondary-w
+pausa 500
+screenshot 07f-still-open.png
+# In a pane.
+click 966 965
+pausa 900
+screenshot 07g-pane.png
+key secondary-w
+pausa 600
+# With the AI working, the Esc that closes it is not one of the two that stop it.
+type trabaja 8
+key enter
+pausa 1500
+click 658 236
+pausa 600
+screenshot 08-open-while-working.png
+key escape
+pausa 600
+key escape
+pausa 600
+screenshot 09-one-esc-after.png
+ha oído
+cierra

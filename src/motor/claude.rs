@@ -2,6 +2,7 @@
 //!
 //! Comprobado con la versión 2.1.358: las pruebas de abajo usan líneas suyas, recortadas.
 
+use crate::kept::Picture;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -1058,11 +1059,15 @@ fn resultados(linea: &Value) -> Vec<Suceso> {
         .flat_map(|b| {
             let (id, dicho) = (texto(b, "tool_use_id"), texto_de_resultado(&b["content"]));
             let escribe = donde_escribe(&dicho).map(|donde| aparte(id, Aparte::Escribe(donde)));
-            escribe.into_iter().chain([Suceso::Resultado {
+            let images = b["content"].as_array().into_iter().flatten().filter(|part| texto(part, "type") == "image");
+            let images = images.filter_map(|part| Picture::from_base64(texto(&part["source"], "data")));
+            let pictures = crate::motor::with_images(id, images);
+            let result = Suceso::Resultado {
                 id: id.into(),
                 texto: en_claro(dicho, &linea["tool_use_result"]),
                 error: b["is_error"].as_bool().unwrap_or(false),
-            }])
+            };
+            escribe.into_iter().chain([result]).chain(pictures)
         })
         .collect()
 }
@@ -1451,6 +1456,18 @@ mod pruebas {
     }
 
     /// Lo que cuenta la 2.1.356 de un agente, recortado.
+    #[test]
+    fn the_images_a_tool_answers_with_come_apart() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        let content = json!([{"type":"text","text":"a shot"},
+            {"type":"image","source":{"type":"base64","media_type":"image/png","data":png}},
+            {"type":"image","source":{"type":"url","url":"http://x/a.png"}}]);
+        let said = json!({"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s","content":content}]}});
+        let events = oye(&mut Claude::default(), said);
+        let [Suceso::Resultado { .. }, Suceso::Pictures { id, pictures }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!((id.as_str(), pictures.len()), ("s", 1));
+    }
+
     #[test]
     fn de_un_agente_se_sabe_que_hace_con_que_modelo_y_como_acaba() {
         let mut c = Claude::default();

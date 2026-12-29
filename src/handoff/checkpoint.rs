@@ -1,0 +1,345 @@
+//! The checkpoint: the files of the project as they are, kept as a commit under `refs/lup/` that nothing of the
+//! person's points at. It is made with an index of its own, so HEAD, the branch, their index, their files, the stash
+//! and the hooks are not touched, and an ordinary push does not take it.
+//!
+//! Each file goes in byte by byte (`hash-object --no-filters`), whatever `core.autocrlf` or `.gitattributes` say: it has
+//! to come back exactly as it was.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::ErrorKind;
+use std::os::windows::fs::MetadataExt as _;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
+
+use super::folded;
+use super::git::{self, Git};
+
+/// A new file larger than this is left out.
+pub const TOO_BIG: u64 = 20 * 1024 * 1024;
+/// How many are kept of each thread, and of the ones made only to look.
+const KEPT: usize = 10;
+const KEPT_TO_LOOK: usize = 2;
+/// What was saved before going back is not thrown away before this, however many there are.
+const MONTH: u64 = 30 * 86_400;
+
+/// Why a file is not in a checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Why {
+    TooBig,
+    Secret,
+    Link,
+    /// A folder with a git of its own.
+    OwnGit,
+    /// Sparse checkout keeps it off the disk: it is there, and it is not held.
+    Skipped,
+    /// Windows did not let it be looked at. It is there, and it was not made since.
+    Unread,
+}
+
+/// Where its name is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shelf {
+    /// Made before a refresh.
+    Refresh,
+    /// How they were when it was looked at what going back would do.
+    Look,
+    /// How the files were just before going back: the only copy of what was written over.
+    BeforeBack,
+}
+
+impl Shelf {
+    fn of(self, thread: u64) -> String {
+        match self {
+            Shelf::Refresh => format!("refs/lup/checkpoints/{thread}/"),
+            Shelf::Look => format!("refs/lup/look-back/{thread}/"),
+            Shelf::BeforeBack => format!("refs/lup/before-back/{thread}/"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Checkpoint {
+    pub n: u32,
+    /// With nothing changed, HEAD itself.
+    pub commit: String,
+    pub root: PathBuf,
+    /// Where HEAD was, to tell whether it has moved since.
+    #[serde(default)]
+    pub head: Option<String>,
+    /// What it does not hold, from the root and with "/". A folder ends in "/".
+    pub left_out: Vec<(String, Why)>,
+    /// What git ignored then, a whole folder as one: it was there, so going back leaves it alone.
+    pub ignored: Vec<String>,
+    /// Those that were Hidden or System, with which.
+    #[serde(default)]
+    pub attributes: Vec<(String, u32)>,
+}
+
+impl Checkpoint {
+    /// As git says it in short.
+    pub fn short(&self) -> &str {
+        &self.commit[..self.commit.len().min(7)]
+    }
+
+    /// Whether that path was there when it was made, though it is not inside it.
+    pub fn was_there(&self, path: &str) -> bool {
+        let known = self.left_out.iter().map(|(path, _)| path).chain(&self.ignored);
+        let path = folded(path);
+        known.into_iter().any(|one| {
+            // A folder covers what is inside it.
+            let one = folded(one);
+            if one.ends_with('/') { path.starts_with(&one) } else { path == one }
+        })
+    }
+}
+
+/// Makes one, numbered above `after` and above those there are. Nothing, in a folder without git. It gives up, and
+/// says so, after `budget`.
+pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Duration) -> anyhow::Result<Option<Checkpoint>> {
+    let until = Instant::now() + budget;
+    let Some(root) = git::root(folder)? else { return Ok(None) };
+    let git = Git { folder: &root, index: None, until };
+    let head = git.line(&["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok().filter(|head| !head.is_empty());
+    let Listed { mut files, mut left_out, attributes } = list(&git, head.as_deref())?;
+    let ignored = git.pieces(&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?;
+    let tree = match write_tree(&git, &files) {
+        Ok(tree) => tree,
+        // It was the time that ran out: reading them all once more would only take longer.
+        Err(error) if Instant::now() >= until => return Err(error),
+        Err(_) => {
+            // One that another program has locked stops git: it is left out, and the rest are kept.
+            let (read, unread): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| can_read(&root.join(&file.0)));
+            left_out.extend(unread.into_iter().map(|file| (file.0, Why::Unread)));
+            files = read;
+            write_tree(&git, &files)?
+        }
+    };
+    let same_as_head = match &head {
+        Some(head) => git.line(&["rev-parse", &format!("{head}^{{tree}}")])? == tree,
+        None => false,
+    };
+    // One made before going back is always of its own, so that it is dated today.
+    let commit = match head.clone().filter(|_| same_as_head && shelf != Shelf::BeforeBack) {
+        Some(head) => head,
+        None => commit(&git, &tree)?,
+    };
+    let numbers = numbers(&git, shelf, thread)?;
+    let n = numbers.iter().map(|kept| kept.0).max().unwrap_or(0).max(after) + 1;
+    // The empty name: never on top of one that is there.
+    git.run(&["update-ref", &format!("{}{n}", shelf.of(thread)), &commit, ""], b"")?;
+    // Those that are one too many. If one does not go now, it goes another time.
+    let kept = if shelf == Shelf::Look { KEPT_TO_LOOK } else { KEPT };
+    let today = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    for (old, made) in numbers.iter().rev().skip(kept - 1) {
+        if shelf == Shelf::BeforeBack && today.saturating_sub(*made) < MONTH {
+            continue;
+        }
+        git.run(&["update-ref", "-d", &format!("{}{old}", shelf.of(thread))], b"").ok();
+    }
+    Ok(Some(Checkpoint { n, commit, root, head, left_out, ignored, attributes }))
+}
+
+/// The numbers there are of that thread, from the lowest, each with when its commit was made.
+fn numbers(git: &Git, shelf: Shelf, thread: u64) -> anyhow::Result<Vec<(u32, u64)>> {
+    let under = shelf.of(thread);
+    let said = git.run(&["for-each-ref", "--format=%(refname) %(committerdate:unix)", &under], b"")?;
+    let said = String::from_utf8_lossy(&said);
+    let kept = |line: &str| {
+        let (name, made) = line.split_once(' ')?;
+        Some((name.strip_prefix(&under)?.parse().ok()?, made.parse().unwrap_or(u64::MAX)))
+    };
+    let mut numbers: Vec<(u32, u64)> = said.lines().filter_map(kept).collect();
+    numbers.sort_unstable();
+    Ok(numbers)
+}
+
+struct Listed {
+    /// Each with the mode git gives it.
+    files: Vec<(String, String)>,
+    left_out: Vec<(String, Why)>,
+    attributes: Vec<(String, u32)>,
+}
+
+/// Whether all of it can be read.
+fn can_read(path: &Path) -> bool {
+    fs::File::open(path).and_then(|mut file| std::io::copy(&mut file, &mut std::io::sink())).is_ok()
+}
+
+/// Its Hidden and System marks.
+pub(super) fn marks(about: &fs::Metadata) -> u32 {
+    about.file_attributes() & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+}
+
+/// What goes in: all that git follows or does not ignore, as it is on disk now.
+fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
+    let in_head: HashSet<String> = match head {
+        Some(head) => git.pieces(&["ls-tree", "-r", "-z", "--name-only", "--full-tree", head])?.into_iter().collect(),
+        None => HashSet::new(),
+    };
+    // "100644 sha stage\tpath". In the middle of a merge each one comes up to three times.
+    let mut followed: Vec<(String, String)> = git
+        .pieces(&["ls-files", "-z", "--stage"])?
+        .iter()
+        .filter_map(|line| {
+            let (about, path) = line.split_once('\t')?;
+            Some((path.to_string(), about.split(' ').next()?.to_string()))
+        })
+        .collect();
+    followed.dedup_by(|one, other| one.0 == other.0);
+    // Those sparse checkout keeps off the disk, marked with an "S".
+    let marked = git.pieces(&["ls-files", "-z", "-v"])?;
+    let skipped: HashSet<&str> = marked.iter().filter_map(|line| line.strip_prefix("S ").or(line.strip_prefix("s "))).collect();
+    let new = git.pieces(&["ls-files", "-z", "--others", "--exclude-standard"])?;
+    let new = new.into_iter().map(|path| (path, "100644".to_string()));
+    let tracked: HashSet<String> = followed.iter().map(|file| file.0.clone()).collect();
+    let (mut files, mut left_out, mut attributes, mut large) = (vec![], vec![], vec![], vec![]);
+    let mut folders = Folders::new(git.folder);
+    for (path, mode) in followed.into_iter().chain(new) {
+        // Another project inside: git gives a new one as a folder, and one it follows as a single entry.
+        if path.ends_with('/') || mode == "160000" {
+            let folder = format!("{}/", path.trim_end_matches('/'));
+            left_out.push((folder, Why::OwnGit));
+            continue;
+        }
+        let about = match fs::symlink_metadata(git.folder.join(&path)) {
+            Ok(about) => about,
+            // One that is in git and is not on the disk: deleted, unless git was told to leave it off.
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                if skipped.contains(path.as_str()) {
+                    left_out.push((path, Why::Skipped));
+                }
+                continue;
+            }
+            Err(_) => {
+                left_out.push((path, Why::Unread));
+                continue;
+            }
+        };
+        if about.is_dir() {
+            continue;
+        }
+        if marks(&about) != 0 {
+            attributes.push((path.clone(), marks(&about)));
+        }
+        if about.is_symlink() || folders.behind_a_link(&path) {
+            left_out.push((path, Why::Link));
+        } else if !in_head.contains(&path) && looks_secret(&path) {
+            left_out.push((path, Why::Secret));
+        } else if about.len() <= TOO_BIG {
+            files.push((path, mode));
+        } else if !in_head.contains(&path) && !tracked.contains(&path) {
+            left_out.push((path, Why::TooBig));
+        } else if can_read(&git.folder.join(&path)) {
+            large.push((path, mode));
+        } else {
+            left_out.push((path, Why::Unread));
+        }
+    }
+    // A large one that git follows goes in only if git already holds just what it says: nothing that size is written.
+    let paths: Vec<&str> = large.iter().map(|file| file.0.as_str()).collect();
+    let names = hashes(git, &paths, false)?;
+    if !names.is_empty() {
+        let asked: String = names.iter().map(|name| format!("{name}\n")).collect();
+        let said = git.run(&["cat-file", "--batch-check"], asked.as_bytes())?;
+        for (file, answer) in large.into_iter().zip(String::from_utf8_lossy(&said).lines()) {
+            if answer.ends_with(" missing") {
+                left_out.push((file.0, Why::TooBig));
+            } else {
+                files.push(file);
+            }
+        }
+    }
+    Ok(Listed { files, left_out, attributes })
+}
+
+/// Which folders of the project are a way out to somewhere else.
+pub(super) struct Folders<'a> {
+    root: &'a Path,
+    seen: HashMap<PathBuf, bool>,
+}
+
+impl<'a> Folders<'a> {
+    pub fn new(root: &'a Path) -> Self {
+        Self { root, seen: HashMap::new() }
+    }
+
+    /// Whether one of the folders that path goes through is a link: what is there is not the project's.
+    pub fn behind_a_link(&mut self, path: &str) -> bool {
+        let mut folder = self.root.to_path_buf();
+        let parts: Vec<&str> = path.split('/').collect();
+        parts[..parts.len().saturating_sub(1)].iter().any(|part| {
+            folder.push(part);
+            *self.seen.entry(folder.clone()).or_insert_with(|| {
+                fs::symlink_metadata(&folder).is_ok_and(|about| about.is_symlink())
+            })
+        })
+    }
+}
+
+/// Whether the name of a file says it holds something secret.
+fn looks_secret(path: &str) -> bool {
+    const ENDINGS: [&str; 11] =
+        [".env", ".pem", ".key", ".pfx", ".p12", ".p8", ".ppk", ".crt", ".cer", ".jks", ".keystore"];
+    const NAMES: [&str; 11] = [
+        "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.json",
+        "secrets.json", "secrets.yaml",
+    ];
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    ENDINGS.iter().any(|ending| name.ends_with(ending))
+        || NAMES.contains(&name.as_str())
+        || name.starts_with(".env.")
+        || matches!(name.as_str(), "secrets.yml" | "secrets.toml" | ".git-credentials")
+}
+
+/// The names of the contents of each file, in the same order. `write` keeps them in git.
+pub(super) fn hashes(git: &Git, paths: &[&str], write: bool) -> anyhow::Result<Vec<String>> {
+    if paths.is_empty() {
+        return Ok(vec![]);
+    }
+    let how: &[&str] = if write { &["-w"] } else { &[] };
+    // Byte by byte: no filter or line ending of the project's comes in between.
+    let args = [&["hash-object", "--no-filters", "--stdin-paths"][..], how].concat();
+    let entries: String = paths.iter().map(|path| format!("{path}\n")).collect();
+    let said = git.run(&args, entries.as_bytes())?;
+    let names: Vec<String> = String::from_utf8_lossy(&said).lines().map(String::from).collect();
+    anyhow::ensure!(names.len() == paths.len(), "git did not name every file");
+    Ok(names)
+}
+
+/// An index that is thrown away afterwards.
+struct Index(PathBuf);
+
+impl Drop for Index {
+    fn drop(&mut self) {
+        fs::remove_file(&self.0).ok();
+    }
+}
+
+fn write_tree(git: &Git, files: &[(String, String)]) -> anyhow::Result<String> {
+    let paths: Vec<&str> = files.iter().map(|file| file.0.as_str()).collect();
+    let names = hashes(git, &paths, true)?;
+    let index = Index(std::env::temp_dir().join(format!("lup-index-{}", uuid::Uuid::new_v4())));
+    let apart = Git { index: Some(&index.0), ..*git };
+    let entries: String =
+        files.iter().zip(names).map(|((path, mode), name)| format!("{mode} {name}\t{path}\0")).collect();
+    if !entries.is_empty() {
+        apart.run(&["update-index", "-z", "--add", "--index-info"], entries.as_bytes())?;
+    }
+    apart.line(&["write-tree"])
+}
+
+fn commit(git: &Git, tree: &str) -> anyhow::Result<String> {
+    let parent = git.line(&["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok().filter(|head| !head.is_empty());
+    let mut args = vec!["commit-tree", tree, "-m", "Lup: the files as they were before a context refresh"];
+    if let Some(parent) = &parent {
+        args.extend(["-p", parent]);
+    }
+    git.line(&args)
+}
+
+#[cfg(test)]
+pub mod tests;

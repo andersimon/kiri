@@ -12,6 +12,7 @@ use super::globo::{AvisoGlobo, Datos, Globo, Momento};
 use super::{AvisoHilo, Conversacion, Recado};
 use crate::charla::Pieza;
 use crate::efectos::arco;
+use crate::handoff::when::{Mode, Setting};
 use crate::hilo::Estado;
 use crate::ias::{Ia, Instaladas};
 use crate::lleno::{Enterada, Lleno, Nivel, Tope};
@@ -40,8 +41,22 @@ impl Medidor {
     }
 }
 
+impl Conversacion {
+    /// Whether what the meter shows is what the AI carries now.
+    pub(super) fn medidor_al_dia(&mut self, al_dia: bool) {
+        self.medidor.al_dia = al_dia;
+    }
+}
+
 fn nivel(lleno: Option<Lleno>, cx: &App) -> Nivel {
-    lleno.map_or(Nivel::Bien, |lleno| lleno.nivel(Tope::puesto(cx)))
+    lleno.map_or(Nivel::Bien, |lleno| level(lleno, Setting::get(cx), Tope::puesto(cx)))
+}
+
+/// While the refresh is on, it is not said that it is time to start over below the point where that is done.
+pub(super) fn level(lleno: Lleno, setting: Setting, tope: Tope) -> Nivel {
+    let nivel = lleno.nivel(tope);
+    let refreshed = setting.mode != Mode::Never && lleno.tanto() < setting.limit;
+    if nivel == Nivel::Toca && refreshed { Nivel::Bien } else { nivel }
 }
 
 /// El arco siempre; detrás, el tanto por ciento y el aviso si caben: lo que no, salta al renglón de abajo, que no
@@ -65,6 +80,11 @@ impl Conversacion {
         self.medidor.al_dia = true;
         self.medidor.enterada.ha_cambiado(nivel(Some(lleno), cx));
         self.pon_lleno(Some(lleno), cx);
+        self.first_reading(lleno.tanto(), cx);
+        // Some only say how full they are once the turn is over.
+        if !self.trabaja() {
+            self.maybe_refresh(cx);
+        }
     }
 
     /// Ha acabado sin decir cuánto lleva ahora: lo de antes ya no vale. A Claude se le pregunta justo después.
@@ -118,7 +138,9 @@ impl Conversacion {
     pub(super) fn cuanto_lleva(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (lleno, t) = (self.hilo.lleno?, cx.t());
         let nivel = nivel(Some(lleno), cx);
-        let aviso = lleno.aviso(nivel);
+        let word = self.refresh_word(cx);
+        // With the word there, "time to start fresh" is already said.
+        let aviso = lleno.aviso(nivel).filter(|_| word.is_none() || nivel != Nivel::Toca);
         let (luz, letra) =
             if nivel == Nivel::Bien { (t.lana_tenue(), t.lana_tenue()) } else { (t.azul(), t.azul_letra()) };
         let tanto = t!("usage.percent", value = lleno.tanto()).into_owned();
@@ -146,16 +168,17 @@ impl Conversacion {
         const ARCO: Pixels = px(32.);
         let mut hueco = colgador(percha, boton).flex().min_w(ARCO);
         hueco.style().flex_shrink = Some(1000.);
-        Some(hueco)
+        let Some(word) = word else { return Some(hueco.into_any_element()) };
+        Some(div().flex().items_center().min_w_0().child(hueco).child(word).into_any_element())
     }
 
     /// Está en algo, espera un permiso o se están llevando sus cambios a otra carpeta.
-    fn no_se_toca(&self) -> bool {
-        self.trabaja() || !self.permisos.is_empty() || self.de_mudanza
+    fn no_se_toca(&self, cx: &App) -> bool {
+        self.trabaja() || !self.permisos.is_empty() || self.de_mudanza || self.waits_for_files(cx)
     }
 
     fn para_el_globo(&self, cx: &App) -> Option<Datos> {
-        let momento = if self.no_se_toca() {
+        let momento = if self.no_se_toca(cx) {
             Momento::Ocupada
         } else if self.charla.se_ha_hablado() {
             Momento::Quieta
@@ -164,7 +187,8 @@ impl Conversacion {
         };
         let ordenes = &self.sabe(cx).ordenes;
         let resume = self.hilo.ia == Ia::Codex || ordenes.iter().any(|orden| orden.nombre == "compact");
-        Some(Datos { lleno: self.hilo.lleno?, momento, resume, de_fondo: !self.de_fondo.is_empty() })
+        let (lleno, de_fondo) = (self.hilo.lleno?, !self.de_fondo.is_empty());
+        Some(Datos { lleno, momento, resume, de_fondo, refreshes: self.refreshes() })
     }
 
     fn abre_o_cierra_el_globo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -177,6 +201,7 @@ impl Conversacion {
         let oye = cx.subscribe_in(&globo, window, |este, _, aviso, window, cx| {
             este.cierra_el_globo(window, cx);
             match aviso {
+                AvisoGlobo::Refresh => este.refresh_by_hand(cx),
                 AvisoGlobo::DeNuevo => este.empieza_de_nuevo(cx),
                 AvisoGlobo::Resume => este.resume(cx),
                 AvisoGlobo::Cierra => {}
@@ -206,7 +231,7 @@ impl Conversacion {
 
     /// Otra conversación en el mismo chat. La de antes no se borra: Claude la tiene en su lista, como todas.
     fn empieza_de_nuevo(&mut self, cx: &mut Context<Self>) {
-        if self.no_se_toca() {
+        if self.no_se_toca(cx) {
             return;
         }
         self.suelta_el_motor();
@@ -217,6 +242,13 @@ impl Conversacion {
         self.enviado = Recado::default();
         self.pasa(Suceso::DeNuevo, cx);
         (self.hilo.sesion, self.hilo.corte) = (None, None);
+        // With nothing said since a refresh, this is where the chat starts from nothing.
+        if !self.charla.se_ha_hablado()
+            && let Some(last) = self.hilo.antes.last_mut()
+        {
+            last.refreshed = None;
+        }
+        self.hilo.handoff = Default::default();
         (self.desde, self.tardo) = (None, None);
         self.guarda(cx);
         self.pasa_a(Estado::Quieta, cx);
@@ -229,7 +261,7 @@ impl Conversacion {
     }
 
     fn resume(&mut self, cx: &mut Context<Self>) {
-        if self.no_se_toca() || self.la_tiene_otro(cx) {
+        if self.no_se_toca(cx) || self.la_tiene_otro(cx) {
             return;
         }
         // Si falla no hay mensaje que volver a mandar.
@@ -241,10 +273,11 @@ impl Conversacion {
 
     /// Le manda algo que tiene que hacer: hasta que diga que ha acabado, está en ello.
     pub(super) fn le_manda(&mut self, orden: Orden, cx: &mut Context<Self>) -> bool {
-        if !self.arranca(cx) {
+        if self.waits_for_files(cx) || !self.arranca(cx) {
             self.pasa_a(self.como_se_queda(), cx);
             return false;
         }
+        self.refresh.begins();
         self.ya_no_se_deshace(cx);
         if let Some(motor) = &self.motor {
             motor.dice(orden);

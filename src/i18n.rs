@@ -59,7 +59,7 @@ mod tests {
 
     /// Modules that hold only tests: their `#[cfg(test)]` is where they are declared, not inside them.
     fn is_tests(path: &Path) -> bool {
-        path.file_name().is_some_and(|name| name == "pruebas.rs" || name == "tropiezos.rs")
+        path.file_name().is_some_and(|name| ["pruebas.rs", "tropiezos.rs", "tests.rs"].iter().any(|file| name == *file))
     }
 
     fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -193,7 +193,14 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 4] = ["ayuda/al_dia.rs", "ayuda/peticion.rs", "ayuda/titulos.rs", "tu_sistema/peticion.rs"];
+    const FOR_AN_AI: [&str; 6] = [
+        "ayuda/al_dia.rs",
+        "ayuda/peticion.rs",
+        "ayuda/titulos.rs",
+        "tu_sistema/peticion.rs",
+        "handoff/note.rs",
+        "handoff/gather.rs",
+    ];
 
     /// The Spanish those files still understand in an answer, which a person's own prompt may ask for. Excused only there.
     const OLD_SPANISH: &[&str] = &[
@@ -246,6 +253,7 @@ mod tests {
         "Input",
         "Option::is_none",
         "Vec::is_empty",
+        "History::is_empty",
         "Esc",
         // Matched against what is saved or said elsewhere, not shown: two plan limits and the end of a provider's name.
         "Semana",
@@ -415,8 +423,19 @@ mod tests {
         "deny always",
         // The frame a drawing is put in.
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {ancho_suyo} {alto_suyo}\">{dentro}</svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {wide} {tall}\">{inside}</svg>",
+        // The name of the keys of the image viewer, and the folder of Windows where a copy is offered to be saved.
+        "Viewer",
+        "Downloads",
         // Written in the message box and sent to the AI as it is: in English in every language.
         "{} (lines {desde} to {hasta})",
+        // The context refresh's checkpoints: what git says when it does not get there, which only reaches a log of the
+        // chat as the reason, the message of their commits and a variable of git's.
+        "git took too long",
+        "git did not name every file",
+        "Lup: the files as they were before a context refresh",
+        "GIT_{other}",
+        "--format=%(refname) %(committerdate:unix)",
         // Variables of the environment, names in git and the folder of older copies.
         "LUP_DATOS",
         "LOCALAPPDATA",

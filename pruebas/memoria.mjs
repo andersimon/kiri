@@ -6,6 +6,7 @@
 // cada hilo: {"1":300}); con "de todo" sale una con código, tablas, listas, un error y un mensaje plegado. `nuevos` son
 // los hilos que aún no han hablado; `en_otra`, los que trabajan en otra carpeta, y `sin_carpeta`, los que trabajaban en
 // una que ya no existe. `lleno` dice a qué tanto por ciento va cada uno ({"1":38}), y `avisa_al`, desde cuál se avisa.
+// With `refresh`, what is chosen about the clean context ({"mode":"Never"}); without it, by itself from 50 %.
 // `guardados` son cuántos hay además en la lista, sin abrir y llamados como su primera frase.
 // `hace_horas` los hace más viejos, y `ayuda` es lo que el lobo tiene encendido ({"al_dia":true}).
 // `modos` dice cómo pregunta cada uno ({"2":"bypassPermissions"}).
@@ -106,7 +107,7 @@ function charla(id, cuantas, english) {
 
 export function prepara(datos, carpeta, como = {}) {
   const { mesa = [[1]], guardados = 0, nuevos = [], en_otra = [], sin_carpeta = [] } = como
-  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, ias = {}, hace_horas = 0, ayuda, modos = {}, english = false } = como
+  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, refresh, ias = {}, hace_horas = 0, ayuda, modos = {}, english = false } = como
   const [proyecto, otra] = [resolve(carpeta), join(resolve(datos), 'otra-carpeta')]
   const donde = id => sin_carpeta.includes(id) ? `${proyecto}-que-ya-no-esta` : en_otra.includes(id) ? otra : proyecto
   for (const nueva of [join(datos, 'hilos'), otra]) mkdirSync(nueva, { recursive: true })
@@ -128,7 +129,7 @@ export function prepara(datos, carpeta, como = {}) {
     }
   })
   writeFileSync(join(datos, 'memoria.json'), JSON.stringify({
-    tema, letra, lateral, avisa_al, proyectos: [...new Set([proyecto, ...ids.map(donde)])], proyecto, hilos,
+    tema, letra, lateral, avisa_al, refresh, proyectos: [...new Set([proyecto, ...ids.map(donde)])], proyecto, hilos,
     preferidas: ['OpenCode'], modo: 'default', ayuda,
     mesa: mesa.map(columna => columna.map(id => ({ Hilo: id }))),
   }))

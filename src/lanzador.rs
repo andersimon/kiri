@@ -43,6 +43,7 @@ use crate::sugerencias::ahead::{Sent, first_word};
 use crate::sugerencias::typed::{self, Typed};
 use crate::sugerencias::{Contexto, Elegido, Gris, Sugerencias, named, nombra, nombrado, pon_aparte};
 use crate::tema::ConTintes as _;
+use crate::viewer::{Viewer, ViewerEvent};
 use copias::AlEmpezar;
 use pago::en_macizo;
 pub use pago::cobro_de;
@@ -107,6 +108,8 @@ pub struct Lanzador {
     antes_de_la_clave: Vec<Gusto>,
     /// La lista de uno de los botones, mientras está abierta.
     selector: Option<(Entity<Selector>, Subscription)>,
+    /// The attachment open large, if there is one.
+    viewer: Option<(Entity<Viewer>, Subscription)>,
     /// Dónde está el cuadro de escribir: esa lista sale de su borde y no se pasa de sus lados, y según lo ancho que
     /// sea cabe más o menos en él.
     borde: Percha,
@@ -207,6 +210,7 @@ impl Lanzador {
             sugerencias,
             typed: Typed::default(),
             selector: None,
+            viewer: None,
             borde: Percha::default(),
             tecla: Tecla::default(),
             viejas: vec![],
@@ -768,12 +772,14 @@ impl Lanzador {
             .when(!self.adjuntos.is_empty(), |caja| {
                 caja.child(div().h_flex().flex_wrap().gap_2().px_3().pt_3().children(
                     self.adjuntos.iter().enumerate().map(|(ix, adjunto)| {
-                        adjunto.miniatura(ix, cx).cursor_pointer().on_click(cx.listener(move |este, _, _, cx| {
+                        let open = cx.listener(move |este, _, window, cx| este.see(ix, window, cx));
+                        let remove = cx.listener(move |este, _, _, cx| {
                             if ix < este.adjuntos.len() {
                                 este.adjuntos.remove(ix);
                                 cx.notify();
                             }
-                        }))
+                        });
+                        adjunto.miniatura(ix, open, remove, cx)
                     }),
                 ))
             })
@@ -960,6 +966,22 @@ fn no_lo_siguen(modo: &str, quienes: &[Ia]) -> Option<String> {
     Some(dicho.into_owned())
 }
 
+impl Lanzador {
+    /// Opens large what is attached.
+    fn see(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let viewer = cx.new(|cx| Viewer::new(Adjunto::shown(&self.adjuntos), at, window, cx));
+        // With nothing but what is in memory, the only thing it asks for is to be closed.
+        let hears = cx.subscribe_in(&viewer, window, |this, viewer, _: &ViewerEvent, window, cx| {
+            viewer.update(cx, |viewer, cx| viewer.leave(window, cx));
+            this.viewer = None;
+            this.tecla.nueva(Instant::now());
+            cx.notify();
+        });
+        self.viewer = Some((viewer, hears));
+        cx.notify();
+    }
+}
+
 impl Render for Lanzador {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let algo = !self.entrada.read(cx).value().trim().is_empty() || !self.adjuntos.is_empty();
@@ -996,6 +1018,7 @@ impl Render for Lanzador {
             .capture_action(cx.listener(|este, _: &Escape, window, cx| este.escapa(window, cx)))
             .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
             .on_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))
+            .children(self.viewer.as_ref().map(|(viewer, _)| deferred(viewer.clone()).with_priority(2)))
             // A line with no height, only to know how wide the space is.
             .child(colgador(Some(self.space.clone()), div().w_full().h_0()))
             .child(

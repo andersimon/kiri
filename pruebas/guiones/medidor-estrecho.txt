@@ -1,8 +1,8 @@
 # En columnas estrechas las palabras no caben y se queda en lo que quepa, como mucho el arco. El globo cabe igual.
-memoria {"mesa":[[1],[2],[3],[4]],"lleno":{"1":31,"2":62,"3":12,"4":84},"lateral":false}
+memoria {"mesa":[[1],[2],[3],[4]],"lleno":{"1":31,"2":62,"3":12,"4":84},"lateral":false,"refresh":{"mode":"Never"}}
 pausa 3000
 screenshot 01-cuatro-columnas.png
-click label:"This chat is at 62%. Time to start fresh. 124,000 of 200,000 tokens used"
+click label:"This chat is at 62%. 124,000 of 200,000 tokens used"
 pausa 800
 screenshot 02-globo.png
 key escape

@@ -15,7 +15,7 @@ use crate::guardado;
 use crate::historial;
 use crate::ias::Ia;
 use crate::tema::ConTintes as _;
-use crate::volver::antes::{Arriba, Traido, el_final, trae};
+use crate::volver::antes::{Arriba, Traido, el_final_desde, trae};
 
 /// Lo que ya no recuerda se ve más tenue, pero se sigue leyendo bien. Al pasar por encima, como lo demás.
 const OLVIDADO: f32 = 0.7;
@@ -58,7 +58,7 @@ impl Conversacion {
             let sesion = hilo.sesion.unwrap_or_default();
             let donde = |sesion: &str| historial::archivo_de(&hilo.proyecto, sesion);
             let hasta = hilo.corte.as_ref().and_then(|corte| corte.antes_de.as_deref());
-            let traido = el_final(&donde, &hilo.antes, &sesion, hasta);
+            let traido = el_final_desde(&donde, &hilo.antes, &sesion, hasta, hilo.shown_from.as_deref());
             // Cortada por en medio, lo que ocupaba al final ya no es lo que ocupa.
             let lleva = if hilo.corte.is_none() { historial::lo_que_llevaba(&hilo.proyecto, &sesion) } else { None };
             (traido, lleva)

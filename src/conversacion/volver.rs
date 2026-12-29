@@ -3,7 +3,7 @@
 
 mod apuntador;
 mod plan;
-mod tarjeta;
+pub(super) mod tarjeta;
 
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,7 @@ pub(super) use apuntador::Apuntador;
 use plan::{Plan, piensa};
 
 /// Un clic o una tecla que llegan antes de esto no han podido leer la tarjeta.
-const RECIEN: Duration = Duration::from_millis(400);
+pub(super) const RECIEN: Duration = Duration::from_millis(400);
 /// Lo que se le cuenta por escrito a una IA que no sabe seguir una conversación a medias.
 const TOPE_CONTADO: usize = 60_000;
 
@@ -45,6 +45,8 @@ pub(super) enum Volver {
     /// Se está mirando qué pasaría al volver a ese mensaje.
     Mirando(String),
     Ensena(Box<Plan>),
+    /// What going back to before a refresh would do.
+    Back(Box<super::back::Offer>),
     /// Los archivos están yendo de un lado a otro: no se puede dejar a medias.
     EnEllo(String),
     Dice { que: String, mal: bool },
@@ -101,7 +103,7 @@ fn short_line(texto: &str) -> String {
 fn que_se_puede(ia: Ia, piezas: &[Pieza], ix: usize) -> SePuede {
     let Some(pieza) = piezas.get(ix) else { return SePuede::default() };
     // Entre un sitio y otro no se ha empezado de nuevo.
-    let seguido = |hasta: usize| !piezas[ix..hasta].contains(&Pieza::DeNuevo);
+    let seguido = |hasta: usize| !piezas[ix..hasta].iter().any(Pieza::is_new_session);
     let de_ahora = seguido(piezas.len());
     match (ia.ficha().habla, pieza) {
         // Claude apunta esa orden detrás del resumen: volver a ella no sería volver a antes.
@@ -233,7 +235,7 @@ impl Conversacion {
             return;
         }
         let Some(Pieza::Persona { texto, numero: Some(numero), .. }) = self.charla.piezas.get(ix).cloned() else { return };
-        if self.ocupada() {
+        if self.ocupada() || self.waits_for_files(cx) {
             return self.dice_de_volver(t!("back.busy"), cx);
         }
         let se_van = self.charla.piezas[ix..].iter().filter(|pieza| matches!(pieza, Pieza::Persona { .. })).count();
@@ -341,7 +343,7 @@ impl Conversacion {
     /// Ya ha visto lo que va a pasar y ha elegido.
     fn vuelve(&mut self, que: Que, window: &mut Window, cx: &mut Context<Self>) {
         let listo = matches!(&self.volver, Volver::Ensena(plan) if plan.desde.is_some_and(|desde| desde.elapsed() >= RECIEN));
-        if !listo || self.ocupada() || self.de_mudanza {
+        if !listo || self.ocupada() || self.de_mudanza || self.waits_for_files(cx) {
             return;
         }
         let Volver::Ensena(plan) = std::mem::take(&mut self.volver) else { return };
@@ -414,6 +416,8 @@ impl Conversacion {
             let de_cero = plan.corte.hasta.is_none();
             let en_otra = self.hilo.sesion.as_ref() != Some(&plan.sesion);
             (self.hilo.sesion, self.hilo.antes, self.hilo.lleno) = (Some(plan.sesion.clone()), plan.antes.clone(), None);
+            self.hilo.shown_from = plan.shown_from.clone().filter(|_| !de_cero);
+            self.hilo.handoff = Default::default();
             self.hilo.corte = Some(plan.corte.clone());
             if de_cero {
                 self.empieza_sin_saber_nada(cx);
@@ -439,7 +443,7 @@ impl Conversacion {
     }
 
     /// Los archivos pueden haber cambiado: quien los tenga abiertos tiene que enterarse, aunque ella ya no hiciera nada.
-    fn se_queda_quieta(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn se_queda_quieta(&mut self, cx: &mut Context<Self>) {
         // Lo que contaba de su último turno ya no es lo que hay.
         self.ha_cambiado = HaCambiado::default();
         if self.estado == Estado::Quieta {
@@ -503,7 +507,8 @@ impl Conversacion {
     // Deshacer
 
     fn deshace_la_vuelta(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(vuelta) = self.hilo.vueltas.last().cloned().filter(|_| !self.ocupada() && !self.de_mudanza) else { return };
+        let free = !self.ocupada() && !self.de_mudanza && !self.waits_for_files(cx);
+        let Some(vuelta) = self.hilo.vueltas.last().cloned().filter(|_| free) else { return };
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();
         self.volver = Volver::EnEllo(t!("back.undoing").into_owned());
@@ -588,6 +593,7 @@ impl Conversacion {
             lleno: None,
             corte: None,
             vueltas: vec![],
+            handoff: Default::default(),
             ..self.hilo.clone()
         };
         let numero = hasta.and_then(|ix| match &self.charla.piezas[ix] {
@@ -647,23 +653,24 @@ impl Conversacion {
     ) {
         let al_empezar = self.al_empezar(cx);
         let busca = cx.background_spawn(async move {
-            let (sesion, antes, corte, imagenes) = match numero {
+            let (sesion, antes, shown_from, corte, imagenes) = match numero {
                 Some(numero) => {
-                    let (tramo, antes, punto) = plan::donde_esta(&base, &numero)?;
+                    let (tramo, antes, shown_from, punto) = plan::donde_esta(&base, &numero)?;
                     let corte = Corte { hasta: punto.hasta, antes_de: Some(numero), resumio: punto.resumio };
-                    (tramo, antes, corte, plan::adjuntos(&punto.imagenes))
+                    (tramo, antes, shown_from, corte, plan::adjuntos(&punto.imagenes))
                 }
                 None => {
                     let sesion = base.sesion.clone()?;
                     let ruta = crate::historial::archivo_de(&base.proyecto, &sesion)?;
                     let (ultimo, resumio) = punto::el_ultimo(&ruta)?;
-                    (sesion, base.antes.clone(), Corte { hasta: Some(ultimo), antes_de: None, resumio }, vec![])
+                    let corte = Corte { hasta: Some(ultimo), antes_de: None, resumio };
+                    (sesion, base.antes.clone(), plan::shows_from(&ruta, base.shown_from.as_deref()), corte, vec![])
                 }
             };
             let mudado = lo_que_ha_de_saber(&corte, al_empezar, base.mudado.clone());
             // Las imágenes solo vuelven con su mensaje.
             let adjuntos = if recado.texto.is_empty() { vec![] } else { imagenes };
-            let hilo = HiloGuardado { sesion: Some(sesion), antes, corte: Some(corte), mudado, ..base };
+            let hilo = HiloGuardado { sesion: Some(sesion), antes, shown_from, corte: Some(corte), mudado, ..base };
             Some(Aparte { hilo, hablado: None, recado: Recado { adjuntos, ..recado } })
         });
         cx.spawn_in(window, async move |este, cx| {
@@ -697,7 +704,7 @@ fn corte_por_turnos(piezas: &[Pieza], ix: usize, numero: String) -> Option<Corte
 }
 
 /// Varias cosas que contarle, una detrás de otra.
-fn juntas<const N: usize>(notas: [Option<String>; N]) -> Option<String> {
+pub(super) fn juntas<const N: usize>(notas: [Option<String>; N]) -> Option<String> {
     let juntas = notas.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
     (!juntas.is_empty()).then_some(juntas)
 }
@@ -729,7 +736,7 @@ mod pruebas {
     use crate::ias::Ia;
 
     fn persona(numero: Option<&str>) -> Pieza {
-        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into) }
+        Pieza::Persona { texto: "hola".into(), imagenes: 0, cuando: None, numero: numero.map(Into::into), kept: vec![] }
     }
 
     fn respuesta() -> Pieza {
@@ -758,7 +765,7 @@ mod pruebas {
         assert_eq!(puede(Ia::OpenCode, &charla, 2), (false, true));
         assert_eq!(puede(Ia::OpenCode, &charla, 1), (false, true));
         assert_eq!(puede(Ia::Claude, &[Pieza::DeNuevo], 0), (false, false));
-        let resume = Pieza::Persona { texto: "/compact".into(), imagenes: 0, cuando: None, numero: Some("3".into()) };
+        let resume = Pieza::Persona { texto: "/compact".into(), imagenes: 0, cuando: None, numero: Some("3".into()), kept: vec![] };
         assert_eq!(puede(Ia::Claude, &[resume], 0), (false, false));
         // Desde lo último de antes de empezar de nuevo no se sigue: lo siguiente ya es de otra.
         assert_eq!(puede(Ia::Claude, &[respuesta(), Pieza::DeNuevo, persona(Some("2"))], 0), (false, false));

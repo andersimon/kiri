@@ -200,12 +200,15 @@ impl Conversacion {
             no_pregunta: self.hilo.modo == SIN_PREGUNTAR,
             por_uso: self.por_uso(cx).is_some(),
             cola: sin_leer.map(|recado| secretos::tapa(&recorta(&recado.texto, 400))).collect(),
-            no_se_puede: self.no_se_le_escribe(),
+            no_se_puede: self.no_se_le_escribe(cx),
             permiso,
         }
     }
 
-    fn no_se_le_escribe(&self) -> Option<String> {
+    fn no_se_le_escribe(&self, cx: &App) -> Option<String> {
+        if self.waits_for_files(cx) {
+            return Some(t!("handoff.back.restoring").into_owned());
+        }
         if self.de_mudanza {
             return Some(t!("phone_chat.changing_folder").into_owned());
         }
@@ -215,7 +218,7 @@ impl Conversacion {
     /// Lo mismo que mandarlo desde el cuadro, que se queda como estaba: puede haber algo a medio escribir.
     pub fn le_escriben(&mut self, texto: &str, ya: bool, cx: &mut Context<Self>) -> Result<(), String> {
         self.la_tiene_otro(cx);
-        if let Some(porque) = self.no_se_le_escribe() {
+        if let Some(porque) = self.no_se_le_escribe(cx) {
             return Err(porque);
         }
         self.entrega(Recado { texto: texto.trim().into(), adjuntos: vec![] }, ya, cx);

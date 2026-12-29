@@ -144,6 +144,7 @@ impl Conversacion {
         self.de_camino.entre_turnos = false;
         self.cuenta_un_mensaje(&recado.texto);
         let toque = self.charla.persona(recado.texto.clone(), recado.adjuntos.len());
+        self.keep_sent(toque, &recado.adjuntos);
         self.repinta(toque, cx);
         self.guarda(cx);
         self.enviado = recado;

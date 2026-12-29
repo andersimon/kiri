@@ -57,6 +57,8 @@ use crate::hilo::Estado;
 use crate::historial::Vieja;
 use crate::ias::{Ia, Instaladas};
 use crate::lanzador::{AvisoLanzador, Lanzador};
+use crate::handoff::busy::Restoring;
+use crate::handoff::when::Setting;
 use crate::lleno::Tope;
 use crate::mesa::{Donde, Mesa, reparte};
 use crate::motor::Limite;
@@ -276,6 +278,7 @@ impl Taller {
             memoria.proyecto = memoria.proyectos.first().cloned();
         }
         cx.set_global(memoria.avisa_al);
+        cx.set_global(memoria.refresh);
         cx.set_global(memoria.ayuda.clone());
         Claves::abre(&memoria.proveedores, cx);
         let mesa = std::mem::take(&mut memoria.mesa);
@@ -344,6 +347,10 @@ impl Taller {
             cx.observe_global::<Instaladas>(|_, cx| cx.notify()),
             cx.observe_global::<Tope>(|este, cx| {
                 este.memoria.avisa_al = Tope::puesto(cx);
+                este.guarda(cx);
+            }),
+            cx.observe_global::<Setting>(|este, cx| {
+                este.memoria.refresh = Setting::get(cx);
                 este.guarda(cx);
             }),
             cx.observe_global::<Claves>(|este, cx| {
@@ -777,6 +784,8 @@ impl Taller {
             vueltas: vec![],
             lleno: None,
             mudado: None,
+            handoff: Default::default(),
+            shown_from: None,
         });
         id
     }
@@ -1427,6 +1436,11 @@ impl Taller {
     }
 
     fn puede_cerrarse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Closing now would leave the files half way back. It is a moment.
+        if Restoring::any(cx) {
+            window.push_notification(Notification::info(t!("handoff.back.closing")), cx);
+            return false;
+        }
         let Some(detalle) = self.lo_que_se_corta(cx).filter(|_| !self.se_puede_cerrar) else {
             // Si no se ha podido guardar y aún no lo sabe, se queda abierta para que lo vea.
             return !self.se_despide(cx);
@@ -1437,7 +1451,7 @@ impl Taller {
                 este.se_puede_cerrar = !este.se_despide(cx);
                 este.se_puede_cerrar
             });
-            if cierra.unwrap_or(true) {
+            if cierra.unwrap_or(true) && !Restoring::any(cx) {
                 window.remove_window();
             }
         });
