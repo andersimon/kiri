@@ -22,6 +22,7 @@ use super::suggestion;
 use super::twice::{self, Target};
 use super::{Conversacion, Hoja, Recado};
 use crate::ayuda::Ayuda;
+use crate::charla::Pieza;
 use crate::claves::Claves;
 use crate::copias::Copias;
 use crate::efectos::{self, FRANJA, FRANJA_BAJA, Viva};
@@ -31,9 +32,9 @@ use crate::ias::{Habla, Ia};
 use crate::esquema::CONTEXTO as EN_EL_ESQUEMA;
 use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
-use crate::motor::{ClasePermiso, Imagen, lee_a_mitad};
+use crate::motor::{ClasePermiso, Imagen, VACIA, lee_a_mitad};
 use crate::piezas::{boton, duracion};
-use crate::sugerencias::ahead::first_word;
+use crate::sugerencias::ahead::{first_word, to_walk};
 use crate::sugerencias::{Gris, nombrado, typed};
 use crate::tema::ConTintes as _;
 
@@ -228,17 +229,54 @@ impl Conversacion {
     }
 
     pub(super) fn sube(&mut self, _: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
-        self.mueve_la_eleccion(-1, window, cx);
+        if !self.mueve_la_eleccion(-1, window, cx) {
+            self.walks(true, window, cx);
+        }
     }
 
     pub(super) fn baja(&mut self, _: &MoveDown, window: &mut Window, cx: &mut Context<Self>) {
-        self.mueve_la_eleccion(1, window, cx);
+        if !self.mueve_la_eleccion(1, window, cx) {
+            self.walks(false, window, cx);
+        }
     }
 
-    fn mueve_la_eleccion(&mut self, paso: isize, window: &Window, cx: &mut Context<Self>) {
-        if self.sugerencias.update(cx, |lista, cx| lista.mueve(paso, window, cx)) {
+    /// Whether the arrow was for the `/` or `@` list.
+    fn mueve_la_eleccion(&mut self, paso: isize, window: &Window, cx: &mut Context<Self>) -> bool {
+        let moved = self.sugerencias.update(cx, |lista, cx| lista.mueve(paso, window, cx));
+        if moved {
             cx.stop_propagation();
         }
+        moved
+    }
+
+    /// What was sent in this chat, the most recent first: also what it has not read yet.
+    fn sent_here(&self) -> Vec<String> {
+        let waiting: Vec<&str> = self.los_sin_leer().map(|recado| recado.texto.as_str()).collect();
+        let said = self.charla.piezas.iter().rev().filter_map(|pieza| match pieza {
+            Pieza::Persona { texto, .. } if texto != VACIA => Some(texto.as_str()),
+            _ => None,
+        });
+        to_walk(waiting.into_iter().rev().chain(said))
+    }
+
+    /// Up and Down through what was sent, from an empty box. Nothing is sent by it.
+    fn walks(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let entrada = self.entrada.read(cx);
+        let (written, cursor) = (entrada.value(), entrada.cursor());
+        let elsewhere = !self.entrada.focus_handle(cx).is_focused(window)
+            || entrada.is_composing()
+            || !entrada.selected_range().is_empty();
+        if elsewhere || self.hay_algo_abierto() || self.preparador.read(cx).is_working() {
+            return;
+        }
+        let sent = self.sent_here();
+        let Some(text) = self.walk.arrow(up, &written, cursor, &sent) else { return };
+        replace_box(&text, &self.entrada, window, cx);
+        // What comes back may end like a name: the arrows are not to be left to its list.
+        self.sugerencias.update(cx, |lista, cx| lista.calla(cx));
+        self.walk.landed(&self.entrada.read(cx).value());
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(super) fn acepta(&mut self, intro: &Enter, window: &mut Window, cx: &mut Context<Self>) {
@@ -316,7 +354,9 @@ impl Conversacion {
         let hidden = !self.permisos.is_empty()
             || self.abierta_en.is_some()
             || self.hay_algo_abierto()
-            || self.preparador.read(cx).is_working();
+            || self.preparador.read(cx).is_working()
+            // What an arrow brought back is not being typed.
+            || self.walk.on(&self.entrada.read(cx).value());
         if hidden {
             return None;
         }

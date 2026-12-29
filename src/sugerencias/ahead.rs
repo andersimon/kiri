@@ -1,5 +1,5 @@
 //! Grey while typing: how a message sent before went on, when it began the way this one does. Here are only the rules,
-//! without the window. No AI is asked: it all comes from what the person has sent.
+//! without the window. No AI is asked: it all comes from what the person has sent. And the arrows through the same.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -63,6 +63,62 @@ pub fn first_word(rest: &str) -> &str {
     let start = rest.len() - rest.trim_start().len();
     let end = rest[start..].find(char::is_whitespace).map_or(rest.len(), |at| start + at);
     &rest[..end]
+}
+
+/// What there is to walk through with the arrows: the messages as they come, the most recent first, without the empty
+/// ones and without one twice in a row, which would look like an arrow that does nothing.
+pub fn to_walk<'a>(sent: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut all: Vec<String> = sent.filter(|text| !text.trim().is_empty()).map(|text| text.replace("\r\n", "\n")).collect();
+    all.dedup();
+    all
+}
+
+/// Up and Down in the box, through what was sent in a chat. It goes on only while the box holds what it put there:
+/// whoever changes it has made it theirs, and the arrows move the cursor again.
+#[derive(Default)]
+pub struct Walk(Option<(usize, String)>);
+
+impl Walk {
+    /// Whether what is written is what an arrow put there.
+    pub fn on(&self, written: &str) -> bool {
+        self.0.as_ref().is_some_and(|(_, put)| put == written)
+    }
+
+    /// What the box has to say after an arrow, or `None` if the arrow is for the cursor. It only starts in an empty box,
+    /// so nothing half written is ever replaced, and in several lines it waits for the first one or the last one.
+    pub fn arrow(&mut self, up: bool, written: &str, cursor: usize, sent: &[String]) -> Option<String> {
+        let back = self.0.as_ref().filter(|(_, put)| put == written).map(|(back, _)| *back);
+        if back.is_none() {
+            self.0 = None;
+            if !up || !written.is_empty() {
+                return None;
+            }
+        }
+        let in_between = if up { &written[..cursor] } else { &written[cursor..] };
+        if in_between.contains('\n') {
+            return None;
+        }
+        let next = match back {
+            None => 0,
+            Some(back) if up => back + 1,
+            // Past the most recent one the box is empty, as it was.
+            Some(0) => {
+                self.0 = None;
+                return Some(String::new());
+            }
+            Some(back) => back - 1,
+        };
+        let text = sent.get(next)?.clone();
+        self.0 = Some((next, text.clone()));
+        Some(text)
+    }
+
+    /// How the box says what has just been put in it, which may not be letter by letter what was given.
+    pub fn landed(&mut self, written: &str) {
+        if let Some((_, put)) = &mut self.0 {
+            written.clone_into(put);
+        }
+    }
 }
 
 struct Message {
@@ -130,7 +186,7 @@ impl Sent {
 mod tests {
     use std::path::Path;
 
-    use super::{LONGEST, Sent, first_word, kept, rest};
+    use super::{LONGEST, Sent, Walk, first_word, kept, rest, to_walk};
 
     #[test]
     fn the_grey_is_how_an_old_message_went_on_as_it_was_written() {
@@ -165,6 +221,37 @@ mod tests {
             assert_eq!(kept(never), None, "{never}");
         }
         assert_eq!(kept("  look at src/oven.rs\nand tell me"), Some("look at src/oven.rs"));
+    }
+
+    #[test]
+    fn the_arrows_walk_through_what_was_sent_and_never_over_a_draft() {
+        let sent = to_walk(["third", " ", "third", "two\r\nlines", "first"].into_iter());
+        assert_eq!(sent, ["third", "two\nlines", "first"]);
+        let mut walk = Walk::default();
+        // Up at the end of what there is, which is where the cursor is left.
+        let up = |walk: &mut Walk, written: &str| walk.arrow(true, written, written.len(), &sent);
+        let down = |walk: &mut Walk, written: &str| walk.arrow(false, written, written.len(), &sent);
+        // Something half written is never replaced, and Down alone does nothing.
+        assert_eq!(up(&mut walk, "a draft"), None);
+        assert_eq!(down(&mut walk, ""), None);
+        assert_eq!(up(&mut walk, ""), Some("third".into()));
+        assert_eq!(up(&mut walk, "third"), Some("two\nlines".into()));
+        assert!(walk.on("two\nlines") && !walk.on("two\nlines!"));
+        // In the last line, Up moves the cursor: it walks from the first one. Down, the other way round.
+        assert_eq!(up(&mut walk, "two\nlines"), None);
+        assert_eq!(walk.arrow(false, "two\nlines", 0, &sent), None);
+        assert_eq!(walk.arrow(true, "two\nlines", 0, &sent), Some("first".into()));
+        // There is no older one.
+        assert_eq!(up(&mut walk, "first"), None);
+        assert_eq!(down(&mut walk, "first"), Some("two\nlines".into()));
+        assert_eq!(down(&mut walk, "two\nlines"), Some("third".into()));
+        assert_eq!(down(&mut walk, "third"), Some(String::new()));
+        assert_eq!(down(&mut walk, ""), None);
+        // Once changed it is theirs.
+        assert_eq!(up(&mut walk, ""), Some("third".into()));
+        assert_eq!(up(&mut walk, "third, but mine"), None);
+        assert_eq!(down(&mut walk, "third"), None);
+        assert_eq!(Walk::default().arrow(true, "", 0, &[]), None);
     }
 
     #[test]

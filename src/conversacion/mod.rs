@@ -69,7 +69,7 @@ use crate::motor::{
 };
 use crate::piezas::{ahora, nombre_de};
 use crate::selector::{Cual, Selector};
-use crate::sugerencias::ahead::Sent;
+use crate::sugerencias::ahead::{Sent, Walk};
 use crate::sugerencias::typed::Typed;
 use crate::sugerencias::{Contexto, Elegido, Sugerencias};
 use crate::tema::ConTintes as _;
@@ -175,6 +175,8 @@ pub struct Conversacion {
     suggestion: suggestion::Suggestion,
     /// The grey that finishes what is being typed.
     typed: Typed,
+    /// Where the arrows are in what was sent here.
+    walk: Walk,
     motor: Option<Motor>,
     /// Con qué se paga lo que está abierto: si se ha elegido otra cosa, vale desde el próximo mensaje.
     abierta_con: Option<String>,
@@ -305,6 +307,7 @@ impl Conversacion {
             nota: Nota::default(),
             suggestion: suggestion::Suggestion::default(),
             typed: Typed::default(),
+            walk: Walk::default(),
             motor: None,
             abierta_con: None,
             claves_dadas: String::new(),

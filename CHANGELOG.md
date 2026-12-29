@@ -11,6 +11,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 ## Unreleased
 
 - As you type, grey shows how a message of yours that began the same way went on. `Tab` takes all of it, `Ctrl →` one word and `Esc` hides it. It is free, it comes from your own messages on your computer, and it can be turned off in "Writing help and titles".
+- In a chat, `↑` in the empty box brings back your earlier messages, one by one, and `↓` comes back.
 
 ## 0.4.0
 
