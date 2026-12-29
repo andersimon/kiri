@@ -55,6 +55,8 @@ pub struct ShotCard {
     /// It has been pressed, and is being written down: it cannot be pressed again.
     leaving: bool,
     wrong: Option<SharedString>,
+    /// How it went with one that was sent from here for another video, which the person has left meanwhile.
+    elsewhere: Option<SharedString>,
     preview: Entity<Preview>,
     /// The video its shots are for. None for loose ones, as those of a chat are.
     video: Option<String>,
@@ -181,6 +183,7 @@ impl ShotCard {
             shot: None,
             leaving: false,
             wrong: None,
+            elsewhere: None,
             preview,
             video: None,
             in_studio,
@@ -215,7 +218,7 @@ impl ShotCard {
 
     /// From now on its shots are for that video. What is being written stays, and one that is shown is of another.
     pub fn is_for(&mut self, video: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        (self.video, self.order.video, self.wrong) = (video.clone(), video, None);
+        (self.video, self.order.video, self.wrong, self.elsewhere) = (video.clone(), video, None, None);
         if self.shot.is_some() {
             self.writes("", window, cx);
         }
@@ -241,7 +244,7 @@ impl ShotCard {
     }
 
     fn starts(&mut self, order: Order, prompt: &str, window: &mut Window, cx: &mut Context<Self>) {
-        (self.order, self.shot, self.wrong) = (order, None, None);
+        (self.order, self.shot, self.wrong, self.elsewhere) = (order, None, None, None);
         self.prompt.update(cx, |box_, cx| {
             box_.set_value(prompt.to_string(), window, cx);
             box_.set_selected_range(prompt.len()..prompt.len(), cx);
@@ -276,7 +279,7 @@ impl ShotCard {
 
     fn changes(&mut self, change: impl FnOnce(&mut Order), cx: &mut Context<Self>) {
         change(&mut self.order);
-        self.wrong = None;
+        (self.wrong, self.elsewhere) = (None, None);
         cx.notify();
     }
 
@@ -292,23 +295,22 @@ impl ShotCard {
     }
 
     /// The only place from where something that costs money starts: the button, with its price in sight.
-    fn shoots(&mut self, agreed: Price, cx: &mut Context<Self>) {
+    fn shoots(&mut self, agreed: Price, window: &mut Window, cx: &mut Context<Self>) {
         if self.leaving {
             return;
         }
-        (self.leaving, self.wrong) = (true, None);
+        (self.leaving, self.wrong, self.elsewhere) = (true, None, None);
         cx.notify();
         let order = Order { prompt: self.prompt.read(cx).value().to_string(), ..self.order.clone() };
-        let (provider, video) = (order.provider, order.video.clone());
+        let (provider, video, words) = (order.provider, order.video.clone(), order.prompt.clone());
         let leaves = self.reel.update(cx, |reel, cx| reel.shoots(order, agreed, cx));
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let left = leaves.await;
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
                 this.leaving = false;
                 match left {
-                    // The person has gone to another video meanwhile. The shot is seen in its own, and what is being written stays.
-                    Ok(_) if this.video != video => this.reel.update(cx, |_, cx| cx.notify()),
-                    Err(why) if this.video != video => this.reel.update(cx, |reel, cx| reel.tells(why_not(&why, provider), cx)),
+                    // The person has gone to another video meanwhile, and what was written came along.
+                    left if this.video != video => this.went_elsewhere(left.is_ok(), video.as_deref(), &words, window, cx),
                     Ok(id) => {
                         this.shot = Some(id);
                         // Told by the shot from now on.
@@ -321,6 +323,20 @@ impl ShotCard {
             .ok();
         })
         .detach();
+    }
+
+    /// The shot is seen in its own video, and here it is only told. If it was sent, its words go away: they would be one press
+    /// away from being paid again.
+    fn went_elsewhere(&mut self, sent: bool, video: Option<&str>, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let videos = self.reel.read(cx).videos();
+        let name = videos.into_iter().find(|one| Some(one.id.as_str()) == video);
+        let name = name.map_or_else(|| t!("studio.video.loose").into_owned(), |one| one.name);
+        if sent && self.prompt.read(cx).value().as_ref() == words {
+            self.prompt.update(cx, |prompt, cx| prompt.set_value("", window, cx));
+        }
+        let told = if sent { t!("studio.video.sent_there", video = name) } else { t!("studio.video.not_sent_there", video = name) };
+        self.elsewhere = Some(told.into_owned().into());
+        self.reel.update(cx, |_, cx| cx.notify());
     }
 
     /// The same shot at full size, with its seed and its pictures. It is only made ready: its price is another.
@@ -705,9 +721,9 @@ impl ShotCard {
                 .primary()
                 .label(if self.leaving { t!("studio.leaving") } else { label })
                 .disabled(self.leaving || price.is_none() || over.is_some() || !usable || self.is_empty(cx))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(price) = price {
-                        this.shoots(price, cx);
+                        this.shoots(price, window, cx);
                     }
                 }));
             let beside = match price {
@@ -721,6 +737,7 @@ impl ShotCard {
         let master_of = self.order.master_of.as_ref().map(|id| quiet(t!("studio.master_of", shot = id), cx));
         let rewrites = Model::of(self.order.model).filter(|model| model.rewrites);
         let rewrites = rewrites.map(|model| quiet(t!("studio.rewrites", model = model.name), cx));
+        let elsewhere = self.elsewhere.clone().map(|told| quiet(told, cx));
         let wrong = match over {
             Some(purse) => {
                 let line = wrong_line(t!("studio.video.over", left = shown_down(purse.left()), limit = shown(purse.limit)), cx);
@@ -730,7 +747,7 @@ impl ShotCard {
             }
             None => self.wrong.clone().map(|wrong| wrong_line(wrong, cx)),
         };
-        let foot = div().v_flex().flex_none().gap_2().children(wrong).child(foot).into_any_element();
+        let foot = div().v_flex().flex_none().gap_2().children(elsewhere).children(wrong).child(foot).into_any_element();
         let body = div()
             .v_flex()
             .gap_2()

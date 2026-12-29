@@ -28,7 +28,7 @@ click label:"Shoot, $0.25"
 hasta label:"It was not charged"
 click label:"Take it off the list"
 pausa 800
-find label:"$0.25 of $0.25"
+hasta label:"about $0.25 of $0.25"
 screenshot 03-taken-off.png
 studio heard
 cierra

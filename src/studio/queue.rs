@@ -439,7 +439,8 @@ impl Queue {
             let shot = manifest.shots.remove(at);
             if let Some(video) = shot.video.as_ref().and_then(|video| manifest.video_mut(video)) {
                 let cost = shot.costs();
-                if cost > 0 {
+                // With a 0 too, if the person says so: somebody else may have taken it off as charged.
+                if cost > 0 || shot.not_charged {
                     video.forgotten_micro_usd.insert(shot.job, cost);
                 }
             }
@@ -1261,9 +1262,12 @@ mod tests {
         queue.forgets(&mine.id);
         let spent = || queue.manifest().purse(&video).unwrap().spent;
         assert_eq!(spent(), 750_000);
+        // The person sees that it was not charged, and then takes it off here too.
+        queue.was_not_charged(&both.id);
+        assert_eq!(spent(), 500_000);
         queue.forgets(&both.id);
-        assert_eq!(spent(), 750_000);
-        assert_eq!(Manifest::read(&project.0).unwrap().0.purse(&video).unwrap().spent, 750_000);
+        assert_eq!(spent(), 500_000);
+        assert_eq!(Manifest::read(&project.0).unwrap().0.purse(&video).unwrap().spent, 500_000);
     }
 
     #[test]

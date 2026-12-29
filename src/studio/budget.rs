@@ -86,8 +86,10 @@ impl Video {
             }
         }
         // One that was taken off elsewhere, and is still here, already counts.
-        let gone = self.forgotten_micro_usd.iter().filter(|(job, _)| !here.contains(job.as_str()));
-        purse.spent = gone.fold(purse.spent, |spent, (_, cost)| spent.saturating_add(*cost));
+        for (_, cost) in self.forgotten_micro_usd.iter().filter(|(job, _)| !here.contains(job.as_str())) {
+            // Those that can be taken off are in doubt: that it was charged is not known.
+            (purse.spent, purse.about) = (purse.spent.saturating_add(*cost), purse.about || *cost > 0);
+        }
         purse
     }
 }
@@ -161,7 +163,7 @@ pub mod tests {
         assert_eq!(purse.left(), 148_000);
         let price = |micro| Price { micro, about: false };
         assert!(purse.fits(price(148_000)) && !purse.fits(price(148_001)));
-        let exact = video.purse([charged, shot("shot-002", State::Making)].iter());
+        let exact = self::video("a", 1_000_000).purse([charged, shot("shot-002", State::Making)].iter());
         assert_eq!((exact.about, exact.held_about), (false, true), "what it says it has charged is exact");
         // Numbers made up by somebody else do not turn round.
         let huge = Shot { estimate_micro_usd: u64::MAX, ..shot("shot-004", State::Making) };

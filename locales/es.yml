@@ -2633,6 +2633,8 @@ studio:
     money_held: "%{spent} de %{limit}, %{held} en camino"
     change: "Cambiar el límite"
     over: "No cabe en este vídeo: quedan %{left} de %{limit}."
+    sent_there: "El plano se está haciendo en «%{video}»."
+    not_sent_there: "El plano para «%{video}» no se ha mandado, y no se ha cobrado nada. Vuelve allí para probar otra vez."
     counts: "Cuenta como gastado, %{price}, porque %{who} puede haberlo cobrado. Si tu panel de allí dice que no, dilo aquí."
     not_charged: "No se cobró"
   state:

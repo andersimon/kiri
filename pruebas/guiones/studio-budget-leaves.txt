@@ -1,0 +1,34 @@
+# Going to other shots while one is being sent: it is made in its own video, and its words are not left ready to be paid again.
+# TAM=1600x1700 node pruebas/maneja.mjs pruebas/guiones/studio-budget-leaves.txt <throwaway folder>
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"looks":0,"slow":4000}
+pausa 1500
+key secondary-shift-m
+pausa 800
+click label:"New video"
+pausa 300
+type The harbour
+key tab
+type 1
+key enter
+hasta label:"$0.00 of $1.00"
+type a boat at dawn
+pausa 300
+click label:"Shoot, about $0.25"
+pausa 300
+click label:"The harbour"
+pausa 300
+click label:"Loose shots"
+pausa 500
+screenshot 01-still-leaving.png
+pausa 9000
+screenshot 02-made-there.png
+find label:"Shoot, $0.25"
+click label:"Loose shots"
+pausa 300
+click label:"The harbour"
+hasta label:"$0.25 of $1.00"
+pausa 800
+screenshot 03-in-its-own.png
+studio heard
+cierra

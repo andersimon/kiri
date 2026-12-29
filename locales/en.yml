@@ -2634,6 +2634,8 @@ studio:
     money_held: "%{spent} of %{limit}, %{held} on its way"
     change: "Change the limit"
     over: "It does not fit in this video: %{left} left of %{limit}."
+    sent_there: "The shot is being made in \"%{video}\"."
+    not_sent_there: "The shot for \"%{video}\" was not sent, and nothing was charged. Go back there to try again."
     counts: "It counts as spent, %{price}, because %{who} may have charged it. If your panel there says it did not, say so here."
     not_charged: "It was not charged"
   state:

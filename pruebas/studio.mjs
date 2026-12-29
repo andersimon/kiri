@@ -4,7 +4,7 @@
 //   studio {"key":true,"looks":3,"send":[422,{"detail":"no"}]}
 //
 // `key`: fal's key is already there. `looks`: how many times it says it is still at it before it is done. `lost`: how many times,
-// before that, it says it knows of no such shot. `send`: what it answers
+// before that, it says it knows of no such shot. `slow`: how many milliseconds it takes to say a price. `send`: what it answers
 // when it is sent a shot, instead of taking it; with "hang up", it takes it and says nothing. Any key with "good" in it will do.
 // What it is asked is left in `studio-heard.txt`, one line each. The clip is made with ffmpeg; without it there is none.
 import { execFileSync } from 'node:child_process'
@@ -15,7 +15,7 @@ import { join } from 'node:path'
 const RATES = [['480p', 0.05], ['768p', 0.04], ['1080p', 0.2], ['Text/Image to Video · 720p', 0.10237], ['Text/Image to Video · 1080p', 0.20582], ['720p · with audio', 0.1], ['1080p · with audio', 0.12]]
 const CARD = { info: { 'x-pricing': { currency: 'USD', rates: RATES.map(([label, amount]) => ({ label, amount, unit: 'durationSecond' })) } } }
 
-export async function studio(datos, { key = true, looks = 3, lost = 0, send } = {}) {
+export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0, send } = {}) {
   const clip = join(datos, 'fake-clip.mp4')
   // Something that changes along the way, to see that the frames are of different moments.
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=832x480:r=24:d=5', '-f', 'lavfi', '-i', 'sine=330:d=5', '-pix_fmt', 'yuv420p', '-shortest', clip])
@@ -39,7 +39,7 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, send } = 
       if (who === 'api.fal.ai') {
         const { duration, resolution } = sent.items[0].input
         const total = (duration * (resolution === '1080p' ? 0.2 : 0.05)).toFixed(9)
-        return answer(200, { currency: 'USD', confidence: 'exact', cost_total: total, items: [{ status: 'complete' }] })
+        return setTimeout(() => answer(200, { currency: 'USD', confidence: 'exact', cost_total: total, items: [{ status: 'complete' }] }), slow)
       }
       if (who !== 'queue.fal.run') return answer(404, { detail: 'Not here' })
       if (!(asks.headers.authorization ?? '').includes('good')) return answer(401, { detail: 'No user found for that key' })
