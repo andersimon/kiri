@@ -119,6 +119,17 @@ pub mod tests {
     }
 
     #[test]
+    fn what_has_the_name_of_the_half_is_not_written_through() {
+        let project = Project::new("through");
+        project.put("mine.txt", b"mine");
+        // A link of the kind that needs no permission.
+        fs::hard_link(project.0.join("mine.txt"), project.0.join("shot-001.mp4.part")).unwrap();
+        let (address, _heard) = servidor(vec![(200, small_clip().leak())]);
+        assert_eq!(save(&address, &project.0.join("shot-001.mp4"), |_, _| {}), Ok(()));
+        assert_eq!(fs::read(project.0.join("mine.txt")).unwrap(), b"mine");
+    }
+
+    #[test]
     fn half_a_clip_or_something_else_leaves_nothing_behind() {
         let project = Project::new("half");
         let to = project.0.join("shot-001.mp4");

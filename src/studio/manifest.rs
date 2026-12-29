@@ -5,7 +5,7 @@
 //! key, a file outside the studio's folder is never read, sent nor written, what is not a clip is never opened as one, and
 //! nothing that costs money starts because of it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -171,11 +171,45 @@ impl Manifest {
             return Err(Unusable::Newer);
         }
         match lee_json(&file) {
-            Lectura::Bien(manifest) => Ok((manifest, None)),
+            Lectura::Bien(manifest) => Ok((Self::one_of_each(manifest, project), None)),
             Lectura::NoHay => Ok((Self::default(), None)),
             Lectura::Rota(aside) => Ok((Self::default(), Some(aside))),
             Lectura::Cogida(error) => Err(Unusable::Locked(error.to_string())),
         }
+    }
+
+    /// Two branches put together by hand can leave the same shot twice, or two with one name. Everything is looked for by its
+    /// name, so the second would never be found, and its clip could be written over.
+    fn one_of_each(mut self, project: &Path) -> Self {
+        let mut jobs: HashMap<String, usize> = HashMap::new();
+        let mut shots: Vec<Shot> = vec![];
+        for shot in std::mem::take(&mut self.shots) {
+            match jobs.get(&shot.job) {
+                // Of the same one, what is known of its end.
+                Some(at) if shots[*at].state.is_over() || !shot.state.is_over() => {}
+                Some(at) => shots[*at] = shot,
+                None => {
+                    jobs.insert(shot.job.clone(), shots.len());
+                    shots.push(shot);
+                }
+            }
+        }
+        self.shots = shots;
+        // The files are called like the shot: the name stays with the one that has its clip.
+        let mut owners: HashMap<String, usize> = HashMap::new();
+        for (n, shot) in self.shots.iter().enumerate() {
+            let owner = owners.entry(shot.id.clone()).or_insert(n);
+            if self.shots[*owner].clip.is_none() && shot.clip.is_some() {
+                *owner = n;
+            }
+        }
+        if owners.len() < self.shots.len() {
+            let mut free = self.free_ids(project);
+            for (_, shot) in self.shots.iter_mut().enumerate().filter(|(n, shot)| owners[&shot.id] != *n) {
+                shot.id = free();
+            }
+        }
+        self
     }
 
     /// It is whole on the disk when this returns.
@@ -189,28 +223,38 @@ impl Manifest {
     }
 
     /// Takes in the shots and films that somebody else has written in the file meanwhile, as a `git pull` does. Those that are
-    /// here already stay as they are here, and `gone` are the jobs the person has taken off the list.
+    /// here already stay as they are here, unless only there it is known how they ended. `gone` are the jobs the person has
+    /// taken off the list.
     pub fn takes_in(&mut self, theirs: Self, project: &Path, gone: &HashSet<String>) {
-        let mut known: HashSet<String> = self.shots.iter().map(|shot| shot.job.clone()).collect();
+        let known: HashMap<String, usize> = self.shots.iter().enumerate().map(|(n, shot)| (shot.job.clone(), n)).collect();
+        let mut names: HashSet<String> = self.shots.iter().map(|shot| shot.id.clone()).collect();
+        let mut free = self.free_ids(project);
         for mut shot in theirs.shots {
-            if gone.contains(&shot.job) || !known.insert(shot.job.clone()) {
+            if let Some(ours) = known.get(&shot.job).map(|n| &mut self.shots[*n]) {
+                if ours.state == State::Unknown && shot.state.is_over() {
+                    if shot.id != ours.id {
+                        (shot.id, shot.clip, shot.frames) = (ours.id.clone(), None, vec![]);
+                    }
+                    *ours = shot;
+                }
                 continue;
             }
-            if self.shot(&shot.id).is_some() {
-                // The files with that name are those of the one that is here.
-                (shot.id, shot.clip, shot.frames) = (self.next_id(project), None, vec![]);
+            if gone.contains(&shot.job) {
+                continue;
             }
+            while names.contains(&shot.id) {
+                // The files with that name are those of the one that is here.
+                (shot.id, shot.clip, shot.frames) = (free(), None, vec![]);
+            }
+            names.insert(shot.id.clone());
             if shot.state.is_going() {
                 // Nobody is asking for it here. It can be looked for by hand.
                 shot.state = State::Unknown;
             }
             self.shots.push(shot);
         }
-        for film in theirs.films {
-            if !self.films.iter().any(|ours| ours.clip == film.clip) {
-                self.films.push(film);
-            }
-        }
+        let mut clips: HashSet<String> = self.films.iter().map(|film| film.clip.clone()).collect();
+        self.films.extend(theirs.films.into_iter().filter(|film| clips.insert(film.clip.clone())));
     }
 
     pub fn shot(&self, id: &str) -> Option<&Shot> {
@@ -223,8 +267,15 @@ impl Manifest {
 
     /// One that no shot has nor any file on the disk, so that nothing is ever written over.
     pub fn next_id(&self, project: &Path) -> String {
-        let used = |id: &String| self.shot(id).is_some() || place(project, &clip_of(id)).is_some_and(|path| path.exists());
-        (self.shots.len() + 1..).map(|n| format!("shot-{n:03}")).find(|id| !used(id)).expect("endless")
+        self.free_ids(project)()
+    }
+
+    /// One after another, each different, without looking through all the shots for each.
+    fn free_ids(&self, project: &Path) -> impl FnMut() -> String + use<> {
+        let (taken, project) = (self.shots.iter().map(|shot| shot.id.clone()).collect::<HashSet<_>>(), project.to_path_buf());
+        let mut ids = (self.shots.len() + 1..).map(|n| format!("shot-{n:03}"));
+        let used = move |id: &String| taken.contains(id) || place(&project, &clip_of(id)).is_some_and(|path| path.exists());
+        move || ids.find(|id| !used(id)).expect("endless")
     }
 
     pub fn next_film(&self, project: &Path) -> String {
@@ -365,7 +416,8 @@ pub mod tests {
     pub fn shot(id: &str, state: State) -> Shot {
         Shot {
             id: id.into(),
-            job: "3f2b8c1a-1111-4222-8333-444455556666".into(),
+            // Each has its own, as they do.
+            job: uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, id.as_bytes()).to_string(),
             remote: None,
             state,
             model: "wan-3.0".into(),
@@ -486,6 +538,27 @@ pub mod tests {
             assert!(!is_one(bad), "{bad}");
         }
         assert_eq!(called_a_clip(&project.0, ".lup/studio/shots/a.mp4.exe"), None);
+    }
+
+    #[test]
+    fn how_it_ended_elsewhere_is_taken_by_one_that_nobody_knows_how_it_ended() {
+        let project = Project::new("ended");
+        let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of("shot-001")), ..shot("shot-001", State::Ready) };
+        let theirs = Manifest { shots: vec![ended.clone()], ..Manifest::default() };
+        for (ours, now) in [(State::Unknown, State::Ready), (State::Making, State::Making), (State::Cancelled, State::Cancelled)] {
+            let mut here = Manifest { shots: vec![shot("shot-001", ours)], ..Manifest::default() };
+            here.takes_in(theirs.clone(), &project.0, &HashSet::new());
+            assert_eq!((here.shots.len(), &here.shots[0].state), (1, &now));
+        }
+    }
+
+    #[test]
+    fn the_same_job_twice_is_one_shot() {
+        let project = Project::new("twice");
+        let shots = vec![shot("shot-001", State::Making), shot("shot-001", State::Ready)];
+        Manifest { shots, ..Manifest::default() }.write(&project.0).unwrap();
+        let (read, _) = Manifest::read(&project.0).unwrap();
+        assert_eq!((read.shots.len(), &read.shots[0].state), (1, &State::Ready));
     }
 
     #[test]

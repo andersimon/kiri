@@ -17,7 +17,8 @@ use base64::Engine as _;
 use rust_i18n::t;
 use serde_json::Value;
 use smol::Timer;
-use smol::channel::{Receiver, Sender};
+use smol::channel::Sender;
+use smol::lock::Semaphore;
 use smol::unblock;
 
 use super::clip::{self, NotSaved};
@@ -40,8 +41,10 @@ const HEAVIEST_PICTURE: u64 = 10 << 20;
 const NOT_FOUND: u32 = 3;
 /// How many times in a row it can say that a shot is over without saying how. Some minutes.
 const UNCLEAR: u32 = 20;
-/// How many of those left halfway are asked for at once when Lup opens. The list may be somebody else's, with thousands.
-pub const AT_ONCE: usize = 8;
+/// How many shots are asked for at the same moment. The list may be somebody else's, with thousands.
+const AT_ONCE: usize = 8;
+/// In seconds, how long a provider keeps a clip. Of an older shot, no answer is an answer.
+const KEPT: u64 = 7 * 24 * 60 * 60;
 
 /// What the person asks for. The paths are the manifest's.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,6 +142,8 @@ pub struct Queue {
     project: PathBuf,
     manifest: Arc<Mutex<Manifest>>,
     live: Arc<Mutex<Live>>,
+    /// Held only while asking, and not while waiting to ask again: one that never ends takes nobody's place.
+    asking: Arc<Semaphore>,
     addresses: Addresses,
     pace: Pace,
     changed: Sender<()>,
@@ -291,6 +296,7 @@ impl Queue {
             project,
             manifest: Arc::new(Mutex::new(manifest)),
             live: Arc::default(),
+            asking: Arc::new(Semaphore::new(AT_ONCE)),
             addresses: Addresses::default(),
             pace: Pace::default(),
             changed,
@@ -361,13 +367,12 @@ impl Queue {
     /// A change that has to be on the disk before going on. If it cannot be written it is as if it had not happened.
     fn writes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> Result<T, String> {
         let _turn = hold(&TURN);
-        let mut held = self.manifest();
-        let mut next = held.clone();
+        // On a copy: the window is drawn from the other, and does not wait for the disk.
+        let mut next = self.manifest().clone();
         self.takes_in_the_file(&mut next)?;
         let result = change(&mut next);
         next.write(&self.project).map_err(|error| error.to_string())?;
-        *held = next;
-        drop(held);
+        *self.manifest() = next;
         hold(&self.live).unwritten = None;
         self.says();
         Ok(result)
@@ -376,12 +381,12 @@ impl Queue {
     /// A change that has already happened out there: it is kept even if it cannot be written, and goes in with the next.
     pub fn notes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> T {
         let _turn = hold(&TURN);
-        let mut held = self.manifest();
-        let read = self.takes_in_the_file(&mut held);
-        let result = change(&mut held);
+        let mut next = self.manifest().clone();
+        let read = self.takes_in_the_file(&mut next);
+        let result = change(&mut next);
         // One that cannot be read is not written over.
-        let written = read.and_then(|()| held.write(&self.project).map_err(|error| error.to_string()));
-        drop(held);
+        let written = read.and_then(|()| next.write(&self.project).map_err(|error| error.to_string()));
+        *self.manifest() = next;
         hold(&self.live).unwritten = written.err();
         self.says();
         result
@@ -392,7 +397,7 @@ impl Queue {
         let has_ended = |shot: &Shot| (shot.state.is_over() || shot.state == State::Unknown) && shot.clip.is_none();
         let Some(shot) = self.shot(id).filter(has_ended) else { return };
         hold(&self.live).gone.insert(shot.job);
-        self.notes(|manifest| manifest.shots.retain(|shot| shot.id != id));
+        self.notes(|manifest| manifest.shots.retain(|shot| shot.id != id || !has_ended(shot)));
     }
 
     fn becomes(&self, id: &str, state: State) {
@@ -543,7 +548,7 @@ impl Queue {
 
     /// Goes on with those. Nothing here sends anything that costs money. Returns those to follow. It writes on the disk, once:
     /// not on the window's thread.
-    pub fn picks_up(&self, halfway: &HashSet<String>) -> Vec<String> {
+    fn picks_up(&self, halfway: &HashSet<String>) -> Vec<String> {
         let nobody_heard = |shot: &Shot| halfway.contains(&shot.id) && shot.state.is_going() && shot.remote.is_none();
         let some = self.manifest().shots.iter().any(nobody_heard);
         if some {
@@ -561,10 +566,17 @@ impl Queue {
         manifest.shots.iter().filter(|shot| halfway.contains(&shot.id) && shot.state.is_going()).map(|shot| shot.id.clone()).collect()
     }
 
-    /// Follows, one after another, those that nobody has taken yet.
-    pub async fn follows_in_turn(&self, those: Receiver<String>) {
-        while let Ok(id) = those.recv().await {
-            self.follow(&id).await;
+    /// The same, and follows them all until they are over.
+    pub async fn goes_on_with(&self, halfway: HashSet<String>) {
+        let this = self.clone();
+        let going = unblock(move || this.picks_up(&halfway)).await;
+        let follows = |id: String| {
+            let this = self.clone();
+            smol::spawn(async move { this.follow(&id).await })
+        };
+        let all: Vec<_> = going.into_iter().map(follows).collect();
+        for one in all {
+            one.await;
         }
     }
 
@@ -592,11 +604,15 @@ impl Queue {
             let route = Model::of(&shot.model).and_then(|model| model.route(shot.provider));
             let (Some(route), Some(remote)) = (route, shot.remote.clone()) else { return self.becomes(id, State::Unknown) };
             let addresses = self.addresses.clone();
-            let look = unblock(move || {
-                let key = almacen::lee(shot.provider.key_id())?;
-                Some(addresses.look(route, &remote, &key))
-            });
-            let look = look.await;
+            let look = {
+                // Before `unblock`, which starts as soon as it is called.
+                let _turn = self.asking.acquire().await;
+                unblock(move || {
+                    let key = almacen::lee(shot.provider.key_id())?;
+                    Some(addresses.look(route, &remote, &key))
+                })
+                .await
+            };
             // It is asked often at first, and then less and less.
             wait = (wait + wait / 4).min(self.pace.longest);
             if !matches!(look, Some(Look::Account(_)) | None) {
@@ -604,13 +620,19 @@ impl Queue {
             }
             // In a row: one of them now and then, in the hours a shot can take, says nothing.
             not_found = if look == Some(Look::NoRecord) { not_found + 1 } else { 0 };
-            unclear = if look == Some(Look::Unclear) { unclear + 1 } else { 0 };
+            // A date that has not come yet is not to be believed: it is as good as an old one.
+            let age = ahora().checked_sub(shot.created).unwrap_or(u64::MAX);
+            let nothing_said = matches!(look, None | Some(Look::NoAnswer | Look::Account(_)));
+            unclear = if look == Some(Look::Unclear) || nothing_said && age > KEPT { unclear + 1 } else { 0 };
+            if unclear >= UNCLEAR {
+                return self.becomes(id, State::Unknown);
+            }
             match look {
                 // Without a key it cannot be asked. It is still there.
                 None => {}
                 Some(Look::Waiting(ahead)) => self.becomes(id, State::Waiting { ahead }),
                 Some(Look::Making) => self.becomes(id, State::Making),
-                Some(Look::NoAnswer) => {}
+                Some(Look::Unclear | Look::NoAnswer) => {}
                 Some(Look::Account(why)) => {
                     hold(&self.live).account.insert(shot.provider, why);
                     self.says();
@@ -619,13 +641,9 @@ impl Queue {
                     let state = if self.is_stopping(id) { State::Cancelled } else { State::Failed { why } };
                     return self.changes(id, |shot| (shot.state, shot.finished) = (state, Some(ahora())));
                 }
-                Some(Look::Unclear) if unclear >= UNCLEAR => return self.becomes(id, State::Unknown),
-                Some(Look::Unclear) => {}
                 Some(Look::NoRecord) => {
                     let stopping = self.is_stopping(id);
-                    // A date that has not come yet is not to be believed: it is as good as an old one.
-                    let settled = ahora().checked_sub(shot.created).is_none_or(|age| age >= self.pace.settles);
-                    if not_found >= NOT_FOUND && (stopping || settled) {
+                    if not_found >= NOT_FOUND && (stopping || age >= self.pace.settles) {
                         return self.becomes(id, if stopping { State::Cancelled } else { State::Unknown });
                     }
                 }
@@ -725,6 +743,7 @@ mod tests {
 
     use serde_json::json;
     use smol::block_on;
+    use smol::future::FutureExt as _;
 
     use super::super::clip::tests::small_clip;
     use super::super::manifest::tests::{Project, shot};
@@ -1145,6 +1164,72 @@ mod tests {
         assert_eq!(queue.price(&Order { cast: 1, ..order.clone() }), Some(Price { micro: 400_000, about: false }));
         assert!(queue.needs_price(&order), "without her it is another");
         assert_eq!(fal.count("POST /alibaba"), 0);
+    }
+
+    #[test]
+    fn those_that_cannot_be_asked_for_do_not_keep_the_others_waiting() {
+        let project = Project::new("stuck");
+        // Nobody has a key of Runware here.
+        let stuck = |n: usize| Shot { job: format!("job-{n}"), provider: Provider::Runware, remote: Some(format!("job-{n}-aaaa")), created: ahora(), ..shot(&format!("shot-{n:03}"), State::Making) };
+        let mut mine = Shot { job: "mine".into(), ..shot("shot-100", State::Making) };
+        mine.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
+        let shots = (0..AT_ONCE + 2).map(stuck).chain([mine]).collect();
+        Manifest { shots, ..Manifest::default() }.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        block_on(smol::future::or(queue.goes_on_with(queue.halfway()), async {
+            while queue.shot("shot-100").unwrap().state != State::Ready {
+                Timer::after(Duration::from_millis(20)).await;
+            }
+        }).or(async { Timer::after(Duration::from_secs(5)).await; }));
+        assert_eq!(queue.shot("shot-100").unwrap().state, State::Ready);
+    }
+
+    #[test]
+    fn only_a_few_are_asked_for_at_once() {
+        let project = Project::new("few");
+        let mut going = shot("shot-001", State::Making);
+        going.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
+        Manifest { shots: vec![going], ..Manifest::default() }.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let others: Vec<_> = (0..AT_ONCE).map(|_| queue.asking.try_acquire().unwrap()).collect();
+        block_on(async {
+            let waits = async { Timer::after(Duration::from_millis(100)).await; };
+            queue.follow("shot-001").or(waits).await;
+        });
+        assert_eq!(fal.count("GET"), 0);
+        drop(others);
+    }
+
+    #[test]
+    fn an_old_one_that_nobody_answers_for_ends_some_day() {
+        let project = Project::new("old");
+        for (created, state) in [(1, State::Unknown), (ahora(), State::Making)] {
+            let mut going = Shot { created, ..shot("shot-001", State::Making) };
+            going.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
+            Manifest { shots: vec![going], ..Manifest::default() }.write(&project.0).unwrap();
+            let fal = Fal::that(TAKEN, vec![(500, "")], vec![(200, small_clip())]);
+            let queue = queue(&project, &fal);
+            block_on(queue.follow("shot-001").or(async { Timer::after(Duration::from_secs(2)).await; }));
+            assert_eq!(queue.shot("shot-001").unwrap().state, state);
+        }
+    }
+
+    #[test]
+    fn taking_one_off_never_takes_another_with_the_same_name() {
+        let project = Project::new("twins");
+        // Two branches with a `shot-002` each, put together by hand.
+        let failed = Shot { job: "failed".into(), ..shot("shot-002", State::Cancelled) };
+        let paid = Shot { job: "paid".into(), clip: Some(clip_of("shot-002")), ..shot("shot-002", State::Ready) };
+        Manifest { shots: vec![failed, paid], ..Manifest::default() }.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let failed = queue.manifest().shots[0].clone();
+        assert_ne!(failed.id, "shot-002", "the name stays with the one that has the clip");
+        queue.forgets(&failed.id);
+        let left = Manifest::read(&project.0).unwrap().0.shots;
+        assert_eq!(left.iter().map(|shot| (shot.id.as_str(), shot.job.as_str())).collect::<Vec<_>>(), [("shot-002", "paid")]);
     }
 
     #[test]

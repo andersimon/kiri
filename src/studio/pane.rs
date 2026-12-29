@@ -116,7 +116,7 @@ impl Studio {
                                 .icon(Icon::new(if kept { IconName::CircleCheck } else { IconName::Circle }).text_color(color))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
-                                    this.reel.read(cx).keeps(&keeps, !kept);
+                                    this.reel.update(cx, |reel, cx| reel.keeps(&keeps, !kept, cx));
                                 })),
                         )
                     }),

@@ -14,7 +14,7 @@ use super::manifest::{self, Film, Manifest, Member, Shot, Unusable, called_a_cli
 use super::models::Provider;
 use super::price::Price;
 use super::provider::Stopped;
-use super::queue::{AT_ONCE, NotShot, Order, Queue};
+use super::queue::{NotShot, Order, Queue};
 use crate::claves::almacen;
 use crate::claves::clave::Clave;
 use crate::conversacion::{DeDonde, open_picture};
@@ -81,19 +81,10 @@ impl Reel {
         };
         let queue = Queue::new(project, manifest, changed);
         if unusable.is_none() {
-            let (halfway, (tells, those)) = (queue.halfway(), smol::channel::unbounded());
-            let picks = queue.clone();
+            // Those there are now: one that is sent from here on is not among them.
+            let (halfway, queue) = (queue.halfway(), queue.clone());
             if !halfway.is_empty() {
-                cx.background_spawn(async move {
-                    for id in picks.picks_up(&halfway) {
-                        tells.try_send(id).ok();
-                    }
-                })
-                .detach();
-                for _ in 0..AT_ONCE {
-                    let (queue, those) = (queue.clone(), those.clone());
-                    cx.background_spawn(async move { queue.follows_in_turn(those).await }).detach();
-                }
+                cx.background_spawn(async move { queue.goes_on_with(halfway).await }).detach();
             }
         }
         let hears = cx.spawn(async move |reel, cx| {
@@ -278,12 +269,21 @@ impl Reel {
         cx.background_spawn(async move { queue.takes_frames(&id).await }).detach();
     }
 
-    pub fn keeps(&self, id: &str, kept: bool) {
-        self.queue.notes(|manifest| {
-            if let Some(shot) = manifest.shot_mut(id) {
-                shot.kept = kept;
-            }
-        });
+    pub fn forgets(&self, id: &str, cx: &mut Context<Self>) {
+        let (queue, id) = (self.queue.clone(), id.to_string());
+        cx.background_spawn(async move { queue.forgets(&id) }).detach();
+    }
+
+    pub fn keeps(&self, id: &str, kept: bool, cx: &mut Context<Self>) {
+        let (queue, id) = (self.queue.clone(), id.to_string());
+        let keeps = async move {
+            queue.notes(|manifest| {
+                if let Some(shot) = manifest.shot_mut(&id) {
+                    shot.kept = kept;
+                }
+            });
+        };
+        cx.background_spawn(keeps).detach();
     }
 
     // -----------------------------------------------------------------------------------------

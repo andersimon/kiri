@@ -196,7 +196,7 @@ fn read_look(answer: &Respuesta, job: &str, key: &Clave) -> Look {
     let Some(reply) = Reply::of(answer, job) else { return Look::NoAnswer };
     // A finished clip is brought whatever else is said.
     if let Some(done) = reply.rows.iter().find(|row| row["status"] == "success") {
-        let Some(address) = done["videoURL"].as_str() else { return Look::NoAnswer };
+        let Some(address) = done["videoURL"].as_str() else { return Look::Unclear };
         let micro = done["cost"].as_f64().filter(|cost| *cost >= 0.).map(|cost| (cost * 1e6).ceil() as u64);
         return Look::Done(Output { address: address.into(), seed: done["seed"].as_u64(), micro });
     }
@@ -285,6 +285,7 @@ mod tests {
         assert_eq!(looked(vec![(200, row(r#""taskType":"videoInference","status":"processing""#))]), Look::Making);
         let done = row(r#""status":"success","videoURL":"https://vm.runware.ai/a.mp4","cost":0.25,"seed":7"#);
         assert_eq!(looked(vec![(200, done)]), Look::Done(Output { address: "https://vm.runware.ai/a.mp4".into(), seed: Some(7), micro: Some(250_000) }));
+        assert_eq!(looked(vec![(200, row(r#""status":"success""#))]), Look::Unclear);
         assert!(matches!(looked(vec![(200, error("failedGeneration"))]), Look::Failed(_)));
         assert!(matches!(looked(vec![(401, "{}")]), Look::Account(_)));
         assert_eq!(looked(vec![(500, error("internalServerError"))]), Look::NoAnswer);

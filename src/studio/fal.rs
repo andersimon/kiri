@@ -143,6 +143,8 @@ pub fn look(at: &Direccion, route: &Route, remote: &str, key: &Clave) -> Look {
         (200 | 202, Some("COMPLETED")) => asks("GET", job, headers(key), None).map_or(Look::NoAnswer, |answer| read_result(&answer, key)),
         (404, _) => Look::NoRecord,
         (401..=403, _) => trouble(&answer, key).map_or(Look::NoAnswer, Look::Account),
+        // It does not take the question, and would not take it later. Those two do ask to come back.
+        (400..=499, _) if !matches!(answer.estado, 408 | 429) => Look::Unclear,
         _ => Look::NoAnswer,
     }
 }
@@ -165,10 +167,9 @@ fn read_result(answer: &Respuesta, key: &Clave) -> Look {
         None if answer.estado >= 500 && !their_words(&body).is_empty() => {
             Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key))
         }
-        // It was stopped there, or is no longer kept. Only these two ask to come back later.
-        None if (400..500).contains(&answer.estado) && !matches!(answer.estado, 408 | 429) => {
-            Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key))
-        }
+        // It was stopped there.
+        None if answer.estado == 499 => Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key)),
+        // It may have been made and charged, and no longer be kept: that is not to have failed.
         None => Look::Unclear,
     }
 }
@@ -274,16 +275,15 @@ mod tests {
         assert_eq!(done, Look::Done(Output { address: "https://v3.fal.media/a.mp4".into(), seed: Some(7), micro: None }));
         let failed = looked(vec![(200, r#"{"status":"COMPLETED","error":"x"}"#), (422, r#"{"detail":"The picture cannot be read"}"#)]);
         assert_eq!(failed, Look::Failed(Trouble { kind: Kind::Invalid, said: "The picture cannot be read".into() }));
-        // It was stopped, or left out, and that is its end too: nothing else is ever going to come.
-        for status in [409, 410, 499] {
-            assert!(matches!(looked(vec![(200, r#"{"status":"COMPLETED"}"#), (status, "{}")]), Look::Failed(_)), "{status}");
-        }
+        // It was stopped, and that is its end too: nothing else is ever going to come.
+        assert!(matches!(looked(vec![(200, r#"{"status":"COMPLETED"}"#), (499, "{}")]), Look::Failed(_)));
         assert!(matches!(looked(vec![(401, "{}")]), Look::Account(_)));
         assert_eq!(looked(vec![(404, "{}")]), Look::NoRecord);
         for answers in [vec![(500, "{}")], vec![(200, "<html>")]] {
             assert_eq!(looked(answers), Look::NoAnswer);
         }
-        for (status, says) in [(503, ""), (429, "{}"), (200, "<html>")] {
+        assert_eq!(looked(vec![(410, "{}")]), Look::Unclear);
+        for (status, says) in [(503, ""), (429, "{}"), (200, "<html>"), (410, "{}"), (451, "<html>")] {
             assert_eq!(looked(vec![(200, r#"{"status":"COMPLETED"}"#), (status, says)]), Look::Unclear, "{status}");
         }
     }

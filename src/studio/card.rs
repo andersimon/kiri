@@ -825,7 +825,7 @@ impl ShotCard {
                     row.child(Button::new("panel").small().ghost().label(t!("studio.open_panel", who = shot.provider.name())).on_click(move |_, _, cx| cx.open_url(page)))
                 })
                 .child(Button::new("forget").small().ghost().label(t!("studio.forget")).on_click(cx.listener(move |this, _, window, cx| {
-                    this.reel.read(cx).queue().forgets(&id);
+                    this.reel.update(cx, |reel, cx| reel.forgets(&id, cx));
                     this.writes("", window, cx);
                     if !this.in_studio {
                         cx.emit(CardEvent::Close);
