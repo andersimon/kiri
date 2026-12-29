@@ -4,6 +4,7 @@ mod a_mitad;
 mod al_dia;
 mod antes;
 mod back;
+mod cache_readout;
 mod conectar;
 mod conexiones;
 mod copiar;
@@ -218,6 +219,7 @@ pub struct Conversacion {
     /// La lista para cambiar de modelo o de IA, mientras está abierta.
     selector: Option<(Entity<Selector>, Subscription)>,
     medidor: Medidor,
+    cache: crate::motor::cache::Readout,
     movil: movil::ConElMovil,
     conexiones: conexiones::Conexiones,
     /// Con cuál dice que está y cuánto dice que piensa: puede no ser lo que se le ha pedido.
@@ -352,6 +354,7 @@ impl Conversacion {
             sugerencias,
             selector: None,
             medidor: Medidor::de(hilo.lleno, cx),
+            cache: Default::default(),
             movil: movil::ConElMovil::default(),
             conexiones: conexiones::Conexiones::default(),
             modelo_en_uso: None,
@@ -670,6 +673,7 @@ impl Conversacion {
         match suceso {
             Suceso::Lista(dice) => self.dice_lo_que_sabe(dice, cx),
             Suceso::Sesion(id) => {
+                self.cache.session(&id);
                 self.ya_esta_dentro(cx);
                 if self.hilo.sesion.as_deref() != Some(&id) {
                     self.hilo.esta_en(id);
@@ -680,12 +684,18 @@ impl Conversacion {
                 self.hilo.modo = modo;
                 cx.emit(AvisoHilo::Cambia);
             }
-            Suceso::Modelo(modelo) => self.modelo_en_uso = Some(modelo),
+            Suceso::Modelo(modelo) => {
+                self.cache.model(&modelo);
+                self.modelo_en_uso = Some(modelo);
+            }
             Suceso::Esfuerzo(nivel) => self.esfuerzo_en_uso = nivel,
             Suceso::Rechaza(cambio) => self.ha_dicho_que_no(&cambio, cx),
             Suceso::Limites(limites) => cx.emit(AvisoHilo::Limites(limites)),
             Suceso::Lleno(lleno) => self.se_llena(lleno, cx),
+            Suceso::Cache(read) => self.cache.request(read),
+            Suceso::Tools(tools) => self.cache.tools(&tools),
             Suceso::DeNuevo => {
+                self.cache.forget();
                 self.suggestion.forget();
                 self.se_ha_vaciado(cx);
                 self.empieza_otro_archivo();
@@ -712,7 +722,10 @@ impl Conversacion {
                 self.de_fondo = cosas;
                 cx.emit(AvisoHilo::Cambia);
             }
-            Suceso::FinTurno { error } => self.acaba(error, false, cx),
+            Suceso::FinTurno { error } => {
+                self.cache.turn_ends();
+                self.acaba(error, false, cx);
+            }
             Suceso::Cerrado(error) => {
                 self.se_ha_cerrado(error.as_deref());
                 self.motor = None;

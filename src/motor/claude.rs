@@ -424,7 +424,8 @@ impl Claude {
                 self.a_trozos.insert(texto(&evento["message"], "id").into());
                 // Al acabar algo de fondo sigue ella sola, sin que nadie le escriba.
                 let lleno = ocupa(&evento["message"]["usage"]).and_then(|lleva| self.lleno(lleva));
-                [Suceso::Empieza].into_iter().chain(lleno).collect()
+                let read = super::cache::from_claude(&evento["message"]["usage"]).map(Suceso::Cache);
+                [Suceso::Empieza].into_iter().chain(lleno).chain(read).collect()
             }
             "message_delta" => {
                 ocupa(&evento["usage"]).and_then(|lleva| self.lleno(lleva)).into_iter().collect()
@@ -536,6 +537,13 @@ pub const CON_PUNTOS: (&str, &str) = ("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING
 /// Lo que se le pone al abrirlo. Los pasos que le quedan, en los modelos nuevos, no se los apunta si no se le pide.
 pub fn entorno(con_pasos: bool) -> Vec<(&'static str, &'static str)> {
     [CON_PUNTOS].into_iter().chain(con_pasos.then_some(("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1"))).collect()
+}
+
+/// What `init` says it has, turn by turn. Of the connections only the names: how each one is doing changes by itself.
+fn tool_list(linea: &Value) -> Option<Suceso> {
+    let tools = linea["tools"].as_array()?.iter().filter_map(Value::as_str).map(String::from);
+    let servers = linea["mcp_servers"].as_array().into_iter().flatten().map(|server| format!("mcp:{}", texto(server, "name")));
+    Some(Suceso::Tools(tools.chain(servers).collect()))
 }
 
 /// Un mensaje de un agente. Su texto llega siempre entero, no a trozos.
@@ -662,6 +670,7 @@ impl Lengua for Claude {
                 ];
                 let (modo, mut manda) = self.reports(texto(linea, "permissionMode"));
                 sucesos.extend(modo);
+                sucesos.extend(tool_list(linea));
                 // Recién abierta aún puede no saber desde cuándo resume, y cree que le cabe más.
                 manda.push(self.cuanto_lleva());
                 return (sucesos, manda);
@@ -1722,12 +1731,14 @@ mod pruebas {
         let mut c = Claude::default();
         let empieza = |gasto: Value, padre: Value| json!({"type":"stream_event","parent_tool_use_id":padre,"event":{"type":"message_start","message":{"id":"m1","usage":gasto}}});
         let gasto = json!({"input_tokens":2,"cache_creation_input_tokens":566,"cache_read_input_tokens":35441,"output_tokens":1});
+        // What the request read goes apart, for the cache readout.
+        let read = Suceso::Cache(crate::motor::cache::Read { cached: 35441, written: 566, fresh: 2 });
         // Sin saber cuánto le cabe, no se inventa.
-        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza]);
+        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza, read.clone()]);
         // Vacío ya lleva algo: sus instrucciones y sus herramientas.
         let vacio = lleva(json!({"totalTokens":30574,"maxTokens":1000000,"autoWindowAhead":400000,"isAutoCompactEnabled":true,"apiUsage":null}));
         assert_eq!(oye(&mut c, vacio), [lleno(30_574, 400_000)]);
-        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza, lleno(36_010, 400_000)]);
+        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza, lleno(36_010, 400_000), read]);
         // Lo de sus ayudantes va aparte: tienen su propio sitio.
         assert_eq!(oye(&mut c, empieza(gasto, json!("t1"))), []);
         let acaba = json!({"input_tokens":2,"cache_creation_input_tokens":566,"cache_read_input_tokens":35441,"output_tokens":25});
