@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use super::peticion::{POCO, Propuesta, con_cual, no_se_puede};
+use super::peticion::{Propuesta, con_cual, no_se_puede};
 use super::{Ayuda, prepara, tarjeta};
 use crate::guardado::Gusto;
 use crate::historial::Dicho;
@@ -89,10 +89,14 @@ fn turned_off(ayuda: &Ayuda) -> bool {
     !ayuda.peticion && ayuda.peticion_ofrecida
 }
 
+/// From here on, over 20 words, the button shows. Shorter ones hardly change, and Ctrl E is there for them: what gains is
+/// what is long and said out loud.
+const LONG: usize = 120;
+
 /// Whether the button shows: with something worth tidying written and someone to do it. Nothing has to be turned on
 /// first: pressing it is the choice.
 fn shows_button(ayuda: &Ayuda, letters: usize, can: bool) -> bool {
-    !turned_off(ayuda) && letters >= POCO && can
+    !turned_off(ayuda) && letters >= LONG && can
 }
 
 /// Si no dice cuánto pensar, vale con que sea el mismo modelo.
@@ -378,7 +382,7 @@ fn los_botones(este: &Entity<Preparador>, propuesta: &Propuesta, otro: Option<St
 
 #[cfg(test)]
 mod pruebas {
-    use super::{Ayuda, Como, POCO, Preparador, Propuesta, shows_button, ya_es_ese};
+    use super::{Ayuda, Como, LONG, Preparador, Propuesta, shows_button, ya_es_ese};
     use crate::guardado::Gusto;
     use crate::ias::Ia;
 
@@ -445,15 +449,15 @@ mod pruebas {
         let ayuda = |peticion, peticion_ofrecida| Ayuda { peticion, peticion_ofrecida, ..Ayuda::default() };
         // Nothing to turn on first, and whoever turned it on has it too.
         for seen in [ayuda(false, false), ayuda(true, true), ayuda(true, false)] {
-            assert!(shows_button(&seen, POCO, true));
-            assert!(!shows_button(&seen, POCO - 1, true) && !shows_button(&seen, POCO, false));
+            assert!(shows_button(&seen, LONG, true));
+            assert!(!shows_button(&seen, LONG - 1, true) && !shows_button(&seen, LONG, false));
         }
         // Turned off, or said no.
         assert!(!shows_button(&ayuda(false, true), 500, true));
         // Opening the panel is not saying no.
         let mut seen = Ayuda::default();
         seen.ya_lo_ha_visto();
-        assert!(shows_button(&seen, POCO, true));
+        assert!(shows_button(&seen, LONG, true));
     }
 
     #[test]

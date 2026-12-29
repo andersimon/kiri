@@ -29,7 +29,7 @@ pausa 500
 key enter
 hasta label:"Opus 5.6"
 # Después de usarlo: va con el que propuso, y al quitarla y volver a ponerla, con el suyo.
-click label:"Tidy up"
+key secondary-e
 pausa 2700
 click id:"use-that-model"
 hasta label:"Sonnet 5.6"

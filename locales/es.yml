@@ -2463,7 +2463,7 @@ wolf:
   catch_up: "Ponerte al día"
   catch_up_explain: "Si vuelves a un chat que ha hecho mucho, o que dejaste hace horas, sale un botón. Al pulsarlo, el lobo lo lee y te cuenta en cuatro líneas qué está hecho y qué te toca. Unas %{spend} cada vez."
   tidy: "Ordenar lo que pides"
-  tidy_explain: "El botón \"Ordenar\", o Ctrl E, reescribe más claro lo que has escrito, en el mismo cuadro. Puedes volver a lo tuyo, y no se manda nada. Unas %{spend} cada vez."
+  tidy_explain: "Para mensajes largos, sobre todo los dictados: el botón \"Ordenar\", o Ctrl E con cualquiera, los reescribe más claros en el mismo cuadro. Puedes volver a lo tuyo, y no se manda nada. Unas %{spend} cada vez."
   steps_explain: "Claude se apunta lo que le queda y lo ves como «3 de 7», encima del cuadro. Suma unas %{tokens} a cada chat, y vale para los que abras desde ahora."
   steps: "Lista de pasos de Claude"
   last_failed: "Lo último no ha salido. %{why}"

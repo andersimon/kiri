@@ -2464,7 +2464,7 @@ wolf:
   catch_up: "Catch you up"
   catch_up_explain: "If you go back to a chat that has done a lot, or one you left hours ago, a button appears. When you press it, the wolf reads it and tells you in four lines what is done and what is up to you. About %{spend} each time."
   tidy: "Tidy up what you ask"
-  tidy_explain: "The \"Tidy up\" button, or Ctrl E, rewrites what you have typed right in the box, clearer. You can go back to yours, and nothing is sent. About %{spend} each time."
+  tidy_explain: "For long messages, above all dictated ones: the \"Tidy up\" button, or Ctrl E with any length, rewrites them right in the box, clearer. You can go back to yours, and nothing is sent. About %{spend} each time."
   steps_explain: "Claude notes down what it has left and you see it as \"3 of 7\", above the box. It adds about %{tokens} to each chat, and applies to the ones you open from now on."
   steps: "Claude's list of steps"
   last_failed: "The last one didn't work. %{why}"
