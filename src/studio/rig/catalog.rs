@@ -202,11 +202,6 @@ impl Catalog {
         self.gpus.iter().find(|gpu| gpu.id == id)
     }
 
-    /// Those that go with a profile, in the list's order.
-    pub fn addons_for<'a>(&'a self, profile: &'a str) -> impl Iterator<Item = &'a Addon> {
-        self.addons.iter().filter(move |addon| addon.goes_with(profile))
-    }
-
     pub fn sum(&self, rig: &Rig) -> Sum<'_> {
         let mut sum = Sum {
             disk_gb: 0,

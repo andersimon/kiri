@@ -162,11 +162,6 @@ impl Lease {
         self.name() == self.own_name()
     }
 
-    /// When RunPod will stop it, if it says.
-    pub fn stops_at(&self) -> Option<u64> {
-        (self.until > 0).then_some(self.until)
-    }
-
     /// Whether it may be spending.
     pub fn is_running(&self) -> bool {
         self.gone.is_none()

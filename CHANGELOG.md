@@ -16,6 +16,8 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - The clip is saved in your project, in `.lup/studio`, with its frames, so that you or an AI can use it. Move the mouse over its picture to look through it; "Play" opens it in your video player.
 - "Next shot" starts where the last one ended, "Make the master" prepares the same shot at full size, and a picture called `mira.png` in the cast is `@mira` in any shot.
 - The Studio, with `Ctrl Shift M`: all the project's shots in a strip, beside your chats. Choose the good ones and put them together in a film.
+- In the Studio, "Rented machine…": choose what you will make and what to add, and see the disk, the time to prepare it, the card it needs, its licence and its price an hour. For now you can only try it for 15 minutes, with your own RunPod key and after writing the price: the machine does nothing yet, and it is deleted by itself also with Lup closed.
+- Taking away a copy of a project can no longer delete what is behind a folder link inside it: git 2.52 follows them, and Lup now takes them out first.
 - In the Studio, "New video" asks for the most it may cost. Lup says what is gone of it and does not send a shot that does not fit.
 - If you close Lup while a clip is being made, it is brought when you come back. If an answer is lost, Lup tells you it may have been charged and does not send it again by itself.
 - A chat says which folder it works in, beside the mode and the model, and whether it is a copy. Passing over it shows the whole path; a click opens it in Windows.

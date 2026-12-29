@@ -16,8 +16,8 @@ use gpui_kit::{App, AppContext as _};
 
 use crate::piezas::ahora;
 
-pub use catalog::{Addon, Catalog, Commercial, Gpu, Notice, Profile, Rig, Sum, Weight, is_repo};
-pub use lease::{AHEAD, Keeper, Lease, Machine, NotRented, Plan, RENEW_EVERY, TRIAL, cost_of, per_hour, seconds_that_fit, trial_limit};
+pub use catalog::{Addon, Catalog, Commercial, Gpu, Notice, Profile, Rig, Sum, is_repo};
+pub use lease::{Keeper, Lease, Machine, NotRented, Plan, per_hour, seconds_that_fit};
 pub use runpod::{CONSOLE_PAGE, Client, KEY_ID, KEYS_PAGE, Typed, phrase};
 
 /// While Lup is open: a machine that may be on is looked at as Lup opens and every so often after, so that its stop time is
