@@ -10,13 +10,12 @@ use std::time::Duration;
 use gpui_kit::*;
 
 use super::haz::{CALMA, Haz, Sitio};
-use super::lobo::Asomado;
+use super::lobo::{Asomado, Moment};
 use super::luces::{De, Luz, Pellizcos};
 use super::nudo::{Corte, Nudo};
 use super::reloj::{self, SeMueve};
 use super::{Curva, EN_CALMA, Fibra, Trazo, acerca, frena, suave};
 use crate::hilo::Estado;
-use crate::marca::Cara;
 use crate::tema::{ConTintes as _, Tintes};
 
 /// Lo que mide la franja por la que pasa, encima del cuadro, y lo que mide si el hueco es muy bajo.
@@ -104,6 +103,7 @@ impl Viva {
         // Si se estaba mirando, «ha terminado» dura un instante: lo que cuenta es que ya no trabaja.
         if self.estado == Estado::Trabaja && matches!(estado, Estado::Lista | Estado::Quieta) {
             self.enciende(De::Todas);
+            self.lobo.wink();
         }
         if estado == Estado::Fallo {
             self.luces.clear();
@@ -155,8 +155,15 @@ impl Viva {
         reloj::mueve(cx);
     }
 
-    fn cara(&self) -> Cara {
-        if self.escribes || self.estado == Estado::Espera { Cara::Atenta } else { Cara::Tranquila }
+    /// Waiting for the person and having failed matter more than their typing, and typing more than the AI's work.
+    fn moment(&self) -> Moment {
+        match self.estado {
+            Estado::Fallo => Moment::Failed,
+            Estado::Espera => Moment::Asking,
+            _ if self.escribes => Moment::Attentive,
+            Estado::Trabaja => Moment::Thinking,
+            _ => Moment::Calm,
+        }
     }
 
     fn trabaja(&self) -> bool {
@@ -170,7 +177,7 @@ impl Viva {
         self.rota = f32::from(self.estado == Estado::Fallo);
         self.luces.clear();
         self.pellizcos = Pellizcos::default();
-        self.lobo.pon(self.cara(), false);
+        self.lobo.pon(self.moment());
         self.lobo.de_golpe();
     }
 
@@ -179,7 +186,7 @@ impl Viva {
         self.callada += pasa;
         let atenta = self.trabaja() || self.escribes || self.estado == Estado::Espera;
         self.parada = if atenta { 0. } else { self.parada + pasa };
-        self.lobo.pon(self.cara(), self.parada > SE_DUERME);
+        self.lobo.pon(if self.parada > SE_DUERME { Moment::Asleep } else { self.moment() });
 
         let corre = if self.trabaja() { CORRE } else { CALMA };
         let quieta = acerca(&mut self.brio, corre, pasa, 0.45);

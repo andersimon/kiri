@@ -188,6 +188,12 @@ impl Tintes {
         }
     }
 
+    /// The ink of the wolf in the files of `recursos/marca`: pure white or black, not `lana`, so that what the program
+    /// paints of it joins the drawing without a seam.
+    pub fn wolf_ink(&self) -> Hsla {
+        if self.oscuro { white() } else { black() }
+    }
+
     /// El color del logo de una marca. Las que son negras o blancas van con `neutro`, el del texto de al lado.
     pub fn de_marca(&self, casa: Casa, neutro: Hsla) -> Hsla {
         de_la_marca(casa).map_or(neutro, |marca| rgb(apagado(marca, &self.fondos())).into())

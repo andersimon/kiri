@@ -1,4 +1,4 @@
-<p align="center"><img src="lup.png" width="96" alt="The Lup logo, a wolf in profile"></p>
+<p align="center"><img src="lup.png" width="96" alt="The Lup logo, a wolf with one blue eye"></p>
 <h1 align="center">Lup</h1>
 <p align="center">One place to work with many AIs at once.</p>
 <p align="center"><a href="https://github.com/imdaricky/lup/raw/main/Lup.zip"><b>Download for Windows</b></a></p>

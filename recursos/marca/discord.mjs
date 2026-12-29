@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { BLACK, CALM, FACES, WHITE, behind, brow, eye, head } from './wolf.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const [sale, ffmpeg] = process.argv.slice(2);
@@ -15,26 +16,11 @@ const LADO = 512, FILA = 10, FOTOS = 100, POR_SEGUNDO = 25;
 const AZUL = '#2B66FF', CLARO = '#BBD0FF';
 const VUELTA = 2 * Math.PI;
 const n = x => +x.toFixed(2);
-const cuerpo = fs.readFileSync(path.join(AQUI, 'noche-asomado.svg'), 'utf8').replace(/<\/?svg[^>]*>/g, '');
-
-// Los mismos párpados que `dibuja.mjs`; `abre` va de 0, cerrado, a 1, atento, con la media asta en 0,5.
-function ojo(abre, id) {
-  const mas = Math.max(0, abre * 2 - 1), cierra = Math.min(1, abre * 2);
-  const abajo = [[31.88, 24.87], [34.21, 26.22 + .25 * mas], [36.43, 30.89 + .62 * mas], [41.84, 29.05]];
-  const abierto = [[31.88, 24.87], [35.44, 24.99 - 1.85 * mas], [39.63, 25.6 - 2.71 * mas], [42.58, 26.59 - .25 * mas]];
-  const arriba = abierto.map(([x, y], ix) => [x, abajo[ix][1] - .5 + (y - abajo[ix][1] + .5) * cierra]);
-  const p = puntos => puntos.map(q => q.map(n).join(' '));
-  const [a, b] = [p(arriba), p([...abajo].reverse())];
-  const hueco = `M${a[0]} C${a.slice(1).join(' ')} L${b[0]} C${b.slice(1).join(' ')} Z`;
-  const y = n(26.22 + .25 * mas);
-  return `<path d="M32.12 21.55 C35.69 19.33 38.89 21.91 42.45 23.02 L41.35 25.48 C38.64 22.78 35.81 21.42 32.12 21.55 Z" transform="translate(0 ${n(-1.9 * mas)})"/>
-<path d="${hueco}" stroke="#000" stroke-width=".5"/><clipPath id="${id}"><path d="${hueco}"/></clipPath>
-<g clip-path="url(#${id})"><circle cx="37.9" cy="${y}" r="2.9" fill="${AZUL}"/><circle cx="38.27" cy="${y}" r="1.1"/></g>`;
-}
 
 const COMO = {
-  trabaja: { ojo: 1, parpadea: [.62], alto: 54, sube: 2, luces: 2, hebras: 5 },
-  piensa: { ojo: .5, parpadea: [.3, .36], alto: 20, sube: 1, luces: 1, hebras: 3 },
+  trabaja: { face: () => FACES.awake, parpadea: [.62], alto: 54, sube: 2, luces: 2, hebras: 5 },
+  // It looks slowly from side to side, and stays a while on each.
+  piensa: { face: t => { const x = Math.tanh(2.5 * Math.sin(VUELTA * t)); return { ...CALM, lift: .3, open: .7, x: .2 + 1.4 * x }; }, parpadea: [.3, .36], alto: 20, sube: 1, luces: 1, hebras: 3 },
 };
 
 function foto(como, ix, nombre) {
@@ -58,8 +44,9 @@ function foto(como, ix, nombre) {
   }
   // Cierra en dos fotos y abre en cuatro.
   const cierra = Math.max(...como.parpadea.map(cuando => { const va = ix - Math.round(cuando * FOTOS); return va < -2 || va > 4 ? 0 : va <= 0 ? 1 + va / 3 : 1 - va / 5; }));
+  const face = { ...como.face(t), lids: 1 - cierra };
   return `<svg viewBox="0 0 ${LADO} ${LADO}" width="${LADO}" height="${LADO}"><rect width="100%" height="100%"/><g fill="none" stroke-linecap="round" stroke-linejoin="round">${hebras}</g>
-<g transform="translate(52 34) scale(6.45)">${cuerpo}${ojo(como.ojo * (1 - cierra), id)}</g></svg>`;
+<g transform="translate(52 34) scale(6.45)">${behind(BLACK)}${[...eye(face, WHITE), ...head(WHITE), brow(face, WHITE)].join('')}</g></svg>`;
 }
 
 const rincon = fs.mkdtempSync(path.join(os.tmpdir(), 'lup-discord-'));

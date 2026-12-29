@@ -1,0 +1,40 @@
+# The wolf in each of its moments, on the start screen and in a chat, in the dark theme. The AIs are fake: nothing is spent.
+claude de mentira
+memoria {"mesa":[[1]],"lateral":false}
+pausa 1500
+screenshot 01-chat-calm.png
+key alt-home
+pausa 2500
+screenshot 02-start-calm.png
+type d
+pausa 900
+screenshot 03-start-typing.png
+key backspace
+key escape
+pausa 900
+type trabaja 6
+pausa 900
+screenshot 04-typing.png
+key enter
+pausa 1100
+screenshot 05-working-one-side.png
+pausa 1900
+screenshot 06-working-other-side.png
+# It ends about six seconds after being sent: photos close together, to catch the wink.
+pausa 2200
+tira 16 130 07-finishing
+pausa 900
+screenshot 08-finished-calm.png
+type permiso
+key enter
+# The first ones, to see it rise past its place.
+tira 20 80 09-asking-rise
+pausa 1200
+screenshot 10-asking.png
+key secondary-enter
+pausa 3000
+type falla
+key enter
+pausa 2500
+screenshot 11-failed.png
+cierra

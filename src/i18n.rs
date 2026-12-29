@@ -731,7 +731,6 @@ mod tests {
         "ERROR",
         "too long",
         "String::is_empty",
-        ">n<g transform=\"translate(64 0) scale(-1 1)\">n",
         "<svg width=\"{doble}\" height=\"{doble}\" ",
         // Units, the same in every language.
         "GB",

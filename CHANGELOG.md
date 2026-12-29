@@ -10,6 +10,19 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+**A new wolf.** It looks at you head on, with one half-shut blue eye under a heavy brow. It is in the window, the icon, the phone and Discord.
+
+- In each chat its face says what is going on: it looks from side to side while the AI works, raises its brow when it needs you, winks when it finishes and frowns if something fails.
+
+**Fewer accidents, less typing.**
+
+- One `Esc` no longer stops the AI, or says no to a permission: it takes two, within 3 seconds.
+- After an answer, Claude suggests your next message in grey, in the empty box. `Tab` puts it there. It is never sent on its own.
+- "Tidy up" is a button in the box, and one press rewrites what you typed. `Ctrl E` does the same.
+- "Text size" has its own panel, with a slider. `Ctrl 0` goes back to normal.
+- The `@` and `/` lists say in a line what an agent is and what a skill is.
+- A commit message being typed is no longer lost, a question that appears is not answered by what you were typing, and with large text the sidebar buttons fit.
+
 **The start screen is in English.** Also the model list, the top bar and the sidebar, whatever language Windows is in.
 
 - The texts live in `locales/`, one file per language. Spanish is kept as it was; choosing a language comes later.
@@ -19,7 +32,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - When you name some lines of a file to an AI other than Claude, it is now written "(lines 26 to 29)".
 - So are reviewing changes, committing and pushing, the copies of the project, "Go back here", the file list, search and replace, the editor and the messages about the Recycle Bin. The review comments you send to an AI are written in English.
 - So are "Your AIs" and connecting inside a chat, "Keys and providers", "Your setup", the wolf, what shows on your Discord profile and the warnings about damaged memory. Prices are written as money is in the language: "$0.10 and $0.50 per million tokens".
-- Still in Spanish: the phone, what Lup tells an AI on its own (including the wolf's instructions, the requests "Your setup" prepares and the files it creates from a template), and the messages of the save points it keeps in git.
+- So are Lup on your phone, and what Lup tells an AI on its own. The AI still answers in your language.
 
 **"What are you making?", on the start screen.** For now it is only shown: it does not run yet.
 
