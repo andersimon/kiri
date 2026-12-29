@@ -371,18 +371,26 @@ impl Queue {
         when.is_none_or(|when| when.elapsed() > price::FRESH)
     }
 
-    /// Whether nobody is asking for it yet. From then on somebody is.
+    /// Whether nobody is asking for it yet. From then on somebody is, until `asked_for_the_window` ends.
     pub fn asks_first(&self, order: &Order) -> bool {
         hold(&self.live).asking.insert(order.kindred())
+    }
+
+    /// For a price that is only looked at. If it does not come it waits before it can be asked for again: each answer draws
+    /// the window, and drawing it is what asks.
+    pub async fn asked_for_the_window(&self, order: &Order) {
+        self.fetch_price(order).await;
+        if self.needs_price(order) {
+            Timer::after(self.pace.longest).await;
+        }
+        hold(&self.live).asking.remove(&order.kindred());
+        self.says();
     }
 
     /// Asks its provider if it is needed. A rate card that does not come leaves the one there was, which is then too old to
     /// send anything with. Where fal does not answer, the price of its page is left, which says that it is only about that.
     pub async fn fetch_price(&self, order: &Order) {
-        let Some((_, route)) = order.route().filter(|_| self.needs_price(order)) else {
-            hold(&self.live).asking.remove(&order.kindred());
-            return;
-        };
+        let Some((_, route)) = order.route().filter(|_| self.needs_price(order)) else { return };
         match route.provider {
             Provider::Runware => {
                 if let Ok(card) = unblock(move || price::fetch_card(route)).await {
@@ -395,7 +403,6 @@ impl Queue {
                 hold(&self.live).estimates.insert(order.kindred(), (estimate, Instant::now()));
             }
         }
-        hold(&self.live).asking.remove(&order.kindred());
         self.says();
     }
 

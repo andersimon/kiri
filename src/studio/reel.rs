@@ -188,7 +188,7 @@ impl Reel {
     pub fn price(&self, order: &Order, cx: &mut Context<Self>) -> Option<Price> {
         if self.queue.needs_price(order) && self.queue.asks_first(order) {
             let (queue, order) = (self.queue.clone(), order.clone());
-            cx.background_spawn(async move { queue.fetch_price(&order).await }).detach();
+            cx.background_spawn(async move { queue.asked_for_the_window(&order).await }).detach();
         }
         self.queue.price(order)
     }
