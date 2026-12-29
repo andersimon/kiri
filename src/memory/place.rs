@@ -9,6 +9,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use crate::copias;
 use crate::handoff::folded;
 
 const FILE: &str = "memory.db";
@@ -55,6 +56,8 @@ impl Place {
         let head = fs::read_to_string(git.own.join("HEAD")).ok()?;
         let whole = match head.trim().strip_prefix("ref: ") {
             None => head.trim().to_string(),
+            // Written as a whole path, it would be read from there, which may be another computer.
+            Some(branch) if !is_a_branch(branch) => return None,
             Some(branch) => match fs::read_to_string(git.common.join(branch)) {
                 Ok(commit) => commit.trim().to_string(),
                 Err(_) => packed(&fs::read_to_string(git.common.join("packed-refs")).ok()?, branch)?,
@@ -69,6 +72,11 @@ impl Place {
         let link = |path: &Path| fs::symlink_metadata(path).is_ok_and(|about| about.is_symlink());
         link(&self.file) || self.file.parent().is_some_and(link)
     }
+}
+
+/// "refs/heads/main", and nothing that leads out of where they are.
+fn is_a_branch(name: &str) -> bool {
+    name.starts_with("refs/") && !name.contains(['\\', ':']) && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 /// What the `.git` of a folder leads to: it is a folder in a project, and a file that says where in a copy of it or in a
@@ -96,7 +104,8 @@ fn dirs(root: &Path) -> Option<Dirs> {
     (inside && own.join("HEAD").is_file()).then(|| Dirs { own: own.clone(), common: own })
 }
 
-/// Where a path written in one of those files goes. Another computer is not even asked, unless the project is in it.
+/// Where a path written in one of those files goes. Another computer is not even asked, unless the project is in it or
+/// it is one of the copies Lup makes, which are always in this one.
 fn leads_to(from: &Path, says: &str) -> Option<PathBuf> {
     // Joined with a whole path, that one stays.
     let there = std::path::absolute(from.join(says.trim())).ok()?;
@@ -105,7 +114,8 @@ fn leads_to(from: &Path, says: &str) -> Option<PathBuf> {
         _ => None,
     };
     let elsewhere = there.to_string_lossy().starts_with(r"\\");
-    (!elsewhere || drive(&there) == drive(from)).then_some(there)
+    let of_lup = || folded(&from.to_string_lossy()).starts_with(&format!("{}/", folded(&copias::sitio().to_string_lossy())));
+    (!elsewhere || drive(&there) == drive(from) || of_lup()).then_some(there)
 }
 
 /// Whether two paths are the same one, also when one of them goes through a short name or a link.

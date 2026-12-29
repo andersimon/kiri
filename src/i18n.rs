@@ -193,13 +193,18 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 8] = [
+    const FOR_AN_AI: [&str; 12] = [
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
         "tu_sistema/peticion.rs",
         "handoff/note.rs",
         "handoff/gather.rs",
+        "memory/mod.rs",
+        "memory/capture.rs",
+        "memory/server.rs",
+        // What it answers when it cannot, and what SQLite is asked.
+        "memory/store.rs",
         "volver/learned.rs",
         "motor/told.rs",
     ];
@@ -227,7 +232,7 @@ mod tests {
     ];
 
     /// English words that Spanish writes the same and only `es.yml` happens to use.
-    const ENGLISH_TOO: [&str; 1] = ["decide"];
+    const ENGLISH_TOO: [&str; 2] = ["meta", "decide"];
 
     /// Texts in the code that are not translated, and why.
     const ALLOWED: &[&str] = &[

@@ -96,7 +96,7 @@ fn one(note: &Note, cut: Option<usize>) -> String {
         Kind::Rewind => format!("{}, an attempt that was taken back", note.ai),
     };
     let commit = note.commit.as_ref().map(|commit| format!(", at {commit}")).unwrap_or_default();
-    let mut said = format!("[{}, {}{commit}] {}", from, hace_en(note.when, "en"), note.topic);
+    let mut said = format!("[{}, {}{commit}] {}", from, hace_en(note.when, crate::i18n::DEFAULT), note.topic);
     if !note.changed.is_empty() {
         let what: Vec<String> = note.changed.iter().map(|(path, change)| match change {
             Change::Much(much) => format!("{path} has changed ({much}% of it)"),

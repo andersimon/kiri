@@ -313,13 +313,19 @@ impl<'a> Store<'a> {
 /// nothing would ever be remembered again.
 pub fn keep(place: &Place, entry: &Entry) -> anyhow::Result<Saved> {
     let keeps = || Store::open(place)?.save(entry);
-    match keeps() {
-        Err(error) if is_broken(&error) => {
-            std::fs::rename(&place.file, place.file.with_extension("broken"))?;
-            keeps()
-        }
-        other => other,
+    let broken = |kept: &anyhow::Result<Saved>| kept.as_ref().is_err_and(is_broken);
+    let mut kept = keeps();
+    // Another program may have just put it aside and started a good one: that one is not to be taken away.
+    if broken(&kept) {
+        std::thread::sleep(Duration::from_millis(50));
+        kept = keeps();
     }
+    if broken(&kept) {
+        // Each one under its own name, so that none is written over.
+        std::fs::rename(&place.file, place.file.with_extension(format!("broken-{}", uuid::Uuid::new_v4())))?;
+        kept = keeps();
+    }
+    kept
 }
 
 fn forget(writing: &Transaction, id: i64) -> rusqlite::Result<()> {
@@ -363,11 +369,7 @@ fn spelled(text: &str) -> String {
 }
 
 /// Words that say nothing of what a message is about, in the languages Lup is most used in.
-const EMPTY: &str = " the and for with that this from into when what which where how why who are was were has have had \
-    not but can could should would will may might must does did done just like make made please want need let use using \
-    used you your our its it's they them their there here then than some any all also about add fix now new get only \
-    more very que los las del una uno por para con sin como esto esta este eso esa ese hay muy mas más pero cuando donde \
-    quiero haz hace hacer puede puedes todo todos ";
+const EMPTY: &str = include_str!("empty-words.txt");
 
 /// What to look for in what someone wrote.
 pub(super) fn words_of(text: &str) -> Vec<String> {
@@ -376,7 +378,7 @@ pub(super) fn words_of(text: &str) -> Vec<String> {
         let word = word.to_lowercase();
         // Two letters say little in ours, and a lot in Chinese.
         let short = word.chars().count() < 3 && word.is_ascii();
-        if !word.is_empty() && !short && !EMPTY.contains(&format!(" {word} ")) && !words.contains(&word) {
+        if !word.is_empty() && !short && !EMPTY.split_whitespace().any(|empty| empty == word) && !words.contains(&word) {
             words.push(word);
         }
     }

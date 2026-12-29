@@ -1051,9 +1051,14 @@ impl Conversacion {
     /// In front of the first message of a session, what the project's memory has about it. Never later: that is where
     /// it would cost, and an AI that needs more can look for it.
     fn brings_what_is_known(&mut self, says: &str) {
-        // Also after "/clear", and with an AI whose session is open before anything is said.
-        let new = !self.charla.se_ha_hablado() && !self.cargando;
-        if !new && self.hilo.retoma().is_some() && !self.hilo.note_unread() {
+        let new = Newness {
+            resumes: self.hilo.retoma().is_some(),
+            note_waits: self.hilo.note_unread(),
+            // Claude gives its session with the first message, so one it has is one with something in it.
+            opened_early: self.hilo.ia != Ia::Claude && self.hilo.mensajes == 0 && !self.cargando,
+            cleared: cleared(&self.charla.piezas),
+        };
+        if !new.starts_from_nothing() {
             return;
         }
         // After a refresh the message may be just "go on": what was said before it tells what it is about.
@@ -1137,6 +1142,30 @@ impl Conversacion {
             self.hilo.titulo.clone()
         }
     }
+}
+
+/// What tells whether the next message is the first its AI reads. In doubt it is not: a note in the middle of a session
+/// would be out of place, and an AI can always look things up.
+struct Newness {
+    resumes: bool,
+    /// The one a refresh leaves for the session it opened.
+    note_waits: bool,
+    /// Its session was opened, but nothing has been said to it.
+    opened_early: bool,
+    cleared: bool,
+}
+
+impl Newness {
+    fn starts_from_nothing(&self) -> bool {
+        !self.resumes || self.note_waits || self.opened_early || self.cleared
+    }
+}
+
+/// Whether the last thing was starting again from nothing, as "/clear" does. Of an old chat only its end is there, and
+/// it may have no message of the person's: that says nothing.
+fn cleared(pieces: &[Pieza]) -> bool {
+    let last = pieces.iter().rev().find(|piece| matches!(piece, Pieza::Persona { .. } | Pieza::DeNuevo));
+    last == Some(&Pieza::DeNuevo)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1306,5 +1335,30 @@ impl Conversacion {
 
     fn icono_de_adjunto() -> IconName {
         IconName::Image
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Newness, cleared};
+    use crate::charla::Pieza;
+
+    #[test]
+    fn what_is_known_goes_only_where_a_session_starts() {
+        let going = || Newness { resumes: true, note_waits: false, opened_early: false, cleared: false };
+        assert!(!going().starts_from_nothing());
+        assert!(Newness { resumes: false, ..going() }.starts_from_nothing());
+        assert!(Newness { note_waits: true, ..going() }.starts_from_nothing());
+        assert!(Newness { opened_early: true, ..going() }.starts_from_nothing());
+        assert!(Newness { cleared: true, ..going() }.starts_from_nothing());
+    }
+
+    #[test]
+    fn an_old_chat_with_no_message_of_the_persons_in_sight_has_not_been_cleared() {
+        let said = |text: &str| Pieza::Persona { texto: text.into(), imagenes: 0, cuando: None, numero: None, kept: vec![] };
+        let answer = || Pieza::Respuesta { texto: "Done.".into(), acabada: true };
+        assert!(!cleared(&[]) && !cleared(&[answer(), Pieza::Aviso("broken".into())]));
+        assert!(cleared(&[said("a"), answer(), said("/clear"), Pieza::DeNuevo]));
+        assert!(!cleared(&[said("/clear"), Pieza::DeNuevo, said("b"), answer()]));
     }
 }

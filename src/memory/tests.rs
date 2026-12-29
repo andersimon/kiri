@@ -218,13 +218,17 @@ fn a_memory_that_came_with_someone_elses_project_opens_nothing_outside() {
     fs::write(&place.file, lines("not a database", 400)).unwrap();
     keep(&place, &entry("1", "Again", "It works.", &[])).unwrap();
     assert_eq!(topics(&place, ""), ["Again"]);
-    assert!(place.file.with_extension("broken").is_file());
+    let aside = || {
+        let names = fs::read_dir(place.file.parent().unwrap()).unwrap().flatten().map(|entry| entry.file_name());
+        names.filter(|name| name.to_string_lossy().starts_with("memory.broken-")).count()
+    };
+    assert_eq!(aside(), 1);
     // Broken further in, where it is only seen on writing.
     let mut bytes = fs::read(&place.file).unwrap();
     bytes[4_096..].fill(0xAA);
     fs::write(&place.file, bytes).unwrap();
     keep(&place, &entry("1", "Once more", "It works.", &[])).unwrap();
-    assert_eq!(topics(&place, ""), ["Once more"]);
+    assert_eq!((topics(&place, ""), aside()), (vec!["Once more".to_string()], 2));
 }
 
 /// What a downloaded folder says of where its `.git` is, is believed only if that one says it back.
@@ -248,6 +252,18 @@ fn a_folder_cannot_point_its_memory_at_another_project_or_another_computer() {
     assert!(git_of(&evil));
     pon(&evil, "fake/commondir", r"\\localhost\nothing\g");
     assert!(git_of(&evil));
+    // A folder is not asked either, but its HEAD could name a file anywhere as its branch.
+    let commit = git(&victim, &["rev-parse", "HEAD"]);
+    pon(&victim, "outside.txt", &commit);
+    let outside = victim.join("outside.txt");
+    let place = Place::of(&victim, &data);
+    let head = fs::read_to_string(theirs.join("HEAD")).unwrap();
+    for branch in [outside.to_str().unwrap(), "refs/../../outside.txt", r"\\localhost\nothing", "//localhost/nothing", "outside.txt"] {
+        fs::write(theirs.join("HEAD"), format!("ref: {branch}\n")).unwrap();
+        assert_eq!(place.commit(), None, "{branch}");
+    }
+    fs::write(theirs.join("HEAD"), head).unwrap();
+    assert_eq!(place.commit().as_deref(), Some(&commit[..7]));
     // A real copy that was moved by hand, and git no longer knows, is not one either.
     let copies = Carpeta::nueva("memory-moved");
     git(&victim, &["worktree", "add", "-b", "lup/moved", copies.join("one").to_str().unwrap()]);
