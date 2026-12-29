@@ -125,6 +125,7 @@ impl Ffmpeg {
     }
 
     /// What ffmpeg says of a file when it is only shown it. ffprobe says it better, but it is not always beside it.
+    #[cfg(test)]
     pub(super) fn describe(&self, clip: &Path) -> Result<String, Trouble> {
         self.describes(clip, Self::reads)
     }
