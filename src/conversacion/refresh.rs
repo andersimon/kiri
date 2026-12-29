@@ -14,7 +14,7 @@ use smol::channel::Receiver;
 
 use super::piezas::ANCHO;
 use super::volver::juntas;
-use super::{AvisoHilo, Conversacion, Recado, Volver, nota};
+use super::{AvisoHilo, Conversacion, Opens, Recado, Volver, nota};
 use crate::charla::{Pieza, Toque};
 use crate::claves::Claves;
 use crate::copias::Copias;
@@ -203,7 +203,7 @@ impl Conversacion {
             cx.notify();
             return None;
         }
-        match self.builds_engine(false, cx)? {
+        match self.builds_engine(Opens::Fresh, cx)? {
             Ok(opened) => Some(opened),
             Err(why) => {
                 self.refresh_failed(why, cx);

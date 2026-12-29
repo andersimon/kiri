@@ -11,6 +11,8 @@ const obra = process.cwd()
 const carpeta = casa && join(casa, '.claude', 'projects', obra.replace(/[^a-zA-Z0-9]/g, '-'))
 const con = nombre => process.argv[process.argv.indexOf(nombre) + 1 || Infinity]
 const [viene, corta] = [con('--resume'), con('--resume-session-at')]
+// One opened beside the chat, to ask it something: it reads, and writes nothing.
+export const aside = process.argv.includes('--fork-session') && process.argv.includes('--no-session-persistence')
 
 const suyo = sesion => join(carpeta, `${sesion}.jsonl`)
 const copias = sesion => join(casa, '.claude', 'file-history', sesion)
@@ -28,7 +30,7 @@ let mensaje = null
 
 if (casa) {
   mkdirSync(carpeta, { recursive: true })
-  if (corta) sale_de_otra()
+  if (corta && !aside) sale_de_otra()
   else ultimo = filas(sesion).findLast(fila => fila.uuid)?.uuid ?? null
 }
 

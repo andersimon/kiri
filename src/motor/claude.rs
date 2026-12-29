@@ -45,7 +45,6 @@ pub enum Guard {
     #[default]
     Nothing,
     /// It may answer, but use no tool.
-    #[allow(dead_code)] // For asking it something on the side, without letting it do anything.
     NoTools,
     /// It may change files only inside one folder.
     Inside(Lock),

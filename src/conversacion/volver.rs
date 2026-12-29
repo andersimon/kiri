@@ -4,6 +4,7 @@
 mod apuntador;
 mod plan;
 pub(super) mod tarjeta;
+mod writing;
 
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,8 @@ pub(super) enum Volver {
     /// Se está mirando qué pasaría al volver a ese mensaje.
     Mirando(String),
     Ensena(Box<Plan>),
+    /// The AI is writing what it learned, before anything goes back.
+    Writes(Box<writing::Writing>),
     /// What going back to before a refresh would do.
     Back(Box<super::back::Offer>),
     /// Los archivos están yendo de un lado a otro: no se puede dejar a medias.
@@ -342,15 +345,29 @@ impl Conversacion {
 
     /// Ya ha visto lo que va a pasar y ha elegido.
     fn vuelve(&mut self, que: Que, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut plan) = self.takes_the_plan(cx) else { return };
+        // A note kept on the card goes only with its own button.
+        plan.learned = None;
+        self.goes(plan, que, window, cx);
+    }
+
+    /// The plan of the card, if it has been there long enough to be read and nothing is in the way.
+    fn takes_the_plan(&mut self, cx: &mut Context<Self>) -> Option<Plan> {
         let listo = matches!(&self.volver, Volver::Ensena(plan) if plan.desde.is_some_and(|desde| desde.elapsed() >= RECIEN));
         if !listo || self.ocupada() || self.de_mudanza || self.waits_for_files(cx) {
-            return;
+            return None;
         }
-        let Volver::Ensena(plan) = std::mem::take(&mut self.volver) else { return };
+        match std::mem::take(&mut self.volver) {
+            Volver::Ensena(plan) => Some(*plan),
+            _ => None,
+        }
+    }
+
+    fn goes(&mut self, plan: Plan, que: Que, window: &mut Window, cx: &mut Context<Self>) {
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();
         if que == Que::Hablado || plan.archivos.is_empty() {
-            return self.ha_vuelto(*plan, que, Vuelto::default(), window, cx);
+            return self.ha_vuelto(plan, que, Vuelto::default(), window, cx);
         }
         let Some(quien) = plan.quien.clone() else { return };
         self.volver = Volver::EnEllo(t!("back.returning").into_owned());
@@ -367,7 +384,7 @@ impl Conversacion {
             este.update_in(cx, |este, window, cx| {
                 este.de_mudanza = false;
                 match vuelto {
-                    Ok(vuelto) => este.ha_vuelto(*plan, que, vuelto, window, cx),
+                    Ok(vuelto) => este.ha_vuelto(plan, que, vuelto, window, cx),
                     Err(porque) => este.falla_al_volver(porque, cx),
                 }
             })
@@ -427,7 +444,7 @@ impl Conversacion {
                 let contado = self.lo_que_se_le_cuenta(self.charla.piezas.len());
                 self.hilo.mudado = juntas([self.hilo.mudado.take(), contado]);
             }
-            self.pon_el_mensaje(&plan.texto, plan.imagenes.clone(), window, cx);
+            self.pon_el_mensaje(&writing::for_the_box(&plan), plan.imagenes.clone(), window, cx);
         }
         if let Some(nota) = nota {
             self.hilo.mudado = juntas([self.hilo.mudado.take(), Some(nota)]);

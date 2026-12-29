@@ -22,6 +22,8 @@
 // Con la orden «cuentas» del guion dice además los modelos del de verdad (2.1.358) y lo gastado del plan, y sabe entrar.
 // Si se enciende lo del móvil, a los tres segundos le escriben desde allí. Con CLAUDE_SIN_MOVIL, dice que no puede.
 // Sabe además de conexiones: cómo están, volver a conectar, encender y apagar.
+// Asked for the note of "Go back with a note", in its process apart, it tries a tool, writes down whether it was let,
+// and answers after a few seconds. If the message it is about says "slow" it never does, and with "broken" it fails.
 // Lo que le llega lo apunta en el archivo CLAUDE_OYE.
 import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -452,6 +454,33 @@ async function conImagenes(id) {
   manda({ type: 'result', subtype: 'success', is_error: false })
 }
 
+const NOTE = '```\n## Note to myself\n\n- Tried the new price in carta.md: the shop still charges the old one.\n'
+  + '- `npm run publica` failed without the VPN (a guess).\n- notas.md is the list for the mill, not for changes.\n```'
+let watched = false
+
+/// The note, asked in a process apart: it tries a tool first, as the real one might.
+async function note(asked) {
+  const value = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : 'none'
+  apunta(`asked for a note: mode ${value('--permission-mode')}, model ${value('--model')}, file copies `
+    + `${process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING ?? 'off'}, tools ${watched ? 'watched' : 'NOT WATCHED'}\n${asked}`)
+  const about = asked.match(/message "([^"]*)"/)?.[1] ?? ''
+  manda({ type: 'system', subtype: 'init', session_id: `aside-${process.pid}`, model: 'claude-haiku-5-5', permissionMode: value('--permission-mode') })
+  const answers = (id, request) => {
+    manda({ type: 'control_request', request_id: id, request })
+    return new Promise(sigue => esperan.set(id, sigue))
+  }
+  const call = { tool_name: 'Edit', tool_input: { file_path: join(process.cwd(), 'carta.md') } }
+  const hook = await answers('note-hook', { subtype: 'hook_callback', callback_id: 'lup-guard', input: { hook_event_name: 'PreToolUse', ...call } })
+  const permission = await answers('note-permission', { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo no > no.txt' } })
+  apunta(`the tool was answered: ${hook?.hookSpecificOutput?.permissionDecision} and ${permission?.behavior}`)
+  await pausa(about.includes('slow') ? 3_600_000 : 3000)
+  if (about.includes('broken')) return manda({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' })
+  suceso({ type: 'message_start', message: { id: 'note', usage } })
+  suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text: NOTE } })
+  suceso({ type: 'content_block_stop' })
+  manda({ type: 'result', subtype: 'success', is_error: false })
+}
+
 const NIVELES = ['low', 'medium', 'high', 'xhigh', 'max']
 const uno = (value, displayName, description, supportedEffortLevels) => ({ value, displayName, description, supportsEffort: !!supportedEffortLevels, supportedEffortLevels })
 const DE_VERDAD = [uno('opus', 'Opus 5.6', 'For complex work and everyday tasks', NIVELES), uno('claude-fable-5-2', 'Fable 5.2', 'For your toughest challenges', NIVELES),
@@ -527,6 +556,7 @@ for await (const linea of createInterface({ input: process.stdin })) {
     if (request.subtype === 'set_model') applied.model = request.model
     if (request.subtype === 'apply_flag_settings' && request.settings.effortLevel) applied.effort = request.settings.effortLevel
     if (request.subtype === 'initialize') gancho = request.hooks?.PreToolUse?.[0]?.hookCallbackIds[0] ?? null
+    if (request.subtype === 'initialize') watched = !!request.hooks
     if (request.subtype === 'initialize' && request.promptSuggestions) {
       sugiere = true
       apunta('le piden sugerencias')
@@ -534,8 +564,11 @@ for await (const linea of createInterface({ input: process.stdin })) {
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: CONTESTA[request.subtype] ?? {} } })
   } else if (type === 'user') {
     const texto = message.content.map(parte => parte.text ?? '').join(' ')
-    apunta(`le dicen${priority ? ` (${priority})` : ''}: ${texto}`)
-    llega({ uuid, content: message.content, texto, priority })
+    if (apuntes.aside) note(texto)
+    else {
+      apunta(`le dicen${priority ? ` (${priority})` : ''}: ${texto}`)
+      llega({ uuid, content: message.content, texto, priority })
+    }
   } else if (type === 'control_response') {
     const { behavior, message: porque, updatedInput } = response.response ?? {}
     const elegido = updatedInput?.answers ? JSON.stringify(updatedInput.answers) : ''
