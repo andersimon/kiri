@@ -128,7 +128,7 @@ fn sin_molestar(modo: &str, permiso: &Permiso) -> Option<Respuesta> {
     let elige_la_persona = matches!(permiso.clase, ClasePermiso::Preguntas(_));
     // Las que ni así da por buenas: borrar el disco, o la carpeta de la persona entera.
     let orden_delicada = permiso.delicado && matches!(permiso.herramienta.as_str(), "Bash" | "PowerShell");
-    if modo != SIN_PREGUNTAR || elige_la_persona || orden_delicada {
+    if modo != SIN_PREGUNTAR || elige_la_persona || orden_delicada || permiso.held {
         return None;
     }
     let si = permiso.opciones.iter().find(|opcion| opcion.clase == ClaseOpcion::Permitir)?;
@@ -712,6 +712,7 @@ mod pruebas {
             de: None,
             avisos: vec![],
             delicado,
+            held: false,
             para_contestar: Value::Null,
         }
     }
@@ -734,6 +735,15 @@ mod pruebas {
         assert_eq!(sola(NADA, &permiso("ExitPlanMode", ClasePermiso::Plan("1. Pan".into()), false)).as_deref(), Some("si"));
         for modo in ["default", "acceptEdits", "auto", "plan", ""] {
             assert_eq!(sola(modo, &accion("Bash", false)), None, "{modo}");
+        }
+    }
+
+    #[test]
+    fn what_a_folder_lock_asks_reaches_the_person_also_in_never_ask() {
+        for herramienta in ["Bash", "PowerShell", "Monitor"] {
+            let mut asked = permiso(herramienta, ClasePermiso::Accion, false);
+            asked.held = true;
+            assert_eq!(sola("bypassPermissions", &asked), None, "{herramienta}");
         }
     }
 

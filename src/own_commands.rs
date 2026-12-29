@@ -2,9 +2,8 @@
 //!
 //! What each one does in a chat is in `conversacion/own.rs`, and their entries in the `/` list are in `sugerencias/busca.rs`.
 
-/// Whether `/freeze` and `/unfreeze` come out in the `/` list. Turn it on once they lock something: typed, they are caught
-/// already.
-pub const FREEZE_IS_LISTED: bool = false;
+/// Whether `/freeze` and `/unfreeze` come out in the `/` list.
+pub const FREEZE_IS_LISTED: bool = true;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Own {

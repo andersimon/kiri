@@ -432,6 +432,9 @@ impl Conversacion {
         if let Some(nota) = nota {
             self.hilo.mudado = juntas([self.hilo.mudado.take(), Some(nota)]);
         }
+        if hablado {
+            self.hilo.remind_of_lock();
+        }
         self.volver = if vuelto.no.is_empty() {
             Volver::Nada
         } else {
@@ -540,6 +543,8 @@ impl Conversacion {
         self.de_mudanza = false;
         self.volver = Volver::Nada;
         let Some(vuelta) = self.hilo.deshaz() else { return };
+        // What waited then may say something else of the lock than how it is now.
+        self.hilo.remind_of_lock();
         if self.lleva_diario() && vuelta.archivos > 0 {
             self.apuntador(cx).haz(|diario| diario.deshecha());
         }
@@ -615,7 +620,8 @@ impl Conversacion {
                     return self.dice_de_volver(t!("back.codex_unsure"), cx);
                 };
                 let mudado = lo_que_ha_de_saber(&corte, self.al_empezar(cx), base.mudado.clone());
-                let hilo = HiloGuardado { corte: Some(corte), mudado, ..base };
+                let mut hilo = HiloGuardado { corte: Some(corte), mudado, ..base };
+                hilo.remind_of_lock();
                 cx.emit(AvisoHilo::Aparte(Box::new(Aparte { hilo, hablado: Some(antes.to_vec()), recado })));
             }
             _ => {
@@ -626,7 +632,8 @@ impl Conversacion {
                 }
                 let aviso = contado.is_some().then(|| plan::SIGUE_APARTE.to_string());
                 let mudado = juntas([self.al_empezar(cx), contado, aviso]);
-                let hilo = HiloGuardado { sesion: None, mudado, ..base };
+                let mut hilo = HiloGuardado { sesion: None, mudado, ..base };
+                hilo.remind_of_lock();
                 cx.emit(AvisoHilo::Aparte(Box::new(Aparte { hilo, hablado: Some(hablado), recado })));
             }
         }
@@ -670,7 +677,8 @@ impl Conversacion {
             let mudado = lo_que_ha_de_saber(&corte, al_empezar, base.mudado.clone());
             // Las imágenes solo vuelven con su mensaje.
             let adjuntos = if recado.texto.is_empty() { vec![] } else { imagenes };
-            let hilo = HiloGuardado { sesion: Some(sesion), antes, shown_from, corte: Some(corte), mudado, ..base };
+            let mut hilo = HiloGuardado { sesion: Some(sesion), antes, shown_from, corte: Some(corte), mudado, ..base };
+            hilo.remind_of_lock();
             Some(Aparte { hilo, hablado: None, recado: Recado { adjuntos, ..recado } })
         });
         cx.spawn_in(window, async move |este, cx| {

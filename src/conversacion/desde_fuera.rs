@@ -292,6 +292,7 @@ mod pruebas {
             de: None,
             avisos: vec![],
             delicado,
+            held: false,
             para_contestar: Value::Null,
         }
     }

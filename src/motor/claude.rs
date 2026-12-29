@@ -3,6 +3,7 @@
 //! Comprobado con la versión 2.1.358: las pruebas de abajo usan líneas suyas, recortadas.
 
 use crate::kept::Picture;
+use crate::lock::{Lock, Verdict};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -46,6 +47,8 @@ pub enum Guard {
     /// It may answer, but use no tool.
     #[allow(dead_code)] // For asking it something on the side, without letting it do anything.
     NoTools,
+    /// It may change files only inside one folder.
+    Inside(Lock),
 }
 
 fn rules_on() -> Value {
@@ -169,7 +172,6 @@ impl Claude {
         Self { suggests, ..self }
     }
 
-    #[allow(dead_code)] // Only the tests give one so far.
     pub fn guarded(self, guard: Guard) -> Self {
         Self { guard, ..self }
     }
@@ -465,8 +467,18 @@ impl Claude {
         }
     }
 
-    fn permiso(linea: &Value) -> Suceso {
-        let pedido = &linea["request"];
+    /// What Claude asks the person. `locked` is the folder the chat is locked to, if it is.
+    fn permiso(linea: &Value, locked: Option<&str>) -> Suceso {
+        let mut pedido = linea["request"].clone();
+        // What a lock asks about comes as asked by a hook.
+        let held = locked.filter(|_| pedido["decision_reason_type"] == "hook");
+        let mut said_first = vec![];
+        if let (Some(folder), Some(fields)) = (held, pedido.as_object_mut()) {
+            // The reason given to Claude, said to the person in their words.
+            fields.remove("decision_reason");
+            said_first.push(t!("lock.warn", folder = folder).into_owned());
+        }
+        let pedido = &pedido;
         let entrada = pedido["input"].clone();
         let nombre = texto(pedido, "tool_name");
         let clase = match nombre {
@@ -477,7 +489,8 @@ impl Claude {
         let mut opciones = vec![OpcionPermiso::nueva("si", &t!("permission.allow"), ClaseOpcion::Permitir)];
         let delicado = clase == ClasePermiso::Accion && permisos_claude::es_delicado(pedido);
         // Lo delicado se decide cada vez.
-        let vetado = delicado || pedido["suppress_always_allow_rule"] == true || pedido["managed_rules_only"] == true;
+        // "Always" would not stop the lock from asking.
+        let vetado = delicado || held.is_some() || pedido["suppress_always_allow_rule"] == true || pedido["managed_rules_only"] == true;
         if let (ClasePermiso::Accion, false) = (&clase, vetado)
             && let Some((nombre, detalle)) = permisos_claude::siempre(&pedido["permission_suggestions"])
         {
@@ -491,8 +504,9 @@ impl Claude {
             entrada,
             opciones,
             de: pedido["agent_id"].as_str().map(Into::into),
-            avisos: permisos_claude::avisos(pedido),
+            avisos: said_first.into_iter().chain(permisos_claude::avisos(pedido)).collect(),
             delicado,
+            held: held.is_some(),
             clase,
             // Hacen falta tal cual para contestar «siempre».
             para_contestar: pedido["permission_suggestions"].clone(),
@@ -671,7 +685,13 @@ impl Lengua for Claude {
                     let no = json!({"behavior": "deny", "message": WORDS_ONLY});
                     return (vec![], vec![answered(linea, no)]);
                 }
-                "can_use_tool" => vec![Self::permiso(linea)],
+                "can_use_tool" => {
+                    let locked = match &self.guard {
+                        Guard::Inside(lock) => Some(lock.folder()),
+                        _ => None,
+                    };
+                    vec![Self::permiso(linea, locked)]
+                }
                 // A tool about to run. One that was not asked for gets the answer for what Lup does not know.
                 "hook_callback" if self.guard != Guard::Nothing && texto(&linea["request"], "callback_id") == GUARD => {
                     return (vec![], vec![answered(linea, self.judged(&linea["request"]["input"]))]);
@@ -778,10 +798,15 @@ impl Lengua for Claude {
 
 impl Claude {
     /// What a tool about to run is answered with, by what it is held to.
-    fn judged(&self, _call: &Value) -> Value {
-        match self.guard {
+    fn judged(&self, call: &Value) -> Value {
+        match &self.guard {
             Guard::Nothing => json!({}),
             Guard::NoTools => verdict("deny", WORDS_ONLY),
+            Guard::Inside(lock) => match lock.judge(texto(call, "tool_name"), &call["tool_input"], texto(call, "cwd")) {
+                Verdict::GoOn => json!({}),
+                Verdict::Refuse(why) => verdict("deny", &why),
+                Verdict::Ask(why) => verdict("ask", &why),
+            },
         }
     }
 
@@ -1203,6 +1228,65 @@ mod pruebas {
         assert_eq!(events, []);
         assert_eq!(lines[0]["response"]["request_id"], "r-2");
         assert_eq!(lines[0]["response"]["response"]["behavior"], "deny");
+    }
+
+    /// Locked to `src/studio` of a project that is not there: nothing is read or written.
+    fn locked() -> Claude {
+        let project = std::path::Path::new(r"C:\lup-no-such-shop");
+        Claude::default().guarded(Guard::Inside(Lock::kept(project, "src/studio")))
+    }
+
+    fn in_the_shop(tool: &str, input: Value) -> Value {
+        let mut line = about_to("lup-guard", tool, input);
+        line["request"]["input"]["cwd"] = json!(r"C:\lup-no-such-shop");
+        line
+    }
+
+    #[test]
+    fn locked_to_a_folder_each_tool_is_judged_before_it_runs() {
+        let mut claude = locked();
+        assert_eq!(claude.saludo()[1]["request"],
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"]}]}}));
+        let mut told = |line: Value| {
+            let (events, lines) = claude.oye(&line);
+            assert_eq!(events, []);
+            assert_eq!((lines[0]["response"]["subtype"].as_str(), lines[0]["response"]["request_id"].as_str()), (Some("success"), Some("r-1")));
+            lines[0]["response"]["response"].clone()
+        };
+        let edit = |path: &str| in_the_shop("Edit", json!({"file_path":path,"old_string":"a","new_string":"b","replace_all":false}));
+        assert_eq!(told(edit(r"C:\lup-no-such-shop\src\studio\y.txt")), json!({}));
+        let outside = told(edit(r"C:\lup-no-such-shop\other\x.txt"))["hookSpecificOutput"].clone();
+        assert_eq!((outside["hookEventName"].as_str(), outside["permissionDecision"].as_str()), (Some("PreToolUse"), Some("deny")));
+        assert!(outside["permissionDecisionReason"].as_str().unwrap().contains("\"src/studio\""));
+        let command = told(in_the_shop("Bash", json!({"command":"echo hi > made.txt"})));
+        assert_eq!(command["hookSpecificOutput"]["permissionDecision"], "ask");
+        assert_eq!(told(in_the_shop("Bash", json!({"command":"ls"}))), json!({}));
+        // A helper's call comes the same way.
+        let mut helpers = edit(r"C:\lup-no-such-shop\other\x2.txt");
+        helpers["request"]["input"]["agent_id"] = json!("a1");
+        assert_eq!(told(helpers)["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+
+    #[test]
+    fn what_the_lock_asks_is_for_the_person_to_answer_in_their_words() {
+        let asked = |claude: &mut Claude, kind: &str| {
+            let ls = json!([{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"echo"}],"behavior":"allow","destination":"localSettings"}]);
+            let line = json!({"type":"control_request","request_id":"r-3","request":{"subtype":"can_use_tool",
+                "tool_name":"Bash","input":{"command":"echo hi > made.txt"},"permission_suggestions":ls,
+                "decision_reason":"This command could change files outside.","decision_reason_type":kind,"tool_use_id":"toolu_2"}});
+            let sucesos = oye(claude, line);
+            let [Suceso::Permiso(permiso)] = &sucesos[..] else { panic!("{sucesos:?}") };
+            permiso.clone()
+        };
+        let held = asked(&mut locked(), "hook");
+        assert!(held.held);
+        assert_eq!(held.avisos, ["This could change files outside src/studio."]);
+        assert_eq!(held.opciones.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["si", "no"]);
+        // Anything else it asks while locked is as ever, and so is what a hook asks in a chat that is not.
+        assert!(!asked(&mut locked(), "other").held);
+        let free = asked(&mut Claude::default(), "hook");
+        assert!(!free.held && free.opciones.len() == 3);
+        assert_eq!(free.avisos, ["Claude Code warns: This command could change files outside."]);
     }
 
     #[test]

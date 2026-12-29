@@ -852,7 +852,7 @@ mod pruebas {
 
     #[test]
     fn con_solo_la_barra_salen_delante_las_de_lup_y_despues_las_demas_en_grupos() {
-        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "focus", "This project:", "hornea",
+        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "focus", "freeze", "unfreeze", "This project:", "hornea",
             "From Claude:", "compact", "clear", "code-review", "Yours:", "docx"];
         assert_eq!(Todo::en_un_hilo().nombres("/"), hilo);
         // Al empezar ya se está en un hilo nuevo.
@@ -864,7 +864,7 @@ mod pruebas {
         let mut todo = Todo::en_un_hilo();
         (todo.ordenes, todo.contexto.modelo, todo.contexto.modos) = (vec![], None, &[]);
         todo.contexto.otras = Some(vec![]);
-        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "focus"]);
+        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "focus", "freeze", "unfreeze"]);
     }
 
     #[test]

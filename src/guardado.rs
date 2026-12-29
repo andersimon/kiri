@@ -187,6 +187,10 @@ pub struct HiloGuardado {
     /// How its context refreshes stand.
     #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "History::is_empty")]
     pub handoff: History,
+    /// The one folder of the project this chat may change, if the person has locked it: from the project, with forward
+    /// slashes, so that it holds when the chat moves to a copy of it.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
+    pub lock: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -471,6 +475,18 @@ mod pruebas {
     }
 
     #[test]
+    fn a_chat_from_before_folders_could_be_locked_opens_and_one_never_locked_is_saved_as_before() {
+        let before = serde_json::json!({"id": 7, "ia": "Claude", "proyecto": "C:\\bakery", "titulo": "Menu", "modo": "", "cuando": 0});
+        let chat: HiloGuardado = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(chat.lock, None);
+        assert!(serde_json::to_value(&chat).unwrap().get("lock").is_none());
+        // What something else wrote there does not take the chat with it.
+        let mut odd = before;
+        odd["lock"] = serde_json::json!(7);
+        assert_eq!(serde_json::from_value::<HiloGuardado>(odd).unwrap().lock, None);
+    }
+
+    #[test]
     fn vuelve_igual_que_se_guardo() {
         let sitio = carpeta("memoria");
         let mut memoria = Memoria::default();
@@ -481,6 +497,7 @@ mod pruebas {
             antes: vec![Tramo::entero("r")], lleno: Lleno::nuevo(76_000, 200_000, true),
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
             mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None,
+            lock: Some("src/studio".into()),
         });
         memoria.avisa_al = Tope(None);
         memoria.ayuda = Ayuda { pasos: true, encargo: Some("En verso".into()), veces: 3, ..Ayuda::default() };
