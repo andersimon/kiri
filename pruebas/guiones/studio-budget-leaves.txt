@@ -9,12 +9,16 @@ click label:"New video"
 pausa 300
 type The harbour
 key tab
-type 1
+type 2
 key enter
-hasta label:"$0.00 of $1.00"
+hasta label:"$0.00 of $2.00"
+# "Master 1080p", and then the box.
+click 681 226
+pausa 200
+click 590 300
 type a boat at dawn
 pausa 300
-click label:"Shoot, about $0.25"
+click label:"Shoot, about $1.00"
 pausa 300
 click label:"The harbour"
 pausa 300
@@ -27,7 +31,7 @@ find label:"Shoot, $0.25"
 click label:"Loose shots"
 pausa 300
 click label:"The harbour"
-hasta label:"$0.25 of $1.00"
+hasta label:"$1.00 of $2.00"
 pausa 800
 screenshot 03-in-its-own.png
 studio heard

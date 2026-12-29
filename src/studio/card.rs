@@ -332,6 +332,8 @@ impl ShotCard {
         let name = videos.into_iter().find(|one| Some(one.id.as_str()) == video);
         let name = name.map_or_else(|| t!("studio.video.loose").into_owned(), |one| one.name);
         if sent && self.prompt.read(cx).value().as_ref() == words {
+            // Nor its pictures, its seed or its size: the next one is not its master.
+            self.order = like_the_last(self.reel.read(cx), self.video.clone(), self.order.thread);
             self.prompt.update(cx, |prompt, cx| prompt.set_value("", window, cx));
         }
         let told = if sent { t!("studio.video.sent_there", video = name) } else { t!("studio.video.not_sent_there", video = name) };
