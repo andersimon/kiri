@@ -18,7 +18,7 @@ use crate::piezas::ahora;
 
 pub use catalog::{Addon, Catalog, Commercial, Gpu, Notice, Profile, Rig, Sum, Weight, is_repo};
 pub use lease::{AHEAD, Keeper, Lease, Machine, NotRented, Plan, RENEW_EVERY, TRIAL, cost_of, per_hour, seconds_that_fit, trial_limit};
-pub use runpod::{Client, KEY_ID, KEYS_PAGE, Typed, phrase};
+pub use runpod::{CONSOLE_PAGE, Client, KEY_ID, KEYS_PAGE, Typed, phrase};
 
 /// While Lup is open: a machine that may be on is looked at as Lup opens and every so often after, so that its stop time is
 /// moved and its limit kept, whether or not the studio is in sight. It never rents.
@@ -37,7 +37,9 @@ pub fn watches(cx: &mut App) {
                         keeper.tend(&client, ahora()).ok();
                         false
                     }
-                    _ => looked || keeper.opens(&client, ahora()).is_ok(),
+                    // Half a file: it is put beside and the list is looked at.
+                    Err(_) => keeper.opens(&client, ahora()).is_ok(),
+                    Ok(_) => looked || keeper.opens(&client, ahora()).is_ok(),
                 }
             })
             .await;

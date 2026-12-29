@@ -2801,3 +2801,5 @@ rig_engine:
   busy: "Aún se está haciendo algo con la máquina alquilada."
   off_later: "Todavía se está hablando con RunPod sobre la máquina. Se apagará en cuanto conteste."
   not_in_list: "Algo elegido en este proyecto no está en la lista, así que no se cuenta."
+  found: "En RunPod ya hay encendida una máquina llamada %{name}, así que no se alquila otra. Lup no la tenía anotada y no la apaga por su cuenta."
+  not_ours: "La máquina llamada %{name} no la hizo Lup, así que no la apaga. Hazlo en la consola de RunPod."
