@@ -21,7 +21,7 @@ use crate::copias::Copias;
 use crate::guardado;
 use crate::handoff::prepare::{Job, Prepared, prepare};
 use crate::handoff::when::{self, Moment, Setting, Since, What};
-use crate::handoff::{Before, History, Line};
+use crate::handoff::{Before, History, Line, note};
 use crate::ias::{Habla, Ia};
 use crate::motor::{ClaseOpcion, Motor, Permiso, Respuesta, Suceso};
 use crate::piezas::boton;
@@ -372,9 +372,37 @@ impl Conversacion {
         Some(div().flex_none().child(word).into_any_element())
     }
 
-    /// The line one refresh left in the chat.
-    pub(super) fn refreshed_row(&self, line: &Line, cx: &mut Context<Self>) -> AnyElement {
-        div().child(super::antes::raya(self.marcado.llano(line.text(), cx), cx)).into_any_element()
+    /// The line one refresh left in the chat, and what can be done with it.
+    pub(super) fn refreshed_row(&self, ix: usize, line: &Line, cx: &mut Context<Self>) -> AnyElement {
+        let n = line.n;
+        let note = Button::new(("see-note", ix))
+            .ghost()
+            .xsmall()
+            .label(t!("handoff.see_note"))
+            .on_click(cx.listener(move |this, _, _, cx| this.see_note(n, cx)));
+        let said = div()
+            .h_flex()
+            .flex_wrap()
+            .justify_center()
+            .gap_x_2()
+            .child(self.marcado.llano(line.text(), cx))
+            .child(note);
+        let again = line.allowed_lost.then(|| {
+            let t = cx.t();
+            div().text_xs().text_center().text_color(t.lana_tenue()).child(t!("handoff.ask_again"))
+        });
+        div().v_flex().gap_1().child(super::antes::raya(said, cx)).children(again).into_any_element()
+    }
+
+    /// The note of that refresh, opened as any file of the project.
+    fn see_note(&mut self, n: u32, cx: &mut Context<Self>) {
+        let path = self.hilo.proyecto.join(note::folder(self.hilo.id, n)).join("note.md");
+        if path.is_file() {
+            cx.emit(AvisoHilo::Archivo(path, None));
+        } else {
+            // It went with the folder it was in: a copy of the project that has been taken away.
+            self.nueva_pieza(Pieza::Aviso(t!("handoff.note_gone").into_owned()), cx);
+        }
     }
 }
 

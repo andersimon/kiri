@@ -79,7 +79,7 @@ impl Conversacion {
             Pieza::Aviso(aviso) => self.aviso(aviso, cx),
             Pieza::Error(error) => self.error(ix, error, es_ultima, cx),
             Pieza::DeNuevo => raya(t!("chat.fresh_from_here"), cx).into_any_element(),
-            Pieza::Refreshed(line) => self.refreshed_row(&line, cx),
+            Pieza::Refreshed(line) => self.refreshed_row(ix, &line, cx),
             Pieza::Resumido(resumen) => self.resumido(ix, resumen, cx),
         };
         let dentro = con_su_tono(div().relative().w_full().max_w(ANCHO).mx_auto(), self.ya_no_lo_recuerda(ix));

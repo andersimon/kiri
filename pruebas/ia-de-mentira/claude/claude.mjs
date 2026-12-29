@@ -325,6 +325,8 @@ async function turno(todo) {
   const id = `m${++turnos}`
   const [que, cuanto, mas] = texto.trim().split(/\s+/)
   manda({ type: 'system', subtype: 'init', session_id: apuntes.sesion, model: con_clave && pedido ? pedido : cuentas ? 'claude-opus-5-6' : 'claude-haiku-5-5', permissionMode: 'default' })
+  // "llena 55": from here on this chat is that full, as a long one would be.
+  if (que === 'llena') usage.input_tokens = CONTESTA.get_context_usage.totalTokens = Number(cuanto) * 2000
   suceso({ type: 'message_start', message: { id, usage } })
   const mal = con_clave?.includes('caducada') ? 'API Error: 401 {"type":"error","error":{"type":"authentication_error"}}' : con_clave?.includes('seca') && 'API Error: 402 Insufficient credits'
   const falla = mal || (cuentas && !con_clave && !CLAUDE_CON_AJUSTES && !existsSync(dentro) && 'Not logged in · Please run /login')

@@ -1,0 +1,16 @@
+# The context refresh, with the fake Claude: it refreshes by itself, the line, the note, and the panel with its setting.
+repositorio {"sin_guardar":true}
+entorno {"USERPROFILE":"C:/Users/admin/AppData/Local/Temp/ctx-home","CLAUDE_CASA":"C:/Users/admin/AppData/Local/Temp/ctx-home"}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
+claude de mentira
+pausa 3000
+type Quiero la carta de otoño con el pan de calabaza arriba, sin tocar los precios, y que el horario del sábado diga lo mismo en la web que en la puerta, porque ahora no coinciden y la gente pregunta en el mostrador cada semana a qué hora cerramos de verdad
+key enter
+pausa 3500
+type llena 55
+key enter
+pausa 6000
+screenshot 01-refreshed.png
+click label:"See the note"
+pausa 2000
+screenshot 02-note.png
