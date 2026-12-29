@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- "What are you making?" has a seventh kind of work, Code, for adding to a project you already have. Like the others, for now it is only shown: it does not run.
 - As you type, grey shows how a message of yours that began the same way went on. `Tab` takes all of it, `Ctrl →` one word and `Esc` hides it. It is free, it comes from your own messages on your computer, and it can be turned off in "Writing help and titles".
 - A file you attach or name with `@` is a label in the box, with its icon and its name. Click it to open it, and one press of `Backspace` removes it whole. It stands out in the message once sent, and the AI still gets the whole path.
 - "Tidy up" only rewrites what you wrote. It no longer adds questions for you inside your own message, and its button shows from about 20 words, where it is of use. `Ctrl E` works with shorter ones too.

@@ -83,6 +83,9 @@ flows:
     app:
       name: "App"
       tagline: "De la idea a la app en marcha"
+    code:
+      name: "Código"
+      tagline: "Añade a lo que ya tienes"
     web:
       name: "Web"
       tagline: "Páginas que se recuerdan"
@@ -105,6 +108,7 @@ flows:
   checks:
     everything:
       app: "cada cambio"
+      code: "cada cambio"
       web: "cada sección"
       graphics: "cada versión"
       video: "cada escena"
@@ -112,6 +116,7 @@ flows:
       fix: "cada cambio"
     key_points:
       app: "el plan, el aspecto y el final"
+      code: "el plan, el repaso y el final"
       web: "la idea, el aspecto y la página acabada"
       graphics: "la idea, el boceto que elijas y los archivos"
       video: "la idea, el storyboard y el corte final"
@@ -119,6 +124,7 @@ flows:
       fix: "la causa, el arreglo y la prueba"
     you_do_it:
       app: "el plan y el final"
+      code: "el plan y el final"
       web: "la idea y el final"
       graphics: "la idea y el final"
       video: "la idea y el final"
@@ -144,6 +150,25 @@ flows:
       try:
         name: "a rodar"
         does: "Lo usas de verdad y arregla lo que chirríe"
+    code:
+      scout:
+        name: "explorar"
+        does: "Lee tu código para ver qué toca el cambio"
+      route:
+        name: "la ruta"
+        does: "Pasos cortos, cómo comprobarlos y qué se queda fuera"
+      climb:
+        name: "la subida"
+        does: "Pieza a pieza, cada una con su comprobación"
+      check:
+        name: "equipo a punto"
+        does: "Pasa las pruebas y lo abre para verlo funcionar"
+      review:
+        name: "otros ojos"
+        does: "Una IA que no lo escribió busca fallos"
+      summit:
+        name: "la cima"
+        does: "Lo pruebas tú. Si está bien, se guarda en git"
     web:
       aim:
         name: "la idea"

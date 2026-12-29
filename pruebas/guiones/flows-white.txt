@@ -34,6 +34,9 @@ pausa 400
 click label:"App"
 pausa 900
 screenshot 07-app.png
+click label:"Code"
+pausa 900
+screenshot 07b-code.png
 click label:"Graphics"
 pausa 900
 screenshot 08-graphics.png

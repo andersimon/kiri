@@ -84,6 +84,9 @@ flows:
     app:
       name: "App"
       tagline: "From idea to working app"
+    code:
+      name: "Code"
+      tagline: "Add to what you already have"
     web:
       name: "Website"
       tagline: "Pages people remember"
@@ -106,6 +109,7 @@ flows:
   checks:
     everything:
       app: "every change"
+      code: "every change"
       web: "every section"
       graphics: "every version"
       video: "every scene"
@@ -113,6 +117,7 @@ flows:
       fix: "every change"
     key_points:
       app: "the plan, the look and the finish"
+      code: "the plan, the review and the finish"
       web: "the idea, the look and the finished page"
       graphics: "the idea, the sketch you pick and the files"
       video: "the idea, the storyboard and the final cut"
@@ -120,6 +125,7 @@ flows:
       fix: "the cause, the fix and the proof"
     you_do_it:
       app: "the plan and the finish"
+      code: "the plan and the finish"
       web: "the idea and the finish"
       graphics: "the idea and the finish"
       video: "the idea and the finish"
@@ -145,6 +151,25 @@ flows:
       try:
         name: "test drive"
         does: "You use it for real, it fixes what feels off"
+    code:
+      scout:
+        name: "scout ahead"
+        does: "Reads your code to see what the change touches"
+      route:
+        name: "the route"
+        does: "Small steps, how to check each, and what stays out"
+      climb:
+        name: "the climb"
+        does: "One piece at a time, each with its check"
+      check:
+        name: "gear check"
+        does: "Runs the tests and opens it to see it working"
+      review:
+        name: "fresh eyes"
+        does: "An AI that didn't write it looks for mistakes"
+      summit:
+        name: "the summit"
+        does: "You try it. If it's good, it's committed"
     web:
       aim:
         name: "the pitch"

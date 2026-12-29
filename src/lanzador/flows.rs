@@ -1,4 +1,4 @@
-//! "What are you making?": the six tasks, how the person wants to work and the model each step goes with. The diagram
+//! "What are you making?": the seven tasks, how the person wants to work and the model each step goes with. The diagram
 //! below is drawn in `diagram.rs`. For now it is only shown: "Empezar" does what it always did.
 
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use super::{AvisoLanzador, Lanzador, cobro_de};
 use crate::claves::Claves;
 use crate::cuentas::{Cuentas, Situacion};
 use crate::efectos;
-use crate::flows::{self, ProjectFlow, Step, Task, Way, diagram_width, task_columns};
+use crate::flows::{self, ProjectFlow, Step, Task, Way, diagram_width, task_rows};
 use crate::guardado::Gusto;
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
@@ -154,7 +154,7 @@ impl Lanzador {
         self.pide_listas(cx);
     }
 
-    /// The six cards or, with one chosen, all of them in a row with its diagram below. With no folder it is not offered.
+    /// The seven cards or, with one chosen, all of them in a row with its diagram below. With no folder it is not offered.
     pub(super) fn what_are_you_making(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.proyecto.as_ref()?;
         let t = cx.t();
@@ -166,8 +166,8 @@ impl Lanzador {
         let question = div().font_weight(FontWeight::SEMIBOLD).child(t!("flows.question").into_owned());
         let all = div().v_flex().gap_3().pt_2().opacity(entered).child(question);
         let Some(task) = self.task() else {
-            let columns = task_columns(width - 2. * out, scale);
-            return Some(all.child(self.task_cards(columns, cx)).into_any_element());
+            let rows = task_rows(width - 2. * out, scale);
+            return Some(all.child(self.task_cards(&rows, cx)).into_any_element());
         };
         let so_far = self.opening_since.map_or(1., |since| efectos::frena(since.elapsed().as_secs_f32() / OPENS));
         if so_far < 1. {
@@ -188,7 +188,7 @@ impl Lanzador {
         Some(all.child(self.task_chips(task, cx)).child(opened).into_any_element())
     }
 
-    fn task_cards(&self, columns: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    fn task_cards(&self, rows: &[usize], cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.t();
         let card = |n: usize, task: Task, cx: &mut Context<Self>| {
             pressable(("task", n), format!("{}. {}", task.name(), task.tagline()))
@@ -209,12 +209,12 @@ impl Lanzador {
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_task(task, cx)))
                 .test_support()
         };
-        let rows: Vec<_> = Task::ALL
-            .chunks(columns)
-            .enumerate()
-            .map(|(row, tasks)| {
-                let cards: Vec<_> =
-                    tasks.iter().enumerate().map(|(n, task)| card(row * columns + n, *task, cx)).collect();
+        // Numbered over all the tasks, like the chips.
+        let mut tasks = Task::ALL.into_iter().enumerate();
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|&count| {
+                let cards: Vec<_> = tasks.by_ref().take(count).map(|(n, task)| card(n, task, cx)).collect();
                 div().flex().flex_row().gap_2().children(cards)
             })
             .collect();

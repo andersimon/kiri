@@ -49,13 +49,19 @@ pub fn fits_arrow(card: f32, scale: f32) -> bool {
     card >= 164. * scale
 }
 
-/// In how many columns the six tasks go.
-pub fn task_columns(width: f32, scale: f32) -> usize {
-    const TASK: f32 = 168.;
-    match ((width + 8.) / (TASK * scale + 8.)) as usize {
-        3.. => 3,
-        2 => 2,
-        _ => 1,
+/// How many task cards go in each row, from the top. There are seven, so the rows are not all alike: with room for four,
+/// the three about code are on top and the other four below.
+pub fn task_rows(width: f32, scale: f32) -> Vec<usize> {
+    // Whether that many cards, each at least this wide, go side by side.
+    let fit = |cards: f32, card: f32| width + 8. >= cards * (card * scale + 8.);
+    if fit(4., 144.) {
+        vec![3, 4]
+    } else if fit(3., 168.) {
+        vec![3, 2, 2]
+    } else if fit(2., 168.) {
+        vec![2, 2, 2, 1]
+    } else {
+        vec![1; 7]
     }
 }
 
@@ -69,6 +75,7 @@ pub fn diagram_width(space: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flows::Task;
 
     /// Where each card lands: its row, where it starts and where it ends.
     fn places(steps: usize, laid: Layout) -> Vec<(usize, f32, f32)> {
@@ -135,11 +142,22 @@ mod tests {
     }
 
     #[test]
-    fn tasks_go_three_to_a_row_if_they_fit() {
-        assert_eq!(task_columns(632., 1.), 3);
-        assert_eq!(task_columns(420., 1.), 2);
-        assert_eq!(task_columns(300., 1.), 1);
-        assert_eq!(task_columns(632., 1.4), 2);
+    fn every_task_card_has_a_place_in_the_rows() {
+        for scale in [0.8, 1., 1.4] {
+            for width in (100..=1200).step_by(3) {
+                let rows = task_rows(width as f32, scale);
+                assert_eq!(rows.iter().sum::<usize>(), Task::ALL.len(), "{width} at {scale}: {rows:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn task_cards_go_three_and_four_if_four_fit() {
+        assert_eq!(task_rows(632., 1.), [3, 4]);
+        assert_eq!(task_rows(560., 1.), [3, 2, 2]);
+        assert_eq!(task_rows(420., 1.), [2, 2, 2, 1]);
+        assert_eq!(task_rows(300., 1.), [1; 7]);
+        assert_eq!(task_rows(632., 1.4), [2, 2, 2, 1]);
     }
 
     #[test]

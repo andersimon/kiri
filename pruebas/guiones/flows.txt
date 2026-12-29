@@ -1,5 +1,5 @@
-# "What are you making?" on the start screen, in black, with fake AIs that spend nothing: the six cards, a task with its
-# diagram, the three ways of working, the model list of a step, that step changed, Web and Video in the three ways, and reopening
+# "What are you making?" on the start screen, in black, with fake AIs that spend nothing: the seven cards, a task with its
+# diagram, the three ways of working, the model list of a step, that step changed, Web and Video in the three ways, the other tasks, and reopening
 # Lup to find it all remembered.
 # TAM=3200x2000 node pruebas/maneja.mjs pruebas/guiones/flows.txt <throwaway folder>
 cuentas {"puestas":["claude","agy"],"dentro":["claude","agy"]}
@@ -45,7 +45,7 @@ screenshot 11-video-matters.png
 click label:"You do it"
 pausa 500
 screenshot 12-video-you-do-it.png
-# The other three tasks, as they come.
+# The other four tasks, as they come.
 click label:"Only what matters"
 click label:"Graphics"
 pausa 900
@@ -56,6 +56,9 @@ screenshot 14-research.png
 click label:"Fix"
 pausa 900
 screenshot 15-fix.png
+click label:"Code"
+pausa 900
+screenshot 15b-code.png
 click label:"Video"
 click label:"You do it"
 pausa 500
@@ -71,7 +74,7 @@ click label:"Remove App and work without steps"
 pausa 700
 screenshot 18-no-flow.png
 # With the keyboard: Tab from the text box (folder, permissions, "Empezar", first card), then Enter. The same card is
-# now a chip and keeps the focus; one more Tab and Space moves to Web.
+# now a chip and keeps the focus; one more Tab and Space moves to Code.
 click 900 300
 key tab
 key tab

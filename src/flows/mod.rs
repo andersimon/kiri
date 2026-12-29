@@ -7,6 +7,6 @@ mod memory;
 mod steps;
 
 pub use defaults::default_pick;
-pub use layout::{TAIL, THREAD, diagram_width, fits_arrow, layout, task_columns};
+pub use layout::{TAIL, THREAD, diagram_width, fits_arrow, layout, task_rows};
 pub use memory::{ProjectFlow, edit, find};
 pub use steps::{Step, Task, Way};
