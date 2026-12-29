@@ -363,13 +363,15 @@ impl Lanzador {
         cx.stop_propagation();
     }
 
-    fn escapa(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn escapa(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx))
             || self.preparador.update(cx, |preparador, cx| preparador.dismiss(cx))
         {
             cx.stop_propagation();
-        } else if self.grey_typed(window, cx).is_some() {
-            self.typed.mute(&self.entrada, cx);
+            return;
+        }
+        let grey = self.grey_typed(window, cx);
+        if self.typed.hide(grey, &self.entrada, window, cx) {
             cx.stop_propagation();
             cx.notify();
         }

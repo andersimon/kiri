@@ -14,17 +14,21 @@ impl Taller {
     /// What was sent before, for the grey that finishes what is typed. It is read once, behind the window.
     pub(super) fn reads_what_was_sent(&self, cx: &mut Context<Self>) {
         let threads = self.memoria.hilos.iter().map(|hilo| (hilo.clone(), Estado::Duerme)).collect();
-        let copies = Copias::todas(cx).iter().map(Copia::carpeta);
-        let projects: Vec<_> = self.memoria.proyectos.iter().cloned().chain(copies).collect();
-        let read = cx.background_spawn(async move { dicho::sent(threads, &projects) });
-        cx.spawn(async move |_, cx| {
-            let read = read.await;
-            cx.update(|cx| {
+        let copies = Copias::todas(cx).to_vec();
+        let folders = copies.iter().map(Copia::carpeta);
+        let projects: Vec<_> = self.memoria.proyectos.iter().cloned().chain(folders).collect();
+        let read = cx.background_spawn(async move {
+            let mut before = Sent::default();
+            for said in dicho::sent(threads, &projects) {
                 // What was said in a copy of a project is of that project.
-                let mut before = Sent::default();
-                for said in &read {
-                    before.before(Copias::proyecto_de(&said.project, cx), &said.text);
-                }
+                let copy = copies.iter().find(|copy| said.project.starts_with(&copy.raiz));
+                before.before(copy.map_or(&said.project, |copy| &copy.proyecto), &said.text);
+            }
+            before
+        });
+        cx.spawn(async move |_, cx| {
+            let before = read.await;
+            cx.update(|cx| {
                 cx.default_global::<Sent>();
                 cx.update_global(|sent: &mut Sent, _| sent.older(before));
             });

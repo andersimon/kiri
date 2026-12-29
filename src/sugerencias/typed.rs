@@ -45,9 +45,19 @@ impl Typed {
         Some(rest.to_string().into())
     }
 
-    /// Esc: away until the text changes.
-    pub fn mute(&mut self, entrada: &Entity<TextareaState>, cx: &App) {
-        self.muted = Some(entrada.read(cx).value());
+    /// Esc: that grey away until the text changes. Returns whether there was one to be seen.
+    pub fn hide(
+        &mut self,
+        grey: Option<SharedString>,
+        entrada: &Entity<TextareaState>,
+        window: &mut Window,
+        cx: &App,
+    ) -> bool {
+        let seen = grey.is_some_and(|grey| Gris::fits(entrada, &grey, window, cx));
+        if seen {
+            self.muted = Some(entrada.read(cx).value());
+        }
+        seen
     }
 }
 

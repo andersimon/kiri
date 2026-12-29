@@ -412,11 +412,9 @@ impl Conversacion {
         } else if self.grey_suggestion(cx).is_some() {
             self.suggestion.forget();
             true
-        } else if self.grey_typed(window, cx).is_some() {
-            self.typed.mute(&self.entrada, cx);
-            true
         } else {
-            false
+            let grey = self.grey_typed(window, cx);
+            self.typed.hide(grey, &self.entrada, window, cx)
         };
         if harmless {
             self.armed.disarm();
