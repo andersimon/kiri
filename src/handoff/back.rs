@@ -66,6 +66,8 @@ pub struct Plan {
     pub stays: Vec<(String, Stays)>,
     /// How many differ outside the folder of the project.
     pub outside: usize,
+    /// There have been commits or a change of branch since: putting the files back undoes those in them too.
+    pub head_moved: bool,
 }
 
 impl Plan {
@@ -116,8 +118,9 @@ pub fn plan(project: &Path, thread: u64, target: &Checkpoint, budget: Duration) 
     let now = checkpoint::take(project, thread, Shelf::BeforeBack, 0, left)?.ok_or(Stop::NoGit)?;
     let (then, is) = (tree(&git, &target.commit)?, tree(&git, &now.commit)?);
     let Compared { steps, stays, outside } = compare(&git, target, &now, &then, &is, &prefix)?;
+    let head_moved = target.head.is_some() && target.head != now.head;
     let (project, target) = (project.to_path_buf(), target.clone());
-    Ok(Plan { project, thread, target, saved: now.commit, steps, stays, outside })
+    Ok(Plan { project, thread, target, saved: now.commit, steps, stays, outside, head_moved })
 }
 
 /// Does what was said. It looks again first, and if anything differs from what was said nothing is touched. If one

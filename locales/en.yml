@@ -1226,6 +1226,7 @@ handoff:
     chat: "The chat goes back to the session from before. What was said since stays on screen, but that session does not remember it."
     files: "These files would change:"
     same_files: "The files are as they were then."
+    head_moved: "There have been commits, or a change of branch, since then. Putting the files back undoes them in the files too."
     rewritten: "as it was then"
     returns: "comes back"
     recycled: "to the Recycle Bin"

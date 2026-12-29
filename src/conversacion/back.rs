@@ -271,6 +271,9 @@ impl Conversacion {
             Ok(plan) => {
                 changes = !plan.steps.is_empty();
                 let head = if changes { t!("handoff.back.files") } else { t!("handoff.back.same_files") };
+                if changes && plan.head_moved {
+                    body = body.child(div().pt_2().child(t!("handoff.back.head_moved")));
+                }
                 let rows = plan.steps.iter().take(ROWS).map(|step| {
                     let what = match step.change {
                         Change::Rewritten => t!("handoff.back.rewritten"),

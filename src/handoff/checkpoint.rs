@@ -56,6 +56,9 @@ pub struct Checkpoint {
     /// With nothing changed, HEAD itself.
     pub commit: String,
     pub root: PathBuf,
+    /// Where HEAD was, to tell whether it has moved since.
+    #[serde(default)]
+    pub head: Option<String>,
     /// What it does not hold, from the root and with "/". A folder ends in "/".
     pub left_out: Vec<(String, Why)>,
     /// What git ignored then, a whole folder as one: it was there, so going back leaves it alone.
@@ -93,7 +96,7 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
         Some(head) => git.line(&["rev-parse", &format!("{head}^{{tree}}")])? == tree,
         None => false,
     };
-    let commit = match head.filter(|_| same_as_head) {
+    let commit = match head.clone().filter(|_| same_as_head) {
         Some(head) => head,
         None => commit(&git, &tree)?,
     };
@@ -104,7 +107,7 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
     for old in numbers.iter().rev().skip(KEPT - 1) {
         git.run(&["update-ref", "-d", &format!("{}{old}", shelf.of(thread))], b"").ok();
     }
-    Ok(Some(Checkpoint { n, commit, root, left_out, ignored }))
+    Ok(Some(Checkpoint { n, commit, root, head, left_out, ignored }))
 }
 
 /// The numbers there are of that thread, from the lowest.

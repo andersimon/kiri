@@ -1225,6 +1225,7 @@ handoff:
     chat: "El chat vuelve a la sesión de antes. Lo dicho desde entonces se sigue viendo, pero esa sesión no lo recuerda."
     files: "Cambiarían estos archivos:"
     same_files: "Los archivos están como estaban entonces."
+    head_moved: "Desde entonces ha habido commits o un cambio de rama. Al devolver los archivos, en ellos también se deshacen."
     rewritten: "como estaba"
     returns: "vuelve"
     recycled: "a la Papelera"

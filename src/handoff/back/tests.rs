@@ -339,6 +339,24 @@ fn another_git_inside_is_not_touched() {
 }
 
 #[test]
+fn commits_and_branch_switches_since_are_said() {
+    let base = repo_de_usar_y_tirar("back-moved");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    pon(&base, "menu.md", "rye\n");
+    let target = made(&base);
+    pon(&base, "menu.md", "wheat\n");
+    assert!(!look(&base, &target).head_moved);
+    guarda_todo(&base, "since");
+    let found = look(&base, &target);
+    assert!(found.head_moved);
+    let before = theirs(&base);
+    go(&found, &Bin::new("moved")).unwrap();
+    // The files are as they were, and the commit made since stays where it is.
+    assert_eq!((says(&base, "menu.md").as_deref(), theirs(&base)), (Some("rye\n"), before));
+}
+
+#[test]
 fn a_repository_without_commits_goes_back_too() {
     let base = repo_de_usar_y_tirar("back-unborn");
     pon(&base, "one.md", "one\n");
