@@ -1593,6 +1593,9 @@ suggest:
     thread: "Empieza otra conversación"
     terminal: "Abre un terminal en esta carpeta"
     changes: "Lo que ha cambiado en la carpeta"
+    focus: "Ver solo lo que pediste y lo que salió, o todo otra vez"
+    freeze: "Que solo pueda cambiar archivos dentro de una carpeta"
+    unfreeze: "Que vuelva a poder cambiar archivos en cualquier sitio"
   ai: "IA"
   model: "Modelo"
   mode: "Modo"
@@ -1603,6 +1606,8 @@ suggest:
   add: "Añadirla"
   remove: "Quitarla"
   follow: "Sigue con ella al lado, en otro hilo"
+own:
+  freeze_not_yet: "Bloquear una carpeta todavía no está listo."
 recycle:
   link: "Es un acceso a otro sitio, y no se sabe qué haría Windows con lo que hay allí. Bórralo desde el Explorador."
   off: "La papelera de este disco está apagada en Windows, y se borraría del todo."

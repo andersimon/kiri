@@ -1594,6 +1594,9 @@ suggest:
     thread: "Start another conversation"
     terminal: "Open a terminal in this folder"
     changes: "What has changed in the folder"
+    focus: "Show only what you asked and what came of it, or everything again"
+    freeze: "Only let it change files inside one folder"
+    unfreeze: "Let it change files anywhere again"
   ai: "AI"
   model: "Model"
   mode: "Mode"
@@ -1604,6 +1607,8 @@ suggest:
   add: "Add it"
   remove: "Remove it"
   follow: "Carry on with it alongside, in another thread"
+own:
+  freeze_not_yet: "Locking a folder is not ready yet."
 recycle:
   link: "It's a link to somewhere else, and there's no telling what Windows would do with what's there. Delete it from File Explorer."
   off: "The Recycle Bin is turned off for this disk in Windows, and it would be deleted for good."
