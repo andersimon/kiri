@@ -19,6 +19,20 @@ use crate::lleno::Lleno;
 use crate::volver::{Corte, Tramo};
 use when::Since;
 
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    /// The capital of one UTF-16 unit, by the table Windows compares the names of files with.
+    safe fn RtlUpcaseUnicodeChar(unit: u16) -> u16;
+}
+
+/// A path as Windows compares it: capital by capital and one unit at a time, so that where a letter falls in the name
+/// changes nothing. Its own table, as other ones join letters that it keeps apart. To compare with, not to be shown.
+pub fn folded(path: &str) -> String {
+    let slash = u16::from(b'/');
+    let units = path.encode_utf16().map(|unit| if unit == u16::from(b'\\') { slash } else { RtlUpcaseUnicodeChar(unit) });
+    String::from_utf16_lossy(&units.collect::<Vec<_>>())
+}
+
 /// What the line of one refresh says. It is kept with the chat.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

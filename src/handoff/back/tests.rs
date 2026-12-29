@@ -7,7 +7,7 @@ use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Change, Plan, Stays, Stop, apply, bad_name, plan};
+use super::{Change, Plan, Stays, Stop, apply, bad_name, folded, plan};
 use crate::handoff::checkpoint::tests::{git, made};
 use crate::handoff::checkpoint::{Checkpoint, TOO_BIG, Why};
 use crate::repo::en_bruto;
@@ -131,9 +131,10 @@ fn what_changed_goes_back_and_what_is_new_goes_to_the_bin() {
         ("notes.md", Change::Rewritten), ("staged.md", Change::Rewritten),
     ]);
     assert_eq!((found.stays.len(), found.outside), (0, 0));
-    // How it is now is kept before anything.
+    // Looking keeps how it is now, apart from the copies made when going back.
     assert_eq!(git(&base, &["show", &format!("{}:menu.md", found.saved)]), "rye");
-    assert_eq!(git(&base, &["rev-parse", "refs/lup/before-back/7/1"]), found.saved);
+    assert_eq!(git(&base, &["rev-parse", "refs/lup/look-back/7/1"]), found.saved);
+    assert_eq!(git(&base, &["for-each-ref", "refs/lup/before-back"]), "");
     let bin = Bin::new("plain");
     go(&found, &bin).unwrap();
     assert_eq!(all(&base), [
@@ -466,5 +467,177 @@ fn a_name_windows_cannot_keep_is_never_written() {
     }
     for path in [".gitignore", "web/.github/ci.yml", "console.md", "a b/c.d.md", "año.md", "com10.md"] {
         assert!(!bad_name(path), "{path}");
+    }
+}
+
+/// What is kept under one of Lup's shelves of thread 7: the commits, by their number.
+fn shelf(base: &Path, name: &str) -> Vec<(u32, String)> {
+    let under = format!("refs/lup/{name}/7/");
+    let said = git(base, &["for-each-ref", "--format=%(refname) %(objectname)", &under]);
+    let mut kept: Vec<(u32, String)> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix(&under)?.split_once(' '))
+        .map(|(number, commit)| (number.parse().unwrap(), commit.to_string()))
+        .collect();
+    kept.sort();
+    kept
+}
+
+fn kept_says(base: &Path, commit: &str, path: &str) -> Option<String> {
+    en_bruto(base, &["cat-file", "blob", &format!("{commit}:{path}")], b"").ok().map(|b| String::from_utf8(b).unwrap())
+}
+
+#[test]
+fn looking_never_uses_up_the_copies_made_when_going_back() {
+    let base = repo_de_usar_y_tirar("back-shelves");
+    pon(&base, "a.md", "one\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    pon(&base, "a.md", "the only copy of this\n");
+    go(&look(&base, &target), &Bin::new("shelves")).unwrap();
+    let [(_, saved)] = &shelf(&base, "before-back")[..] else { panic!("{:?}", shelf(&base, "before-back")) };
+    for turn in 0..12 {
+        pon(&base, "a.md", &format!("look {turn}\n"));
+        look(&base, &target);
+    }
+    assert_eq!(shelf(&base, "before-back"), [(1, saved.clone())]);
+    assert_eq!(shelf(&base, "look-back").len(), 2);
+    git(&base, &["gc", "--prune=now", "-q"]);
+    assert_eq!(kept_says(&base, saved, "a.md").as_deref(), Some("the only copy of this\n"));
+}
+
+#[test]
+fn no_copy_of_the_last_thirty_days_is_ever_thrown_away() {
+    let base = repo_de_usar_y_tirar("back-thirty-days");
+    pon(&base, "a.md", "one\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    let bin = Bin::new("thirty-days");
+    // Twelve from long ago, under the numbers 1 to 12.
+    let tree = git(&base, &["rev-parse", "HEAD^{tree}"]);
+    for number in 1..=12 {
+        let old = std::process::Command::new("git")
+            .current_dir(&*base)
+            .args(["commit-tree", &tree, "-m", &format!("old {number}")])
+            .env("GIT_COMMITTER_DATE", "2001-02-03T04:05:06Z")
+            .output()
+            .unwrap();
+        let commit = String::from_utf8(old.stdout).unwrap().trim().to_string();
+        git(&base, &["update-ref", &format!("refs/lup/before-back/7/{number}"), &commit]);
+    }
+    // And twelve just now, also with nothing changed against HEAD.
+    for _ in 0..12 {
+        go(&look(&base, &target), &bin).unwrap();
+    }
+    let numbers: Vec<u32> = shelf(&base, "before-back").iter().map(|kept| kept.0).collect();
+    assert_eq!(numbers, (13..=24).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_commit_named_when_it_stays_halfway_is_one_that_is_kept() {
+    let base = repo_de_usar_y_tirar("back-halfway");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    pon(&base, "a.md", "new a\n");
+    pon(&base, "b.md", "new b\n");
+    let found = look(&base, &target);
+    let bin = Bin::new("halfway");
+    // The second is refused, and meanwhile something takes the place of the first, so that it cannot be put back.
+    let recycle = |path: &Path, _: u64| {
+        if path.ends_with("b.md") {
+            pon(&base, "a.md/theirs.md", "theirs\n");
+            return Err("refused".to_string());
+        }
+        bin.take(path)
+    };
+    let Err(Stop::Half { saved, left, .. }) = apply(&found, &recycle, PLENTY) else { panic!("it was not left halfway") };
+    assert_eq!(left, ["a.md"]);
+    assert!(shelf(&base, "before-back").iter().any(|kept| kept.1 == saved), "{saved}");
+    assert_eq!(kept_says(&base, &saved, "a.md").as_deref(), Some("new a\n"));
+}
+
+#[test]
+fn a_folder_whose_name_starts_with_a_space_is_not_taken_for_its_neighbour() {
+    let base = repo_de_usar_y_tirar("back-space");
+    pon(&base, " web/a.md", "mine\n");
+    pon(&base, "web/a.md", "theirs\n");
+    guarda_todo(&base, "first");
+    let project = base.join(" web");
+    let target = made(&project);
+    pon(&base, " web/a.md", "mine 2\n");
+    pon(&base, "web/a.md", "theirs 2\n");
+    pon(&base, "web/made-since.md", "their work\n");
+    let found = look(&project, &target);
+    assert_eq!(steps(&found), [(" web/a.md", Change::Rewritten)]);
+    let bin = Bin::new("space");
+    go(&found, &bin).unwrap();
+    assert_eq!(says(&base, " web/a.md").as_deref(), Some("mine\n"));
+    assert_eq!(says(&base, "web/a.md").as_deref(), Some("theirs 2\n"));
+    assert_eq!((says(&base, "web/made-since.md").as_deref(), bin.took().len()), (Some("their work\n"), 0));
+}
+
+#[test]
+fn a_greek_capital_at_the_end_of_a_name_loses_nothing() {
+    let base = repo_de_usar_y_tirar("back-sigma");
+    pon(&base, "start.md", "start\n");
+    guarda_todo(&base, "first");
+    pon(&base, "ΟΔΟΣ", "road\n");
+    let target = made(&base);
+    fs::rename(base.join("ΟΔΟΣ"), base.join("οδοσ")).unwrap();
+    let found = look(&base, &target);
+    go(&found, &Bin::new("sigma")).unwrap();
+    assert_eq!(says(&base, "ΟΔΟΣ").as_deref(), Some("road\n"), "{:?} {:?}", steps(&found), stays(&found));
+}
+
+#[test]
+fn what_sparse_checkout_takes_off_the_disk_was_not_made_since() {
+    let base = repo_de_usar_y_tirar("back-sparse");
+    pon(&base, "web/a.md", "a\n");
+    pon(&base, "api/b.md", "b\n");
+    guarda_todo(&base, "first");
+    git(&base, &["sparse-checkout", "set", "web"]);
+    assert!(!base.join("api/b.md").exists());
+    pon(&base, "web/a.md", "a2\n");
+    let target = made(&base);
+    git(&base, &["sparse-checkout", "disable"]);
+    pon(&base, "web/a.md", "a3\n");
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [("web/a.md", Change::Rewritten)]);
+    let bin = Bin::new("sparse");
+    go(&found, &bin).unwrap();
+    assert_eq!((says(&base, "api/b.md").as_deref(), bin.took().len()), (Some("b\n"), 0));
+}
+
+#[test]
+fn what_was_in_the_last_commit_then_is_never_recycled() {
+    let base = repo_de_usar_y_tirar("back-in-head");
+    pon(&base, "gone.md", "committed\n");
+    pon(&base, "same.md", "committed\n");
+    guarda_todo(&base, "first");
+    fs::remove_file(base.join("gone.md")).unwrap();
+    fs::remove_file(base.join("same.md")).unwrap();
+    let target = made(&base);
+    pon(&base, "gone.md", "written again, differently\n");
+    pon(&base, "same.md", "committed\n");
+    let found = look(&base, &target);
+    assert!(found.steps.is_empty(), "{:?}", steps(&found));
+    // Only the one that says something else is worth telling.
+    assert_eq!(stays(&found), [("gone.md", Stays::InTheCommit)]);
+}
+
+#[test]
+fn names_are_taken_for_one_as_windows_takes_them() {
+    let folder = Carpeta::nueva("back-fold");
+    let pairs = [
+        ("ΟΔΟΣ", "οδοσ"), ("ΟΔΟΣ2", "οδος2"), ("Ärger", "ärger"), ("straße", "STRASSE"), ("ımp", "imp"),
+        ("ﬁle", "file"), ("Ωmega", "ωMEGA"), ("Menu.md", "menu.MD"), ("a", "b"), ("ǅ", "ǆ"),
+    ];
+    for (ix, (one, other)) in pairs.into_iter().enumerate() {
+        let here = folder.join(ix.to_string());
+        fs::create_dir_all(&here).unwrap();
+        fs::write(here.join(one), "x").unwrap();
+        let same_to_windows = here.join(other).exists();
+        assert_eq!(folded(one) == folded(other), same_to_windows, "{one} and {other}");
     }
 }

@@ -1263,6 +1263,7 @@ handoff:
     other_git: "it is in a folder with its own git"
     in_the_way: "something that stays is in the way"
     bad_name: "Windows cannot keep that name"
+    in_the_commit: "it was in the last commit then"
     too_big: "over 20 MB, not in the checkpoint"
     secret: "looks secret, not in the checkpoint"
     unread: "could not be read, not in the checkpoint"

@@ -13,6 +13,7 @@ use anyhow::Context as _;
 use rust_i18n::t;
 
 use super::checkpoint::{self, Checkpoint, Shelf, Why, hashes};
+use super::folded;
 use super::git::{self, Git};
 use crate::guardado::insiste;
 
@@ -41,6 +42,8 @@ pub enum Stays {
     BadName,
     /// The checkpoint never held it.
     NotInIt(Why),
+    /// It was in the last commit when the checkpoint was made, though not on the disk.
+    InTheCommit,
 }
 
 /// One thing to do to one file.
@@ -103,8 +106,13 @@ impl From<anyhow::Error> for Stop {
 /// How it sends a file to the Recycle Bin, with what it takes up. An error says why not, and then it is still there.
 pub type Recycle<'a> = &'a dyn Fn(&Path, u64) -> Result<(), String>;
 
-/// What going back to `target` would do. First it keeps how the files are now; it touches none.
+/// What going back to `target` would do. It touches no file.
 pub fn plan(project: &Path, thread: u64, target: &Checkpoint, budget: Duration) -> Result<Plan, Stop> {
+    look(project, thread, target, Shelf::Look, budget)
+}
+
+/// The same, keeping how the files are now on that shelf.
+fn look(project: &Path, thread: u64, target: &Checkpoint, shelf: Shelf, budget: Duration) -> Result<Plan, Stop> {
     let until = Instant::now() + budget;
     let root = git::root(project)?.ok_or(Stop::NoGit)?;
     if folded(&root.to_string_lossy()) != folded(&target.root.to_string_lossy()) {
@@ -115,7 +123,7 @@ pub fn plan(project: &Path, thread: u64, target: &Checkpoint, budget: Duration) 
     git.run(&["cat-file", "-e", &commit], b"").map_err(|_| Stop::Gone)?;
     let prefix = Git { folder: project, ..git }.line(&["rev-parse", "--show-prefix"])?;
     let left = until.saturating_duration_since(Instant::now());
-    let now = checkpoint::take(project, thread, Shelf::BeforeBack, 0, left)?.ok_or(Stop::NoGit)?;
+    let now = checkpoint::take(project, thread, shelf, 0, left)?.ok_or(Stop::NoGit)?;
     let (then, is) = (tree(&git, &target.commit)?, tree(&git, &now.commit)?);
     let Compared { steps, stays, outside } = compare(&git, target, &now, &then, &is, &prefix)?;
     let head_moved = target.head.is_some() && target.head != now.head;
@@ -126,7 +134,8 @@ pub fn plan(project: &Path, thread: u64, target: &Checkpoint, budget: Duration) 
 /// Does what was said. It looks again first, and if anything differs from what was said nothing is touched. If one
 /// thing fails, what had been done is undone.
 pub fn apply(seen: &Plan, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
-    let again = plan(&seen.project, seen.thread, &seen.target, budget)?;
+    // How they are now is saved first, where it is kept: it is what "halfway" names.
+    let again = look(&seen.project, seen.thread, &seen.target, Shelf::BeforeBack, budget)?;
     if again.steps != seen.steps || again.stays != seen.stays {
         return Err(Stop::Changed);
     }
@@ -158,11 +167,6 @@ fn tree(git: &Git, commit: &str) -> anyhow::Result<BTreeMap<String, String>> {
         (about.next()? == "blob").then(|| Some((path.to_string(), about.next()?.to_string())))?
     };
     Ok(entries.iter().filter_map(file).collect())
-}
-
-/// Windows tells no difference between capitals.
-fn folded(path: &str) -> String {
-    path.replace('\\', "/").to_lowercase()
 }
 
 /// A path from the top of the repository, as Windows writes it.
@@ -235,7 +239,7 @@ fn all_goes(root: &Path, folder: &str, goes: &HashMap<String, &str>) -> bool {
         let Ok(kind) = entry.file_type() else { return false };
         let path = format!("{folder}/{}", entry.file_name().to_string_lossy());
         match () {
-            _ if kind.is_symlink() || folded(&entry.file_name().to_string_lossy()) == ".git" => false,
+            _ if kind.is_symlink() || entry.file_name().eq_ignore_ascii_case(".git") => false,
             _ if kind.is_dir() => all_goes(root, &path, goes),
             _ => goes.contains_key(&folded(&path)),
         }
@@ -258,17 +262,24 @@ fn compare(
     prefix: &str,
 ) -> anyhow::Result<Compared> {
     let root = git.folder;
-    let prefix = folded(prefix);
     // What Lup keeps in the project is nobody's to put back.
-    let lups = format!("{prefix}.lup/");
+    let lups = folded(&format!("{prefix}.lup/"));
+    let prefix = folded(prefix);
+    // What was in the last commit then was not made since, whether or not it was on the disk.
+    let committed = match &target.head {
+        Some(head) => tree(git, head)?,
+        None => BTreeMap::new(),
+    };
+    let committed: HashMap<String, &String> = committed.iter().map(|(path, name)| (folded(path), name)).collect();
     let inside = |path: &str| folded(path).starts_with(&prefix);
     let ours = |path: &str| inside(path) && !folded(path).starts_with(&lups);
     // What was there then, though in no checkpoint, has not been made since.
-    let made: Vec<&str> = is
+    let since: Vec<&str> = is
         .keys()
         .filter(|path| !then.contains_key(*path) && !target.was_there(path))
         .map(String::as_str)
         .collect();
+    let made: Vec<&str> = since.iter().copied().filter(|path| !committed.contains_key(&folded(path))).collect();
     let differ: Vec<&str> =
         then.iter().filter(|(path, name)| is.get(*path) != Some(name)).map(|(path, _)| path.as_str()).collect();
     let outside = made.iter().chain(&differ).filter(|path| !inside(path)).count();
@@ -358,6 +369,15 @@ fn compare(
         }
     }
     steps.extend(written);
+
+    // Those of the last commit that are back on the disk saying something else: they stay, and that is said.
+    let held: BTreeSet<String> = then.keys().map(|path| folded(path)).collect();
+    for path in since.iter().filter(|path| ours(path)) {
+        let low = folded(path);
+        if !held.contains(&low) && committed.get(&low).is_some_and(|name| is.get(*path) != Some(*name)) {
+            stays.insert(path.to_string(), Stays::InTheCommit);
+        }
+    }
 
     // Those from then, and those made since that no copy holds.
     for (path, why) in target.left_out.iter().chain(&now.left_out) {

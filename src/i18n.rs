@@ -435,6 +435,7 @@ mod tests {
         "git did not name every file",
         "Lup: the files as they were before a context refresh",
         "GIT_{other}",
+        "--format=%(refname) %(committerdate:unix)",
         // Variables of the environment, names in git and the folder of older copies.
         "LUP_DATOS",
         "LOCALAPPDATA",

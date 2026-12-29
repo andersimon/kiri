@@ -71,9 +71,9 @@ impl Git<'_> {
         })
     }
 
-    /// One line of an answer.
+    /// One line of an answer. Only the end of the line is taken off: a path may begin, or end, with a space.
     pub fn line(&self, args: &[&str]) -> anyhow::Result<String> {
-        Ok(String::from_utf8_lossy(&self.run(args, b"")?).trim().to_string())
+        Ok(String::from_utf8_lossy(&self.run(args, b"")?).trim_end_matches(['\r', '\n']).to_string())
     }
 
     /// An answer asked for with "-z", in its pieces.

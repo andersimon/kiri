@@ -1262,6 +1262,7 @@ handoff:
     other_git: "está en una carpeta con su propio git"
     in_the_way: "algo que se queda está en medio"
     bad_name: "Windows no puede guardar ese nombre"
+    in_the_commit: "estaba en el último commit entonces"
     too_big: "pasa de 20 MB, no está en el punto"
     secret: "parece secreto, no está en el punto"
     unread: "no se pudo leer, no está en el punto"

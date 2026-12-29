@@ -9,16 +9,20 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use super::folded;
 use super::git::{self, Git};
 
 /// A new file larger than this is left out.
 pub const TOO_BIG: u64 = 20 * 1024 * 1024;
-/// How many are kept of each thread.
+/// How many are kept of each thread, and of the ones made only to look.
 const KEPT: usize = 10;
+const KEPT_TO_LOOK: usize = 2;
+/// What was saved before going back is not thrown away before this, however many there are.
+const MONTH: u64 = 30 * 86_400;
 
 /// Why a file is not in a checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +32,8 @@ pub enum Why {
     Link,
     /// A folder with a git of its own.
     OwnGit,
+    /// Sparse checkout keeps it off the disk: it is there, and it is not held.
+    Skipped,
     /// Windows did not let it be looked at. It is there, and it was not made since.
     Unread,
 }
@@ -37,7 +43,9 @@ pub enum Why {
 pub enum Shelf {
     /// Made before a refresh.
     Refresh,
-    /// How the files were just before going back to one of those.
+    /// How they were when it was looked at what going back would do.
+    Look,
+    /// How the files were just before going back: the only copy of what was written over.
     BeforeBack,
 }
 
@@ -45,6 +53,7 @@ impl Shelf {
     fn of(self, thread: u64) -> String {
         match self {
             Shelf::Refresh => format!("refs/lup/checkpoints/{thread}/"),
+            Shelf::Look => format!("refs/lup/look-back/{thread}/"),
             Shelf::BeforeBack => format!("refs/lup/before-back/{thread}/"),
         }
     }
@@ -74,9 +83,10 @@ impl Checkpoint {
     /// Whether that path was there when it was made, though it is not inside it.
     pub fn was_there(&self, path: &str) -> bool {
         let known = self.left_out.iter().map(|(path, _)| path).chain(&self.ignored);
+        let path = folded(path);
         known.into_iter().any(|one| {
-            // A folder covers what is inside it. Windows tells no difference between capitals.
-            let (one, path) = (one.to_lowercase(), path.to_lowercase());
+            // A folder covers what is inside it.
+            let one = folded(one);
             if one.ends_with('/') { path.starts_with(&one) } else { path == one }
         })
     }
@@ -96,26 +106,37 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
         Some(head) => git.line(&["rev-parse", &format!("{head}^{{tree}}")])? == tree,
         None => false,
     };
-    let commit = match head.clone().filter(|_| same_as_head) {
+    // One made before going back is always of its own, so that it is dated today.
+    let commit = match head.clone().filter(|_| same_as_head && shelf != Shelf::BeforeBack) {
         Some(head) => head,
         None => commit(&git, &tree)?,
     };
     let numbers = numbers(&git, shelf, thread)?;
-    let n = numbers.iter().copied().max().unwrap_or(0).max(after) + 1;
-    git.run(&["update-ref", &format!("{}{n}", shelf.of(thread)), &commit], b"")?;
+    let n = numbers.iter().map(|kept| kept.0).max().unwrap_or(0).max(after) + 1;
+    // The empty name: never on top of one that is there.
+    git.run(&["update-ref", &format!("{}{n}", shelf.of(thread)), &commit, ""], b"")?;
     // Those that are one too many. If one does not go now, it goes another time.
-    for old in numbers.iter().rev().skip(KEPT - 1) {
+    let kept = if shelf == Shelf::Look { KEPT_TO_LOOK } else { KEPT };
+    let today = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    for (old, made) in numbers.iter().rev().skip(kept - 1) {
+        if shelf == Shelf::BeforeBack && today.saturating_sub(*made) < MONTH {
+            continue;
+        }
         git.run(&["update-ref", "-d", &format!("{}{old}", shelf.of(thread))], b"").ok();
     }
     Ok(Some(Checkpoint { n, commit, root, head, left_out, ignored }))
 }
 
-/// The numbers there are of that thread, from the lowest.
-fn numbers(git: &Git, shelf: Shelf, thread: u64) -> anyhow::Result<Vec<u32>> {
+/// The numbers there are of that thread, from the lowest, each with when its commit was made.
+fn numbers(git: &Git, shelf: Shelf, thread: u64) -> anyhow::Result<Vec<(u32, u64)>> {
     let under = shelf.of(thread);
-    let said = git.run(&["for-each-ref", "--format=%(refname)", &under], b"")?;
+    let said = git.run(&["for-each-ref", "--format=%(refname) %(committerdate:unix)", &under], b"")?;
     let said = String::from_utf8_lossy(&said);
-    let mut numbers: Vec<u32> = said.lines().filter_map(|name| name.strip_prefix(&under)?.parse().ok()).collect();
+    let kept = |line: &str| {
+        let (name, made) = line.split_once(' ')?;
+        Some((name.strip_prefix(&under)?.parse().ok()?, made.parse().unwrap_or(u64::MAX)))
+    };
+    let mut numbers: Vec<(u32, u64)> = said.lines().filter_map(kept).collect();
     numbers.sort_unstable();
     Ok(numbers)
 }
@@ -142,6 +163,9 @@ fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
         })
         .collect();
     followed.dedup_by(|one, other| one.0 == other.0);
+    // Those sparse checkout keeps off the disk, marked with an "S".
+    let marked = git.pieces(&["ls-files", "-z", "-v"])?;
+    let skipped: HashSet<&str> = marked.iter().filter_map(|line| line.strip_prefix("S ").or(line.strip_prefix("s "))).collect();
     let new = git.pieces(&["ls-files", "-z", "--others", "--exclude-standard"])?;
     let new = new.into_iter().map(|path| (path, "100644".to_string()));
     let (mut files, mut left_out) = (vec![], vec![]);
@@ -155,8 +179,13 @@ fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
         }
         let about = match fs::symlink_metadata(git.folder.join(&path)) {
             Ok(about) => about,
-            // One that is in git and has been deleted.
-            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+            // One that is in git and is not on the disk: deleted, unless git was told to leave it off.
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                if skipped.contains(path.as_str()) {
+                    left_out.push((path, Why::Skipped));
+                }
+                continue;
+            }
             Err(_) => {
                 left_out.push((path, Why::Unread));
                 continue;
