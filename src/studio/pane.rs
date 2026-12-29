@@ -1,28 +1,39 @@
 //! The studio: a pane like that of the changes, with the project's shots in a strip and, under it, the card of the one that is
-//! chosen or of the next. Here the film is put together and the cast is kept.
+//! chosen or of the next. Here the film is put together and the cast is kept. It shows one video at a time, or the loose shots.
 
 use std::path::Path;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use super::card::{ShotCard, how_it_goes};
+use super::card::{CardEvent, ShotCard, how_it_goes, is_low};
 use super::manifest::{Shot, State};
+use super::price::typed;
 use super::reel::Reel;
+use super::videos::Form;
 use crate::piezas::{Pulsable as _, boton};
 use crate::tema::ConTintes as _;
 
 pub struct Studio {
-    reel: Entity<Reel>,
-    card: Entity<ShotCard>,
+    pub(super) reel: Entity<Reel>,
+    pub(super) card: Entity<ShotCard>,
+    /// The video that is open. None for the loose shots.
+    pub(super) video: Option<String>,
+    pub(super) form: Option<Form>,
+    pub(super) name: Entity<InputState>,
+    pub(super) amount: Entity<InputState>,
+    /// What is wrong with what the form says.
+    pub(super) amiss: Option<SharedString>,
+    pub(super) saving: bool,
     strip: ScrollHandle,
     /// How many shots there were, to go to the end when there is one more.
-    had: usize,
-    _look: [Subscription; 2],
+    pub(super) had: usize,
+    _look: [Subscription; 5],
 }
 
 impl Focusable for Studio {
@@ -35,9 +46,11 @@ impl Studio {
     pub fn new(project: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let reel = Reel::of(project, cx);
         let card = cx.new(|cx| ShotCard::new(reel.clone(), None, true, window, cx));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("studio.video.name")));
+        let amount = cx.new(|cx| InputState::new(window, cx).placeholder(t!("studio.video.amount")));
         let look = [
-            cx.observe(&reel, |this: &mut Self, reel, cx| {
-                let now = reel.read(cx).shots().len();
+            cx.observe(&reel, |this: &mut Self, _, cx| {
+                let now = this.shots(cx).len();
                 if now > this.had {
                     this.strip.scroll_to_item(now - 1);
                 }
@@ -45,9 +58,28 @@ impl Studio {
                 cx.notify();
             }),
             cx.observe(&card, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&card, window, |this, _, event, window, cx| {
+                if matches!(event, CardEvent::Limit) {
+                    this.asks(Form::Limit, window, cx);
+                }
+            }),
+            cx.observe(&name, |_, _, cx| cx.notify()),
+            // What it gives for is said while it is written, and what was wrong with the last one is no longer said.
+            cx.observe(&amount, |this, amount, cx| {
+                if typed(&amount.read(cx).value()).is_some() {
+                    this.amiss = None;
+                }
+                cx.notify();
+            }),
         ];
-        let had = reel.read(cx).shots().len();
-        Self { reel, card, strip: ScrollHandle::new(), had, _look: look }
+        let video = reel.read(cx).queue().manifest().last_video();
+        card.update(cx, |card, cx| card.is_for(video.clone(), window, cx));
+        let had = reel.read(cx).shots_of(video.as_deref()).len();
+        Self { reel, card, video, form: None, name, amount, amiss: None, saving: false, strip: ScrollHandle::new(), had, _look: look }
+    }
+
+    pub(super) fn shots(&self, cx: &App) -> Vec<Shot> {
+        self.reel.read(cx).shots_of(self.video.as_deref())
     }
 
     /// Starts a new shot, with this said. What was being written stays if there is nothing to say.
@@ -61,10 +93,13 @@ impl Studio {
 
     /// Opens on that shot.
     pub fn shows(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let reel = self.reel.read(cx);
+        let video = reel.shot(id).and_then(|shot| shot.video).filter(|video| reel.purse(video).is_some());
+        self.opens(video, window, cx);
         self.card.update(cx, |card, cx| card.shows(id, window, cx));
     }
 
-    fn one(&self, n: usize, shot: &Shot, cx: &mut Context<Self>) -> AnyElement {
+    fn one(&self, n: usize, shot: &Shot, low: bool, cx: &mut Context<Self>) -> AnyElement {
         let chosen = self.card.read(cx).shot() == Some(shot.id.as_str());
         let picture = shot.frames.first().and_then(|path| self.reel.update(cx, |reel, cx| reel.picture(path, cx)));
         let stopping = self.reel.read(cx).queue().is_stopping(&shot.id);
@@ -79,7 +114,7 @@ impl Studio {
             .tab_index(0)
             .v_flex()
             .flex_none()
-            .w(px(148.))
+            .w(if low { px(108.) } else { px(148.) })
             .gap_1()
             .cursor_pointer()
             .child(
@@ -88,7 +123,7 @@ impl Studio {
                     .v_flex()
                     .items_center()
                     .justify_center()
-                    .h(px(83.))
+                    .h(if low { px(61.) } else { px(83.) })
                     .rounded(px(7.))
                     .overflow_hidden()
                     .border_1()
@@ -128,7 +163,7 @@ impl Studio {
     fn film(&self, shots: &[Shot], cx: &mut Context<Self>) -> Option<Div> {
         let reel = self.reel.read(cx);
         let kept = shots.iter().filter(|shot| shot.kept && shot.state == State::Ready).count();
-        let film: Option<String> = reel.last_film().map(|film| film.clip).filter(|film| reel.clip(film).is_some());
+        let film: Option<String> = reel.last_film(self.video.as_deref()).map(|film| film.clip).filter(|film| reel.clip(film).is_some());
         let (ffmpeg, stitching) = (reel.has_ffmpeg(), reel.is_stitching());
         if kept == 0 && film.is_none() {
             return None;
@@ -146,7 +181,10 @@ impl Studio {
             .flex_wrap()
             .gap_2()
             .child(div().min_w_0().flex_1().text_sm().text_color(cx.t().lana_tenue()).child(said))
-            .child(stitch.on_click(cx.listener(|this, _, _, cx| this.reel.update(cx, |reel, cx| reel.stitches(cx)))));
+            .child(stitch.on_click(cx.listener(|this, _, _, cx| {
+                let video = this.video.clone();
+                this.reel.update(cx, |reel, cx| reel.stitches(video, cx));
+            })));
         Some(row.children(film.map(|film| {
             Button::new("play-film").small().ghost().icon(Icon::new(IconName::Play)).label(t!("studio.film.play")).on_click(cx.listener(
                 move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.plays(&film, cx)),
@@ -200,10 +238,14 @@ impl Studio {
 }
 
 impl Render for Studio {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shots = self.reel.read(cx).shots();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // What can be done with the shot has to stay in sight.
+        let low = is_low(window);
+        let shots = self.shots(cx);
+        let none = if self.reel.read(cx).videos().is_empty() { t!("studio.none_yet") } else { t!("studio.none_here") };
+        let first_line = self.first_line(cx);
         let notice = self.reel.read(cx).notice();
-        let strip: Vec<AnyElement> = shots.iter().enumerate().map(|(n, shot)| self.one(n, shot, cx)).collect();
+        let strip: Vec<AnyElement> = shots.iter().enumerate().map(|(n, shot)| self.one(n, shot, low, cx)).collect();
         let (film, cast) = (self.film(&shots, cx), self.cast(cx));
         let t = cx.t();
         div()
@@ -211,11 +253,12 @@ impl Render for Studio {
             .v_flex()
             .size_full()
             .overflow_y_scroll()
-            .gap_4()
+            .map(|pane| if low { pane.gap_2() } else { pane.gap_4() })
             .p_4()
             .children(notice.map(|notice| div().text_sm().text_color(t.lana_media()).child(notice)))
+            .child(first_line)
             .map(|pane| match strip.is_empty() {
-                true => pane.child(div().text_sm().text_color(t.lana_tenue()).child(t!("studio.none_yet"))),
+                true => pane.child(div().text_sm().text_color(t.lana_tenue()).child(none)),
                 false => pane.child(
                     div().id("strip").flex().flex_row().flex_none().gap_3().pb_1().overflow_x_scroll().track_scroll(&self.strip).children(strip),
                 ),

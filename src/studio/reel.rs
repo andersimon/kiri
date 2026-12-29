@@ -8,6 +8,7 @@ use std::sync::Arc;
 use gpui_kit::{App, AppContext as _, BorrowAppContext as _, Context, Entity, Global, Image, SharedString, Task};
 use rust_i18n::t;
 
+use super::budget::{Purse, Video};
 use super::cast;
 use super::ffmpeg::{Ffmpeg, Trouble as Ffmpegs};
 use super::manifest::{self, Film, Manifest, Member, Shot, Unusable, called_a_clip, clip_at, existing, real_folder, to_write};
@@ -143,8 +144,38 @@ impl Reel {
         self.queue.shot(id)
     }
 
-    pub fn last_film(&self) -> Option<Film> {
-        self.queue.manifest().last_film_of(None).cloned()
+    pub fn videos(&self) -> Vec<Video> {
+        self.queue.manifest().videos.clone()
+    }
+
+    /// Of a video or, with None, the loose ones.
+    pub fn shots_of(&self, video: Option<&str>) -> Vec<Shot> {
+        self.queue.manifest().shots_of(video).cloned().collect()
+    }
+
+    pub fn purse(&self, video: &str) -> Option<Purse> {
+        self.queue.manifest().purse(video)
+    }
+
+    pub fn last_film(&self, video: Option<&str>) -> Option<Film> {
+        self.queue.manifest().last_film_of(video).cloned()
+    }
+
+    /// Starts a video with the most it may cost, and gives its id once it is on the disk.
+    pub fn starts_video(&self, name: String, limit_micro_usd: u64, cx: &App) -> Task<Result<String, String>> {
+        let queue = self.queue.clone();
+        cx.background_spawn(async move { queue.starts_video(&name, limit_micro_usd) })
+    }
+
+    /// The same for the limit of one there is.
+    pub fn limits(&self, video: String, limit_micro_usd: u64, cx: &App) -> Task<Result<String, String>> {
+        let queue = self.queue.clone();
+        cx.background_spawn(async move { queue.limits(&video, limit_micro_usd).map(|()| video) })
+    }
+
+    pub fn was_not_charged(&self, id: &str, cx: &mut Context<Self>) {
+        let (queue, id) = (self.queue.clone(), id.to_string());
+        cx.background_spawn(async move { queue.was_not_charged(&id) }).detach();
     }
 
     pub fn cast(&self) -> &[Member] {
@@ -367,12 +398,12 @@ impl Reel {
         None
     }
 
-    /// Puts the kept clips together in a new one, in the order they were made.
-    pub fn stitches(&mut self, cx: &mut Context<Self>) {
+    /// Puts the kept clips of a video together in a new one, in the order they were made.
+    pub fn stitches(&mut self, video: Option<String>, cx: &mut Context<Self>) {
         let Some(ffmpeg) = self.ffmpeg.clone().filter(|_| !self.stitching) else { return };
         let (shots, film) = {
             let manifest = self.queue.manifest();
-            (manifest.kept(None).cloned().collect::<Vec<Shot>>(), manifest.next_film(self.queue.project()))
+            (manifest.kept(video.as_deref()).cloned().collect::<Vec<Shot>>(), manifest.next_film(self.queue.project()))
         };
         (self.stitching, self.said) = (true, None);
         cx.notify();
@@ -386,7 +417,7 @@ impl Reel {
             let to = to_write(&project, &at).map_err(|error| failed(error.to_string()))?;
             ffmpeg.stitch(&clips, &to).map_err(|(Ffmpegs::Said(why) | Ffmpegs::Disk(why))| failed(why))?;
             let shots = shots.into_iter().map(|shot| shot.id).collect();
-            queue.notes(|manifest| manifest.films.push(Film { clip: film, shots, video: None, created: ahora() }));
+            queue.notes(|manifest| manifest.films.push(Film { clip: film, shots, video, created: ahora() }));
             Ok(())
         });
         cx.spawn(async move |reel, cx| {

@@ -1,0 +1,72 @@
+# A video with a limit for two drafts: the third is not sent until the person raises it. The loose shots stay apart.
+# TAM=1600x1700 node pruebas/maneja.mjs pruebas/guiones/studio-budget.txt <throwaway folder>
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"looks":0}
+pausa 1500
+key secondary-shift-m
+pausa 1000
+type a loose wolf
+hasta label:"Shoot, $0.25"
+click label:"Shoot, $0.25"
+hasta label:"Next shot"
+click label:"New video"
+pausa 400
+screenshot 01-asks.png
+type The harbour
+key tab
+type 1,000
+key enter
+pausa 300
+screenshot 02-odd-amount.png
+key secondary-a
+type 0.50
+pausa 500
+screenshot 03-what-it-gives.png
+key enter
+hasta label:"$0.00 of $0.50"
+type a boat at dawn
+hasta label:"Shoot, $0.25"
+screenshot 04-started.png
+click label:"Shoot, $0.25"
+hasta label:"Next shot"
+click label:"New shot"
+pausa 300
+type the boat leaves
+click label:"Shoot, $0.25"
+hasta label:"$0.50 of $0.50"
+hasta label:"Next shot"
+pausa 1200
+screenshot 05-both.png
+click label:"New shot"
+pausa 300
+type one too many
+pausa 500
+# The button is off.
+find label:"Shoot, $0.25"
+screenshot 06-does-not-fit.png
+studio heard
+click label:"Change the limit"
+pausa 400
+key secondary-a
+type 0.75
+pausa 400
+screenshot 07-raises.png
+key enter
+hasta label:"$0.50 of $0.75"
+click label:"Shoot, $0.25"
+hasta label:"$0.75 of $0.75"
+hasta label:"Next shot"
+studio heard
+click label:"The harbour"
+pausa 400
+screenshot 08-the-videos.png
+click label:"Loose shots"
+pausa 1200
+screenshot 09-loose.png
+enseña .lup/studio/manifest.json
+# It opens again on the video that was being worked on, with its money as it was.
+reabre
+pausa 1500
+hasta label:"$0.75 of $0.75"
+screenshot 10-again.png
+cierra

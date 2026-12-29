@@ -1,0 +1,34 @@
+# The answer is lost: it counts for its video until the person says it was not charged. Taking it off does not bring it back.
+# TAM=1600x1700 node pruebas/maneja.mjs pruebas/guiones/studio-budget-lost.txt <throwaway folder>
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"send":"hang up"}
+pausa 1500
+key secondary-shift-m
+pausa 1000
+click label:"New video"
+pausa 300
+key tab
+type 0.25
+key enter
+hasta label:"$0.00 of $0.25"
+type a boat at dawn
+hasta label:"Shoot, $0.25"
+click label:"Shoot, $0.25"
+hasta label:"It was not charged"
+find label:"$0.25 of $0.25"
+screenshot 01-counts.png
+click label:"It was not charged"
+hasta label:"$0.00 of $0.25"
+pausa 300
+screenshot 02-does-not.png
+click label:"New shot"
+pausa 300
+type another boat
+click label:"Shoot, $0.25"
+hasta label:"It was not charged"
+click label:"Take it off the list"
+pausa 800
+find label:"$0.25 of $0.25"
+screenshot 03-taken-off.png
+studio heard
+cierra

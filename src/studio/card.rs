@@ -36,6 +36,8 @@ pub enum CardEvent {
     Close,
     /// See all the project's shots.
     Studio,
+    /// Change what the video may cost. Only the studio has videos.
+    Limit,
     /// Name this file in the chat's box.
     Give(PathBuf),
 }
@@ -54,6 +56,8 @@ pub struct ShotCard {
     leaving: bool,
     wrong: Option<SharedString>,
     preview: Entity<Preview>,
+    /// The video its shots are for. None for loose ones, as those of a chat are.
+    video: Option<String>,
     /// It is the studio's, which has its own way to close.
     in_studio: bool,
     /// What it can take of the chat before it moves on the inside.
@@ -74,7 +78,7 @@ impl Focusable for ShotCard {
 }
 
 /// What the person liked last time: the last shot's settings, without its pictures.
-fn like_the_last(reel: &Reel, thread: Option<u64>) -> Order {
+fn like_the_last(reel: &Reel, video: Option<String>, thread: Option<u64>) -> Order {
     let first = Order {
         model: FIRST_MODEL,
         provider: Provider::Fal,
@@ -88,7 +92,7 @@ fn like_the_last(reel: &Reel, thread: Option<u64>) -> Order {
         last_frame: None,
         follows: None,
         master_of: None,
-        video: None,
+        video,
         thread,
     };
     let shots = reel.shots();
@@ -164,7 +168,7 @@ impl ShotCard {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder(t!("studio.describe")));
         let key = cx.new(|cx| InputState::new(window, cx).placeholder(t!("keys.paste")).masked(true));
         let looks = cx.observe_in(&reel, window, |this, _, window, cx| this.reel_changed(window, cx));
-        let order = like_the_last(reel.read(cx), thread);
+        let order = like_the_last(reel.read(cx), None, thread);
         let preview = cx.new(|cx| Preview::new(reel.clone(), cx));
         reel.update(cx, |reel, cx| reel.looks_around(cx));
         cx.observe(&prompt, |_, _, cx| cx.notify()).detach();
@@ -178,6 +182,7 @@ impl ShotCard {
             leaving: false,
             wrong: None,
             preview,
+            video: None,
             in_studio,
             tallest: None,
             low: false,
@@ -208,6 +213,21 @@ impl ShotCard {
         self.prompt.read(cx).value().trim().is_empty()
     }
 
+    /// From now on its shots are for that video. What is being written stays, and one that is shown is of another.
+    pub fn is_for(&mut self, video: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        (self.video, self.order.video, self.wrong) = (video.clone(), video, None);
+        if self.shot.is_some() {
+            self.writes("", window, cx);
+        }
+        cx.notify();
+    }
+
+    /// What a draft like the one being written costs, and how long it lasts.
+    pub fn draft_price(&self, cx: &mut Context<Self>) -> Option<(Price, u32)> {
+        let order = Order { quality: Quality::Draft, cast: 0, first_frame: None, last_frame: None, ..self.order.clone() };
+        Some((self.reel.update(cx, |reel, cx| reel.price(&order, cx))?, order.seconds))
+    }
+
     pub fn shows(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         (self.shot, self.wrong) = (Some(id.to_string()), None);
         self.reel_changed(window, cx);
@@ -216,7 +236,7 @@ impl ShotCard {
     /// Starts another, with this written.
     pub fn writes(&mut self, prompt: &str, window: &mut Window, cx: &mut Context<Self>) {
         let thread = self.order.thread;
-        let order = like_the_last(self.reel.read(cx), thread);
+        let order = like_the_last(self.reel.read(cx), self.video.clone(), thread);
         self.starts(order, prompt, window, cx);
     }
 
@@ -302,20 +322,20 @@ impl ShotCard {
 
     /// The same shot at full size, with its seed and its pictures. It is only made ready: its price is another.
     fn makes_master(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(order) = again(shot, self.order.thread) else { return };
+        let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
         let order = Order { quality: Quality::Master, seed: Some(shot.seed), master_of: Some(shot.id.clone()), ..order };
         self.starts(order, &shot.prompt, window, cx);
     }
 
     /// Another that starts where this one ends.
     fn makes_next(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(order) = again(shot, self.order.thread) else { return };
+        let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
         let order = Order { first_frame: shot.frames.last().cloned(), last_frame: None, follows: Some(shot.id.clone()), ..order };
         self.starts(order, "", window, cx);
     }
 
     fn makes_again(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(order) = again(shot, self.order.thread) else { return };
+        let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
         self.starts(Order { master_of: shot.master_of.clone(), ..order }, &shot.prompt, window, cx);
     }
 
@@ -401,7 +421,7 @@ impl ShotCard {
 }
 
 /// An order for the same as a shot. None if this Lup no longer has its model.
-fn again(shot: &Shot, thread: Option<u64>) -> Option<Order> {
+fn again(shot: &Shot, video: Option<String>, thread: Option<u64>) -> Option<Order> {
     let model = Model::of(&shot.model)?;
     model.route(shot.provider)?;
     Some(Order {
@@ -417,7 +437,7 @@ fn again(shot: &Shot, thread: Option<u64>) -> Option<Order> {
         last_frame: shot.last_frame.clone(),
         follows: shot.follows.clone(),
         master_of: None,
-        video: None,
+        video,
         thread,
     })
 }
@@ -425,11 +445,16 @@ fn again(shot: &Shot, thread: Option<u64>) -> Option<Order> {
 // ---------------------------------------------------------------------------------------------
 // How it is seen
 
-fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
+/// The window has little height.
+pub(super) fn is_low(window: &Window) -> bool {
+    window.viewport_size().height < px(760.)
+}
+
+pub(super) fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
     div().text_sm().text_color(cx.t().lana_tenue()).child(text.into())
 }
 
-fn wrong_line(text: impl Into<SharedString>, cx: &App) -> Div {
+pub(super) fn wrong_line(text: impl Into<SharedString>, cx: &App) -> Div {
     let t = cx.t();
     div()
         .flex()
@@ -646,6 +671,9 @@ impl ShotCard {
         let (has_key, usable) = (self.reel.read(cx).has_key(provider), self.reel.read(cx).is_usable());
         let named = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast()).0.len();
         let price = self.reel.update(cx, |reel, cx| reel.price(&Order { cast: named, ..self.order.clone() }, cx));
+        // Seen before pressing. When it is pressed it is seen again, with the list held.
+        let purse = self.order.video.as_ref().and_then(|video| self.reel.read(cx).purse(video));
+        let over = purse.filter(|purse| price.is_some_and(|price| !purse.fits(price)));
         let sizes = self.order.route().map(|(_, route)| (route.draft.name, route.master.name));
         let mut row = div().h_flex().flex_wrap().gap_1p5().child(self.model_button(cx));
         if let Some((draft, master)) = sizes {
@@ -673,7 +701,7 @@ impl ShotCard {
                 .small()
                 .primary()
                 .label(if self.leaving { t!("studio.leaving") } else { label })
-                .disabled(self.leaving || price.is_none() || !usable || self.is_empty(cx))
+                .disabled(self.leaving || price.is_none() || over.is_some() || !usable || self.is_empty(cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(price) = price {
                         this.shoots(price, cx);
@@ -690,7 +718,15 @@ impl ShotCard {
         let master_of = self.order.master_of.as_ref().map(|id| quiet(t!("studio.master_of", shot = id), cx));
         let rewrites = Model::of(self.order.model).filter(|model| model.rewrites);
         let rewrites = rewrites.map(|model| quiet(t!("studio.rewrites", model = model.name), cx));
-        let wrong = self.wrong.clone().map(|wrong| wrong_line(wrong, cx));
+        let wrong = match over {
+            Some(purse) => {
+                let line = wrong_line(t!("studio.video.over", left = shown_down(purse.left()), limit = shown(purse.limit)), cx);
+                let change = Button::new("change-limit").small().outline().label(t!("studio.video.change"));
+                let change = change.on_click(cx.listener(|_, _, _, cx| cx.emit(CardEvent::Limit)));
+                Some(div().h_flex().flex_wrap().gap_2().child(line.min_w_0().flex_1()).child(change))
+            }
+            None => self.wrong.clone().map(|wrong| wrong_line(wrong, cx)),
+        };
         let foot = div().v_flex().flex_none().gap_2().children(wrong).child(foot).into_any_element();
         let body = div()
             .v_flex()
@@ -812,13 +848,18 @@ impl ShotCard {
             }
             _ => quiet(how_it_goes(shot, false), cx),
         };
+        // It gave no clip and takes money from its video. Only the person can see whether it was charged.
+        let doubt = shot.video.is_some() && shot.is_in_doubt();
+        let body = div().v_flex().gap_2().child(body).when(doubt, |body| {
+            body.child(quiet(t!("studio.video.counts", price = shown(shot.costs()), who = shot.provider.name()), cx))
+        });
         let mut row = div().h_flex().flex_wrap().gap_2();
         if matches!(shot.state, State::NotSaved { .. }) {
             row = row.child(Button::new("save-again").small().primary().label(t!("studio.save_again")).on_click(cx.listener(move |this, _, _, cx| {
                 this.reel.update(cx, |reel, cx| reel.saves_again(&id, cx));
             })));
         } else {
-            let (again, page, looked) = (shot.clone(), shot.provider.keys_page(), id.clone());
+            let (again, page, looked, free) = (shot.clone(), shot.provider.keys_page(), id.clone(), id.clone());
             row = row
                 .when(shot.can_be_looked_for(), |row| {
                     row.child(Button::new("look-for-it").small().primary().label(t!("studio.look_for_it")).on_click(cx.listener(
@@ -828,7 +869,12 @@ impl ShotCard {
                 .child(Button::new("again").small().outline().label(t!("studio.change_it")).on_click(cx.listener(
                     move |this, _, window, cx| this.makes_again(&again, window, cx),
                 )))
-                .when(shot.state == State::Unknown, |row| {
+                .when(doubt, |row| {
+                    row.child(Button::new("not-charged").small().outline().label(t!("studio.video.not_charged")).on_click(cx.listener(
+                        move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.was_not_charged(&free, cx)),
+                    )))
+                })
+                .when(shot.state == State::Unknown || doubt, |row| {
                     row.child(Button::new("panel").small().ghost().label(t!("studio.open_panel", who = shot.provider.name())).on_click(move |_, _, cx| cx.open_url(page)))
                 })
                 .child(Button::new("forget").small().ghost().label(t!("studio.forget")).on_click(cx.listener(move |this, _, window, cx| {
@@ -873,7 +919,7 @@ impl ShotCard {
 
 impl Render for ShotCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.low = window.viewport_size().height < px(760.);
+        self.low = is_low(window);
         let shot = self.shot.as_ref().and_then(|id| self.reel.read(cx).shot(id));
         let notice = self.reel.read(cx).notice().filter(|_| !self.in_studio);
         let head = self.head(shot.as_ref(), cx);

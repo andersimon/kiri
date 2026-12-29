@@ -4,7 +4,8 @@
 //!
 //! Without a screen: `models` (what can be asked for), `price`, `budget` (what a video may cost), `provider` with `fal` and `runware` (how they are spoken to),
 //! `queue` (the order that keeps a shot from being paid twice), `clip` (bringing it), `ffmpeg`, `cast` and `manifest` (what is
-//! kept in the project). With one: `reel` (the project's shots), `card`, `preview` and `pane`.
+//! kept in the project). With one: `reel` (the project's shots), `card`, `preview`,
+//! `pane` and `videos` (its first line, with the limit of the one that is open).
 
 mod budget;
 mod card;
@@ -21,6 +22,7 @@ mod provider;
 mod queue;
 mod reel;
 mod runware;
+mod videos;
 
 use gpui_kit::actions;
 

@@ -73,6 +73,8 @@ impl Conversacion {
                 cx.notify();
             }
             CardEvent::Studio => cx.emit(AvisoHilo::Studio(card.read(cx).shot().map(String::from))),
+            // The shots of a chat are loose: they have no other limit than their price.
+            CardEvent::Limit => {}
             CardEvent::Give(clip) => {
                 let short = ruta_corta(&clip.to_string_lossy(), &this.hilo.proyecto);
                 this.entrada.update(cx, |box_, cx| {
