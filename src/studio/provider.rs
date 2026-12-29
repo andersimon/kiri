@@ -52,6 +52,10 @@ pub enum Kind {
     /// It does not want to make that.
     Refused,
     Failed,
+    /// There was too much going on there, and it was turned away.
+    Busy,
+    /// It never left this computer.
+    Offline,
 }
 
 /// Why it did not go, with the provider's own words if it gave any.
@@ -127,7 +131,7 @@ pub struct Addresses {
 
 impl Default for Addresses {
     fn default() -> Self {
-        let at = |address| Direccion::de(address).expect("a fixed address");
+        let at = |address| Direccion::de(address).expect("address");
         Self { fal: at("https://queue.fal.run"), runware: at("https://api.runware.ai/v1") }
     }
 }
@@ -187,7 +191,7 @@ pub(super) fn is_plain_id(id: &str) -> bool {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub mod tests {
     use super::*;
 
     pub fn key() -> Clave {

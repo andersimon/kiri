@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::clip::NotSaved;
 use super::models::{Provider, Quality, Shape};
 use super::provider::Trouble;
 use crate::guardado::{Lectura, escribe_json, lee_json};
@@ -30,7 +31,7 @@ pub enum State {
     /// Finished there, on its way here.
     Saving,
     /// Finished there, and it could not be written here. Trying again costs nothing.
-    NotSaved { why: String },
+    NotSaved { why: NotSaved },
     Ready,
     Failed { why: Trouble },
     Cancelled,
@@ -182,12 +183,12 @@ impl Manifest {
     /// One that no shot has nor any file on the disk, so that nothing is ever written over.
     pub fn next_id(&self, project: &Path) -> String {
         let used = |id: &String| self.shot(id).is_some() || place(project, &clip_of(id)).is_some_and(|path| path.exists());
-        (self.shots.len() + 1..).map(|n| format!("shot-{n:03}")).find(|id| !used(id)).expect("numbers do not end")
+        (self.shots.len() + 1..).map(|n| format!("shot-{n:03}")).find(|id| !used(id)).expect("endless")
     }
 
     pub fn next_film(&self, project: &Path) -> String {
         let used = |path: &String| place(project, path).is_some_and(|path| path.exists());
-        (self.films.len() + 1..).map(|n| format!("{FOLDER}/films/film-{n:03}.mp4")).find(|path| !used(path)).expect("numbers do not end")
+        (self.films.len() + 1..).map(|n| format!("{FOLDER}/films/film-{n:03}.mp4")).find(|path| !used(path)).expect("endless")
     }
 
     /// Those chosen for the film, in the order they were made.
@@ -242,7 +243,7 @@ fn keep_clips_out_of_git(project: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub mod tests {
     use super::super::provider::Kind;
     use super::*;
 
@@ -304,7 +305,7 @@ pub(super) mod tests {
     fn what_is_written_is_read_back_the_same() {
         let project = Project::new("back");
         let failed = State::Failed { why: Trouble { kind: Kind::Refused, said: "no".into() } };
-        let states = [State::Sending, State::Unknown, State::Waiting { ahead: Some(2) }, State::Making, State::NotSaved { why: "full".into() }, State::Ready, failed, State::Cancelled];
+        let states = [State::Sending, State::Unknown, State::Waiting { ahead: Some(2) }, State::Making, State::NotSaved { why: NotSaved::Disk("full".into()) }, State::Ready, failed, State::Cancelled];
         let shots = states.into_iter().enumerate().map(|(n, state)| shot(&format!("shot-{n:03}"), state)).collect();
         let manifest = Manifest { shots, ..Manifest::default() };
         manifest.write(&project.0).unwrap();

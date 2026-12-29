@@ -104,6 +104,7 @@ impl Taller {
             Puesto::Lanzador(lanzador) => lanzador.clone().into_any_element(),
             Puesto::Archivos(pestanas, _) => pestanas.activa().clone().into_any_element(),
             Puesto::Cambios(_, cambios) => cambios.clone().into_any_element(),
+            Puesto::Studio(_, studio) => studio.clone().into_any_element(),
             Puesto::Esquema(_, esquema) => esquema.clone().into_any_element(),
             Puesto::Hilo(hilo) => match self.vivos.get(hilo) {
                 Some(Vivo::Charla(charla)) => charla.clone().into_any_element(),
@@ -164,6 +165,9 @@ impl Taller {
                 Some(nombre_de(proyecto)),
                 None,
             ),
+            Puesto::Studio(proyecto, _) => {
+                (icono(IconName::Clapperboard), t!("studio.title").into_owned(), Some(nombre_de(proyecto)), None)
+            }
             Puesto::Esquema(hilo, _) => (icono(IconName::Workflow), t!("diagram.tab").into_owned(), Some(self.titulo(*hilo, cx)), None),
             Puesto::Hilo(hilo) => {
                 let estado = self.estado(*hilo, cx);

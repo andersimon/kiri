@@ -639,6 +639,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::SquareTerminal, "new_terminal", shift("T"), Mando::TerminalNuevo),
         mando(IconName::TextSearch, "search_files", shift("F"), Mando::Buscar),
         mando(IconName::GitCompareArrows, "changes", shift("G"), Mando::Cambios),
+        mando(IconName::Clapperboard, "studio", shift("M"), Mando::Studio),
         mando(IconName::Workflow, "diagram", shift("E"), Mando::Esquema),
         mando(IconName::FolderPlus, "other_folder", none(), Mando::OtraCarpeta),
         mando(IconName::Bot, "ais", none(), Mando::TusIas),

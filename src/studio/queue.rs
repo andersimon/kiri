@@ -1,0 +1,827 @@
+//! The order in which things happen to a shot, which is what keeps it from being paid twice or lost:
+//!
+//! 1. The price is looked at again. If it is more than what the person said yes to, nothing is sent.
+//! 2. The shot is written down whole, on the disk. If it cannot be, nothing is sent.
+//! 3. It is sent, once. What is not a clear answer is `Unknown`, and is never sent again by itself.
+//! 4. It is asked for until it is over, also after closing Lup. Asking costs nothing.
+//! 5. The clip is brought, looked at and saved. If something fails here it can be tried again, and it costs nothing.
+//!
+//! There is no window here: it all goes on in the background, and says when something has changed.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use serde_json::Value;
+use smol::Timer;
+use smol::channel::Sender;
+use smol::unblock;
+
+use super::clip::{self, NotSaved};
+use super::ffmpeg::Ffmpeg;
+use super::manifest::{Manifest, Shot, State, clip_of, existing, frame_of, place};
+use super::models::{Model, Provider, Quality, Route, Shape};
+use super::price::{self, Price};
+use super::provider::{Addresses, Kind, Look, Pictures, Request, Sent, Stopped, Trouble};
+use super::cast;
+use crate::claves::almacen;
+use crate::claves::clave::Clave;
+use crate::piezas::ahora;
+
+/// A provider can take this long to know of a shot it has just been sent.
+const SETTLES: u64 = 30;
+/// What a picture can weigh. They go inside the request.
+const HEAVIEST_PICTURE: u64 = 10 << 20;
+
+/// What the person asks for. The paths are the manifest's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Order {
+    pub model: &'static str,
+    pub provider: Provider,
+    pub quality: Quality,
+    pub seconds: u32,
+    pub shape: Shape,
+    pub prompt: String,
+    /// The one of its draft. Without it, a new one.
+    pub seed: Option<u64>,
+    pub first_frame: Option<String>,
+    pub last_frame: Option<String>,
+    pub follows: Option<String>,
+    pub master_of: Option<String>,
+    pub thread: Option<u64>,
+}
+
+/// Why a shot was not sent. In all of these nothing has been charged.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotShot {
+    /// The model is not at that provider, or does not make that length.
+    NotOffered,
+    Empty,
+    TooLong(usize),
+    /// The cast is named, and the model takes no pictures of it.
+    NoCast,
+    /// No model takes a first frame and the cast at once.
+    FrameAndCast,
+    /// That picture is not there, is not one or weighs too much.
+    Picture(String),
+    NoKey,
+    NoPrice,
+    PriceUp(Price),
+    /// It could not be written down, and why.
+    Disk(String),
+}
+
+/// How long is waited between questions. The tests are in a hurry.
+#[derive(Clone, Copy)]
+pub struct Pace {
+    pub shortest: Duration,
+    pub longest: Duration,
+    pub settles: u64,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self { shortest: Duration::from_secs(2), longest: Duration::from_secs(20), settles: SETTLES }
+    }
+}
+
+/// What is only known while Lup is open.
+#[derive(Default)]
+struct Live {
+    /// The rate cards, and when they came.
+    cards: HashMap<&'static str, (Option<Value>, Instant)>,
+    /// How much of each clip has come, and of how much.
+    coming: HashMap<String, (u64, Option<u64>)>,
+    /// Those the person has asked to stop.
+    stopping: HashSet<String>,
+    /// Those somebody is already asking for.
+    followed: HashSet<String>,
+    /// What each provider says is wrong with the account.
+    account: HashMap<Provider, Trouble>,
+    /// The last time the manifest could not be written.
+    unwritten: Option<String>,
+}
+
+/// The shots of one project. Its copies are all the same one.
+#[derive(Clone)]
+pub struct Queue {
+    project: PathBuf,
+    manifest: Arc<Mutex<Manifest>>,
+    live: Arc<Mutex<Live>>,
+    addresses: Addresses,
+    pace: Pace,
+    changed: Sender<()>,
+}
+
+/// A shot that is written down and has not left yet.
+pub struct Written {
+    pub id: String,
+    request: Request,
+    key: Clave,
+}
+
+fn hold<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    // One that broke while holding it leaves whole values: each change is a single one.
+    what.lock().unwrap_or_else(|broken| broken.into_inner())
+}
+
+/// The picture as an address with itself inside.
+fn as_data(project: &Path, path: &str) -> Result<String, NotShot> {
+    let bad = || NotShot::Picture(path.rsplit('/').next().unwrap_or(path).to_string());
+    let place = existing(project, path).ok_or_else(bad)?;
+    if std::fs::metadata(&place).map_err(|_| bad())?.len() > HEAVIEST_PICTURE {
+        return Err(bad());
+    }
+    let bytes = std::fs::read(place).map_err(|_| bad())?;
+    // By what it is and not by its name.
+    let kind = match bytes.as_slice() {
+        [0x89, b'P', b'N', b'G', ..] => "png",
+        [0xFF, 0xD8, 0xFF, ..] => "jpeg",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+        _ => return Err(bad()),
+    };
+    Ok(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+impl Order {
+    pub fn route(&self) -> Option<(&'static Model, &'static Route)> {
+        let model = Model::of(self.model)?;
+        let offered = model.lengths().any(|length| length == self.seconds);
+        model.route(self.provider).filter(|_| offered).map(|route| (model, route))
+    }
+
+    /// Everything that can be known to be wrong without asking anyone, and what would be sent.
+    fn prepare(&self, project: &Path, id: String, agreed: Price) -> Result<(Shot, Request), NotShot> {
+        let (model, route) = self.route().ok_or(NotShot::NotOffered)?;
+        let written = self.prompt.trim();
+        if written.is_empty() {
+            return Err(NotShot::Empty);
+        }
+        let (named, _) = cast::named(written, &cast::all(project));
+        let prompt = cast::in_its_words(written, &named, model.naming);
+        let letters = prompt.chars().count();
+        if letters > model.longest_prompt {
+            return Err(NotShot::TooLong(letters - model.longest_prompt));
+        }
+        if !named.is_empty() && !route.cast {
+            return Err(NotShot::NoCast);
+        }
+        let pictures = match (&self.first_frame, &self.last_frame) {
+            (None, None) if named.is_empty() => Pictures::None,
+            (None, None) => Pictures::Cast(named.iter().map(|one| as_data(project, &one.picture)).collect::<Result<_, _>>()?),
+            _ if !named.is_empty() => return Err(NotShot::FrameAndCast),
+            // A last one alone is taken by almost none.
+            (None, Some(last)) => return Err(NotShot::Picture(last.clone())),
+            (Some(first), last) => Pictures::Frames {
+                first: as_data(project, first)?,
+                last: last.as_ref().map(|last| as_data(project, last)).transpose()?,
+            },
+        };
+        let job = uuid::Uuid::new_v4();
+        // Every model here takes seeds of 31 bits.
+        let fresh = u64::from(job.as_u128() as u32 >> 1);
+        let seed = self.seed.filter(|seed| *seed <= u64::from(u32::MAX >> 1)).unwrap_or(fresh);
+        let shot = Shot {
+            id,
+            job: job.to_string(),
+            remote: None,
+            state: State::Sending,
+            model: model.id.into(),
+            provider: self.provider,
+            quality: self.quality,
+            size: route.size(self.quality).name.into(),
+            seconds: self.seconds,
+            shape: self.shape,
+            prompt: written.into(),
+            seed,
+            first_frame: self.first_frame.clone(),
+            last_frame: self.last_frame.clone(),
+            cast: named,
+            follows: self.follows.clone(),
+            master_of: self.master_of.clone(),
+            thread: self.thread,
+            estimate_micro_usd: agreed.micro,
+            estimate_is_approximate: agreed.about,
+            charged_micro_usd: None,
+            created: ahora(),
+            finished: None,
+            clip: None,
+            frames: vec![],
+            kept: false,
+        };
+        let request = Request {
+            job: shot.job.clone(),
+            model,
+            route,
+            quality: self.quality,
+            seconds: self.seconds,
+            shape: self.shape,
+            prompt,
+            seed: seed as u32,
+            pictures,
+        };
+        Ok((shot, request))
+    }
+}
+
+impl Queue {
+    pub fn new(project: PathBuf, manifest: Manifest, changed: Sender<()>) -> Self {
+        Self {
+            project,
+            manifest: Arc::new(Mutex::new(manifest)),
+            live: Arc::default(),
+            addresses: Addresses::default(),
+            pace: Pace::default(),
+            changed,
+        }
+    }
+
+    pub fn project(&self) -> &Path {
+        &self.project
+    }
+
+    pub fn manifest(&self) -> MutexGuard<'_, Manifest> {
+        hold(&self.manifest)
+    }
+
+    pub fn shot(&self, id: &str) -> Option<Shot> {
+        self.manifest().shot(id).cloned()
+    }
+
+    pub fn coming(&self, id: &str) -> Option<(u64, Option<u64>)> {
+        hold(&self.live).coming.get(id).copied()
+    }
+
+    pub fn is_stopping(&self, id: &str) -> bool {
+        hold(&self.live).stopping.contains(id)
+    }
+
+    pub fn account(&self, provider: Provider) -> Option<Trouble> {
+        hold(&self.live).account.get(&provider).cloned()
+    }
+
+    /// Why the manifest is not being written, if it is so.
+    pub fn unwritten(&self) -> Option<String> {
+        hold(&self.live).unwritten.clone()
+    }
+
+    /// The key has been changed: what was wrong with the other says nothing of this one.
+    pub fn forget_account(&self, provider: Provider) {
+        hold(&self.live).account.remove(&provider);
+        self.says();
+    }
+
+    fn says(&self) {
+        // If one is already waiting to be heard, that is enough.
+        self.changed.try_send(()).ok();
+    }
+
+    /// A change that has to be on the disk before going on. If it cannot be written it is as if it had not happened.
+    fn writes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> Result<T, String> {
+        let mut held = self.manifest();
+        let mut next = held.clone();
+        let result = change(&mut next);
+        next.write(&self.project).map_err(|error| error.to_string())?;
+        *held = next;
+        drop(held);
+        hold(&self.live).unwritten = None;
+        self.says();
+        Ok(result)
+    }
+
+    /// A change that has already happened out there: it is kept even if it cannot be written, and goes in with the next.
+    pub fn notes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> T {
+        let mut held = self.manifest();
+        let result = change(&mut held);
+        let written = held.write(&self.project);
+        drop(held);
+        hold(&self.live).unwritten = written.err().map(|error| error.to_string());
+        self.says();
+        result
+    }
+
+    fn becomes(&self, id: &str, state: State) {
+        self.changes(id, |shot| shot.state = state);
+    }
+
+    fn changes(&self, id: &str, change: impl FnOnce(&mut Shot)) {
+        let before = self.shot(id);
+        let Some(mut after) = before.clone() else { return };
+        change(&mut after);
+        if before.as_ref() != Some(&after) {
+            self.notes(|manifest| manifest.shot_mut(id).map(|shot| *shot = after));
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The price
+
+    /// The last known. None if it is not known, and `needs_price` says whether it is worth asking.
+    pub fn price(&self, order: &Order) -> Option<Price> {
+        let (_, route) = order.route()?;
+        let live = hold(&self.live);
+        let card = live.cards.get(route.card).and_then(|(card, _)| card.as_ref());
+        price::of(route.size(order.quality), order.seconds, card)
+    }
+
+    /// Whether its rate card has never come, or came too long ago.
+    pub fn needs_price(&self, order: &Order) -> bool {
+        let Some((_, route)) = order.route().filter(|(_, route)| !route.card.is_empty()) else { return false };
+        hold(&self.live).cards.get(route.card).is_none_or(|(_, when)| when.elapsed() > price::FRESH)
+    }
+
+    /// Asks for its rate card if it is needed. One that does not come leaves the one there was, which is then too old to
+    /// send anything with.
+    pub async fn fetch_price(&self, order: &Order) {
+        let Some((_, route)) = order.route().filter(|_| self.needs_price(order)) else { return };
+        if let Ok(card) = unblock(move || price::fetch_card(route)).await {
+            hold(&self.live).cards.insert(route.card, (card, Instant::now()));
+        }
+        self.says();
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Sending
+
+    /// Everything up to the moment before paying: the shot is on the disk when this returns.
+    pub async fn write_down(&self, order: Order, agreed: Price) -> Result<Written, NotShot> {
+        order.route().ok_or(NotShot::NotOffered)?;
+        self.fetch_price(&order).await;
+        if self.needs_price(&order) {
+            return Err(NotShot::NoPrice);
+        }
+        let price = self.price(&order).ok_or(NotShot::NoPrice)?;
+        if price.is_more_than(agreed) {
+            return Err(NotShot::PriceUp(price));
+        }
+        let this = self.clone();
+        unblock(move || {
+            let key = almacen::lee(order.provider.key_id()).ok_or(NotShot::NoKey)?;
+            let id = this.manifest().next_id(&this.project);
+            let (shot, request) = order.prepare(&this.project, id, price)?;
+            let id = this
+                .writes(|manifest| {
+                    // Another may have taken the name while its pictures were being read.
+                    let id = manifest.next_id(&this.project);
+                    manifest.shots.push(Shot { id: id.clone(), ..shot });
+                    id
+                })
+                .map_err(NotShot::Disk)?;
+            Ok(Written { id, request, key })
+        })
+        .await
+    }
+
+    /// Sends it, once, and goes with it until the end. It can only be called with what `write_down` gave, which is used up.
+    pub async fn shoot(&self, written: Written) {
+        let Written { id, request, key } = written;
+        let (addresses, provider) = (self.addresses.clone(), request.route.provider);
+        let sent = unblock(move || addresses.send(&request, &key)).await;
+        let over = |kind, said: &str| State::Failed { why: Trouble { kind, said: said.into() } };
+        let state = match sent {
+            Sent::Taken(remote) => {
+                self.changes(&id, |shot| (shot.remote, shot.state) = (Some(remote), State::Waiting { ahead: None }));
+                return self.follow(&id).await;
+            }
+            // Its name is known, so it can be looked for.
+            Sent::Unknown if provider.finds_lost_shots() => {
+                self.changes(&id, |shot| shot.remote = Some(shot.job.clone()));
+                return self.follow(&id).await;
+            }
+            Sent::Unknown => State::Unknown,
+            Sent::Refused(why) => {
+                if matches!(why.kind, Kind::Key | Kind::Balance) {
+                    hold(&self.live).account.insert(provider, why.clone());
+                }
+                State::Failed { why }
+            }
+            Sent::Busy => over(Kind::Busy, ""),
+            Sent::NotSent(why) => over(Kind::Offline, &why.dicho(provider.name())),
+        };
+        self.becomes(&id, state);
+    }
+
+    /// What was left halfway when Lup was closed. Nothing here sends anything that costs money. Returns those to follow.
+    pub fn picks_up(&self) -> Vec<String> {
+        let halfway: Vec<Shot> = self.manifest().shots.iter().filter(|shot| shot.state.is_going()).cloned().collect();
+        for shot in halfway.iter().filter(|shot| shot.remote.is_none()) {
+            if shot.provider.finds_lost_shots() {
+                self.changes(&shot.id, |shot| shot.remote = Some(shot.job.clone()));
+            } else {
+                self.becomes(&shot.id, State::Unknown);
+            }
+        }
+        self.manifest().shots.iter().filter(|shot| shot.state.is_going()).map(|shot| shot.id.clone()).collect()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Asking for it
+
+    /// Asks for a shot until it is over. Two at once would bring the clip twice: the second leaves it to the first.
+    pub async fn follow(&self, id: &str) {
+        if !hold(&self.live).followed.insert(id.to_string()) {
+            return;
+        }
+        self.asks_until_over(id).await;
+        let mut live = hold(&self.live);
+        live.followed.remove(id);
+        live.stopping.remove(id);
+        live.coming.remove(id);
+        drop(live);
+        self.says();
+    }
+
+    async fn asks_until_over(&self, id: &str) {
+        let (mut wait, mut unknown_there, mut lost) = (self.pace.shortest, 0, 0);
+        loop {
+            let Some(shot) = self.shot(id).filter(|shot| shot.state.is_going()) else { return };
+            let route = Model::of(&shot.model).and_then(|model| model.route(shot.provider));
+            let (Some(route), Some(remote)) = (route, shot.remote.clone()) else { return self.becomes(id, State::Unknown) };
+            let addresses = self.addresses.clone();
+            let look = unblock(move || {
+                let key = almacen::lee(shot.provider.key_id())?;
+                Some(addresses.look(route, &remote, &key))
+            });
+            let look = look.await;
+            // It is asked often at first, and then less and less.
+            wait = (wait + wait / 4).min(self.pace.longest);
+            if !matches!(look, Some(Look::Account(_)) | None) {
+                hold(&self.live).account.remove(&shot.provider);
+            }
+            match look {
+                // Without a key it cannot be asked. It is still there.
+                None => {}
+                Some(Look::Waiting(ahead)) => self.becomes(id, State::Waiting { ahead }),
+                Some(Look::Making) => self.becomes(id, State::Making),
+                Some(Look::NoAnswer) => {}
+                Some(Look::Account(why)) => {
+                    hold(&self.live).account.insert(shot.provider, why);
+                    self.says();
+                }
+                Some(Look::Failed(why)) => {
+                    let state = if self.is_stopping(id) { State::Cancelled } else { State::Failed { why } };
+                    return self.changes(id, |shot| (shot.state, shot.finished) = (state, Some(ahora())));
+                }
+                Some(Look::NoRecord) => {
+                    if self.is_stopping(id) {
+                        return self.becomes(id, State::Cancelled);
+                    }
+                    unknown_there += 1;
+                    if unknown_there >= 3 && ahora().saturating_sub(shot.created) >= self.pace.settles {
+                        return self.becomes(id, State::Unknown);
+                    }
+                }
+                Some(Look::Done(output)) => {
+                    self.changes(id, |shot| {
+                        shot.state = State::Saving;
+                        shot.charged_micro_usd = output.micro.or(shot.charged_micro_usd);
+                        shot.seed = output.seed.unwrap_or(shot.seed);
+                    });
+                    match self.saves(id, output.address).await {
+                        Ok(()) => return self.takes_frames(id).await,
+                        // The line may have been cut. It is asked again where the clip is.
+                        Err(NotSaved::Lost) if lost < 3 => lost += 1,
+                        Err(why) => return self.becomes(id, State::NotSaved { why }),
+                    }
+                }
+            }
+            Timer::after(wait).await;
+        }
+    }
+
+    async fn saves(&self, id: &str, address: String) -> Result<(), NotSaved> {
+        let path = clip_of(id);
+        let to = place(&self.project, &path).ok_or(NotSaved::Lost)?;
+        let (this, name) = (self.clone(), id.to_string());
+        unblock(move || {
+            let mut said = Instant::now();
+            clip::save(&address, &to, |come, whole| {
+                hold(&this.live).coming.insert(name.clone(), (come, whole));
+                if said.elapsed() > Duration::from_millis(200) {
+                    said = Instant::now();
+                    this.says();
+                }
+            })
+        })
+        .await?;
+        self.changes(id, |shot| (shot.state, shot.clip, shot.finished) = (State::Ready, Some(path), Some(ahora())));
+        Ok(())
+    }
+
+    /// The pictures to look through the clip. Without ffmpeg there are none, and the clip is as good.
+    pub async fn takes_frames(&self, id: &str) {
+        let Some(shot) = self.shot(id).filter(|shot| shot.state == State::Ready && shot.frames.is_empty()) else { return };
+        let clip = shot.clip.as_deref().and_then(|clip| existing(&self.project, clip));
+        let (Some(clip), project, name) = (clip, self.project.clone(), id.to_string()) else { return };
+        let taken = unblock(move || {
+            let ffmpeg = Ffmpeg::find()?;
+            let to = |n: usize| place(&project, &frame_of(&name, n)).unwrap_or_default();
+            ffmpeg.frames(&clip, shot.seconds, to).ok()
+        });
+        if let Some(taken) = taken.await {
+            self.changes(id, |shot| shot.frames = (1..=taken).map(|n| frame_of(&shot.id, n)).collect());
+        }
+    }
+
+    /// Tries again to bring one that is finished there. It costs nothing.
+    pub async fn save_again(&self, id: &str) {
+        if self.shot(id).is_some_and(|shot| matches!(shot.state, State::NotSaved { .. })) {
+            self.becomes(id, State::Saving);
+            self.follow(id).await;
+        }
+    }
+
+    /// Asks the provider to leave it. Whether it was in time is said by the next answer about the shot.
+    pub async fn stop(&self, id: &str) -> Stopped {
+        let Some(shot) = self.shot(id).filter(|shot| shot.state.is_going()) else { return Stopped::TooLate };
+        let route = Model::of(&shot.model).and_then(|model| model.route(shot.provider));
+        let (Some(route), Some(remote)) = (route, shot.remote) else { return Stopped::NoAnswer };
+        hold(&self.live).stopping.insert(id.to_string());
+        self.says();
+        let addresses = self.addresses.clone();
+        let stopped = unblock(move || {
+            almacen::lee(shot.provider.key_id()).map_or(Stopped::NoAnswer, |key| addresses.stop(route, &remote, &key))
+        })
+        .await;
+        if stopped != Stopped::Yes {
+            hold(&self.live).stopping.remove(id);
+            self.says();
+        }
+        stopped
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+
+    use serde_json::json;
+    use smol::block_on;
+
+    use super::super::clip::tests::small_clip;
+    use super::super::manifest::tests::{Project, shot};
+    use super::*;
+    use crate::claves::direccion::Direccion;
+
+    /// A fal of our own, that goes through what it has to say to each question in order and repeats the last.
+    struct Fal {
+        at: String,
+        heard: Arc<Mutex<Vec<String>>>,
+    }
+
+    /// What it answers when it is sent a shot.
+    #[derive(Clone, Copy)]
+    enum Sends {
+        Says(u16, &'static str),
+        /// It takes it and hangs up.
+        HangsUp,
+    }
+
+    const TAKEN: Sends = Sends::Says(200, r#"{"request_id":"764cabcf-b745-4b3e-ae38-1200304cf45b"}"#);
+
+    impl Fal {
+        fn that(sends: Sends, looks: Vec<(u16, &'static str)>, clips: Vec<(u16, String)>) -> Self {
+            let listens = TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = format!("http://{}", listens.local_addr().unwrap());
+            let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+            let (own, hears) = (at.clone(), heard.clone());
+            std::thread::spawn(move || {
+                let (mut looked, mut brought) = (0, 0);
+                for call in listens.incoming() {
+                    let Ok(mut call) = call else { return };
+                    let (mut read, mut piece) = (vec![], [0; 65_536]);
+                    loop {
+                        let n = call.read(&mut piece).unwrap_or(0);
+                        read.extend_from_slice(&piece[..n]);
+                        let text = String::from_utf8_lossy(&read);
+                        let whole = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                            let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length:")?.trim().parse().ok());
+                            body.len() >= length.unwrap_or(0)
+                        });
+                        if whole || n == 0 {
+                            break;
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&read).into_owned();
+                    let first = text.lines().next().unwrap_or_default().to_string();
+                    hold(&hears).push(text);
+                    let (status, says) = if first.starts_with("POST") {
+                        match sends {
+                            Sends::Says(status, says) => (status, says.to_string()),
+                            Sends::HangsUp => continue,
+                        }
+                    } else if first.starts_with("PUT") {
+                        (202, "{}".into())
+                    } else if first.contains("/status") {
+                        looked += 1;
+                        let (status, says) = looks[(looked - 1).min(looks.len() - 1)];
+                        (status, says.to_string())
+                    } else if first.contains("/requests/") {
+                        (200, json!({"video": {"url": format!("{own}/clip.mp4")}, "seed": 99}).to_string())
+                    } else {
+                        brought += 1;
+                        clips[(brought - 1).min(clips.len() - 1)].clone()
+                    };
+                    write!(call, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{says}", says.len()).ok();
+                }
+            });
+            Self { at, heard }
+        }
+
+        fn count(&self, starts: &str) -> usize {
+            hold(&self.heard).iter().filter(|text| text.starts_with(starts)).count()
+        }
+    }
+
+    const DONE: (u16, &str) = (200, r#"{"status":"COMPLETED"}"#);
+    const MAKING: (u16, &str) = (202, r#"{"status":"IN_PROGRESS"}"#);
+    const IN_LINE: (u16, &str) = (202, r#"{"status":"IN_QUEUE","queue_position":1}"#);
+
+    fn queue(project: &Project, fal: &Fal) -> Queue {
+        almacen::guarda(Provider::Fal.key_id(), &Clave::nueva("invented-key-1234567890").unwrap()).unwrap();
+        let (changed, _) = smol::channel::bounded(1);
+        let (manifest, _) = Manifest::read(&project.0).unwrap();
+        let mut queue = Queue::new(project.0.clone(), manifest, changed);
+        queue.addresses.fal = Direccion::de(&fal.at).unwrap();
+        queue.pace = Pace { shortest: Duration::from_millis(5), longest: Duration::from_millis(10), settles: 0 };
+        queue
+    }
+
+    fn order() -> Order {
+        Order {
+            model: "wan-3.0",
+            provider: Provider::Fal,
+            quality: Quality::Draft,
+            seconds: 5,
+            shape: Shape::Wide,
+            prompt: " a harbour at dawn ".into(),
+            seed: None,
+            first_frame: None,
+            last_frame: None,
+            follows: None,
+            master_of: None,
+            thread: None,
+        }
+    }
+
+    const AGREED: Price = Price { micro: 250_000, about: true };
+
+    fn shoot(queue: &Queue, order: Order) -> Result<Shot, NotShot> {
+        block_on(async {
+            let written = queue.write_down(order, AGREED).await?;
+            let id = written.id.clone();
+            queue.shoot(written).await;
+            Ok(queue.shot(&id).unwrap())
+        })
+    }
+
+    #[test]
+    fn from_the_order_to_the_clip_in_the_project_paying_once() {
+        let project = Project::new("whole");
+        let fal = Fal::that(TAKEN, vec![IN_LINE, MAKING, (503, ""), MAKING, DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let shot = shoot(&queue, order()).unwrap();
+        assert_eq!((shot.state, shot.id.as_str(), shot.seed, shot.prompt.as_str()), (State::Ready, "shot-001", 99, "a harbour at dawn"));
+        assert_eq!(std::fs::read_to_string(project.0.join(".lup/studio/shots/shot-001.mp4")).unwrap(), small_clip());
+        assert_eq!(fal.count("POST"), 1);
+        // What is on the disk is the same, and the key is nowhere in it.
+        let written = std::fs::read_to_string(super::super::manifest::file(&project.0)).unwrap();
+        assert!(written.contains("shot-001") && !written.contains("invented-key") && !written.contains("clip.mp4\""));
+        assert_eq!(Manifest::read(&project.0).unwrap().0, *queue.manifest());
+    }
+
+    #[test]
+    fn a_lost_answer_is_never_sent_again_nor_called_failed() {
+        let project = Project::new("lost");
+        for sends in [Sends::HangsUp, Sends::Says(502, "<html>"), Sends::Says(200, "{}")] {
+            let fal = Fal::that(sends, vec![DONE], vec![(200, small_clip())]);
+            let queue = queue(&project, &fal);
+            assert_eq!(shoot(&queue, order()).unwrap().state, State::Unknown);
+            assert_eq!(fal.count("POST"), 1);
+            // Nor when Lup is opened again.
+            let again = self::queue(&project, &fal);
+            assert!(again.picks_up().is_empty());
+            assert_eq!(fal.count("POST"), 1);
+        }
+    }
+
+    #[test]
+    fn closing_lup_halfway_loses_nothing_and_pays_nothing_more() {
+        let project = Project::new("halfway");
+        let mut waiting = shot("shot-001", State::Waiting { ahead: None });
+        waiting.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
+        // This one was leaving when the light went out: nobody knows whether it arrived.
+        let leaving = shot("shot-002", State::Sending);
+        Manifest { shots: vec![waiting, leaving], ..Manifest::default() }.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![MAKING, DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        assert_eq!(queue.picks_up(), ["shot-001"]);
+        block_on(queue.follow("shot-001"));
+        assert_eq!((queue.shot("shot-001").unwrap().state, queue.shot("shot-002").unwrap().state), (State::Ready, State::Unknown));
+        assert_eq!(fal.count("POST"), 0);
+    }
+
+    #[test]
+    fn nothing_is_sent_if_it_cannot_be_written_down() {
+        let project = Project::new("nowhere");
+        // A file where the folder should go.
+        project.put(".lup", b"in the way");
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        assert!(matches!(shoot(&queue, order()), Err(NotShot::Disk(_))));
+        assert_eq!(fal.count("POST"), 0);
+        assert!(queue.manifest().shots.is_empty());
+    }
+
+    #[test]
+    fn nothing_is_sent_for_more_than_was_agreed_nor_with_something_wrong() {
+        let project = Project::new("wrong");
+        project.put(".lup/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
+        project.put(".lup/studio/pictures/notes.png", b"these are notes");
+        project.put("secret.png", b"\x89PNG\r\n\x1a\n");
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let frame = |path: &str| Some(path.to_string());
+        let cases = [
+            (Order { prompt: "  ".into(), ..order() }, NotShot::Empty),
+            (Order { prompt: "a".repeat(20_001), ..order() }, NotShot::TooLong(1)),
+            (Order { seconds: 31, ..order() }, NotShot::NotOffered),
+            (Order { model: "veo-3.1-fast", ..order() }, NotShot::NotOffered),
+            (Order { model: "h3-max-turbo", prompt: "@mira".into(), ..order() }, NotShot::NoCast),
+            (Order { prompt: "@mira".into(), first_frame: frame(".lup/studio/cast/mira.png"), ..order() }, NotShot::FrameAndCast),
+            (Order { first_frame: frame(".lup/studio/pictures/notes.png"), ..order() }, NotShot::Picture("notes.png".into())),
+            (Order { first_frame: frame("secret.png"), ..order() }, NotShot::Picture("secret.png".into())),
+        ];
+        for (order, why) in cases {
+            assert_eq!(shoot(&queue, order).unwrap_err(), why);
+        }
+        let master = Order { quality: Quality::Master, ..order() };
+        assert_eq!(shoot(&queue, master).unwrap_err(), NotShot::PriceUp(Price { micro: 1_000_000, about: true }));
+        assert_eq!(fal.count("POST"), 0);
+    }
+
+    #[test]
+    fn a_no_costs_nothing_and_says_why() {
+        let project = Project::new("no");
+        for (status, says, kind) in [(422, r#"{"detail":"bad"}"#, Kind::Invalid), (429, "{}", Kind::Busy), (403, r#"{"detail":"Exhausted balance"}"#, Kind::Balance)] {
+            let fal = Fal::that(Sends::Says(status, says), vec![DONE], vec![(200, small_clip())]);
+            let queue = queue(&project, &fal);
+            let State::Failed { why } = shoot(&queue, order()).unwrap().state else { panic!("{status}") };
+            assert_eq!((why.kind, queue.account(Provider::Fal).is_some()), (kind, kind == Kind::Balance));
+        }
+        // Nobody is listening there.
+        let nobody = Fal { at: "http://127.0.0.1:9".into(), heard: Arc::default() };
+        let State::Failed { why } = shoot(&queue(&project, &nobody), order()).unwrap().state else { panic!() };
+        assert_eq!(why.kind, Kind::Offline);
+    }
+
+    #[test]
+    fn a_clip_that_does_not_come_whole_is_asked_for_again_for_free() {
+        let project = Project::new("again");
+        let half = small_clip()[..20].to_string();
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, half.clone()), (200, half), (200, small_clip())]);
+        assert_eq!(shoot(&queue(&project, &fal), order()).unwrap().state, State::Ready);
+        assert_eq!(fal.count("POST"), 1);
+
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(404, String::new()), (200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let shot = shoot(&queue, order()).unwrap();
+        assert_eq!(shot.state, State::NotSaved { why: NotSaved::Gone });
+        block_on(queue.save_again(&shot.id));
+        assert_eq!(queue.shot(&shot.id).unwrap().state, State::Ready);
+        assert_eq!(fal.count("POST"), 1);
+    }
+
+    #[test]
+    fn one_that_is_stopped_ends_as_cancelled() {
+        let project = Project::new("stop");
+        let mut going = shot("shot-001", State::Waiting { ahead: Some(1) });
+        going.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
+        Manifest { shots: vec![going], ..Manifest::default() }.write(&project.0).unwrap();
+        let fal = Fal::that(TAKEN, vec![IN_LINE, (404, "{}")], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        assert_eq!(block_on(queue.stop("shot-001")), Stopped::Yes);
+        block_on(queue.follow("shot-001"));
+        assert_eq!(queue.shot("shot-001").unwrap().state, State::Cancelled);
+        assert_eq!(fal.count("PUT"), 1);
+    }
+
+    #[test]
+    fn the_cast_goes_with_the_shot_and_a_master_keeps_its_drafts_seed() {
+        let project = Project::new("master");
+        project.put(".lup/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let order = Order { prompt: "@mira waves".into(), seed: Some(41), master_of: Some("shot-000".into()), ..order() };
+        let shot = shoot(&queue, order).unwrap();
+        assert_eq!((shot.cast[0].name.as_str(), shot.master_of.as_deref(), shot.prompt.as_str()), ("mira", Some("shot-000"), "@mira waves"));
+        let heard = hold(&fal.heard)[0].clone();
+        let sent: Value = serde_json::from_str(heard.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert!(heard.starts_with("POST /alibaba/wan-3.0/reference-to-video "));
+        assert_eq!((&sent["seed"], &sent["prompt"]), (&json!(41), &json!("Image 1 waves")));
+        assert!(sent["reference_image_urls"][0].as_str().unwrap().starts_with("data:image/png;base64,"));
+    }
+}

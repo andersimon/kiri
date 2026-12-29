@@ -174,6 +174,7 @@ pub enum Mando {
     Hilo,
     Terminal,
     Cambios,
+    Video,
 }
 
 struct Ficha {
@@ -185,13 +186,14 @@ struct Ficha {
 }
 
 impl DeLup {
-    const TODAS: [Self; 6] = [
+    const TODAS: [Self; 7] = [
         Self::Ia,
         Self::Modelo,
         Self::Modo,
         Self::Manda(Mando::Hilo),
         Self::Manda(Mando::Terminal),
         Self::Manda(Mando::Cambios),
+        Self::Manda(Mando::Video),
     ];
 
     /// Its name is typed, so it is the same in every language. The other names, the Spanish ones of before among them,
@@ -222,6 +224,10 @@ impl DeLup {
             Self::Manda(Mando::Cambios) => {
                 let otros = &["cambios", "diff", "git"];
                 (IconName::GitCompareArrows, "changes", otros, t!("suggest.lup.changes"), shift("G"))
+            }
+            Self::Manda(Mando::Video) => {
+                let otros = &["shot", "clip", "studio", "plano"];
+                (IconName::Clapperboard, "video", otros, t!("suggest.lup.video"), "".into())
             }
         };
         Ficha { icono, nombre, otros, detalle, tecla }
@@ -808,11 +814,11 @@ mod pruebas {
 
     #[test]
     fn con_solo_la_barra_salen_delante_las_de_lup_y_despues_las_demas_en_grupos() {
-        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "This project:", "hornea",
+        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "This project:", "hornea",
             "From Claude:", "compact", "clear", "code-review", "Yours:", "docx"];
         assert_eq!(Todo::en_un_hilo().nombres("/"), hilo);
         // Al empezar ya se está en un hilo nuevo.
-        assert_eq!(Todo::al_empezar().nombres("/")[..6], ["From Lup:", "ai", "model", "mode", "terminal", "changes"]);
+        assert_eq!(Todo::al_empezar().nombres("/")[..7], ["From Lup:", "ai", "model", "mode", "terminal", "changes", "video"]);
     }
 
     #[test]
@@ -820,7 +826,7 @@ mod pruebas {
         let mut todo = Todo::en_un_hilo();
         (todo.ordenes, todo.contexto.modelo, todo.contexto.modos) = (vec![], None, &[]);
         todo.contexto.otras = Some(vec![]);
-        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes"]);
+        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "video"]);
     }
 
     #[test]
@@ -984,13 +990,14 @@ mod pruebas {
     }
 
     /// Each command of Lup's, with the other names it answers to.
-    const OTHER_NAMES: [(&str, &[&str]); 6] = [
+    const OTHER_NAMES: [(&str, &[&str]); 7] = [
         ("ai", &["ia", "agent", "agents", "agente", "agentes"]),
         ("model", &["modelo", "effort", "esfuerzo"]),
         ("mode", &["modo", "permisos", "permissions"]),
         ("thread", &["hilo", "new", "nuevo"]),
         ("terminal", &["consola", "console", "powershell"]),
         ("changes", &["cambios", "diff", "git"]),
+        ("video", &["shot", "clip", "studio", "plano"]),
     ];
 
     /// The names in the group of Lup's when only "/" is typed.

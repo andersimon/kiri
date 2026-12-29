@@ -1,7 +1,8 @@
 //! The video models Lup offers, and what each one allows at each provider. Checked on December 29, 2026 against Runware's
 //! published schemas and fal's model pages: if something changes there, it is changed here with its date.
 //!
-//! Only models that take a seed are here. Without one, a master would have nothing to do with its draft.
+//! Only models that take a seed are here. No provider promises that the same seed gives the same clip at another size: a
+//! master is a new take that starts from the same place, and the window says so.
 
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +40,7 @@ impl Provider {
     }
 }
 
-/// A draft is for finding the shot, cheaply. A master is the same shot, with the same seed, at full size.
+/// A draft is for finding the shot, cheaply. A master is asked for with the same words, pictures and seed, at full size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Quality {
@@ -118,7 +119,6 @@ pub enum Naming {
 pub struct Model {
     pub id: &'static str,
     pub name: &'static str,
-    pub maker: &'static str,
     pub shortest: u32,
     pub longest: u32,
     pub step: u32,
@@ -143,7 +143,6 @@ pub static MODELS: [Model; 4] = [
     Model {
         id: "wan-3.0",
         name: "Wan 3.0",
-        maker: "Alibaba",
         shortest: 2,
         longest: 30,
         step: 1,
@@ -171,7 +170,6 @@ pub static MODELS: [Model; 4] = [
     Model {
         id: "h3-max-turbo",
         name: "MiniMax H3 Max Turbo",
-        maker: "MiniMax",
         shortest: 5,
         longest: 15,
         step: 1,
@@ -200,7 +198,6 @@ pub static MODELS: [Model; 4] = [
     Model {
         id: "seedance-2.6-flash",
         name: "Seedance 2.6 Flash",
-        maker: "ByteDance",
         shortest: 4,
         longest: 30,
         step: 1,
@@ -218,7 +215,6 @@ pub static MODELS: [Model; 4] = [
     Model {
         id: "veo-3.1-fast",
         name: "Veo 3.1 Fast",
-        maker: "Google",
         shortest: 4,
         longest: 8,
         step: 2,

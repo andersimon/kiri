@@ -27,7 +27,7 @@ use crate::motor::herramienta::{Clase, describe};
 use crate::motor::texto;
 use crate::piezas::{Pulsable as _, boton, ruta_corta};
 use crate::tema::ConTintes as _;
-use imagen::DeDonde;
+pub use imagen::{DeDonde, abre as open_picture};
 pub(super) use imagen::Miniaturas;
 pub(super) use juntos::Tandas;
 use juntos::{Familia, Tanda};

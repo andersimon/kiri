@@ -22,6 +22,7 @@ use rust_i18n::t;
 
 use crate::ayuda::{Tidy, Ayuda, Preparador};
 use crate::claves::{Claves, Cobro};
+use crate::conversacion::video_order;
 use crate::conversacion::{
     Adjunto, Recado, Tecla, a_la_izquierda, boton_de_modo, invita, modo_con, modo_para, modos_de, recupera,
 };
@@ -70,6 +71,8 @@ pub enum AvisoLanzador {
     Gustos,
     /// What is made in a project, how to work or a step's model has changed.
     Flows,
+    /// Write a shot in the studio, with this already said.
+    Video(String),
 }
 
 pub struct Lanzador {
@@ -418,6 +421,11 @@ impl Lanzador {
             return cx.notify();
         }
         let texto = self.entrada.read(cx).value().trim().to_string();
+        // Before choosing whom to send it to: no AI hears it.
+        if let Some(prompt) = video_order(&texto) {
+            cx.emit(AvisoLanzador::Video(prompt.to_string()));
+            return self.vacia(window, cx);
+        }
         if let Some(project) = &self.proyecto {
             Sent::add(project, &texto, cx);
         }

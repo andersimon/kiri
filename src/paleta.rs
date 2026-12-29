@@ -29,6 +29,7 @@ pub enum Mando {
     TerminalNuevo,
     Buscar,
     Cambios,
+    Studio,
     Esquema,
     OtraCarpeta,
     TusIas,

@@ -6,6 +6,8 @@ use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use crate::claves::direccion::Direccion;
 use crate::claves::red::{self, Peticion};
 
@@ -14,7 +16,8 @@ const HEAVIEST: usize = 2 << 30;
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
 const MOST_BOXES: usize = 10_000;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum NotSaved {
     /// It did not come, or came broken. It is worth another try.
     Lost,
@@ -34,7 +37,7 @@ pub fn save(address: &str, to: &Path, progress: impl FnMut(u64, Option<u64>)) ->
     let part = to.with_extension("mp4.part");
     let mut file = File::create(&part).map_err(on_disk)?;
     // No key goes with it: whoever has the address can open it.
-    let request = Peticion { a, cabeceras: vec![("Accept", "*/*".into())], cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
+    let request = Peticion { a, cabeceras: vec![("accept", "*/*".into())], cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
     let brought = red::downloads(&request, &mut file, progress);
     let written = file.sync_all().map_err(on_disk);
     drop(file);
@@ -70,7 +73,7 @@ pub fn is_whole(path: &Path) -> bool {
             let mut shortest = 8;
             if length == 1 {
                 file.read_exact(&mut head[8..])?;
-                (length, shortest) = (u64::from_be_bytes(head[8..].try_into().expect("eight bytes")), 16);
+                (length, shortest) = (u64::from_be_bytes(head[8..].try_into().expect("bytes")), 16);
             }
             // A length of 0 means "until the end", which would hide that it was cut.
             if length < shortest || length > size - at {
@@ -85,7 +88,7 @@ pub fn is_whole(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub mod tests {
     use super::super::manifest::tests::Project;
     use super::*;
     use crate::claves::red::de_mentira::servidor;
