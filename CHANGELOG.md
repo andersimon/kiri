@@ -8,7 +8,7 @@ The latest one is on top. The number is the one in `Cargo.toml`, and has three p
 
 Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
-## Unreleased
+## 0.4.0
 
 **A new wolf.** It looks at you head on, with one half-shut blue eye under a heavy brow. It is in the window, the icon, the phone and Discord.
 
