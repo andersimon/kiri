@@ -38,6 +38,7 @@ use crate::piezas::{boton, duracion};
 use crate::sugerencias::ahead::{first_word, to_walk};
 use crate::sugerencias::{Gris, named, nombrado, typed};
 use crate::tema::ConTintes as _;
+use crate::viewer::{Shown, Source, openable};
 
 /// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
 pub type Modo = (&'static str, &'static str, &'static str, IconName);
@@ -158,15 +159,33 @@ impl Adjunto {
         }
     }
 
-    pub fn miniatura(&self, ix: usize, cx: &App) -> Stateful<Div> {
-        div()
-            .id(("adjunto", ix))
+    /// The small one of the box: a click opens it large, and the X in its corner takes it out.
+    pub fn miniatura(
+        &self,
+        ix: usize,
+        open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        cx: &App,
+    ) -> Div {
+        let name = t!("chat.one_image");
+        let small = openable(("adjunto", ix), &name, cx)
             .size(px(52.))
-            .rounded(px(7.))
             .overflow_hidden()
-            .border_1()
-            .border_color(cx.t().hebra())
             .child(img(self.0.clone()).size_full().object_fit(ObjectFit::Cover))
+            .on_click(open);
+        let cross = Button::new(("remove-image", ix))
+            .xsmall()
+            .icon(Icon::new(IconName::X))
+            .tooltip(t!("viewer.remove"))
+            .accessibility_label(t!("viewer.remove"))
+            .on_click(remove);
+        div().relative().flex_none().pt_1().pr_1().child(small).child(div().absolute().top_0().right_0().child(cross))
+    }
+
+    /// Those of a box, to be gone through in the viewer.
+    pub fn shown(all: &[Self]) -> Vec<Shown> {
+        let name = SharedString::from(t!("chat.one_image"));
+        all.iter().map(|one| Shown { name: name.clone(), from: Source::Memory(one.0.clone()), small: None }).collect()
     }
 }
 
@@ -615,18 +634,16 @@ impl Conversacion {
                             .when(!self.adjuntos.is_empty(), |caja| {
                                 caja.child(div().h_flex().flex_wrap().gap_2().px_3().pt_3().children(
                                     self.adjuntos.iter().enumerate().map(|(ix, adjunto)| {
-                                        adjunto
-                                            .miniatura(ix, cx)
-                                            .cursor_pointer()
-                                            .tooltip(|window, cx| {
-                                                Tooltip::new(t!("chat.box.remove_image").into_owned()).build(window, cx)
-                                            })
-                                            .on_click(cx.listener(move |este, _, _, cx| {
-                                                if ix < este.adjuntos.len() {
-                                                    este.adjuntos.remove(ix);
-                                                    cx.notify();
-                                                }
-                                            }))
+                                        let open = cx.listener(move |este, _, window, cx| {
+                                            este.show_viewer(Adjunto::shown(&este.adjuntos), ix, window, cx);
+                                        });
+                                        let remove = cx.listener(move |este, _, _, cx| {
+                                            if ix < este.adjuntos.len() {
+                                                este.adjuntos.remove(ix);
+                                                cx.notify();
+                                            }
+                                        });
+                                        adjunto.miniatura(ix, open, remove, cx)
                                     }),
                                 ))
                             })

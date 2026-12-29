@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use gpui_kit::{Image, ImageFormat};
 
+use crate::viewer::Source;
+
 /// Lo que ocupa como mucho en la pantalla. Se guarda al doble, para que salga fina.
 pub const ANCHA: f32 = 320.;
 pub const ALTA: f32 = 180.;
@@ -38,6 +40,80 @@ pub enum DeDonde {
 
 fn acaba_en(ruta: &str) -> Option<String> {
     ruta.rsplit_once('.').map(|(_, acaba)| acaba.to_lowercase())
+}
+
+/// The real one, to be seen large. Within the same limits as the small one.
+pub struct Full {
+    pub image: Arc<Image>,
+    pub measures: (u32, u32),
+}
+
+/// Takes its time: not on the screen's thread.
+pub fn full(from: &Source) -> Option<Full> {
+    match from {
+        Source::Drawing(text) => full_drawing(text),
+        Source::Memory(image) if image.format == ImageFormat::Svg => full_drawing(std::str::from_utf8(image.bytes()).ok()?),
+        Source::Memory(image) => Some(Full { image: image.clone(), measures: measure_photo(image.bytes())?.1 }),
+        Source::File(path) | Source::Kept(path) => {
+            // A network path would make Windows introduce itself to another computer just to show it.
+            if de_la_red(path) || std::fs::metadata(path).ok().filter(|data| data.is_file())?.len() > PESA {
+                return None;
+            }
+            let bytes = std::fs::read(path).ok()?;
+            if es_dibujo(&path.to_string_lossy()) {
+                return full_drawing(std::str::from_utf8(&bytes).ok()?);
+            }
+            let (format, measures) = measure_photo(&bytes)?;
+            Some(Full { image: Arc::new(Image::from_bytes(format, bytes)), measures })
+        }
+    }
+}
+
+/// What it is and what it measures, if it is within the limits.
+fn measure_photo(bytes: &[u8]) -> Option<(ImageFormat, (u32, u32))> {
+    let reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
+    let format = match reader.format()? {
+        image::ImageFormat::Png => ImageFormat::Png,
+        image::ImageFormat::Jpeg => ImageFormat::Jpeg,
+        image::ImageFormat::WebP => ImageFormat::Webp,
+        image::ImageFormat::Gif => ImageFormat::Gif,
+        image::ImageFormat::Bmp => ImageFormat::Bmp,
+        _ => return None,
+    };
+    let (wide, tall) = reader.into_dimensions().ok()?;
+    let fits = wide <= LADO && tall <= LADO && u64::from(wide) * u64::from(tall) * 4 <= EN_MEMORIA;
+    (fits && wide > 0 && tall > 0).then_some((format, (wide, tall)))
+}
+
+/// A drawing at its own size, only with what it carries inside, as the small one.
+fn full_drawing(text: &str) -> Option<Full> {
+    let (inside, wide, tall) = solo_lo_de_dentro(text)?;
+    let (fitted_wide, fitted_tall) = cabe(wide, tall)?;
+    // Sharp enough to be brought closer, without asking for an enormous one.
+    let sharp = (4096. / wide.max(tall)).min(4.).max(fitted_wide / wide).max(fitted_tall / tall);
+    let framed = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {wide} {tall}\">{inside}</svg>",
+        (wide * sharp).round().max(1.),
+        (tall * sharp).round().max(1.)
+    );
+    let image = Arc::new(Image::from_bytes(ImageFormat::Svg, framed.into_bytes()));
+    Some(Full { image, measures: (wide.round().max(1.) as u32, tall.round().max(1.) as u32) })
+}
+
+/// The name it is offered to be saved with: its own, or a plain one with the ending of what it is.
+pub fn name_to_save(name: &str, format: ImageFormat) -> String {
+    if es_imagen(name) && !name.contains(['/', '\\', ':']) {
+        return name.into();
+    }
+    let ending = match format {
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Webp => "webp",
+        ImageFormat::Gif => "gif",
+        ImageFormat::Svg => "svg",
+        ImageFormat::Bmp => "bmp",
+        _ => "png",
+    };
+    format!("image.{ending}")
 }
 
 pub fn es_imagen(ruta: &str) -> bool {
@@ -185,6 +261,19 @@ mod pruebas {
         assert_eq!((mini.ancho, mini.alto, mini.mide), (320., 80., (1200, 300)));
         assert!(mini.imagen.bytes().len() < png.len());
         assert!(de_una_foto(&png[..40]).is_none() && de_una_foto(b"pan").is_none());
+    }
+
+    #[test]
+    fn the_large_one_keeps_its_size_and_the_same_limits() {
+        let mut png = vec![];
+        image::DynamicImage::new_rgb8(1200, 300).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        assert_eq!(measure_photo(&png), Some((ImageFormat::Png, (1200, 300))));
+        assert!(measure_photo(b"bread").is_none());
+        assert_eq!(full_drawing("<svg viewBox=\"0 0 24 12\"></svg>").unwrap().measures, (24, 12));
+        assert!(full_drawing("<svg viewBox=\"0 0 9 9\"><image href=\"//evil/a.png\"/></svg>").is_none());
+        assert!(full(&Source::File(r"\\evil\bread.png".into())).is_none());
+        assert_eq!(name_to_save("bread.png", ImageFormat::Png), "bread.png");
+        assert_eq!(name_to_save("An image", ImageFormat::Jpeg), "image.jpg");
     }
 
     #[test]

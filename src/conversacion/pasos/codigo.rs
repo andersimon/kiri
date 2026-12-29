@@ -204,14 +204,14 @@ impl Conversacion {
         let abierta = falta && self.las_abiertas().contains(&ix);
         let abre = self.abre_el_archivo(ix, &ruta, cx);
         let cabeza = self
-            .cabeza(ix, paso, IconName::PencilLine, falta, (&que.verbo, que.objeto, self.carpeta_de(&ruta)), cx)
+            .cabeza(ix, paso, IconName::PencilLine, falta, (&que.verbo, que.objeto.clone(), self.carpeta_de(&ruta)), cx)
             .children(abre)
             .child(cuantas(suma, cx));
         let caja = self
             .ventanita(cx)
             .child(cabeza)
             .children(porque.map(|porque| fijo(self.marcado.llano(porque, cx), t.grana())))
-            .children(mini.map(|mini| self.marco_de(&mini, cx)));
+            .children(mini.map(|mini| self.marco_de(&paso.id, &que.objeto, &mini, cx)));
         let todas = cambios.iter().map(|cambio| cambio.lineas.len()).sum();
         if abierta {
             let trozos: Vec<Div> = cambios

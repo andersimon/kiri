@@ -13,12 +13,14 @@ mod enlaces;
 mod globo;
 mod ha_cambiado;
 mod hojas;
+mod images;
 mod ir;
 mod medidor;
 mod movil;
 mod nota;
 mod ordenar;
 mod pasos;
+pub use pasos::imagen;
 mod pago;
 mod permiso;
 mod piezas;
@@ -153,6 +155,8 @@ pub struct Conversacion {
     /// Los pasos seguidos que se juntan en una línea, y las imágenes que han salido en ellos.
     tandas: pasos::Tandas,
     miniaturas: pasos::Miniaturas,
+    /// The image open large, if there is one.
+    viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
     /// Si en su sitio se ve lo hablado o el esquema de sus agentes.
     hojas: hojas::Hojas,
     lista: Entity<MessageScrollerState>,
@@ -295,6 +299,7 @@ impl Conversacion {
             marcado: Marcado::nuevo(cx, Self::dibuja),
             tandas: pasos::Tandas::default(),
             miniaturas: pasos::Miniaturas::default(),
+            viewer: None,
             hojas: hojas::Hojas::default(),
             lista,
             ida: ir::Ida::default(),
@@ -1039,6 +1044,7 @@ impl Render for Conversacion {
             .children(self.globo_abierto(cx))
             .children(self.movil_abierto(cx))
             .children(self.marcado.aviso(cx))
+            .children(self.viewer.as_ref().map(|(viewer, _)| deferred(viewer.clone()).with_priority(2)))
     }
 }
 

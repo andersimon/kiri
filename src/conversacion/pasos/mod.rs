@@ -7,7 +7,7 @@
 mod buscado;
 mod codigo;
 mod colores;
-mod imagen;
+pub mod imagen;
 mod juntos;
 mod leido;
 mod terminal;
@@ -28,6 +28,7 @@ use crate::motor::texto;
 use crate::piezas::{Pulsable as _, boton, ruta_corta};
 use crate::tema::ConTintes as _;
 use imagen::DeDonde;
+use crate::viewer::openable;
 pub(super) use imagen::Miniaturas;
 pub(super) use juntos::Tandas;
 use juntos::{Familia, Tanda};
@@ -311,8 +312,8 @@ impl Conversacion {
         let mini = esta.then(|| self.miniatura(&paso.id, |este| DeDonde::Archivo(este.hilo.proyecto.join(&ruta)), cx)).flatten();
         let abre = self.abre_el_archivo(ix, &ruta, cx);
         self.ventanita(cx)
-            .child(self.cabeza(ix, paso, IconName::Image, false, (&t!("step.looks"), nombre, self.carpeta_de(&ruta)), cx).children(abre))
-            .children(mini.map(|mini| self.marco_de(&mini, cx)))
+            .child(self.cabeza(ix, paso, IconName::Image, false, (&t!("step.looks"), nombre.clone(), self.carpeta_de(&ruta)), cx).children(abre))
+            .children(mini.map(|mini| self.marco_de(&paso.id, &nombre, &mini, cx)))
             .into_any_element()
     }
 
@@ -348,24 +349,25 @@ impl Conversacion {
         None
     }
 
-    fn marco_de(&self, mini: &imagen::Miniatura, cx: &App) -> Div {
-        let t = cx.t();
+    /// The small frame, with what the real one measures. A click, `Enter` or the space bar open it large.
+    fn marco_de(&self, key: &str, name: &str, mini: &imagen::Miniatura, cx: &mut Context<Self>) -> Div {
+        let tenue = cx.t().lana_tenue();
+        let key = key.to_string();
+        let frame = openable(SharedString::from(format!("image-{key}")), name, cx)
+            .child(img(mini.imagen.clone()).w(px(mini.ancho)).h(px(mini.alto)).rounded(px(5.)))
+            .on_click(cx.listener(move |este, _, window, cx| {
+                if !este.marcado.ha_arrastrado() {
+                    este.see(&key, window, cx);
+                }
+            }));
         div()
             .h_flex()
             .items_end()
             .gap_3()
             .px_3()
             .pb_3()
-            .child(
-                img(mini.imagen.clone())
-                    .w(px(mini.ancho))
-                    .h(px(mini.alto))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(t.hebra()),
-            )
-            .child(div().text_xs().text_color(t.lana_tenue()).child(format!("{} × {}", mini.mide.0, mini.mide.1)))
+            .child(frame)
+            .child(div().text_xs().text_color(tenue).child(format!("{} × {}", mini.mide.0, mini.mide.1)))
     }
 
     // -----------------------------------------------------------------------------------------
