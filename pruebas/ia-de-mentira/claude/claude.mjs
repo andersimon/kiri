@@ -12,6 +12,8 @@
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
 //   /compact     resume lo anterior
+//   falla        one step, and the turn fails
+//   /noisy       a skill that runs apart
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
 // Con una casa de mentira (CLAUDE_CASA) lo apunta todo como el de verdad, y entonces sabe seguir una conversación por la
 // mitad y devolver los archivos a como estaban (apuntes.mjs).
@@ -348,6 +350,13 @@ async function turno(todo) {
       contesta(suyo, 'Hecho')
     }, pausa)
   }
+  // A turn that does one step and then fails.
+  if (que === 'falla') {
+    dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test' } }])
+    contesta(`${id}-1`, 'Exit code 1')
+    return manda({ type: 'result', subtype: 'success', is_error: true, result: 'You have reached the limit of your plan' })
+  }
+  if (que === '/noisy') return skillApart()
   if (que === '/compact') return compacta()
   if (que === 'images') return conImagenes(id)
   if (TANDAS[que]) await cambia_archivos(que, id)
@@ -368,6 +377,21 @@ async function turno(todo) {
   manda({ type: 'result', subtype: 'success', is_error: false })
   // As the real one: a moment after the answer, and only if it was asked for.
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
+}
+
+/// A skill with `context: fork` typed by the person, as 2.1.358 tells it: its steps come after it has ended.
+async function skillApart() {
+  const task_id = `a7${turnos}`
+  const helper = { task_id, description: '/noisy', subagent_type: 'general-purpose', task_type: 'local_agent', ambient: true }
+  sistema('task_started', { ...helper, is_backgrounded: false, prompt: 'List the files of this folder, then answer only: "FOUND <number>".' })
+  await pausa(2500)
+  sistema('task_notification', { task_id, status: 'completed', summary: '/noisy', ambient: true })
+  const own = { parent_tool_use_id: 'forked-command-noisy', agent_id: task_id }
+  const step = `${task_id}-1`
+  manda({ type: 'assistant', ...own, message: { id: `${step}-m`, content: [{ type: 'tool_use', id: step, name: 'Bash', input: { command: 'ls -la', description: 'List the files' } }] } })
+  manda({ type: 'user', ...own, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: step, content: 'SKILL.md' }] } })
+  manda({ type: 'assistant', parent_tool_use_id: null, message: { id: `${task_id}-answer`, model: '<synthetic>', content: [{ type: 'text', text: 'FOUND 1' }] } })
+  manda({ type: 'result', subtype: 'success', is_error: false })
 }
 
 async function conImagenes(id) {

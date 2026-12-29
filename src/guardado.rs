@@ -699,6 +699,16 @@ mod pruebas {
     }
 
     #[test]
+    fn the_focus_view_is_kept_and_a_memory_from_a_lup_without_it_has_it_off() {
+        let sitio = con_memoria("focus", r#"{"lateral":false}"#);
+        let (mut book, old) = Cuaderno::abre(sitio.clone());
+        assert_eq!((old.focus_view, old.lateral), (false, false));
+        book.guarda(&Memoria { focus_view: true, ..old });
+        assert!(Cuaderno::abre(sitio.clone()).1.focus_view);
+        fs::remove_dir_all(sitio).ok();
+    }
+
+    #[test]
     fn una_memoria_de_una_version_vieja_se_entiende() {
         let sitio = con_memoria("vieja", r#"{"tema":"Blanco","letra":99}"#);
         let (_, memoria) = Cuaderno::abre(sitio.clone());

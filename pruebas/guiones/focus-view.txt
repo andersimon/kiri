@@ -30,6 +30,18 @@ key enter
 tira 5 900 07-under-way
 pausa 3000
 screenshot 08-ended.png
+# A turn that fails and one that is stopped: with no answer, the line stays and so does what went wrong.
+type falla
+key enter
+pausa 1500
+screenshot 08-failed.png
+type trabaja 6
+key enter
+pausa 2500
+key escape
+key escape
+pausa 1500
+screenshot 08-stopped.png
 type permiso
 key enter
 hasta label:"No"
