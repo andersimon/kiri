@@ -2436,9 +2436,11 @@ connections:
   open_chat_first: "Para ver si funcionan las de Claude, abre un chat suyo en este proyecto y vuelve."
 wolf:
   title: "Ayuda para escribir y títulos"
-  all_off: "Te dice lo que gasta cada cosa. Solo el mensaje sugerido va solo, con tu plan de Claude: lo demás está apagado, o espera a que pulses su botón."
+  all_off: "Te dice lo que gasta cada cosa. Solo dos van solas: terminar lo que escribes, que es gratis, y el mensaje sugerido, con tu plan de Claude. Lo demás está apagado, o espera a que pulses su botón."
   suggest_next: "Sugerir tu siguiente mensaje"
   suggest_next_explain: "Después de una respuesta, Claude escribe en gris lo que podrías decir, y Tab lo pone en el cuadro. Gasta un poco de tu plan, y viene apagado si pagas por uso. Solo Claude, desde que se vuelva a abrir un chat."
+  type_ahead: "Terminar lo que escribes"
+  type_ahead_explain: "Mientras escribes, en gris sale cómo seguía un mensaje tuyo que empezaba igual. Tab lo pone entero, Ctrl → una palabra y Esc lo quita. Es gratis: sale de tus propios mensajes, y nada sale de este ordenador."
   close: "Cerrar (Esc)"
   tokens: "%{count} fichas"
   free: "gratis"

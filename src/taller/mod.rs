@@ -373,6 +373,7 @@ impl Taller {
         este.mira_las_ias(cx);
         este.mira_las_cuentas(cx);
         este.repasa_las_copias(window, cx);
+        este.reads_what_was_sent(cx);
         este.refresca(window, cx);
         este.cuenta(cx);
         este.cuenta_en_discord(cx);

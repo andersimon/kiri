@@ -13,7 +13,7 @@ use std::time::{Instant, UNIX_EPOCH};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::input::{
-    Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Textarea, TextareaState,
+    Enter, Escape, IndentInline, InputEvent, MoveDown, MoveToNextWord, MoveUp, Textarea, TextareaState,
 };
 use gpui_kit::component::{Disableable as _, Icon, Placement, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -38,7 +38,9 @@ use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
 use crate::motor::Capacidades;
 use crate::piezas::{Pulsable as _, hace_en, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
-use crate::sugerencias::{Contexto, Elegido, Sugerencias, nombra, nombrado, pon_aparte};
+use crate::sugerencias::ahead::{Sent, first_word};
+use crate::sugerencias::typed::{self, Typed};
+use crate::sugerencias::{Contexto, Elegido, Gris, Sugerencias, nombra, nombrado, pon_aparte};
 use crate::tema::ConTintes as _;
 use copias::AlEmpezar;
 use pago::en_macizo;
@@ -92,6 +94,8 @@ pub struct Lanzador {
     adjuntos: Vec<Adjunto>,
     /// La lista que sale al escribir «/» o «@».
     sugerencias: Entity<Sugerencias>,
+    /// The grey that finishes what is being typed.
+    typed: Typed,
     /// Lo escrito, ordenado antes de mandarlo.
     preparador: Entity<Preparador>,
     /// Lo que había elegido antes de usar el modelo que propone el lobo, que vale para un hilo y no más.
@@ -148,6 +152,7 @@ impl Lanzador {
         let _oye = cx.subscribe_in(&entrada, window, |este, _, suceso: &InputEvent, window, cx| match suceso {
             InputEvent::PressEnter { shift: false, .. } => este.empieza(window, cx),
             InputEvent::Change => {
+                este.typed.changed();
                 este.hebras.update(cx, |hebras, cx| hebras.corren(1., cx));
                 cx.notify();
             }
@@ -197,6 +202,7 @@ impl Lanzador {
             dice: "".into(),
             adjuntos: vec![],
             sugerencias,
+            typed: Typed::default(),
             selector: None,
             borde: Percha::default(),
             tecla: Tecla::default(),
@@ -351,7 +357,7 @@ impl Lanzador {
         }
         // El que elige de la lista, si se queda apretado, no se va del cuadro.
         let nueva = self.tecla.nueva(Instant::now());
-        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) {
+        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) && !self.takes_typed(window, cx) {
             window.focus_next(cx);
         }
         cx.stop_propagation();
@@ -361,6 +367,31 @@ impl Lanzador {
         if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx))
             || self.preparador.update(cx, |preparador, cx| preparador.dismiss(cx))
         {
+            cx.stop_propagation();
+        } else if self.grey_typed(window, cx).is_some() {
+            self.typed.mute(&self.entrada, cx);
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    /// The grey that finishes what is being typed.
+    fn grey_typed(&self, window: &Window, cx: &App) -> Option<SharedString> {
+        if self.selector.is_some() || self.copias.en_ello().is_some() || self.preparador.read(cx).is_working() {
+            return None;
+        }
+        let project = self.proyecto.as_deref().unwrap_or(Path::new(""));
+        self.typed.grey(&self.entrada, &self.sugerencias, project, window, cx)
+    }
+
+    fn takes_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(rest) = self.grey_typed(window, cx) else { return false };
+        typed::take(&rest, &self.entrada, &self.sugerencias, window, cx)
+    }
+
+    fn takes_a_word(&mut self, _: &MoveToNextWord, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rest) = self.grey_typed(window, cx) else { return };
+        if typed::take(first_word(&rest), &self.entrada, &self.sugerencias, window, cx) {
             cx.stop_propagation();
         }
     }
@@ -385,6 +416,9 @@ impl Lanzador {
             return cx.notify();
         }
         let texto = self.entrada.read(cx).value().trim().to_string();
+        if let Some(project) = &self.proyecto {
+            Sent::add(project, &texto, cx);
+        }
         let recado = Recado { texto, adjuntos: self.adjuntos.clone() };
         let ias = self.quienes(cx).into_iter().map(|ia| Gusto::de(ia, &self.gustos)).collect();
         let en_copias = self.copias.van(cuantas, self.proyecto.as_deref());
@@ -706,6 +740,9 @@ impl Lanzador {
             None if quienes.len() > 1 => t!("start.begin_many", count = quienes.len()).into_owned(),
             None => t!("start.begin").into_owned(),
         };
+        let grey = self.grey_typed(window, cx).map(|text| {
+            deferred(Gris::nuevo(&self.entrada, text).then_key(t!("chat.box.tab_key").into_owned().into()))
+        });
         let modo = self.tiene_boton(Cual::Modo, cx).then(|| {
             let percha = self.percha(Cual::Modo, cx);
             let boton = boton_de_modo(&self.modo, percha.is_some())
@@ -743,7 +780,7 @@ impl Lanzador {
                     })
                     .unwrap_or(false)
                 }
-            })))
+            })).children(grey))
             .child(
                 div()
                     .h_flex()
@@ -945,6 +982,7 @@ impl Render for Lanzador {
             .capture_action(cx.listener(|este, _: &MoveDown, window, cx| este.mueve_la_eleccion(1, window, cx)))
             .capture_action(cx.listener(Self::intro))
             .capture_action(cx.listener(Self::tabulador))
+            .capture_action(cx.listener(Self::takes_a_word))
             .capture_action(cx.listener(|este, _: &Escape, window, cx| este.escapa(window, cx)))
             .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
             .on_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))

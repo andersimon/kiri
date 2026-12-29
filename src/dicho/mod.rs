@@ -5,6 +5,7 @@
 //! guarda en qué líneas está, no lo que dicen: las conversaciones no se quedan guardadas dos veces.
 
 mod libro;
+mod sent;
 mod trozo;
 
 use std::cmp::Reverse;
@@ -21,6 +22,7 @@ use crate::hilo::Estado;
 use crate::historial::{self, Vieja};
 use crate::ias::Ia;
 use libro::{Frase, Libro, Mapa};
+pub use sent::sent;
 pub use trozo::{Trozo, limpio, palabras};
 
 /// Lo que se lee de una vez. Entre un trozo y otro se puede cortar.

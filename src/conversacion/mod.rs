@@ -69,6 +69,8 @@ use crate::motor::{
 };
 use crate::piezas::{ahora, nombre_de};
 use crate::selector::{Cual, Selector};
+use crate::sugerencias::ahead::Sent;
+use crate::sugerencias::typed::Typed;
 use crate::sugerencias::{Contexto, Elegido, Sugerencias};
 use crate::tema::ConTintes as _;
 
@@ -171,6 +173,8 @@ pub struct Conversacion {
     nota: Nota,
     /// The next message as Claude suggests it, in grey in the empty box.
     suggestion: suggestion::Suggestion,
+    /// The grey that finishes what is being typed.
+    typed: Typed,
     motor: Option<Motor>,
     /// Con qué se paga lo que está abierto: si se ha elegido otra cosa, vale desde el próximo mensaje.
     abierta_con: Option<String>,
@@ -300,6 +304,7 @@ impl Conversacion {
             enviado: Recado::default(),
             nota: Nota::default(),
             suggestion: suggestion::Suggestion::default(),
+            typed: Typed::default(),
             motor: None,
             abierta_con: None,
             claves_dadas: String::new(),
@@ -828,6 +833,7 @@ impl Conversacion {
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
         self.suggestion.forget();
+        self.remembers_sent(&recado.texto, cx);
         // Lo que se le escriba a mitad lo pagaría lo de antes: si se ha elegido otra cosa, espera a que acabe.
         if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) {
             return self.le_escribe(recado, ya, cx);
@@ -839,6 +845,12 @@ impl Conversacion {
         } else if let Some(primero) = self.cola.pop_front() {
             self.manda(primero, cx);
         }
+    }
+
+    /// What the person writes here is offered again the next time they begin the same way.
+    fn remembers_sent(&self, text: &str, cx: &mut App) {
+        let project = Copias::proyecto_de(&self.hilo.proyecto, cx).to_path_buf();
+        Sent::add(&project, text, cx);
     }
 
     fn vacia_el_cuadro(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1004,6 +1016,7 @@ impl Render for Conversacion {
             .capture_action(cx.listener(Self::baja))
             .capture_action(cx.listener(Self::acepta))
             .capture_action(cx.listener(Self::acepta_con_tabulador))
+            .capture_action(cx.listener(Self::takes_a_word))
             .capture_action(cx.listener(Self::escapa))
             .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
             .capture_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))

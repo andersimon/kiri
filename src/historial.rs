@@ -209,7 +209,7 @@ fn sin_lo_guardado(filas: impl Iterator<Item = Value>) -> impl Iterator<Item = V
 }
 
 /// Las líneas que empiezan en ese trozo del archivo, y en qué byte empieza la primera.
-fn trozo(ruta: &Path, desde: u64, hasta: u64) -> Option<(u64, String)> {
+pub(crate) fn trozo(ruta: &Path, desde: u64, hasta: u64) -> Option<(u64, String)> {
     let mut archivo = File::open(ruta).ok()?;
     // Un byte antes: si ahí acaba una línea, la primera de este trozo está entera.
     let antes = desde.saturating_sub(1);

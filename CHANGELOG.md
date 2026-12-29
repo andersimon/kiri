@@ -8,6 +8,10 @@ The latest one is on top. The number is the one in `Cargo.toml`, and has three p
 
 Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
+## Unreleased
+
+- As you type, grey shows how a message of yours that began the same way went on. `Tab` takes all of it, `Ctrl →` one word and `Esc` hides it. It is free, it comes from your own messages on your computer, and it can be turned off in "Writing help and titles".
+
 ## 0.4.0
 
 **A new wolf.** It looks at you head on, with one half-shut blue eye under a heavy brow. It is in the window, the icon, the phone and Discord.

@@ -7,7 +7,9 @@ use std::time::Instant;
 
 use base64::Engine as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    Enter, Escape, IndentInline, MoveDown, MoveToNextWord, MoveUp, Paste, Textarea, TextareaState,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
@@ -21,6 +23,7 @@ use super::twice::{self, Target};
 use super::{Conversacion, Hoja, Recado};
 use crate::ayuda::Ayuda;
 use crate::claves::Claves;
+use crate::copias::Copias;
 use crate::efectos::{self, FRANJA, FRANJA_BAJA, Viva};
 use crate::flotante::ancho_en_un_cuadro;
 use crate::hilo::Estado;
@@ -30,7 +33,8 @@ use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
 use crate::motor::{ClasePermiso, Imagen, lee_a_mitad};
 use crate::piezas::{boton, duracion};
-use crate::sugerencias::{Gris, nombrado};
+use crate::sugerencias::ahead::first_word;
+use crate::sugerencias::{Gris, nombrado, typed};
 use crate::tema::ConTintes as _;
 
 /// Cómo lo llama Claude Code, su nombre, lo que explica y su dibujo. El nombre y lo que explica son claves de `locales/`.
@@ -219,6 +223,7 @@ impl Conversacion {
         if !vacio && dormida && crate::ias::Instaladas::de(self.hilo.ia, cx).is_some() {
             self.arranca(cx);
         }
+        self.typed.changed();
         cx.notify();
     }
 
@@ -269,7 +274,11 @@ impl Conversacion {
         }
         // El que elige de la lista, si se queda apretado, no se va del cuadro.
         let nueva = self.tecla.nueva(Instant::now());
-        if nueva && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx)) && !self.takes_suggestion(window, cx) {
+        if nueva
+            && !self.sugerencias.update(cx, |lista, cx| lista.tabulador(window, cx))
+            && !self.takes_typed(window, cx)
+            && !self.takes_suggestion(window, cx)
+        {
             window.focus_next(cx);
         }
         cx.stop_propagation();
@@ -299,6 +308,34 @@ impl Conversacion {
         recupera(&text, &self.entrada, window, cx);
         cx.notify();
         true
+    }
+
+    /// The grey that finishes what is being typed: also while the AI works, but not with something waiting for an
+    /// answer, the wolf tidying it or where nothing can be written.
+    fn grey_typed(&self, window: &Window, cx: &App) -> Option<SharedString> {
+        let hidden = !self.permisos.is_empty()
+            || self.abierta_en.is_some()
+            || self.hay_algo_abierto()
+            || self.preparador.read(cx).is_working();
+        if hidden {
+            return None;
+        }
+        let project = Copias::proyecto_de(&self.hilo.proyecto, cx);
+        self.typed.grey(&self.entrada, &self.sugerencias, project, window, cx)
+    }
+
+    /// Tab puts all of it after what is typed. Returns whether there was one.
+    fn takes_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(rest) = self.grey_typed(window, cx) else { return false };
+        typed::take(&rest, &self.entrada, &self.sugerencias, window, cx)
+    }
+
+    /// Ctrl Right takes one word of it. With no grey, it moves the cursor as ever.
+    pub(super) fn takes_a_word(&mut self, _: &MoveToNextWord, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rest) = self.grey_typed(window, cx) else { return };
+        if typed::take(first_word(&rest), &self.entrada, &self.sugerencias, window, cx) {
+            cx.stop_propagation();
+        }
     }
 
     pub(super) fn escapa(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
@@ -334,6 +371,9 @@ impl Conversacion {
             true
         } else if self.grey_suggestion(cx).is_some() {
             self.suggestion.forget();
+            true
+        } else if self.grey_typed(window, cx).is_some() {
+            self.typed.mute(&self.entrada, cx);
             true
         } else {
             false
@@ -481,7 +521,8 @@ impl Conversacion {
         // While the wolf works on it, what is written waits, dimmed.
         let tidying = self.preparador.read(cx).is_working();
         let tarjeta = self.tarjeta(window, cx);
-        let grey = self.grey_suggestion(cx).map(|text| {
+        // They never meet: one is for the empty box and the other needs something typed.
+        let grey = self.grey_suggestion(cx).or_else(|| self.grey_typed(window, cx)).map(|text| {
             deferred(Gris::nuevo(&self.entrada, text).then_key(t!("chat.box.tab_key").into_owned().into()))
         });
         let enfocado = self.entrada.focus_handle(cx).is_focused(window);

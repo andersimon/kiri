@@ -97,6 +97,7 @@ impl Conversacion {
             self.empieza_su_turno(cx);
         }
         self.cuenta_un_mensaje(&texto);
+        self.remembers_sent(&texto, cx);
         self.hilo.cuando = ahora();
         // Las imágenes no llegan aquí: sin ellas no sería el mismo mensaje.
         self.enviado = if imagenes == 0 { Recado { texto, adjuntos: vec![] } } else { Recado::default() };

@@ -1,14 +1,37 @@
 //! Buscar en lo que se dijo: en qué conversaciones se busca, y abrir la que se elige por el mensaje que es.
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{AppContext as _, BorrowAppContext as _, Context, Window};
 
 use super::{Taller, Vivo};
 use crate::copias::{Copia, Copias};
-use crate::dicho::{De, Hallazgo};
+use crate::dicho::{self, De, Hallazgo};
+use crate::hilo::Estado;
 use crate::guardado::HiloGuardado;
 use crate::paleta::LoDicho;
+use crate::sugerencias::ahead::Sent;
 
 impl Taller {
+    /// What was sent before, for the grey that finishes what is typed. It is read once, behind the window.
+    pub(super) fn reads_what_was_sent(&self, cx: &mut Context<Self>) {
+        let threads = self.memoria.hilos.iter().map(|hilo| (hilo.clone(), Estado::Duerme)).collect();
+        let copies = Copias::todas(cx).iter().map(Copia::carpeta);
+        let projects: Vec<_> = self.memoria.proyectos.iter().cloned().chain(copies).collect();
+        let read = cx.background_spawn(async move { dicho::sent(threads, &projects) });
+        cx.spawn(async move |_, cx| {
+            let read = read.await;
+            cx.update(|cx| {
+                // What was said in a copy of a project is of that project.
+                let mut before = Sent::default();
+                for said in &read {
+                    before.before(Copias::proyecto_de(&said.project, cx), &said.text);
+                }
+                cx.default_global::<Sent>();
+                cx.update_global(|sent: &mut Sent, _| sent.older(before));
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn donde_buscar(&self, cx: &Context<Self>) -> LoDicho {
         let como_se_ve = |hilo: &HiloGuardado| {
             let hilo = HiloGuardado { titulo: self.titulo(hilo.id, cx), ..hilo.clone() };

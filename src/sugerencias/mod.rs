@@ -2,10 +2,12 @@
 //!
 //! La lleva quien tiene el cuadro de escribir: le pasa las teclas y oye lo que se elige.
 
+pub mod ahead;
 mod archivos;
 mod busca;
 mod escrito;
 mod gris;
+pub mod typed;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -222,6 +224,18 @@ impl Sugerencias {
             (self.grupos, self.pide) = (vec![], None);
             cx.notify();
         }
+    }
+
+    /// Whether something of its own shows by the cursor: the list, or in grey what a command asks for.
+    pub fn ocupa(&self, window: &Window, cx: &App) -> bool {
+        self.se_ve(window, cx) || (self.escribe_aqui(window, cx) && self.gris().is_some())
+    }
+
+    /// What has just been put in the box from outside counts as seen: no list comes out for it.
+    pub fn calla(&mut self, cx: &mut Context<Self>) {
+        let entrada = self.entrada.read(cx);
+        self.visto = (entrada.value(), entrada.cursor());
+        self.cierra(cx);
     }
 
     fn pasa_el_raton(&mut self, ix: usize, donde: Point<Pixels>, cx: &mut Context<Self>) {
