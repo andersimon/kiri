@@ -22,6 +22,7 @@ mod provider;
 mod queue;
 mod reel;
 mod rig;
+mod rig_view;
 mod runware;
 mod videos;
 
