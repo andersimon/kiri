@@ -1,0 +1,88 @@
+# Grey while typing, from what was sent before, and Up and Down through it. Fake AIs only, and nothing is spent.
+# It works in the made-up bakery: node pruebas/bakery.mjs <throwaway folder>/bakery, and work there. TAM=3200x2000 with
+# Windows at 200%.
+memoria {"english":true,"mesa":[[1]],"piezas":{"1":12}}
+pausa 1500
+key ctrl-1
+type com
+pausa 600
+screenshot 01-grey.png
+key left
+pausa 400
+screenshot 02-cursor-not-at-the-end.png
+key right ctrl-right
+pausa 500
+screenshot 03-one-word.png
+key tab
+pausa 500
+screenshot 04-after-tab.png
+key secondary-z
+pausa 500
+screenshot 05-undone.png
+key escape
+pausa 500
+screenshot 06-after-esc.png
+key space
+pausa 500
+screenshot 07-back-once-changed.png
+key secondary-a backspace
+key up
+pausa 600
+screenshot 08-up.png
+key up
+pausa 600
+screenshot 09-up-again.png
+key down
+pausa 500
+screenshot 10-down.png
+key down
+pausa 500
+screenshot 11-empty-again.png
+type fine
+key up
+pausa 500
+screenshot 12-a-draft-stays.png
+# Enter sends only what is typed, and what has just been sent is already offered.
+key enter
+pausa 1500
+type fin
+pausa 500
+screenshot 13-enter-sent-only-what-was-typed.png
+# Also while the AI works ("piensa 8" keeps the fake one busy). The Esc that takes the grey away is not the first of the
+# two that stop it: only the next one asks to be pressed again.
+key secondary-a backspace
+type piensa 8
+key enter
+pausa 600
+type fin
+pausa 500
+screenshot 14-while-working.png
+key escape
+pausa 500
+screenshot 15-esc-takes-only-the-grey.png
+key escape
+pausa 500
+screenshot 16-second-esc-asks.png
+key secondary-a backspace
+key alt-home
+pausa 1500
+type what if
+pausa 700
+screenshot 17-start-screen.png
+key ctrl-right
+pausa 500
+screenshot 18-start-one-word.png
+key left
+pausa 500
+screenshot 19-start-cursor-moved.png
+key right escape
+pausa 500
+screenshot 20-start-after-esc.png
+key secondary-k
+pausa 600
+type writing help
+pausa 500
+key enter
+pausa 900
+screenshot 21-switch.png
+cierra
