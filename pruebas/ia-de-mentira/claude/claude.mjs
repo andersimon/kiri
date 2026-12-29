@@ -58,6 +58,8 @@ let corta = () => {}
 let sugiere = false
 /// What to call before a tool runs, if it was asked for on saying hello.
 let gancho = null
+/// The mode it is in, as it tells the hooks.
+let modo = process.argv[process.argv.indexOf('--permission-mode') + 1]
 
 // Un recado suelto, como los del lobo: contesta y se va.
 if (process.argv.includes('--system-prompt')) {
@@ -306,10 +308,12 @@ async function antes(name, input, tool_use_id) {
   const contesta = id => new Promise(sigue => esperan.set(id, sigue))
   const hecho = contesta(request_id)
   manda({ type: 'control_request', request_id, request: { subtype: 'hook_callback', callback_id: gancho, tool_use_id,
-    input: { session_id: apuntes.sesion, cwd: process.cwd(), permission_mode: 'default', hook_event_name: 'PreToolUse', tool_name: name, tool_input: input, tool_use_id } } })
+    input: { session_id: apuntes.sesion, cwd: process.cwd(), permission_mode: modo, hook_event_name: 'PreToolUse', tool_name: name, tool_input: input, tool_use_id } } })
   const dicho = (await hecho)?.hookSpecificOutput
   if (!dicho) return
   apunta(`antes de ${name}: ${dicho.permissionDecision}`)
+  // Allowed or refused by whoever was asked while the hook waited.
+  if (dicho.permissionDecision === 'allow') return
   // The 2.1.358 puts the hook's name before the reason in some places, as for a write.
   if (dicho.permissionDecision === 'deny') return `${name === 'Write' ? 'PreToolUse:Write hook error: ' : ''}${dicho.permissionDecisionReason}`
   const pregunta = `pregunta-${tool_use_id}`
@@ -554,6 +558,7 @@ for await (const linea of createInterface({ input: process.stdin })) {
   } else if (type === 'control_request') {
     // As the real one: once changed, that is what it says it is on.
     const { applied } = CONTESTA.get_settings
+    if (request.subtype === 'set_permission_mode') modo = request.mode
     if (request.subtype === 'set_model') applied.model = request.model
     if (request.subtype === 'apply_flag_settings' && request.settings.effortLevel) applied.effort = request.settings.effortLevel
     if (request.subtype === 'initialize') gancho = request.hooks?.PreToolUse?.[0]?.hookCallbackIds[0] ?? null

@@ -15,6 +15,8 @@ use crate::motor::told::{doubt, refusal};
 
 mod commands;
 #[cfg(test)]
+mod review_tests;
+#[cfg(test)]
 mod tests;
 
 #[derive(Debug, Clone, PartialEq)]

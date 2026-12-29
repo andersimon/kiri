@@ -59,7 +59,7 @@ mod tests {
 
     /// Modules that hold only tests: their `#[cfg(test)]` is where they are declared, not inside them.
     fn is_tests(path: &Path) -> bool {
-        path.file_name().is_some_and(|name| ["pruebas.rs", "tropiezos.rs", "tests.rs"].iter().any(|file| name == *file))
+        path.file_name().is_some_and(|name| ["pruebas.rs", "tropiezos.rs", "tests.rs", "review_tests.rs"].iter().any(|file| name == *file))
     }
 
     fn sources(folder: &Path, found: &mut Vec<PathBuf>) {

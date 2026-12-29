@@ -71,9 +71,12 @@ struct Reader {
     /// The words that end what `<<` feeds, and whether tabs in front of them are dropped.
     heres: Vec<(String, bool)>,
     items: Vec<Item>,
+    /// A quote or a parenthesis was never closed, so what follows may have been read as part of it.
+    lost: bool,
 }
 
-fn read(text: &str, shell: Shell) -> Vec<Item> {
+/// What is in that command, and whether it could be read to the end.
+fn read(text: &str, shell: Shell) -> (Vec<Item>, bool) {
     let mut reader = Reader {
         text: text.chars().collect(),
         at: 0,
@@ -85,9 +88,10 @@ fn read(text: &str, shell: Shell) -> Vec<Item> {
         testing: false,
         heres: vec![],
         items: vec![],
+        lost: false,
     };
     reader.all();
-    reader.items
+    (reader.items, reader.lost)
 }
 
 impl Reader {
@@ -295,10 +299,43 @@ impl Reader {
         }
     }
 
-    /// Where the `)` that closes what is open here is, or the end.
+    /// Where the `)` that closes what is open here is, or the end. What `<<` feeds and what follows `#` are passed over:
+    /// an apostrophe there opens nothing.
     fn closing(&self, from: usize) -> usize {
         let (mut at, mut open, mut quote) = (from, 1usize, None);
+        let bash = self.shell == Shell::Bash;
+        let mut heres: Vec<String> = vec![];
         while let Some(&letter) = self.text.get(at) {
+            if bash && quote.is_none() {
+                let next = |ahead: usize| self.text.get(at + ahead).copied();
+                if letter == '<' && next(1) == Some('<') && next(2) != Some('<') && (at == 0 || self.text[at - 1] != '<') {
+                    let rest = self.text[at + 2..].iter().skip_while(|c| matches!(c, ' ' | '\t' | '-' | '\'' | '"' | '\\'));
+                    let end: String = rest.take_while(|c| c.is_alphanumeric() || **c == '_').collect();
+                    if end.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                        heres.push(end);
+                        at += 2;
+                        continue;
+                    }
+                }
+                if letter == '#' && at > 0 && self.text[at - 1].is_whitespace() {
+                    while self.text.get(at).is_some_and(|c| *c != '\n') {
+                        at += 1;
+                    }
+                    continue;
+                }
+                if letter == '\n' && !heres.is_empty() {
+                    for end in std::mem::take(&mut heres) {
+                        while at < self.text.len() {
+                            let line: String = self.text[at + 1..].iter().take_while(|c| **c != '\n').collect();
+                            at += 1 + line.chars().count();
+                            if line.trim() == end {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
             match (quote, letter) {
                 (Some('"') | None, '\\') if self.shell == Shell::Bash => at += 1,
                 (Some(mine), _) if mine == letter => quote = None,
@@ -321,6 +358,7 @@ impl Reader {
     /// What is between here and its `)`, moving past it.
     fn within(&mut self) -> String {
         let end = self.closing(self.at);
+        self.lost |= end >= self.text.len();
         let inside: String = self.text[self.at.min(end)..end].iter().collect();
         self.at = end + 1;
         inside
@@ -394,6 +432,7 @@ impl Reader {
                 return;
             }
         }
+        self.lost = true;
     }
 
     fn double(&mut self) {
@@ -421,6 +460,7 @@ impl Reader {
                 _ => self.push(letter),
             }
         }
+        self.lost = true;
     }
 
     /// `@'` to `'@` at the start of a line: all of it is one word.
@@ -492,6 +532,27 @@ fn value_of(args: &[Word], flags: &[&str]) -> Option<Word> {
     None
 }
 
+/// What short flags of those letters write to, also stuck behind others, as in `-sSLo file`. Letters in `valued` take
+/// the rest of their word, so nothing after them is a flag.
+fn written_with(args: &[Word], letters: &str, valued: &str) -> Vec<Word> {
+    let mut out = vec![];
+    for (ix, word) in args.iter().enumerate().filter(|(_, word)| flag(word) && !word.text.starts_with("--")) {
+        for (at, letter) in word.text.char_indices().skip(1) {
+            if letters.contains(letter) {
+                let rest = &word.text[at + letter.len_utf8()..];
+                out.extend(match rest {
+                    "" => args.get(ix + 1).cloned(),
+                    _ => Some(Word { text: rest.into(), glob: None, ..word.clone() }),
+                });
+            }
+            if letters.contains(letter) || valued.contains(letter) {
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Whether one of its short flags, alone or among others, is that letter.
 fn has_letter(args: &[Word], letter: char) -> bool {
     args.iter().any(|word| flag(word) && !word.text.starts_with("--") && word.text[1..].contains(letter))
@@ -525,7 +586,11 @@ impl Net<'_> {
             return true;
         }
         let mut outer = vec![];
-        for item in read(text, shell) {
+        let (items, lost) = read(text, shell);
+        if lost {
+            return true;
+        }
+        for item in items {
             match item {
                 Item::Into => outer.push(at.clone()),
                 Item::Out => at = outer.pop().unwrap_or(at),
@@ -716,10 +781,32 @@ impl Net<'_> {
             "patch" => !has(args, &["--dry-run"]),
             "git" => self.git(args, here_at),
             "curl" => {
-                let named = value_of(args, &["-o", "--output"]);
-                let elsewhere = named.is_some_and(|to| to.text != "-" && !nowhere(&to.text) && !self.kept(&to, here_at, false));
-                let by_its_name = has(args, &["--remote-name"]) || has_letter(args, 'O');
+                const VALUED: &str = "bdeFhmrtuwxyzACEHKPQTUXY";
+                let long = ["--output", "--cookie-jar", "--dump-header", "--trace", "--trace-ascii", "--output-dir"];
+                let named = long.iter().filter_map(|flag| value_of(args, &[flag]));
+                let mut named = named.chain(written_with(args, "ocD", VALUED));
+                let elsewhere = named.any(|to| to.text != "-" && !nowhere(&to.text) && !self.kept(&to, here_at, false));
+                let by_its_name = has(args, &["--remote-name", "--remote-name-all"]) || has_letter(args, 'O');
                 elsewhere || by_its_name && !self.kept(&here(), here_at, false)
+            }
+            "sort" => {
+                let long = value_of(args, &["--output"]);
+                let mut named = long.into_iter().chain(written_with(args, "o", "ktST"));
+                named.any(|to| !nowhere(&to.text) && !self.kept(&to, here_at, false))
+            }
+            // They put the packed or unpacked file in the place of the one named.
+            "gzip" | "gunzip" | "bzip2" | "bunzip2" | "xz" | "unxz" | "zstd" | "unzstd" => {
+                let only_reads = has(args, &["--stdout", "--list", "--test", "--to-stdout"])
+                    || ['c', 'l', 't'].iter().any(|letter| has_letter(args, *letter));
+                !only_reads && changes(operands(args, &["-S", "-o"]), false)
+            }
+            "awk" | "gawk" => {
+                let in_place = args.iter().any(|word| matches!(word.text.as_str(), "-iinplace" | "--include=inplace"))
+                    || args.windows(2).any(|two| matches!(two[0].text.as_str(), "-i" | "--include") && two[1].text == "inplace");
+                let given = args.iter().any(|word| word.text.starts_with("-f"));
+                let files = operands(args, &["-i", "--include", "-v", "-F", "-f"]);
+                // Without `-f`, the first of them is the program.
+                in_place && changes(files.into_iter().skip(usize::from(!given)).collect(), false)
             }
             "wget" => {
                 if has(args, &["--spider"]) {
@@ -894,6 +981,10 @@ impl Net<'_> {
             "force", "recurse", "confirm", "whatif", "passthru", "nonewline", "append", "noclobber", "container",
             "verbose", "usebasicparsing", "notypeinformation",
         ];
+        const VALUED: [&str; 18] = [
+            "path", "literalpath", "filepath", "destination", "destinationpath", "name", "newname", "value", "itemtype",
+            "type", "encoding", "filter", "include", "exclude", "outfile", "variable", "target", "delimiter",
+        ];
         let (mut named, mut placed): (Vec<(String, Vec<Word>)>, Vec<Vec<Word>>) = (vec![], vec![]);
         // Whether the next word is the value of the last name.
         let mut waits = false;
@@ -908,7 +999,9 @@ impl Net<'_> {
             if flag(word) && !word.text[1..].starts_with(|letter: char| letter.is_ascii_digit()) {
                 let (name, value) = word.text[1..].split_once(':').unwrap_or((&word.text[1..], ""));
                 let name = name.to_lowercase();
-                let switch = SWITCHES.iter().any(|one| *one == name || name.len() > 3 && one.starts_with(&name));
+                // Cut short it is a switch if only switches start that way, as `-r` and `-fo` do.
+                let starts = |one: &&str| !name.is_empty() && one.starts_with(&name);
+                let switch = SWITCHES.contains(&name.as_str()) || SWITCHES.iter().any(starts) && !VALUED.iter().any(starts);
                 let value: Vec<Word> =
                     (!value.is_empty()).then(|| Word { text: value.into(), glob: None, ..word.clone() }).into_iter().collect();
                 waits = !switch && value.is_empty();
