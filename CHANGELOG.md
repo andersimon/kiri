@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Going back to an earlier message has one more button for Claude, "Go back with a note": before anything goes back, the same AI, which still remembers the attempt, writes down what it tried, what failed and what to avoid. The note appears under your message in the box, to read and change. It costs one short answer, and only if you press it; it can use no tool while it writes it.
 - A chat says which folder it works in, beside the mode and the model, and whether it is a copy. Passing over it shows the whole path; a click opens it in Windows.
 - Images open large inside Lup: click one in a chat to see it over the whole window, zoom, move through the others, copy it or save a copy. `Esc` closes it without stopping the AI.
 - Images you could not see now have small frames: those you sent, those a tool answered with and the image files an answer names. In the box, a click opens an attached image and its X removes it.
