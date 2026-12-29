@@ -342,8 +342,12 @@ fn con_accesos(nombre: &str) -> (Carpeta, Carpeta, Carpeta, Vec<Copia>) {
 fn se_quita_con_accesos_dentro_y_no_se_toca_lo_de_fuera() {
     let (base, sitio, fuera, dos) = con_accesos("tropiezo-accesos");
     // La segunda ya se probó a quitar: git la ha olvidado y ha dejado los accesos.
+    // Made so by hand, taking away git's own notes on it: a newer git, asked to remove it, follows the links.
     pon(&base, ".git/lup/pi-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, dos[1].base));
-    Git::en(&base).bruto(&["worktree", "remove", "--force", &dos[1].raiz.to_string_lossy()], b"").unwrap();
+    let pointer = fs::read_to_string(dos[1].raiz.join(".git")).unwrap();
+    fs::remove_dir_all(pointer.trim().strip_prefix("gitdir: ").unwrap()).unwrap();
+    fs::remove_file(dos[1].raiz.join(".git")).unwrap();
+    fs::remove_file(dos[1].raiz.join("pan.txt")).unwrap();
     assert!(dos[1].raiz.join("node_modules").exists());
     for copia in &dos {
         assert_eq!(quita_de(&sitio, copia, &que_lleva(copia).unwrap()).unwrap(), None);
@@ -352,6 +356,34 @@ fn se_quita_con_accesos_dentro_y_no_se_toca_lo_de_fuera() {
         assert_eq!(lee(&fuera, "fotos/pan.txt"), "de fuera\n");
     }
     assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "main");
+}
+
+/// Git 2.52 follows a junction and deletes what is behind it: undoing a half-made copy takes the links away first.
+#[test]
+fn undoing_a_half_made_copy_does_not_delete_what_is_behind_its_links() {
+    let (base, _sitio, fuera, dos) = con_accesos("undo-links");
+    // One at the top too, as a hook would leave it.
+    enlaza(&dos[0].raiz.join("shortcut"), &fuera);
+    deshaz(&dos[0]).unwrap();
+    assert!(!dos[0].raiz.exists());
+    assert_eq!(lee(&fuera, "fotos/pan.txt"), "de fuera\n");
+    assert_eq!(lee(&base, "node_modules/horno/index.js"), "1\n");
+}
+
+#[test]
+fn a_link_that_cannot_be_taken_away_keeps_git_from_being_called() {
+    const BACKUP_SEMANTICS_AND_THE_LINK_ITSELF: u32 = 0x0220_0000;
+    let (_base, _sitio, fuera, dos) = con_accesos("undo-links-stuck");
+    // Held open without sharing its deletion, the link cannot be removed.
+    let link = dos[0].raiz.join("web").join("acceso");
+    let held = fs::File::options().read(true).share_mode(1).custom_flags(BACKUP_SEMANTICS_AND_THE_LINK_ITSELF).open(&link).unwrap();
+    let why = format!("{:#}", deshaz(&dos[0]).unwrap_err());
+    assert!(why.contains(&*rust_i18n::t!("remove.link_stuck")), "{why}");
+    assert!(dos[0].raiz.join("pan.txt").exists(), "git was called");
+    assert_eq!(lee(&fuera, "fotos/pan.txt"), "de fuera\n");
+    drop(held);
+    deshaz(&dos[0]).unwrap();
+    assert_eq!(lee(&fuera, "fotos/pan.txt"), "de fuera\n");
 }
 
 /// Para git, lo que se ve por un acceso está en la copia. Se cuenta y se lleva como archivos normales, y se puede

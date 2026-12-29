@@ -596,7 +596,7 @@ pub fn deshaz(copia: &Copia) -> anyhow::Result<()> {
     let Sitios { raiz, .. } = sitios(&copia.proyecto)?;
     let git = Git::en(&raiz);
     if es_de_git(git, copia)? {
-        git.bruto(&["worktree", "remove", "--force", &copia.raiz.to_string_lossy()], b"")?;
+        quitar::remove_worktree(git, &copia.raiz)??;
     }
     anyhow::ensure!(!copia.raiz.exists(), t!("copy_error.half_made", path = copia.raiz.display()).into_owned());
     quita_la_rama(git, copia, &copia.base)
