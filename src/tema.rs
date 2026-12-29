@@ -46,6 +46,8 @@ pub struct Tintes {
     /// El mismo azul, escrito.
     pub azul_letra: u32,
     pub grana: u32,
+    /// Only for the cache readout when it is low. Nothing else is amber.
+    pub amber: u32,
     /// Los que piden los programas dentro de un terminal, y nadie más: verde, amarillo, malva y
     /// turquesa.
     pub de_terminal: [u32; 4],
@@ -70,6 +72,7 @@ pub const NEGRO: Tintes = Tintes {
     sobre_azul: 0xFFFFFF,
     azul_letra: 0x7FA8FF,
     grana: 0xF47C86,
+    amber: 0xE8A93A,
     de_terminal: [0x7FC99A, 0xE0C27A, 0xC0A5EE, 0x7CC4D8],
 };
 
@@ -92,6 +95,7 @@ pub const BLANCO: Tintes = Tintes {
     sobre_azul: 0xFFFFFF,
     azul_letra: 0x1A4FD6,
     grana: 0xB3202F,
+    amber: 0x8A5300,
     de_terminal: [0x1F6B3B, 0x7A5700, 0x6C49AE, 0x1B6A80],
 };
 
@@ -228,7 +232,8 @@ macro_rules! tintes {
 }
 tintes!(
     pano, orillo, realce, hondo, roce, pulsado, hebra, hebra_fuerte, lana, lana_media, lana_tenue,
-    azul, azul_vivo, sobre_azul, azul_letra, grana
+    azul, azul_vivo, sobre_azul, azul_letra, grana,
+    amber
 );
 
 /// The image viewer's: dark in both themes, with light words on it.
@@ -438,7 +443,7 @@ mod pruebas {
             ];
             let mut letras = vec![
                 ("lana", t.lana), ("media", t.lana_media), ("tenue", t.lana_tenue),
-                ("azul", t.azul_letra), ("grana", t.grana),
+                ("azul", t.azul_letra), ("grana", t.grana), ("amber", t.amber),
             ];
             letras.extend(t.de_terminal.iter().map(|h| ("de terminal", *h)));
             for (fondo, f) in fondos {

@@ -31,7 +31,7 @@ impl Conversacion {
             .flex_initial()
             .min_w_0()
             .accessibility_label(explained.replace('\n', ". "))
-            .child(fits.text_color(if read.is_low() { t.azul_letra() } else { t.lana_tenue() }))
+            .child(fits.text_color(if read.is_low() { t.amber() } else { t.lana_tenue() }))
             .tooltip(explained);
         // It gives way before the ring, the mode and the model.
         let mut place = div().flex().min_w_0().child(button);

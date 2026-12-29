@@ -1,4 +1,4 @@
-# "Cache 93%" beside the ring: nothing in the first turn, then the last turn's figure; blue when little of a big turn came
+# "Cache 93%" beside the ring: nothing in the first turn, then the last turn's figure; amber when little of a big turn came
 # from the cache; and nothing at all when the AI does not tell.
 cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira
