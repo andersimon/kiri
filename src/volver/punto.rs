@@ -207,6 +207,8 @@ pub(super) fn apunta(nombre: &str, entrada: &Value, hecho: &mut Hecho) {
             hecho.ordenes.push(if orden.is_empty() { dicho.objeto } else { orden });
         }
         "Agent" | "Task" | "Workflow" => hecho.agentes.push(dicho.objeto),
+        // What it keeps in the project's memory is meant to outlive going back.
+        _ if crate::memory::is_own_tool(nombre) => {}
         _ if nombre.starts_with("mcp__") => hecho.fuera.push(dicho.objeto),
         _ => {}
     }

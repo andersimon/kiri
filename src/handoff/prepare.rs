@@ -10,6 +10,7 @@ use super::checkpoint::{self, Shelf};
 use super::{gather, note};
 use crate::charla::Pieza;
 use crate::historial;
+use crate::memory::{Entry, capture};
 use crate::volver::Tramo;
 
 /// The checkpoint gets this long. After it, the refresh waits for the next turn.
@@ -23,6 +24,8 @@ pub struct Job {
     pub claude: Option<(Vec<Tramo>, Option<String>)>,
     /// Where Lup keeps its things.
     pub data: PathBuf,
+    /// The name of its AI.
+    pub ai: String,
 }
 
 #[derive(Debug)]
@@ -31,6 +34,8 @@ pub struct Prepared {
     pub note: String,
     pub n: u32,
     pub checkpoint: Option<String>,
+    /// What the project's memory keeps of it, once it has taken place.
+    pub entry: Option<Entry>,
 }
 
 /// Where what a checkpoint left out is kept, to leave it alone when going back.
@@ -59,7 +64,8 @@ pub fn prepare(job: Job) -> anyhow::Result<Prepared> {
     if let Some(checkpoint) = &checkpoint {
         crate::guardado::escribe_json(&record(&job.data, job.thread, n), checkpoint)?;
     }
-    Ok(Prepared { note: made.short, n, checkpoint: facts.checkpoint })
+    let entry = capture::of_refresh(&facts, &job.pieces, &job.ai, job.thread);
+    Ok(Prepared { note: made.short, n, checkpoint: facts.checkpoint, entry })
 }
 
 #[cfg(test)]

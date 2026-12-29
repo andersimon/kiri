@@ -38,6 +38,7 @@ mod local;
 mod lock;
 mod marca;
 mod marcar;
+mod memory;
 mod mesa;
 mod modelos;
 mod motor;
@@ -79,6 +80,10 @@ rust_i18n::i18n!("locales", fallback = "en");
 const NOMBRE: &str = "Lup";
 
 fn main() {
+    // Opened by an AI, to remember: there is no window then, and nothing of it is touched.
+    if memory::server::runs() {
+        return;
+    }
     // SAFETY: es lo primero que se hace, sin más hilos en marcha.
     // Si Lup se abre desde un terminal de Claude, el Claude de dentro creería que ya hay otro.
     unsafe {

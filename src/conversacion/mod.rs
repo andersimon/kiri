@@ -68,6 +68,7 @@ use crate::historial;
 use crate::ias::{Habla, Ia, Instaladas};
 use crate::listas::Listas;
 use crate::marcar::{Marcado, Zona};
+use crate::memory::{self, server::Tools};
 use crate::modelos::default_label;
 use crate::motor::acp::Acp;
 use crate::motor::claude::{self, Claude, Guard};
@@ -88,7 +89,7 @@ use crate::own_commands::Own;
 use medidor::Medidor;
 use nota::Nota;
 use refresh::Refresh;
-use volver::Volver;
+use volver::{Volver, juntas};
 pub use volver::Aparte;
 use permiso::Borrador;
 pub use desde_fuera::nombre_del_estado;
@@ -611,11 +612,13 @@ impl Conversacion {
         }
         let esfuerzo = self.hilo.esfuerzo.as_deref();
         let (proyecto, modo) = (self.hilo.proyecto.to_string_lossy().into_owned(), self.hilo.modo.as_str());
+        let memory = Tools::new(&self.hilo.proyecto, ia.nombre(), self.hilo.id);
         let (argumentos, lengua): (Vec<String>, Box<dyn Lengua>) = match self.hilo.ia.ficha().habla {
             Habla::Claude => {
                 let elegido = retoma.is_some() || modelo.is_some() || esfuerzo.is_some();
                 let claude = Claude::nueva(elegido).suggesting(!aside && self.asks_for_suggestions(cx)).in_mode(modo);
-                let arguments = claude::argumentos(retoma, modelo, esfuerzo, modo);
+                let mut arguments = claude::argumentos(retoma, modelo, esfuerzo, modo);
+                arguments.extend(memory.iter().flat_map(Tools::for_claude));
                 match aside {
                     true => (learned::aside(arguments), Box::new(claude.guarded(Guard::NoTools))),
                     false => (arguments, Box::new(claude.guarded(self.guard()))),
@@ -623,10 +626,10 @@ impl Conversacion {
             }
             Habla::Codex => {
                 let argumentos = delante.into_iter().chain(["app-server".into()]).collect();
-                (argumentos, Box::new(Codex::nueva(&proyecto, retoma, modelo.map(Into::into), modo)))
+                (argumentos, Box::new(Codex::nueva(&proyecto, retoma, modelo.map(Into::into), modo).with_memory(memory)))
             }
             Habla::Comun(argumentos) => {
-                (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into()))))
+                (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into())).with_memory(memory)))
             }
             Habla::SoloTerminal => return None,
         };
@@ -1021,6 +1024,7 @@ impl Conversacion {
         self.drop_if_locked_otherwise();
         self.suggestion.forget();
         self.empieza_su_turno(cx);
+        self.brings_what_is_known(&recado.texto);
         self.cuenta_un_mensaje(&recado.texto);
         self.hilo.cuando = ahora();
         let toque = self.charla.persona(recado.texto.clone(), recado.adjuntos.len());
@@ -1042,6 +1046,23 @@ impl Conversacion {
         };
         let texto = self.nota.delante_de(&texto, &self.hilo);
         self.le_manda(Orden::Mensaje { texto, imagenes }, cx);
+    }
+
+    /// In front of the first message of a session, what the project's memory has about it. Never later: that is where
+    /// it would cost, and an AI that needs more can look for it.
+    fn brings_what_is_known(&mut self, says: &str) {
+        let new = self.hilo.mensajes == 0 && !self.charla.se_ha_hablado() && !self.cargando;
+        if !new && self.hilo.retoma().is_some() && !self.hilo.note_unread() {
+            return;
+        }
+        // After a refresh the message may be just "go on": what was said before it tells what it is about.
+        let before = self.charla.piezas.iter().rev().filter_map(|piece| match piece {
+            Pieza::Persona { texto, .. } => Some(texto.as_str()),
+            _ => None,
+        });
+        let said = [says].into_iter().chain(before.take(2)).collect::<Vec<_>>().join("\n");
+        let known = memory::brief(&self.hilo.proyecto, &said, self.hilo.id, self.hilo.mudado.as_deref());
+        self.hilo.mudado = juntas([self.hilo.mudado.take(), known]);
     }
 
     /// Vuelve a intentar lo último que no llegó a nada.

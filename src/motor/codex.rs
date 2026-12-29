@@ -15,6 +15,7 @@ use super::{Imagen,
     OpcionPermiso, Orden, Permiso, Pregunta, Respuesta, Retoma, Suceso, cae_fuera, fuera, texto,
 };
 use crate::lleno::Lleno;
+use crate::memory::server::Tools;
 
 enum Espera {
     Saludo,
@@ -51,9 +52,15 @@ pub struct Codex {
     /// Lo que se ha escrito antes de saber qué turno es.
     sin_turno: Vec<Orden>,
     cambios: HashMap<String, Value>,
+    /// The tools of the project's memory.
+    memory: Option<Tools>,
 }
 
 impl Codex {
+    pub fn with_memory(self, memory: Option<Tools>) -> Self {
+        Self { memory, ..self }
+    }
+
     pub fn nueva(carpeta: &str, retoma: Option<Retoma>, modelo: Option<String>, modo: &str) -> Self {
         Self {
             carpeta: carpeta.into(),
@@ -72,6 +79,7 @@ impl Codex {
             a_mitad: vec![],
             sin_turno: vec![],
             cambios: HashMap::new(),
+            memory: None,
         }
     }
 
@@ -87,6 +95,9 @@ impl Codex {
         let mut datos = json!({"cwd": self.carpeta, "approvalPolicy": permiso, "sandbox": caja});
         if let Some(modelo) = &self.modelo {
             datos["model"] = json!(modelo);
+        }
+        if let Some(memory) = &self.memory {
+            datos["config"] = memory.for_codex();
         }
         match self.retoma.clone() {
             Some(hilo) => {
@@ -663,6 +674,21 @@ mod pruebas {
             Suceso::Lista(Capacidades { de_siempre, ..Default::default() }),
         ]);
         c
+    }
+
+    #[test]
+    fn a_conversation_is_opened_with_the_tools_of_the_memory_also_when_it_is_taken_up_again() {
+        let tools = || Tools { program: "Lup.exe".into(), args: vec!["--memory".into()] };
+        let opens = |resumes: Option<Retoma>, memory: Option<Tools>| {
+            let mut c = Codex::nueva("C:\\x", resumes, None, "default").with_memory(memory);
+            let mut line = c.abre_hilo();
+            (texto(&line, "method").to_string(), line["params"]["config"].take())
+        };
+        let (old, cut) = (Retoma { sesion: "h1", hasta: None }, Retoma { sesion: "h1", hasta: Some("t1") });
+        for (resumes, method) in [(None, "thread/start"), (Some(old), "thread/resume"), (Some(cut), "thread/fork")] {
+            assert_eq!(opens(resumes, Some(tools())), (method.into(), tools().for_codex()));
+            assert_eq!(opens(resumes, None), (method.into(), Value::Null));
+        }
     }
 
     #[test]
