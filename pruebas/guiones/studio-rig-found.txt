@@ -1,0 +1,20 @@
+# A machine of Lup's that is on at RunPod and was not written down: it is shown with its way out and with RunPod's console, and a wish to turn it off
+# that RunPod does not take stays said. RunPod is the fake of studio.mjs.
+# TAM=2800x1700 node pruebas/maneja.mjs pruebas/guiones/studio-rig-found.txt <throwaway folder>
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"looks":0,"stray":true}
+pausa 2500
+key secondary-shift-m
+pausa 1200
+click label:"Rented machine…"
+hasta label:"Turn it off now"
+pausa 900
+screenshot 01-found.png
+pausa 900
+click label:"Turn it off now"
+pausa 2000
+screenshot 02-being-turned-off.png
+pausa 900
+find label:"Turn it off now"
+studio heard
+cierra
