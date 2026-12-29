@@ -1,6 +1,8 @@
 //! The folder lock in a chat: `/freeze` and `/unfreeze`, the folder label's menu and the label that says what is locked.
 //! Whether something is inside is `crate::lock`. A chat that was never locked shows and pays nothing.
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -39,8 +41,13 @@ fn as_said(typed: &str) -> &str {
 fn lock_menu(menu: PopupMenu, chat: &WeakEntity<Conversacion>, holds: bool, locked: bool) -> PopupMenu {
     let item = |name, icon, does: fn(&mut Conversacion, &mut Context<Conversacion>)| {
         let chat = chat.clone();
-        PopupMenuItem::new(name).icon(Icon::new(icon)).on_click(move |_, _, cx| {
-            chat.update(cx, does).ok();
+        PopupMenuItem::new(name).icon(Icon::new(icon)).on_click(move |_, window, cx| {
+            chat.update(cx, |this, cx| {
+                does(this, cx);
+                // The label it came from may be gone: the keyboard goes to the box.
+                this.entrada.update(cx, |input, cx| input.focus(window, cx));
+            })
+            .ok();
         })
     };
     let choose = if locked { t!("lock.menu_other") } else { t!("lock.menu_lock") };
@@ -61,6 +68,12 @@ impl Conversacion {
             Some(folder) => Guard::Inside(Lock::kept(&self.hilo.proyecto, folder)),
             None => Guard::Nothing,
         }
+    }
+
+    /// What it can change, said to whoever has not written to it yet, if that is only a folder.
+    pub(super) fn only_changes(&self) -> Option<Cow<'static, str>> {
+        let folder = self.hilo.lock.as_deref().filter(|_| holds(self.hilo.ia))?;
+        Some(t!("lock.can_change", folder = folder))
     }
 
     /// What is open holds it to something else than what is now asked for.

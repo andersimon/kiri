@@ -13,6 +13,8 @@
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
 //   /compact     resume lo anterior
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
+//   escribe a b  writes those files. Opened with hooks, it asks before each one, as the real one, and obeys the answer
+//   corre …      wants to run the rest as a command, asking the same way: it never runs it
 // Con una casa de mentira (CLAUDE_CASA) lo apunta todo como el de verdad, y entonces sabe seguir una conversación por la
 // mitad y devolver los archivos a como estaban (apuntes.mjs).
 // Con la orden «cuentas» del guion dice además los modelos del de verdad (2.1.358) y lo gastado del plan, y sabe entrar.
@@ -50,6 +52,8 @@ let enMarcha = false
 let corta = () => {}
 /// Whether it was asked to suggest the next message.
 let sugiere = false
+/// What to call before a tool runs, if it was asked for on saying hello.
+let gancho = null
 
 // Un recado suelto, como los del lobo: contesta y se va.
 if (process.argv.includes('--system-prompt')) {
@@ -290,6 +294,39 @@ async function haz(pasos, id, cada) {
   }
 }
 
+/// Before a tool runs, as the 2.1.358 does it: the hook first, and if it says to ask, the person. Returns why not, or
+/// nothing if it may run.
+async function antes(name, input, tool_use_id) {
+  if (!gancho) return
+  const request_id = `antes-${tool_use_id}`
+  const contesta = id => new Promise(sigue => esperan.set(id, sigue))
+  const hecho = contesta(request_id)
+  manda({ type: 'control_request', request_id, request: { subtype: 'hook_callback', callback_id: gancho, tool_use_id,
+    input: { session_id: apuntes.sesion, cwd: process.cwd(), permission_mode: 'default', hook_event_name: 'PreToolUse', tool_name: name, tool_input: input, tool_use_id } } })
+  const dicho = (await hecho)?.hookSpecificOutput
+  if (!dicho) return
+  apunta(`antes de ${name}: ${dicho.permissionDecision}`)
+  if (dicho.permissionDecision === 'deny') return dicho.permissionDecisionReason
+  const pregunta = `pregunta-${tool_use_id}`
+  const respuesta = contesta(pregunta)
+  manda({ type: 'control_request', request_id: pregunta, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id,
+    decision_reason: dicho.permissionDecisionReason, decision_reason_type: 'hook' } })
+  const elegido = await respuesta
+  if (elegido?.behavior !== 'allow') return elegido?.message ?? 'The person said no.'
+}
+
+/// One tool, asked about first. Returns whether it ran.
+async function intenta(id, name, input, hace) {
+  dePrincipal([{ type: 'tool_use', id, name, input }])
+  const porque = await antes(name, input, id)
+  if (porque) {
+    contesta(id, porque, { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: porque, is_error: true }] } })
+    return false
+  }
+  contesta(id, 'Done', { tool_use_result: hace?.() })
+  return true
+}
+
 const HORARIO = '# Horario\n\nLunes a viernes, de 7:00 a 20:00\nSábados, de 8:00 a 14:30\n'
 const cambiado = (de, a) => [de, a, habia => habia?.includes(de) ? habia.replace(de, a) : `${habia ?? ''}${a}\n`]
 /// Lo que cambia con cada palabra: el archivo y, si no es nuevo, qué por qué.
@@ -351,6 +388,13 @@ async function turno(todo) {
   if (que === '/compact') return compacta()
   if (que === 'images') return conImagenes(id)
   if (TANDAS[que]) await cambia_archivos(que, id)
+  if (que === 'escribe') {
+    for (const [n, nombre] of texto.trim().split(/\s+/).slice(1).entries()) {
+      const input = { file_path: join(process.cwd(), nombre), content: 'hecho\n' }
+      await intenta(`${id}-${n}`, 'Write', input, () => apuntes.escribe(nombre, () => input.content))
+    }
+  }
+  if (que === 'corre') await intenta(`${id}-orden`, 'Bash', { command: texto.trim().slice(que.length + 1), description: 'Una orden' })
   if (que === 'agentes') await reparte(Number(cuanto || 3), id, mas === 'permiso')
   if (que === 'de') await haz(DE_TODO, id, Number(mas || 250))
   if (que === 'largo') await haz(largo(Number(cuanto || 400)), id, 0)
@@ -458,6 +502,7 @@ for await (const linea of createInterface({ input: process.stdin })) {
     const { applied } = CONTESTA.get_settings
     if (request.subtype === 'set_model') applied.model = request.model
     if (request.subtype === 'apply_flag_settings' && request.settings.effortLevel) applied.effort = request.settings.effortLevel
+    if (request.subtype === 'initialize') gancho = request.hooks?.PreToolUse?.[0]?.hookCallbackIds[0] ?? null
     if (request.subtype === 'initialize' && request.promptSuggestions) {
       sugiere = true
       apunta('le piden sugerencias')
@@ -470,7 +515,7 @@ for await (const linea of createInterface({ input: process.stdin })) {
   } else if (type === 'control_response') {
     const { behavior, message: porque, updatedInput } = response.response ?? {}
     const elegido = updatedInput?.answers ? JSON.stringify(updatedInput.answers) : ''
-    apunta(`le contestan: ${behavior ?? response.subtype}${porque ? `, ${porque}` : ""}${elegido && `, ${elegido}`}`)
-    esperan.get(response.request_id)?.()
+    if (!String(response.request_id).startsWith('antes-')) apunta(`le contestan: ${behavior ?? response.subtype}${porque ? `, ${porque}` : ""}${elegido && `, ${elegido}`}`)
+    esperan.get(response.request_id)?.(response.response)
   }
 }

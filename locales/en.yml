@@ -1609,6 +1609,7 @@ suggest:
   follow: "Carry on with it alongside, in another thread"
 lock:
   label: "Only %{folder}"
+  can_change: "It can read what's in that folder, and change only what's inside %{folder}."
   label_off: "Lock not kept"
   tip: "It can only change files inside %{folder}. Commands that look like they change files outside will ask you first."
   tip_next: "From your next message it can only change files inside %{folder}. Commands that look like they change files outside will ask you first."

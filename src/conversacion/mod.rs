@@ -1186,6 +1186,7 @@ impl Conversacion {
             Some(copia) => (t!("chat.in_copy", ai = ia, folder = nombre_de(&copia.proyecto)), t!("copies.one_apart")),
             None => (t!("chat.in_folder", ai = ia, folder = nombre_de(&self.hilo.proyecto)), t!("chat.can_change")),
         };
+        let puede = self.only_changes().unwrap_or(puede);
         div()
             .v_flex()
             .size_full()

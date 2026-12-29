@@ -1608,6 +1608,7 @@ suggest:
   follow: "Sigue con ella al lado, en otro hilo"
 lock:
   label: "Solo %{folder}"
+  can_change: "Puede leer lo que hay en esa carpeta, y cambiar solo lo que hay dentro de %{folder}."
   label_off: "Bloqueo sin efecto"
   tip: "Solo puede cambiar archivos dentro de %{folder}. Antes de una orden que parezca cambiar archivos fuera, te preguntará."
   tip_next: "Desde tu próximo mensaje solo podrá cambiar archivos dentro de %{folder}. Antes de una orden que parezca cambiar archivos fuera, te preguntará."
