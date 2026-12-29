@@ -1352,10 +1352,10 @@ mod pruebas {
         let con = |puesto: &str| de(Ia::Claude, puesto);
         let vistos = con("plan");
         assert_eq!(se_ve(&vistos), [
-            "How much it can do on its own: Ask first, Edit without asking, Plan only*, Never ask",
+            "How much it can do on its own: Ask first, Edit without asking, Ask only if risky, Plan only*, Never ask",
         ]);
         assert_eq!(vistos[0].filas[1].pide, Some(AvisoSelector::Modo("acceptEdits")));
-        assert_eq!(vistos[0].filas[2].renglon.detalle, "Reads and suggests, without touching anything");
+        assert_eq!(vistos[0].filas[3].renglon.detalle, "Reads and suggests, without touching anything");
         // Uno que no se conoce, en el botón se lee como el primero.
         assert_eq!(con("otro")[0].filas[0].renglon.marcado, Some(true));
         // Las que solo saben preguntar: o se les contesta a mano, o lo hace Lup.

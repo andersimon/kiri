@@ -977,4 +977,9 @@ mod pruebas {
         assert_eq!(c.oye(&json!({"method":"turn/started","params":{"turn":{"id":"t9"}}})).0, [Suceso::Empieza]);
         assert_eq!(c.dice(Orden::Interrumpir)[0]["params"], json!({"threadId":"h1","turnId":"t9"}));
     }
+
+    #[test]
+    fn claudes_ask_only_if_risky_is_asking_first_here() {
+        assert_eq!(normas("auto"), normas("default"));
+    }
 }

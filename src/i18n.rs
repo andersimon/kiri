@@ -174,7 +174,8 @@ mod tests {
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
     /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
     /// Spanish letter is one of those.
-    const WORD_LISTS: [&str; 3] = ["motor/en_llano.rs", "esquema/clases.rs", "conversacion/pasos/colores.rs"];
+    const WORD_LISTS: [&str; 4] =
+        ["motor/asks_first.rs", "motor/en_llano.rs", "esquema/clases.rs", "conversacion/pasos/colores.rs"];
 
     /// The starts of the files "Your setup" writes into the person's own folders: a skill, a command, an agent, a hook, a
     /// script and the instructions. An AI reads them, so they are in English for every language and stay out of `locales/`.
@@ -739,6 +740,8 @@ mod tests {
         "GB",
         "MB",
         "KB",
+        // A PowerShell command Claude is told to ask about, as PowerShell writes it.
+        "Remove-Item *",
         // The words that derive the keys of a paired phone: changing one letter unpairs every phone.
         "hacia el móvil",
         "hacia Lup",

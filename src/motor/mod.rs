@@ -5,6 +5,7 @@
 //! para que la pantalla de la conversación no sepa con cuál está hablando.
 
 pub mod acp;
+mod asks_first;
 pub mod claude;
 pub mod codex;
 pub mod conexiones;
@@ -41,6 +42,10 @@ pub const DICHO_QUE_NO_BEFORE: &str = "La persona ha dicho que no.";
 
 /// El modo en el que a los permisos que pida la IA contesta Lup. La palabra es la de Claude Code.
 pub const SIN_PREGUNTAR: &str = "bypassPermissions";
+
+/// Claude's mode that works without stopping but asks before deleting or pushing. The word is Claude Code's, and only
+/// Claude has it: see `claude.rs`.
+pub const ONLY_IF_RISKY: &str = "auto";
 
 /// Lo que se le escribe a Claude para que se olvide de lo hablado.
 pub const VACIA: &str = "/clear";

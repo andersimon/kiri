@@ -296,6 +296,9 @@ mode:
   edits:
     name: "Edita sin preguntar"
     detail: "Cambia, mueve y borra archivos de la carpeta. Pregunta lo demás"
+  risky:
+    name: "Preguntar solo si hay riesgo"
+    detail: "Trabaja sin parar. Pregunta antes de borrar o subir cambios, y Claude bloquea lo que ve peligroso"
   plan:
     name: "Solo planea"
     detail: "Lee y propone, sin tocar nada"
@@ -748,6 +751,7 @@ tool:
   run_described: "Ejecuta"
   watch_described: "Vigila"
 engine:
+  no_risky: "Claude no puede usar «Preguntar solo si hay riesgo» aquí, así que pregunta antes."
   closed_silently: "Se ha cerrado sin decir por qué."
   no_phone_link: "No ha dicho dónde se sigue."
   phone_disabled: "Tu cuenta de Claude lo tiene desactivado."

@@ -503,7 +503,7 @@ impl Conversacion {
         let (argumentos, lengua): (Vec<String>, Box<dyn Lengua>) = match self.hilo.ia.ficha().habla {
             Habla::Claude => {
                 let elegido = retoma.is_some() || modelo.is_some() || esfuerzo.is_some();
-                let claude = Claude::nueva(elegido).suggesting(self.asks_for_suggestions(cx));
+                let claude = Claude::nueva(elegido).suggesting(self.asks_for_suggestions(cx)).in_mode(modo);
                 (claude::argumentos(retoma, modelo, esfuerzo, modo), Box::new(claude))
             }
             Habla::Codex => {

@@ -1052,5 +1052,11 @@ mod pruebas {
         // Lo de siempre no hay que explicarlo, ni un botón que no está.
         assert_eq!(dice("default", &[claude, copilot, antigravity]), "");
         assert_eq!(dice("plan", &[antigravity]), "");
+        // "Ask only if risky" is Claude's alone: the others ask first.
+        assert_eq!(dice("auto", &[claude]), "");
+        assert_eq!(
+            dice("auto", &[claude, Ia::Codex]),
+            "You chose \"Ask only if risky\", and Codex can't do that: it asks first."
+        );
     }
 }

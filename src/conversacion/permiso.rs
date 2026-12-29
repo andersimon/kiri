@@ -731,7 +731,7 @@ mod pruebas {
             assert_eq!(sola(NADA, &accion(herramienta, delicado)).as_deref(), Some("si"), "{herramienta}");
         }
         assert_eq!(sola(NADA, &permiso("ExitPlanMode", ClasePermiso::Plan("1. Pan".into()), false)).as_deref(), Some("si"));
-        for modo in ["default", "acceptEdits", "plan", ""] {
+        for modo in ["default", "acceptEdits", "auto", "plan", ""] {
             assert_eq!(sola(modo, &accion("Bash", false)), None, "{modo}");
         }
     }

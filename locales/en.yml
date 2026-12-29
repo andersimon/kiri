@@ -297,6 +297,9 @@ mode:
   edits:
     name: "Edit without asking"
     detail: "Changes, moves and deletes files in the folder. Asks for the rest"
+  risky:
+    name: "Ask only if risky"
+    detail: "Works without stopping. Asks before deleting or pushing, and Claude blocks what it finds dangerous"
   plan:
     name: "Plan only"
     detail: "Reads and suggests, without touching anything"
@@ -749,6 +752,7 @@ tool:
   run_described: "Runs:"
   watch_described: "Watches:"
 engine:
+  no_risky: "Claude can't use \"Ask only if risky\" here, so it asks first."
   closed_silently: "It closed without saying why."
   no_phone_link: "It didn't say where to follow along."
   phone_disabled: "Your Claude account has this turned off."

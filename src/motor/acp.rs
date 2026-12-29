@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{
     Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, Lengua, Modelo, OpcionPermiso, Orden, OrdenDeIa,
-    PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, fuera, texto,
+    ONLY_IF_RISKY, PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, fuera, texto,
 };
 use crate::lleno::Lleno;
 
@@ -57,9 +57,10 @@ struct Elegibles {
 
 impl Elegibles {
     /// Cómo llama ella a un modo de Lup: «acceptEdits» puede ser «accept-edits». Cuando no tiene que preguntar nada le
-    /// contesta Lup, así que ella se queda preguntando.
+    /// contesta Lup, así que ella se queda preguntando. Claude's "Ask only if risky" is asking first too: an `auto` of
+    /// theirs may ask nothing.
     fn a_su_manera(&self, modo: &str) -> String {
-        let modo = if modo == SIN_PREGUNTAR { "default" } else { modo };
+        let modo = if [SIN_PREGUNTAR, ONLY_IF_RISKY].contains(&modo) { "default" } else { modo };
         self.modos.iter().find(|suyo| mismo_modo(suyo, modo)).cloned().unwrap_or_else(|| modo.into())
     }
 }
@@ -1145,5 +1146,12 @@ mod pruebas {
         assert_eq!(pide, (Some("nivel"), Some("high")));
         let (s, _) = acp.oye(&json!({"id":r[0]["id"],"result":{"configOptions":opciones("high")}}));
         assert_eq!(s, [Suceso::Esfuerzo(Some("high".into()))]);
+    }
+
+    #[test]
+    fn an_auto_of_its_own_is_not_taken_for_claudes() {
+        // Theirs may ask nothing: Claude's "Ask only if risky" is asking first here.
+        let theirs = Elegibles { modos: vec!["default".into(), "auto".into()], ..Default::default() };
+        assert_eq!(theirs.a_su_manera("auto"), "default");
     }
 }

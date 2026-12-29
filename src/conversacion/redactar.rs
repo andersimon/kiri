@@ -32,7 +32,7 @@ use crate::ias::{Habla, Ia};
 use crate::esquema::CONTEXTO as EN_EL_ESQUEMA;
 use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
-use crate::motor::{ClasePermiso, Imagen, VACIA, lee_a_mitad};
+use crate::motor::{ClasePermiso, Imagen, ONLY_IF_RISKY, VACIA, lee_a_mitad};
 use crate::piezas::{boton, duracion};
 use crate::sugerencias::ahead::{first_word, to_walk};
 use crate::sugerencias::{Gris, named, nombrado, typed};
@@ -44,22 +44,23 @@ pub type Modo = (&'static str, &'static str, &'static str, IconName);
 pub use crate::motor::SIN_PREGUNTAR;
 
 const PREGUNTA_ANTES: Modo = ("default", "mode.ask.name", "mode.ask.detail", IconName::Hand);
+const EDITS: Modo = ("acceptEdits", "mode.edits.name", "mode.edits.detail", IconName::PencilLine);
+const RISKY: Modo = (ONLY_IF_RISKY, "mode.risky.name", "mode.risky.detail", IconName::ShieldCheck);
+const PLAN: Modo = ("plan", "mode.plan.name", "mode.plan.detail", IconName::Map);
 const NO_PREGUNTA: Modo = (SIN_PREGUNTAR, "mode.never.name", "mode.never.detail", IconName::ShieldOff);
 
 /// Cuánta mano se le da. Las palabras son las de Claude Code; Codex las traduce a las suyas.
-const MODOS: [Modo; 4] = [
-    PREGUNTA_ANTES,
-    ("acceptEdits", "mode.edits.name", "mode.edits.detail", IconName::PencilLine),
-    ("plan", "mode.plan.name", "mode.plan.detail", IconName::Map),
-    NO_PREGUNTA,
-];
+const MODOS: [Modo; 4] = [PREGUNTA_ANTES, EDITS, PLAN, NO_PREGUNTA];
+/// Claude has one more, which the others can't follow.
+const CLAUDES: [Modo; 5] = [PREGUNTA_ANTES, EDITS, RISKY, PLAN, NO_PREGUNTA];
 /// De las demás no se sabe si entienden esas palabras. Lo que sí se puede es contestarles que sí a todo.
 const SI_PREGUNTA_O_NO: [Modo; 2] = [PREGUNTA_ANTES, NO_PREGUNTA];
 
 /// Entre cuáles se elige con esa IA.
 pub fn modos(ia: Ia) -> &'static [Modo] {
     match ia.ficha().habla {
-        Habla::Claude | Habla::Codex => &MODOS,
+        Habla::Claude => &CLAUDES,
+        Habla::Codex => &MODOS,
         // Habla la lengua común, y además tiene los mismos modos con casi los mismos nombres.
         Habla::Comun(_) if ia == Ia::Antigravity => &MODOS,
         Habla::Comun(_) => &SI_PREGUNTA_O_NO,
@@ -78,7 +79,7 @@ pub fn modos_de(ias: &[Ia]) -> &'static [Modo] {
 }
 
 pub fn modo_con(valor: &str) -> &'static Modo {
-    MODOS.iter().find(|modo| modo.0 == valor).unwrap_or(&MODOS[0])
+    CLAUDES.iter().find(|modo| modo.0 == valor).unwrap_or(&CLAUDES[0])
 }
 
 /// El que de verdad tendrá esa IA si se elige este: si no lo entiende, pregunta antes.
@@ -794,8 +795,9 @@ fn orden_de(tecla: &Keystroke) -> Option<Box<dyn Action>> {
 mod pruebas {
     use gpui_kit::{KeyDownEvent, Keystroke, Modifiers, SharedString, px};
 
-    use super::{Letra, invita, letra_de, orden_de, sin_mandar};
+    use super::{Letra, invita, letra_de, modo_con, modo_para, modos, orden_de, sin_mandar};
     use crate::conversacion::Recado;
+    use crate::ias::Ia;
 
     fn tecla(cual: &str, letra: Option<&str>, modifiers: Modifiers, rara: bool) -> KeyDownEvent {
         KeyDownEvent {
@@ -842,5 +844,17 @@ mod pruebas {
         for (tecla, pasa) in [("enter", true), ("ctrl-v", true), ("ctrl-c", false), ("v", false), ("escape", false)] {
             assert_eq!(orden_de(&Keystroke::parse(tecla).unwrap()).is_some(), pasa, "{tecla}");
         }
+    }
+
+    #[test]
+    fn ask_only_if_risky_is_claudes_alone_and_elsewhere_it_asks_first() {
+        let values = |ia| modos(ia).iter().map(|mode| mode.0).collect::<Vec<_>>();
+        assert_eq!(values(Ia::Claude), ["default", "acceptEdits", "auto", "plan", "bypassPermissions"]);
+        for ia in Ia::TODAS.into_iter().filter(|ia| *ia != Ia::Claude) {
+            assert!(!values(ia).contains(&"auto"), "{ia:?}");
+            assert_eq!(modo_para(ia, "auto"), "default", "{ia:?}");
+        }
+        assert_eq!(modo_para(Ia::Claude, "auto"), "auto");
+        assert_eq!(modo_con("auto").1, "mode.risky.name");
     }
 }
