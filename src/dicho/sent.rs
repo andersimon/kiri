@@ -79,6 +79,25 @@ fn of_claude(line: &str) -> Option<(String, Option<u64>)> {
 mod tests {
     use serde_json::json;
 
+    /// With the conversations of this computer. It says how many there are and how long it takes, never what they say.
+    #[test]
+    #[ignore = "reads the person's own conversations"]
+    fn how_long_the_real_ones_take() {
+        let home = std::env::var("USERPROFILE").unwrap();
+        let mut folders = std::fs::read_dir(home).unwrap().flatten().map(|entry| entry.path()).collect::<Vec<_>>();
+        folders.retain(|folder| folder.is_dir());
+        let start = std::time::Instant::now();
+        let said = super::sent(vec![], &folders);
+        let read = start.elapsed();
+        let mut sent = crate::sugerencias::ahead::Sent::default();
+        said.iter().for_each(|one| sent.before(&one.project, &one.text));
+        let kept = said.iter().filter(|one| crate::sugerencias::ahead::kept(&one.text).is_some()).count();
+        let all = start.elapsed();
+        let start = std::time::Instant::now();
+        let hits = ["now", "fix", "ok ", "make the", "zzz"].iter().filter(|typed| sent.offer(typed, &folders[0]).is_some());
+        println!("{} said, {kept} kept, read in {read:?}, all in {all:?}, {} of 5 found in {:?}", said.len(), hits.count(), start.elapsed());
+    }
+
     use super::of_claude;
 
     #[test]

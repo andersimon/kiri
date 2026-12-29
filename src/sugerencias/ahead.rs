@@ -13,8 +13,19 @@ use crate::flotante::llana;
 const LETTERS: usize = 3;
 /// A longer message is a pasted wall of text, not something to say again.
 const WALL: usize = 600;
-/// The most grey that is offered at once.
-const LONGEST: usize = 120;
+/// The most grey that is offered at once. A longer message goes on after Tab, so that nobody takes what they do not see.
+const LONGEST: usize = 60;
+/// With fewer letters than this left there is nothing to save anyone, and it would hide a message worth offering.
+const LEAST: usize = 3;
+/// A message with one of these may say a password in plain words, which does not look like a key. Not offering a few too
+/// many costs nothing. Without accents.
+const ABOUT_SECRETS: [&str; 10] = [
+    "password", "passwd", "passphrase", "passcode", "contrase", "secret", "credential", "token", "apikey", "clave",
+];
+const SECRETS_IN_SHORT: [&str; 4] = ["key", "keys", "pwd", "pin"];
+/// How begins what a program writes in the person's place in one of Claude's files.
+const NOT_THEIRS: [&str; 5] =
+    ["/", "<", "[", "Another Claude session sent", "This session is being continued"];
 /// How many messages are kept in mind, the most recent ones.
 pub const KEPT: usize = 5_000;
 
@@ -22,12 +33,20 @@ pub const KEPT: usize = 5_000;
 /// or a wall of text. Both of Lup's lists of what a key looks like have to let it through.
 pub fn kept(message: &str) -> Option<&str> {
     let message = message.trim();
-    let never = message.starts_with('/')
+    let never = NOT_THEIRS.iter().any(|start| message.starts_with(start))
         || message.chars().count() > WALL
+        || about_secrets(message)
         || crate::ayuda::tapa(message) != message
         || secretos::tapa(message) != message;
     let line = message.lines().next()?.trim_end();
     (!never && !line.is_empty()).then_some(line)
+}
+
+fn about_secrets(message: &str) -> bool {
+    let plain: String = message.chars().map(llana).flat_map(char::to_lowercase).collect();
+    plain.split(|letter: char| !letter.is_alphanumeric()).any(|word| {
+        SECRETS_IN_SHORT.contains(&word) || ABOUT_SECRETS.iter().any(|start| word.starts_with(start))
+    })
 }
 
 /// How `old` went on, if `typed` is how it begins. Capitals, accents and how many spaces there are do not matter.
@@ -44,7 +63,7 @@ fn rest<'a>(typed: &str, old: &'a str) -> Option<&'a str> {
         }
     }
     let rest = &old[theirs.peek().map_or(old.len(), |(at, _)| *at)..];
-    (!rest.trim().is_empty()).then(|| short(rest))
+    (rest.chars().filter(|letter| letter.is_alphanumeric()).count() >= LEAST).then(|| short(rest))
 }
 
 /// No longer than `LONGEST`, and cut between words if it can be.
@@ -193,6 +212,8 @@ mod tests {
         assert_eq!(rest("fix the", "Fix the oven, please"), Some(" oven, please"));
         assert_eq!(rest("  FIX   the ", "fix the Oven"), Some("Oven"));
         assert_eq!(rest("como esta", "Cómo estás hoy"), Some("s hoy"));
+        // One letter more is nothing to offer.
+        assert_eq!(rest("fin", "fine"), None);
         assert_eq!(rest("fix the oven", "fix the oven"), None);
         assert_eq!(rest("Fix The Oven ", "fix the oven"), None);
         assert_eq!(rest("fix ", "fixture"), None);
@@ -214,6 +235,11 @@ mod tests {
             "use sk-abcdefghij0123456789 now",
             "connect to postgres://ana:secret@host.com/bread",
             "first line is fine\nPASSWORD=hunter2",
+            "log in with ana, password: hunter2",
+            "la contraseña es pan123",
+            "the key is 4471",
+            "[Request interrupted by user]",
+            "Another Claude session sent a message",
             "/compact",
             "   ",
             &"a wall ".repeat(200),
@@ -221,6 +247,7 @@ mod tests {
             assert_eq!(kept(never), None, "{never}");
         }
         assert_eq!(kept("  look at src/oven.rs\nand tell me"), Some("look at src/oven.rs"));
+        assert!(kept("the keyboard is slow").is_some());
     }
 
     #[test]
