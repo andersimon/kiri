@@ -32,7 +32,8 @@ pub fn of_refresh(facts: &Facts, pieces: &[Pieza], ai: &str, chat: u64) -> Optio
     body.push(format!("The AI's last answer began: {}", in_one_line(answer)));
     Some(Entry {
         kind: Kind::Refresh,
-        topic: primera_linea(goal),
+        // Short, as a title: what was asked comes right after.
+        topic: recorta(&primera_linea(goal), 60),
         body: body.join("\n"),
         files: touched(pieces),
         ai: ai.into(),

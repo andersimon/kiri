@@ -10,6 +10,7 @@ Taken from `cargo metadata` on 2026-12-26, except the effects, which were read b
 | alacritty_terminal (the terminal) | 0.26.0 | Apache-2.0 |
 | syntect (code colors in what changes) | 5.3.0 | MIT |
 | two-face (the languages it knows) | 0.4.5 | MIT or Apache-2.0 |
+| rusqlite, with SQLite inside (the memory of each project) | 0.44.0 | MIT, and SQLite is in the public domain |
 | qrcodegen (the code for the phone) | 1.8.0 | MIT |
 | noble-ciphers (encryption, in the phone page) | 1.0.0 | MIT, in `recursos/movil/noble-ciphers/` |
 | noble-hashes (its keys, in the phone page) | 2.5.1 | MIT, in `recursos/movil/noble-hashes/` |

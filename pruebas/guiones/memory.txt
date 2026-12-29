@@ -1,0 +1,26 @@
+# The project's memory, with the fake Claude: a chat is refreshed and leaves a note, and another chat about the same
+# thing gets it in front of its first message, and of no other: "ha oído" has to show it once, in the third. It clicks by
+# position, so at TAM=3200x2000.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1],[2]],"ias":{"1":"Claude","2":"Claude"},"nuevos":[1,2]}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+click 650 930
+type Quiero la carta de otoño con el pan de calabaza arriba, sin tocar los precios, y que el horario del sábado diga lo mismo en la web que en la puerta
+key enter
+pausa 3500
+type llena 55
+key enter
+pausa 6000
+screenshot 01-refreshed.png
+click 1250 930
+type cambia el horario del sábado en la carta
+key enter
+pausa 4000
+type y ahora el del domingo
+key enter
+pausa 3500
+screenshot 02-the-other-chat.png
+ha oído
+cierra

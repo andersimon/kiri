@@ -32,6 +32,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/claves/`: providers with your own key. `entorno.rs` decides what each program receives
 - `src/cuentas/`: installing and signing in with each one's account
 - `src/conversacion/`, `src/lanzador.rs`: the chat and the start of a thread
+- `src/memory/`: what the AIs of a project have found out, shared by its chats and its isolated copies
 - `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
 - `src/studio/`: `/video`, the shots of a project and their film. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
 - `src/terminal.rs`: the terminal, on Alacritty's engine
