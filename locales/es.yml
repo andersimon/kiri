@@ -2782,3 +2782,11 @@ studio:
     title: "Reparto"
     add: "Añadir"
     empty: "Imágenes de quien tiene que verse igual en todos los planos. Llámalos en un plano por su nombre."
+
+rig_engine:
+  no_profile: "Elige un perfil."
+  not_for_profile: "%{name} no va con este perfil, así que no se cuenta."
+  no_repo: "%{name} necesita un repositorio de Hugging Face, escrito como nombre/modelo."
+  no_card: "Ninguna tarjeta de la lista tiene memoria suficiente para esto."
+  card_too_small: "%{name} no tiene memoria suficiente para esto, así que se toma otra tarjeta."
+  gated: "Antes de descargar %{repo} hay que aceptar sus condiciones en Hugging Face."

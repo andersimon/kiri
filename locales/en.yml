@@ -2783,3 +2783,11 @@ studio:
     title: "Cast"
     add: "Add"
     empty: "Pictures of whoever has to look the same in every shot. Call them in a shot by their name."
+
+rig_engine:
+  no_profile: "Choose a profile."
+  not_for_profile: "%{name} does not go with this profile, so it is not counted."
+  no_repo: "%{name} needs a Hugging Face repository, written as name/model."
+  no_card: "No card in the list has enough memory for this."
+  card_too_small: "%{name} does not have enough memory for this, so another card is taken."
+  gated: "Before downloading %{repo}, its terms have to be accepted at Hugging Face."

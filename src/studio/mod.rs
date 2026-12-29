@@ -21,6 +21,7 @@ mod price;
 mod provider;
 mod queue;
 mod reel;
+mod rig;
 mod runware;
 mod videos;
 
