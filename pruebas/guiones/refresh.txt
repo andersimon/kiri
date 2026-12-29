@@ -1,7 +1,8 @@
-# The context refresh, with the fake Claude: it refreshes by itself, the line, the note, and the panel with its setting.
+# The context refresh, with the fake Claude: it refreshes by itself, the line, the note, the next message, what is read
+# again on reopening, and the panel with its setting: ask me, and the word beside the ring.
 repositorio {"sin_guardar":true}
-entorno {"USERPROFILE":"C:/Users/admin/AppData/Local/Temp/ctx-home","CLAUDE_CASA":"C:/Users/admin/AppData/Local/Temp/ctx-home"}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
+entorno {"USERPROFILE":"C:/Users/admin/AppData/Local/Temp/ctx-home","CLAUDE_CASA":"C:/Users/admin/AppData/Local/Temp/ctx-home"}
 claude de mentira
 pausa 3000
 type Quiero la carta de otoño con el pan de calabaza arriba, sin tocar los precios, y que el horario del sábado diga lo mismo en la web que en la puerta, porque ahora no coinciden y la gente pregunta en el mostrador cada semana a qué hora cerramos de verdad
@@ -14,3 +15,34 @@ screenshot 01-refreshed.png
 click label:"See the note"
 pausa 2000
 screenshot 02-note.png
+key secondary-w
+pausa 800
+type sigue con lo del horario
+key enter
+pausa 4000
+ha oído
+reabre
+pausa 4000
+screenshot 03-reopened.png
+click label:"This chat is at 15%. 30,000 of 200,000 tokens used"
+pausa 900
+screenshot 04-panel.png
+key down down
+key right
+pausa 900
+screenshot 05-ask-me.png
+key escape
+pausa 500
+type llena 52
+key enter
+pausa 4000
+type llena 66
+key enter
+pausa 4000
+screenshot 06-asks.png
+click label:"Not now"
+pausa 900
+screenshot 07-the-word.png
+click label:"Refresh"
+pausa 6000
+screenshot 08-by-hand.png
