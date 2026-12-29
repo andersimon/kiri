@@ -59,7 +59,7 @@ mod tests {
 
     /// Modules that hold only tests: their `#[cfg(test)]` is where they are declared, not inside them.
     fn is_tests(path: &Path) -> bool {
-        path.file_name().is_some_and(|name| name == "pruebas.rs" || name == "tropiezos.rs")
+        path.file_name().is_some_and(|name| ["pruebas.rs", "tropiezos.rs", "tests.rs"].iter().any(|file| name == *file))
     }
 
     fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -417,6 +417,12 @@ mod tests {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {ancho_suyo} {alto_suyo}\">{dentro}</svg>",
         // Written in the message box and sent to the AI as it is: in English in every language.
         "{} (lines {desde} to {hasta})",
+        // The context refresh's checkpoints: what git says when it does not get there, which only reaches a log of the
+        // chat as the reason, the message of their commits and a variable of git's.
+        "git took too long",
+        "git did not name every file",
+        "Lup: the files as they were before a context refresh",
+        "GIT_{other}",
         // Variables of the environment, names in git and the folder of older copies.
         "LUP_DATOS",
         "LOCALAPPDATA",

@@ -24,6 +24,7 @@ mod flotante;
 mod flows;
 mod gasto;
 mod guardado;
+mod handoff;
 mod hilo;
 mod historial;
 mod i18n;
