@@ -180,6 +180,22 @@ struct Visto {
 struct Dentro {
     comentarios: Vec<Comentario>,
     vistos: Vec<Visto>,
+    /// Commit messages typed and not committed yet.
+    messages: Vec<Message>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Message {
+    folder: PathBuf,
+    text: String,
+}
+
+/// Keeps what is written for that folder. With nothing written, there is nothing to keep.
+fn keep_message(messages: &mut Vec<Message>, folder: &Path, text: &str) {
+    messages.retain(|one| one.folder != folder);
+    if !text.trim().is_empty() {
+        messages.push(Message { folder: folder.to_path_buf(), text: text.to_string() });
+    }
 }
 
 /// Lo que lleva apuntado la persona de sus revisiones. En un archivo aparte de la memoria: así un Lup de antes no lo
@@ -214,6 +230,21 @@ impl Revision {
 
     pub fn aviso(&mut self) -> Option<String> {
         self.aviso.take()
+    }
+
+    /// The commit message left half written in that folder.
+    pub fn message(folder: &Path, cx: &App) -> String {
+        let all = cx.try_global::<Self>().map_or(&[][..], |this| &this.dentro.messages);
+        all.iter().find(|one| one.folder == folder).map(|one| one.text.clone()).unwrap_or_default()
+    }
+
+    /// So that closing the column, or Lup, does not lose it.
+    pub fn keep_message(folder: &Path, text: &str, cx: &mut App) -> anyhow::Result<()> {
+        let kept = Self::message(folder, cx);
+        if kept == text || (kept.is_empty() && text.trim().is_empty()) {
+            return Ok(());
+        }
+        Self::con(cx, |dentro| keep_message(&mut dentro.messages, folder, text))
     }
 
     /// Los de un repositorio, por orden: primero por archivo y luego de arriba abajo.
@@ -302,6 +333,24 @@ mod pruebas {
     }
 
     #[test]
+    fn a_half_written_commit_message_is_kept() {
+        let folder = Carpeta::nueva("messages");
+        let file = folder.join("revision.json");
+        // One saved by an older Lup has no messages.
+        std::fs::write(&file, r#"{"comentarios":[],"vistos":[]}"#).unwrap();
+        let mut kept = Revision::abre(&folder).dentro;
+        assert_eq!(kept, Dentro::default());
+        let project = Path::new(r"C:\pan");
+        super::keep_message(&mut kept.messages, project, "Fix the menu\n\nand the hours ");
+        escribe_json(&file, &kept).unwrap();
+        let back = Revision::abre(&folder).dentro;
+        assert_eq!(back.messages.iter().map(|one| one.text.as_str()).collect::<Vec<_>>(), ["Fix the menu\n\nand the hours "]);
+        // Emptied, or committed: nothing is left.
+        super::keep_message(&mut kept.messages, project, "  ");
+        assert!(kept.messages.is_empty());
+    }
+
+    #[test]
     fn se_apunta_la_linea_y_lo_que_decia() {
         let nueva = sobre(PARCHE, 2..=3, "¿Por qué dos?");
         assert_eq!((nueva.desde, nueva.hasta, nueva.quitadas), (11, 12, false));
@@ -386,7 +435,7 @@ mod pruebas {
         assert_eq!(Revision::abre(&sitio).dentro, Dentro::default());
         let mut uno = sobre(PARCHE, 2..=2, "Con «comillas» y ñ");
         uno.numero = 7;
-        let dentro = Dentro { comentarios: vec![uno], vistos: vec![] };
+        let dentro = Dentro { comentarios: vec![uno], ..Dentro::default() };
         escribe_json(&sitio.join("revision.json"), &dentro).unwrap();
         assert_eq!(Revision::abre(&sitio).dentro, dentro);
         std::fs::write(sitio.join("revision.json"), "{a medias").unwrap();

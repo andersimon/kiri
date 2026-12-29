@@ -1,7 +1,7 @@
 // Un Claude Code de mentira, para probar los permisos sin gastar. Hace lo que diga la primera palabra del mensaje:
 //   permiso      pide permiso para una orden y espera
 //   delicado     lo mismo, pero de los que solo se conceden manteniendo pulsado
-//   pregunta     hace dos preguntas, una con varias respuestas, y espera
+//   pregunta     hace dos preguntas, una con varias respuestas, y espera. «pregunta 3», a los tres segundos
 //   piensa 8     no dice nada durante esos segundos
 //   agentes 3    apunta tres pasos, lanza tres agentes y una orden de fondo, y acaba su turno mientras siguen
 //   retoca       toca de verdad los archivos del proyecto de usar y tirar (cambia.mjs)
@@ -333,7 +333,8 @@ async function turno(todo) {
     return manda({ type: 'result', subtype: 'success', is_error: true, result: falla })
   }
   if (que === 'permiso' || que === 'delicado') await pide(`p${turnos}`, que === 'delicado')
-  if (que === 'pregunta') await pregunta(`p${turnos}`)
+  // "pregunta 3" asks after three seconds, so that something can be written before.
+  if (que === 'pregunta') await pausa(1000 * Number(cuanto || 0)).then(() => pregunta(`p${turnos}`))
   if (que === 'piensa') await pausa(1000 * Number(cuanto || 5))
   if (que === 'retoca') {
     let paso = 0
@@ -370,8 +371,17 @@ const uno = (value, displayName, description, supportedEffortLevels) => ({ value
 const DE_VERDAD = [uno('opus', 'Opus 5.6', 'For complex work and everyday tasks', NIVELES), uno('claude-fable-5-2', 'Fable 5.2', 'For your toughest challenges', NIVELES),
   uno('sonnet', 'Sonnet 5.6', 'Most efficient for simpler tasks', NIVELES), uno('haiku', 'Haiku 5.5', 'Fastest for quick answers')]
 
+/// With CLAUDE_CON_COSAS, a couple of commands and agents, for the "/" and "@" lists.
+function cosas() {
+  const de = (name, description) => ({ name, description })
+  return process.env.CLAUDE_CON_COSAS
+    ? { commands: [de('review', 'Review what has changed'), de('security-review', 'Look for security holes')],
+        agents: [de('Explore', 'Searches the project'), de('Plan', 'Designs how to build something')] }
+    : { commands: [], agents: [] }
+}
+
 const CONTESTA = {
-  initialize: cuentas ? { models: DE_VERDAD, commands: [], agents: [], account } : { models: [{ value: 'haiku', displayName: 'Haiku', description: 'De mentira' }], commands: [], agents: [] },
+  initialize: cuentas ? { models: DE_VERDAD, ...cosas(), account } : { models: [{ value: 'haiku', displayName: 'Haiku', description: 'De mentira' }], commands: [], agents: [] },
   get_settings: { applied: cuentas ? { model: (con_clave && pedido) || 'claude-opus-5-6', effort: 'high' } : { model: 'haiku' } },
   get_context_usage: { maxTokens: 200_000, totalTokens: 30_000, isAutoCompactEnabled: true },
 }

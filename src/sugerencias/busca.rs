@@ -105,6 +105,8 @@ pub struct Grupo {
     pub cosas: Vec<Cosa>,
     /// Las que no caben: solo se llega a ellas escribiendo.
     pub sobran: usize,
+    /// What the things of this group are, in one line beside its name. Empty for most.
+    pub explains: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -132,6 +134,15 @@ impl Clase {
             Self::Archivos => t!("palette.files"),
         }
         .into_owned()
+    }
+
+    /// Agents and commands are told apart where they are listed: the owner had to ask which was which.
+    fn explains(self) -> Option<Cow<'static, str>> {
+        match self {
+            Self::Agentes => Some(t!("suggest.agents_explain")),
+            Self::DelProyecto | Self::Tuyas | Self::De(_) => Some(t!("suggest.commands_explain")),
+            _ => None,
+        }
     }
 
     fn ver(self, cuantas: usize) -> String {
@@ -275,7 +286,7 @@ pub fn lo_que_pide(que: &Que, ordenes: &[OrdenDeIa]) -> Option<String> {
 fn junto(nombre: &str, mut casan: Vec<(i32, Cosa)>) -> Vec<Grupo> {
     casan.sort_by_key(|(puntos, _)| Reverse(*puntos));
     let cosas: Vec<Cosa> = casan.into_iter().take(TODAS).map(|(_, cosa)| cosa).collect();
-    if cosas.is_empty() { vec![] } else { vec![Grupo { nombre: nombre.into(), cosas, sobran: 0 }] }
+    if cosas.is_empty() { vec![] } else { vec![Grupo { nombre: nombre.into(), cosas, sobran: 0, explains: String::new() }] }
 }
 
 impl<'a> Hay<'a> {
@@ -359,6 +370,8 @@ impl<'a> Hay<'a> {
     }
 
     fn por_grupos(&self, grupos: Vec<(Clase, Vec<Candidata>)>, abierto: Option<Clase>) -> Vec<Grupo> {
+        // Each line is said once, on the first group it is about.
+        let mut said = vec![];
         grupos
             .into_iter()
             .filter(|(clase, todas)| !todas.is_empty() && abierto.is_none_or(|abierto| abierto == *clase))
@@ -372,11 +385,14 @@ impl<'a> Hay<'a> {
                 let mut cosas: Vec<Cosa> =
                     todas.iter().take(salen).map(|una| self.cosa(una, Encaje::default())).collect();
                 let sobran = cuantas - cosas.len();
+                let explains = clase.explains().map(Cow::into_owned).filter(|line| !said.contains(line));
+                said.extend(explains.clone());
+                let explains = explains.unwrap_or_default();
                 if abierto.is_none() && sobran > 0 {
                     cosas.push(ver_el_resto(clase, cuantas));
-                    return Grupo { nombre: clase.nombre(), cosas, sobran: 0 };
+                    return Grupo { nombre: clase.nombre(), cosas, sobran: 0, explains };
                 }
-                Grupo { nombre: clase.nombre(), cosas, sobran }
+                Grupo { nombre: clase.nombre(), cosas, sobran, explains }
             })
             .collect()
     }
@@ -510,7 +526,7 @@ impl<'a> Hay<'a> {
         let salen = todas.iter().take(TODAS - 1).map(|ruta| Candidata::Ruta(ruta, carpeta.len()));
         let salen = salen.map(|una| self.cosa(&una, Encaje::default()));
         let cosas: Vec<Cosa> = std::iter::once(entera).chain(salen).collect();
-        vec![Grupo { nombre, sobran: todas.len() + 1 - cosas.len(), cosas }]
+        vec![Grupo { nombre, sobran: todas.len() + 1 - cosas.len(), cosas, explains: String::new() }]
     }
 
     /// Cómo se ve y qué hace.

@@ -121,6 +121,21 @@ pub fn cabecera(nombre: impl Into<SharedString>, cx: &App) -> Div {
         .child(div().min_w_0().truncate().child(nombre.into()))
 }
 
+/// The name of a group and, beside it, what its things are.
+pub fn cabecera_explicada(nombre: impl Into<SharedString>, explica: impl Into<SharedString>, cx: &App) -> Div {
+    let t = cx.t();
+    div()
+        .h_flex()
+        .flex_none()
+        .h(CABECERA)
+        .gap(px(10.))
+        .pt(px(3.))
+        .px(px(DENTRO))
+        .text_xs()
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(t.lana_media()).child(nombre.into()))
+        .child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(explica.into()))
+}
+
 /// Donde van los renglones. De 420 a 680 px de ancho según lo que lleve, y menos si no hay sitio.
 pub fn hoja(cx: &App) -> Div {
     const ESTRECHA: f32 = 420.;

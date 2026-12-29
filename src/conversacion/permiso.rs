@@ -61,6 +61,8 @@ pub struct Borrador {
     /// Lo que pide, preparado. Falta mientras se compara con lo que hay en el disco.
     pub(super) vista: Option<Vista>,
     elegidas: Vec<BTreeSet<usize>>,
+    /// What was already written when the questions came out.
+    before: String,
     plan: Option<Entity<TextViewState>>,
     rueda: ScrollHandle,
     rueda_avisos: ScrollHandle,
@@ -84,6 +86,12 @@ impl Borrador {
     /// Si ya ha dado tiempo a verla.
     pub(super) fn se_ha_visto(&self) -> bool {
         self.desde.is_some_and(|desde| desde.elapsed() >= RECIEN)
+    }
+
+    /// Whether Enter would answer with words written before the questions came: they were not written for them.
+    fn answers_with_old_words(&self, written: &str) -> bool {
+        let used = self.elegidas.iter().any(BTreeSet::is_empty);
+        used && !self.before.is_empty() && written.contains(&self.before)
     }
 
     fn elige(&mut self, pregunta: usize, opcion: usize, varias: bool) {
@@ -172,6 +180,9 @@ impl Conversacion {
             return;
         }
         self.borrador = Borrador::para(permiso);
+        if matches!(permiso.clase, ClasePermiso::Preguntas(_)) {
+            self.borrador.before = self.entrada.read(cx).value().trim().to_string();
+        }
         if permiso.clase != ClasePermiso::Accion {
             return;
         }
@@ -233,13 +244,15 @@ impl Conversacion {
         if !self.tecla.nueva(Instant::now()) {
             return;
         }
-        if self.permisos.is_empty() { self.da_prisa(cx) } else { self.da_permiso(window, cx) }
+        if self.permisos.is_empty() { self.hurry_by_key(cx) } else { self.da_permiso(window, cx) }
     }
 
     pub(super) fn da_permiso(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(permiso) = self.permisos.front() else { return };
         if let ClasePermiso::Preguntas(_) = permiso.clase {
-            self.contesta_preguntas(window, cx);
+            if !self.asks_to_press_again(cx) {
+                self.contesta_preguntas(window, cx);
+            }
             return;
         }
         let sin_mirar = permiso.clase == ClasePermiso::Accion && self.borrador.vista.is_none();
@@ -262,6 +275,24 @@ impl Conversacion {
         if self.contesta(&id, Respuesta::No(porque.clone()), window, cx) && !porque.is_empty() {
             self.vacia_el_cuadro(window, cx);
         }
+    }
+
+    /// Enter on the questions with words that were there before them: the first press only says to press again.
+    fn asks_to_press_again(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(permiso) = self.permisos.front() else { return false };
+        let ClasePermiso::Preguntas(preguntas) = &permiso.clase else { return false };
+        let written = self.entrada.read(cx).value();
+        let answers = self.borrador.respuestas(preguntas, &written).is_some();
+        // One that has only just come out is not answered nor armed.
+        if !answers || !self.borrador.se_ha_visto() || !self.borrador.answers_with_old_words(&written) {
+            return false;
+        }
+        let target = Target::Answer(permiso.id.clone());
+        if self.armed.press(target, Instant::now()) {
+            return false;
+        }
+        self.hint_goes_by_itself(cx);
+        true
     }
 
     fn contesta_preguntas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -468,13 +499,21 @@ impl Conversacion {
         .into_any_element()
     }
 
+    fn waits_to_answer(&self, permiso: &Permiso) -> bool {
+        self.armed.waits_for(&Target::Answer(permiso.id.clone()), Instant::now())
+    }
+
     fn botones(&self, permiso: &Permiso, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let fila = div().h_flex().flex_wrap().gap_2().px_4().pt_3().pb_3();
-        // Where the keys are told, the hint to press Esc again.
-        let armed = matches!(self.waiting_for_esc(), Some(Target::Deny(_)));
+        // Where the keys are told, the hint to press Esc or Enter again.
+        let again = match self.waiting_for_esc() {
+            Some(Target::Deny(_)) => Some(t!("card.esc_again")),
+            _ if self.waits_to_answer(permiso) => Some(t!("card.enter_again")),
+            _ => None,
+        };
         let pista = |texto: std::borrow::Cow<'static, str>| {
-            let (texto, color) = if armed { (t!("card.esc_again"), t.lana()) } else { (texto, t.lana_tenue()) };
+            let (texto, color) = again.clone().map_or((texto, t.lana_tenue()), |again| (again, t.lana()));
             div().ml_auto().text_xs().text_color(color).child(texto)
         };
         if let ClasePermiso::Preguntas(preguntas) = &permiso.clase {
@@ -729,6 +768,22 @@ mod pruebas {
         assert_eq!(b.respuestas(&[pregunta(false)], ""), Some(vec!["Azul".into()]));
         b.elige(0, 1, false);
         assert_eq!(b.respuestas(&[pregunta(false)], ""), None);
+    }
+
+    #[test]
+    fn words_written_before_the_questions_do_not_answer_them_at_once() {
+        let mut draft = Borrador { elegidas: vec![Default::default(), Default::default()], ..Borrador::default() };
+        // Nothing was written: whatever is there now was written for them.
+        assert!(!draft.answers_with_old_words("at two"));
+        draft.before = "fix the menu".into();
+        assert!(draft.answers_with_old_words("fix the menu") && draft.answers_with_old_words("fix the menu at two"));
+        // Written afresh, it answers at once.
+        assert!(!draft.answers_with_old_words("at two"));
+        // With everything chosen, what is written is not used.
+        draft.elige(0, 0, false);
+        assert!(draft.answers_with_old_words("fix the menu"));
+        draft.elige(1, 1, false);
+        assert!(!draft.answers_with_old_words("fix the menu"));
     }
 
     #[test]

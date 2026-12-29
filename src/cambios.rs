@@ -143,6 +143,8 @@ pub struct Cambios {
     subida: Subida,
 
     mensaje: Entity<TextareaState>,
+    /// Waits for a pause in the typing to keep the message.
+    keeps_message: Task<()>,
     /// What was changed in the message with the comments before closing it unsent: as written, and as left.
     left: Option<(String, String)>,
     guardando: bool,
@@ -197,16 +199,33 @@ impl Cambios {
     }
 
     fn con(proyecto: PathBuf, copia: Option<Copia>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // The one left half written there, so that closing the column does not lose it.
+        let written = Revision::message(&proyecto, cx);
         let mensaje = cx.new(|cx| {
-            TextareaState::new(window, cx).auto_grow(1, 5).placeholder(t!("changes.message"))
+            TextareaState::new(window, cx).auto_grow(1, 5).placeholder(t!("changes.message")).default_value(written)
         });
         let oye = cx.subscribe_in(&mensaje, window, |este, _, suceso: &InputEvent, window, cx| match suceso {
             InputEvent::PressEnter { secondary: true, .. } => este.guarda(window, cx),
+            InputEvent::Change => {
+                este.keeps_message = cx.spawn(async move |este, cx| {
+                    cx.background_executor().timer(escribir::PAUSA).await;
+                    este.update(cx, |este, cx| este.keep_message(cx)).ok();
+                });
+                cx.notify();
+            }
             _ => cx.notify(),
         });
         let mira_los_comentarios = cx.observe_global::<Revision>(|este, cx| este.rehaz(cx));
         let mira_los_turnos = cx.observe_global::<Turnos>(Self::ha_seguido);
-        let se_cierra = cx.on_release(|este, cx| este.apunta_lo_escrito(cx));
+        let se_cierra = cx.on_release(|este, cx| {
+            este.apunta_lo_escrito(cx);
+            este.keep_message(cx);
+        });
+        let quits = cx.on_app_quit(|este, cx| {
+            este.apunta_lo_escrito(cx);
+            este.keep_message(cx);
+            async {}
+        });
         let mut este = Self {
             proyecto,
             por_abrir: copia.is_some(),
@@ -242,6 +261,7 @@ impl Cambios {
             foco_hoja: cx.focus_handle(),
             subida: Subida::nueva(window, cx),
             mensaje,
+            keeps_message: Task::ready(()),
             left: None,
             guardando: false,
             tocando: false,
@@ -249,7 +269,7 @@ impl Cambios {
             marcado: Marcado::nuevo(cx, |este: &mut Self, piezas, _, cx| este.dice_sus_textos(piezas, cx)),
             habia_marcado: false,
             foco: cx.focus_handle(),
-            _oyen: vec![oye, mira_los_comentarios, mira_los_turnos, se_cierra],
+            _oyen: vec![oye, mira_los_comentarios, mira_los_turnos, se_cierra, quits],
         };
         este.repasa(cx);
         este
@@ -537,6 +557,13 @@ impl Cambios {
         self.elegido(tocado) && self.foto.preparados.get(&tocado.ruta) == Some(&repo::Preparado::Parte)
     }
 
+    fn keep_message(&mut self, cx: &mut App) {
+        let written = self.mensaje.read(cx).value().to_string();
+        if let Err(error) = Revision::keep_message(&self.proyecto, &written, cx) {
+            self.dicho = Some(Dicho::mal(t!("comments.not_saved", error = error)));
+        }
+    }
+
     fn guarda(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let elegidos: Vec<Tocado> = self.foto.tocados.iter().filter(|tocado| self.elegido(tocado)).cloned().collect();
         let mensaje = self.mensaje.read(cx).value().trim().to_string();
@@ -557,6 +584,8 @@ impl Cambios {
                     Ok(()) => {
                         este.dicho = Some(Dicho::bien(t!("changes.committed", files = archivos(cuantos)).into_owned()));
                         este.mensaje.update(cx, |mensaje, cx| mensaje.set_value("", window, cx));
+                        // Committed: there is nothing left to keep.
+                        este.keep_message(cx);
                         este.ya_han_servido(&rutas, cx);
                         cx.emit(AvisoCambios::Guardado);
                     }

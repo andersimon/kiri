@@ -367,17 +367,23 @@ impl Conversacion {
         }
         let Some(target) = self.esc_would() else { return self.armed.disarm() };
         if !self.armed.press(target.clone(), Instant::now()) {
-            // The hint goes by itself.
-            self.hint = cx.spawn(async move |este, cx| {
-                cx.background_executor().timer(twice::WAIT).await;
-                este.update(cx, |_, cx| cx.notify()).ok();
-            });
-            return;
+            return self.hint_goes_by_itself(cx);
         }
         match target {
             Target::Deny(_) => self.niega(window, cx),
             Target::Stop(_) => self.para(cx),
+            // Esc never waits to answer.
+            Target::Answer(_) => {}
         }
+    }
+
+    /// The hint to press again goes once it is too late for it.
+    pub(super) fn hint_goes_by_itself(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        self.hint = cx.spawn(async move |este, cx| {
+            cx.background_executor().timer(twice::WAIT).await;
+            este.update(cx, |_, cx| cx.notify()).ok();
+        });
     }
 
     /// Al pulsar en la conversación o en el esquema, el teclado es suyo, para poder copiar o ir de uno a otro. Si se escribe, va al cuadro. Con el teclado

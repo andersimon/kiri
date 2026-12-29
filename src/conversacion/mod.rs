@@ -814,7 +814,7 @@ impl Conversacion {
         let recado = Recado { texto, adjuntos: std::mem::take(&mut self.adjuntos) };
         if recado.vacio() {
             if ya {
-                self.da_prisa(cx);
+                self.hurry_by_key(cx);
             }
             return;
         }

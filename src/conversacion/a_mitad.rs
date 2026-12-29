@@ -186,6 +186,18 @@ impl Conversacion {
         cx.notify();
     }
 
+    /// Ctrl+Enter on an empty box. It drops what the AI is doing, so it only does it where the line of the message that
+    /// waits says so: not in a narrow column, where the key is not named, nor with a request in front, where it allows.
+    pub(super) fn hurry_by_key(&mut self, cx: &mut Context<Self>) {
+        if self.says_the_key() {
+            self.da_prisa(cx);
+        }
+    }
+
+    fn says_the_key(&self) -> bool {
+        !estrecha(self.hueco) && self.permisos.is_empty()
+    }
+
     fn quita(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.de_camino.pide(id, Luego::Fuera)
             && let Some(motor) = &self.motor
@@ -250,6 +262,7 @@ impl Conversacion {
         };
         // Con un permiso delante, esa tecla es para permitir.
         let con_la_tecla = prisa && self.permisos.is_empty();
+        // In a narrow column the key is not named, and then it does nothing on an empty box.
         let ya = prisa.then(|| {
             let explica = match con_la_tecla {
                 true => t!("chat.unread.right_now_tip_key", when = cuando),
@@ -262,7 +275,7 @@ impl Conversacion {
                 .tooltip(explica)
                 .on_click(cx.listener(|este, _, _, cx| este.da_prisa(cx)))
         });
-        let tecla = (con_la_tecla && ancha).then(|| div().flex_none().text_xs().text_color(t.lana_tenue()).child(t!("chat.unread.key")));
+        let tecla = (prisa && self.says_the_key()).then(|| div().flex_none().text_xs().text_color(t.lana_tenue()).child(t!("chat.unread.key")));
         div()
             .h_flex()
             .gap_2()

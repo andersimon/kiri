@@ -15,7 +15,7 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use crate::flotante::{CABECERA, Junto, RENGLON, cabecera, hoja};
+use crate::flotante::{CABECERA, Junto, RENGLON, cabecera, cabecera_explicada, hoja};
 use crate::ias::Ia;
 use crate::listas::Listas;
 use crate::motor::Capacidades;
@@ -302,7 +302,13 @@ impl Sugerencias {
         let mut hijos: Vec<AnyElement> = vec![];
         for grupo in &self.grupos {
             if !grupo.nombre.is_empty() {
-                hijos.push(cabecera(grupo.nombre.clone(), cx).into_any_element());
+                // On the line of the title, which was there already: nothing below it moves.
+                let title = if grupo.explains.is_empty() {
+                    cabecera(grupo.nombre.clone(), cx)
+                } else {
+                    cabecera_explicada(grupo.nombre.clone(), grupo.explains.clone(), cx)
+                };
+                hijos.push(title.into_any_element());
             }
             for cosa in &grupo.cosas {
                 hijos.push(self.renglon(ix, cosa, cx).into_any_element());
@@ -415,7 +421,7 @@ mod pruebas {
             marcado: None,
         };
         let cosa = Cosa { ve, hace: Hace::Abre(Clase::Archivos), by_hidden_name: false };
-        Grupo { nombre: nombre.into(), cosas: vec![cosa; cuantas], sobran }
+        Grupo { nombre: nombre.into(), cosas: vec![cosa; cuantas], sobran, explains: String::new() }
     }
 
     #[test]

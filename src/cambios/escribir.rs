@@ -48,7 +48,7 @@ pub struct Escribe {
 }
 
 /// Lo que se espera desde la última letra.
-const PAUSA: Duration = Duration::from_millis(600);
+pub(super) const PAUSA: Duration = Duration::from_millis(600);
 
 impl Cambios {
     pub(super) fn empieza_a_elegir(&mut self, archivo: usize, trozo: usize, linea: usize, cx: &mut Context<Self>) {

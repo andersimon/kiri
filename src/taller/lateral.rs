@@ -62,13 +62,22 @@ impl Taller {
                     .h_flex()
                     .flex_none()
                     .gap_1()
-                    .h(px(40.))
+                    .min_h(px(40.))
+                    .py(px(4.))
                     .pl_2()
                     .pr_2()
-                    .child(pestana("threads", t!("sidebar.threads"), Vista::Hilos, self, cx))
-                    .child(pestana("files", t!("sidebar.files"), Vista::Archivos, self, cx))
-                    .child(pestana("search", t!("sidebar.search"), Vista::Buscar, self, cx))
-                    .child(div().flex_1())
+                    // With large text in a narrow sidebar the views take two lines, and the buttons stay in sight.
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(pestana("threads", t!("sidebar.threads"), Vista::Hilos, self, cx))
+                            .child(pestana("files", t!("sidebar.files"), Vista::Archivos, self, cx))
+                            .child(pestana("search", t!("sidebar.search"), Vista::Buscar, self, cx)),
+                    )
                     .map(|fila| match self.vista {
                         Vista::Hilos | Vista::Buscar => fila.child(
                             boton("nuevo", IconName::SquarePen, t!("sidebar.new_thread"))

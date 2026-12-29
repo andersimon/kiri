@@ -1,5 +1,6 @@
-//! Esc pressed twice. It is easy to press once by accident, so one press never stops the AI nor says no to it: it only
-//! asks for another one. Here is the decision alone, with the time passed in.
+//! A key pressed twice. It is easy to press once by accident, so one press of Esc never stops the AI nor says no to it,
+//! and one press of Enter never answers its questions with what was written before they came: each only asks for another
+//! one. Here is the decision alone, with the time passed in.
 
 use std::time::{Duration, Instant};
 
@@ -13,13 +14,15 @@ pub enum Target {
     Stop(Instant),
     /// The request with that id.
     Deny(String),
+    /// The questions with that id, answered with what was already written.
+    Answer(String),
 }
 
 #[derive(Default)]
 pub struct Armed(Option<(Target, Instant)>);
 
 impl Armed {
-    /// A press of Esc that would do that. `true`: it is the second one, do it.
+    /// A press that would do that. `true`: it is the second one, do it.
     pub fn press(&mut self, target: Target, now: Instant) -> bool {
         let second = self.waits_for(&target, now);
         self.0 = (!second).then_some((target, now));
