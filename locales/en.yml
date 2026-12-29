@@ -2649,6 +2649,8 @@ studio:
     picture: "That picture cannot be used: %{name}. It has to be a PNG, JPG or WebP of up to 10 MB."
     no_price: "%{who} does not say what it costs right now, so nothing was sent."
     price_up: "It costs more now: %{price}. Nothing was sent. Press again if you agree."
+    over_limit: "It does not fit in what this video may cost: %{left} left of %{limit}. Nothing was sent."
+    no_video: "That video is no longer in the list. Nothing was sent."
     disk: "It could not be written down, so nothing was sent: %{why}"
   key:
     needed: "It needs your key from %{who}."

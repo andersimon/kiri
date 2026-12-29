@@ -1,7 +1,8 @@
 //! The order in which things happen to a shot, which is what keeps it from being paid twice or lost:
 //!
 //! 1. The price is looked at again. If it is more than what the person said yes to, nothing is sent.
-//! 2. The shot is written down whole, on the disk. If it cannot be, nothing is sent.
+//! 2. The shot is written down whole, on the disk. If it cannot be, nothing is sent. At that same moment, with the list held, it
+//!    is seen to fit in what its video may still cost: two at once do not both take what is left.
 //! 3. It is sent, once. What is not a clear answer is `Unknown`, and is never sent again by itself.
 //! 4. It is asked for until it is over, also after closing Lup. Asking costs nothing.
 //! 5. The clip is brought, looked at and saved. If something fails here it can be tried again, and it costs nothing.
@@ -21,6 +22,7 @@ use smol::channel::Sender;
 use smol::lock::Semaphore;
 use smol::unblock;
 
+use super::budget::{Purse, Video};
 use super::clip::{self, NotSaved};
 use super::fal;
 use super::ffmpeg::{FRAMES, Ffmpeg};
@@ -63,6 +65,8 @@ pub struct Order {
     pub last_frame: Option<String>,
     pub follows: Option<String>,
     pub master_of: Option<String>,
+    /// The video it is for, if it is for one.
+    pub video: Option<String>,
     pub thread: Option<u64>,
 }
 
@@ -82,6 +86,10 @@ pub enum NotShot {
     NoKey,
     NoPrice,
     PriceUp(Price),
+    /// It does not fit in what its video may cost, and how that is.
+    OverLimit(Purse),
+    /// The video it was for is not in the list.
+    NoVideo,
     /// It could not be written down, and why.
     Disk(String),
 }
@@ -269,6 +277,8 @@ impl Order {
             estimate_micro_usd: agreed.micro,
             estimate_is_approximate: agreed.about,
             charged_micro_usd: None,
+            not_charged: false,
+            video: self.video.clone(),
             created: ahora(),
             finished: None,
             clip: None,
@@ -392,12 +402,41 @@ impl Queue {
         result
     }
 
-    /// Takes out of the list one that gave no clip. Those that did stay: their files are the person's.
+    /// A new video, with the most it may cost. It is on the disk when this returns its id.
+    pub fn starts_video(&self, name: &str, limit_micro_usd: u64) -> Result<String, String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let video = Video { id: id.clone(), name: name.into(), limit_micro_usd, forgotten_micro_usd: 0, created: ahora() };
+        self.writes(|manifest| manifest.videos.push(video))?;
+        Ok(id)
+    }
+
+    /// Only because the person says so. What was already sent goes on, though it no longer fits.
+    pub fn limits(&self, video: &str, limit_micro_usd: u64) -> Result<(), String> {
+        self.writes(|manifest| {
+            if let Some(video) = manifest.video_mut(video) {
+                video.limit_micro_usd = limit_micro_usd;
+            }
+        })
+    }
+
+    /// The person has looked at their panel, and one that gave no clip was not charged.
+    pub fn was_not_charged(&self, id: &str) {
+        self.changes(id, |shot| shot.not_charged |= shot.is_in_doubt());
+    }
+
+    /// Takes out of the list one that gave no clip. Those that did stay: their files are the person's. What it may have cost
+    /// stays in its video.
     pub fn forgets(&self, id: &str) {
         let has_ended = |shot: &Shot| (shot.state.is_over() || shot.state == State::Unknown) && shot.clip.is_none();
         let Some(shot) = self.shot(id).filter(has_ended) else { return };
         hold(&self.live).gone.insert(shot.job);
-        self.notes(|manifest| manifest.shots.retain(|shot| shot.id != id || !has_ended(shot)));
+        self.notes(|manifest| {
+            let Some(at) = manifest.shots.iter().position(|shot| shot.id == id && has_ended(shot)) else { return };
+            let shot = manifest.shots.remove(at);
+            if let Some(video) = shot.video.as_ref().and_then(|video| manifest.video_mut(video)) {
+                video.forgotten_micro_usd = video.forgotten_micro_usd.saturating_add(shot.costs());
+            }
+        });
     }
 
     fn becomes(&self, id: &str, state: State) {
@@ -504,12 +543,18 @@ impl Queue {
             let (shot, request) = order.prepare(&this.project, id, price)?;
             let id = this
                 .writes(|manifest| {
+                    if let Some(video) = &shot.video {
+                        let purse = manifest.purse(video).ok_or(NotShot::NoVideo)?;
+                        if !purse.fits(price) {
+                            return Err(NotShot::OverLimit(purse));
+                        }
+                    }
                     // Another may have taken the name while its pictures were being read.
                     let id = manifest.next_id(&this.project);
                     manifest.shots.push(Shot { id: id.clone(), ..shot });
-                    id
+                    Ok(id)
                 })
-                .map_err(NotShot::Disk)?;
+                .map_err(NotShot::Disk)??;
             Ok(Written { id, request, key })
         })
         .await
@@ -876,6 +921,7 @@ mod tests {
             last_frame: None,
             follows: None,
             master_of: None,
+            video: None,
             thread: None,
         }
     }
@@ -1125,6 +1171,87 @@ mod tests {
         assert!(queue.picks_up(&queue.halfway()).is_empty());
         assert_eq!(heard.len(), 1, "each time it is written, it is told");
         assert!(Manifest::read(&project.0).unwrap().0.shots.iter().all(|shot| shot.state == State::Unknown));
+    }
+
+    #[test]
+    fn what_does_not_fit_in_its_video_is_not_sent() {
+        let project = Project::new("limit");
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("The harbour", 500_000).unwrap();
+        let order = Order { video: Some(video.clone()), ..order() };
+        // Two are exactly what it may cost.
+        for _ in 0..2 {
+            assert_eq!(shoot(&queue, order.clone()).unwrap().video.as_ref(), Some(&video));
+        }
+        let full = Purse { limit: 500_000, spent: 500_000, held: 0, about: true };
+        assert_eq!(shoot(&queue, order.clone()), Err(NotShot::OverLimit(full)));
+        assert_eq!((fal.count("POST /alibaba"), queue.manifest().shots.len()), (2, 2));
+        // A cent short is short.
+        queue.limits(&video, 749_999).unwrap();
+        assert!(matches!(shoot(&queue, order.clone()), Err(NotShot::OverLimit(_))));
+        // The person raises it, and lowers it again: what is made stays.
+        queue.limits(&video, 750_000).unwrap();
+        shoot(&queue, order.clone()).unwrap();
+        queue.limits(&video, 100_000).unwrap();
+        assert!(matches!(shoot(&queue, order.clone()), Err(NotShot::OverLimit(_))));
+        assert_eq!(fal.count("POST /alibaba"), 3);
+        // A loose one has no other limit than the price on its button.
+        shoot(&queue, self::order()).unwrap();
+        assert_eq!(shoot(&queue, Order { video: Some("another".into()), ..order }), Err(NotShot::NoVideo));
+        assert_eq!(fal.count("POST /alibaba"), 4);
+        assert_eq!(Manifest::read(&project.0).unwrap().0, *queue.manifest());
+    }
+
+    #[test]
+    fn many_at_once_do_not_all_take_what_is_left() {
+        let project = Project::new("atonce");
+        let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("The harbour", 700_000).unwrap();
+        let all: Vec<_> = (0..8)
+            .map(|_| {
+                let (queue, order) = (queue.clone(), Order { video: Some(video.clone()), ..order() });
+                std::thread::spawn(move || block_on(queue.write_down(order, AGREED)).is_ok())
+            })
+            .collect();
+        assert_eq!(all.into_iter().map(|one| one.join().unwrap()).filter(|fits| *fits).count(), 2);
+        // None has been sent yet, and they are already taken into account.
+        assert_eq!(queue.manifest().purse(&video), Some(Purse { limit: 700_000, spent: 0, held: 500_000, about: true }));
+    }
+
+    #[test]
+    fn one_that_is_lost_counts_until_the_person_says_it_was_not_charged() {
+        let project = Project::new("doubt");
+        let lost = Fal::that(Sends::HangsUp, vec![DONE], vec![]);
+        let queue = queue(&project, &lost);
+        let video = queue.starts_video("The harbour", 250_000).unwrap();
+        let order = Order { video: Some(video.clone()), ..order() };
+        let shot = shoot(&queue, order.clone()).unwrap();
+        assert!(matches!(shoot(&queue, order.clone()), Err(NotShot::OverLimit(_))));
+        queue.was_not_charged(&shot.id);
+        let second = shoot(&queue, order.clone()).unwrap();
+        // Taking it off the list does not bring the money back.
+        queue.forgets(&second.id);
+        assert!(queue.shot(&second.id).is_none());
+        assert!(matches!(shoot(&queue, order), Err(NotShot::OverLimit(_))));
+        assert_eq!(queue.manifest().purse(&video).unwrap().spent, 250_000);
+        assert_eq!(lost.count("POST /alibaba"), 2);
+    }
+
+    #[test]
+    fn one_turned_away_takes_nothing_from_its_video() {
+        let project = Project::new("away");
+        let fal = Fal::that(Sends::Says(422, r#"{"detail":"bad"}"#), vec![DONE], vec![]);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("The harbour", 250_000).unwrap();
+        for _ in 0..3 {
+            let shot = shoot(&queue, Order { video: Some(video.clone()), ..order() }).unwrap();
+            assert!(matches!(shot.state, State::Failed { .. }));
+            queue.was_not_charged(&shot.id);
+            assert!(!queue.shot(&shot.id).unwrap().not_charged, "there was nothing to say");
+        }
+        assert_eq!(queue.manifest().purse(&video).unwrap().left(), 250_000);
     }
 
     #[test]

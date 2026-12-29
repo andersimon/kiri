@@ -2,10 +2,11 @@
 //!
 //! What it does comes from Aura, an earlier program of ours that was never finished, written again here without its window.
 //!
-//! Without a screen: `models` (what can be asked for), `price`, `provider` with `fal` and `runware` (how they are spoken to),
+//! Without a screen: `models` (what can be asked for), `price`, `budget` (what a video may cost), `provider` with `fal` and `runware` (how they are spoken to),
 //! `queue` (the order that keeps a shot from being paid twice), `clip` (bringing it), `ffmpeg`, `cast` and `manifest` (what is
 //! kept in the project). With one: `reel` (the project's shots), `card`, `preview` and `pane`.
 
+mod budget;
 mod card;
 mod cast;
 mod clip;

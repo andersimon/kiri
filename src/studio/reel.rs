@@ -144,7 +144,7 @@ impl Reel {
     }
 
     pub fn last_film(&self) -> Option<Film> {
-        self.queue.manifest().films.last().cloned()
+        self.queue.manifest().last_film_of(None).cloned()
     }
 
     pub fn cast(&self) -> &[Member] {
@@ -372,7 +372,7 @@ impl Reel {
         let Some(ffmpeg) = self.ffmpeg.clone().filter(|_| !self.stitching) else { return };
         let (shots, film) = {
             let manifest = self.queue.manifest();
-            (manifest.kept().cloned().collect::<Vec<Shot>>(), manifest.next_film(self.queue.project()))
+            (manifest.kept(None).cloned().collect::<Vec<Shot>>(), manifest.next_film(self.queue.project()))
         };
         (self.stitching, self.said) = (true, None);
         cx.notify();
@@ -386,7 +386,7 @@ impl Reel {
             let to = to_write(&project, &at).map_err(|error| failed(error.to_string()))?;
             ffmpeg.stitch(&clips, &to).map_err(|(Ffmpegs::Said(why) | Ffmpegs::Disk(why))| failed(why))?;
             let shots = shots.into_iter().map(|shot| shot.id).collect();
-            queue.notes(|manifest| manifest.films.push(Film { clip: film, shots, created: ahora() }));
+            queue.notes(|manifest| manifest.films.push(Film { clip: film, shots, video: None, created: ahora() }));
             Ok(())
         });
         cx.spawn(async move |reel, cx| {

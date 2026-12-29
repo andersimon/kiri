@@ -2648,6 +2648,8 @@ studio:
     picture: "Esa imagen no se puede usar: %{name}. Tiene que ser PNG, JPG o WebP, de hasta 10 MB."
     no_price: "%{who} no dice ahora cuánto cuesta, así que no se ha mandado nada."
     price_up: "Ahora cuesta más: %{price}. No se ha mandado nada. Pulsa otra vez si te parece bien."
+    over_limit: "No cabe en lo que puede costar este vídeo: quedan %{left} de %{limit}. No se ha mandado nada."
+    no_video: "Ese vídeo ya no está en la lista. No se ha mandado nada."
     disk: "No se ha podido apuntar, así que no se ha mandado nada: %{why}"
   key:
     needed: "Hace falta tu clave de %{who}."

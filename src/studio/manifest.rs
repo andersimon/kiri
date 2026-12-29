@@ -13,6 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
+use super::budget::{self, Purse, Video};
 use super::clip::{NotSaved, is_whole};
 use super::models::{Provider, Quality, Shape};
 use super::provider::Trouble;
@@ -101,6 +102,12 @@ pub struct Shot {
     /// What the provider says it has charged, if it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub charged_micro_usd: Option<u64>,
+    /// The person has looked at their panel, and it was not charged. It only says something of one that gave no clip.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_charged: bool,
+    /// The video it is of, whose limit it counts for. None is a loose one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
     /// In seconds since 1970.
     pub created: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -133,6 +140,9 @@ impl Shot {
 pub struct Film {
     pub clip: String,
     pub shots: Vec<String>,
+    /// The video it is of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
     pub created: u64,
 }
 
@@ -143,11 +153,13 @@ pub struct Manifest {
     pub shots: Vec<Shot>,
     #[serde(default)]
     pub films: Vec<Film>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub videos: Vec<Video>,
 }
 
 impl Default for Manifest {
     fn default() -> Self {
-        Self { version: VERSION, shots: vec![], films: vec![] }
+        Self { version: VERSION, shots: vec![], films: vec![], videos: vec![] }
     }
 }
 
@@ -200,6 +212,7 @@ impl Manifest {
             }
         }
         self.shots = shots;
+        self.videos = budget::one_of_each(std::mem::take(&mut self.videos));
         // The files are called like the shot: the name stays with the one that has its clip.
         let mut owners: HashMap<String, usize> = HashMap::new();
         for (n, shot) in self.shots.iter().enumerate() {
@@ -231,6 +244,7 @@ impl Manifest {
     /// here already stay as they are here, unless only there it is known how they ended. `gone` are the jobs the person has
     /// taken off the list.
     pub fn takes_in(&mut self, theirs: Self, project: &Path, gone: &HashSet<String>) {
+        self.videos = budget::one_of_each(std::mem::take(&mut self.videos).into_iter().chain(theirs.videos));
         let known: HashMap<String, usize> = self.shots.iter().enumerate().map(|(n, shot)| (shot.job.clone(), n)).collect();
         let mut names: HashSet<String> = self.shots.iter().map(|shot| shot.id.clone()).collect();
         let mut free = self.free_ids(project);
@@ -290,9 +304,42 @@ impl Manifest {
         (self.films.len() + 1..).map(|n| format!("{FOLDER}/films/film-{n:03}.mp4")).find(|path| !used(path)).expect("endless")
     }
 
-    /// Those chosen for the film, in the order they were made.
-    pub fn kept(&self) -> impl Iterator<Item = &Shot> {
-        self.shots.iter().filter(|shot| shot.kept && shot.state == State::Ready)
+    pub fn video(&self, id: &str) -> Option<&Video> {
+        self.videos.iter().find(|video| video.id == id)
+    }
+
+    pub fn video_mut(&mut self, id: &str) -> Option<&mut Video> {
+        self.videos.iter_mut().find(|video| video.id == id)
+    }
+
+    /// Of a video or, with None, the loose ones. What says it is of a video that is not here is loose.
+    fn is_of(&self, of: Option<&str>, video: Option<&str>) -> bool {
+        of.filter(|id| self.video(id).is_some()) == video
+    }
+
+    pub fn shots_of<'a>(&'a self, video: Option<&'a str>) -> impl Iterator<Item = &'a Shot> {
+        self.shots.iter().filter(move |shot| self.is_of(shot.video.as_deref(), video))
+    }
+
+    pub fn last_film_of(&self, video: Option<&str>) -> Option<&Film> {
+        self.films.iter().rev().find(|film| self.is_of(film.video.as_deref(), video))
+    }
+
+    pub fn purse(&self, video: &str) -> Option<Purse> {
+        Some(self.video(video)?.purse(self.shots_of(Some(video))))
+    }
+
+    /// The one that was being worked on: the last to be started or to have a shot. None if that shot was a loose one.
+    pub fn last_video(&self) -> Option<String> {
+        let shots = self.shots.iter().map(|shot| (shot.created, shot.video.as_ref().filter(|id| self.video(id).is_some())));
+        // Of two of the same second, the shot: its video was there before.
+        let all = self.videos.iter().map(|video| (video.created, Some(&video.id))).chain(shots);
+        all.max_by_key(|(created, _)| *created)?.1.cloned()
+    }
+
+    /// Those chosen for a film, in the order they were made.
+    pub fn kept<'a>(&'a self, video: Option<&'a str>) -> impl Iterator<Item = &'a Shot> {
+        self.shots_of(video).filter(|shot| shot.kept && shot.state == State::Ready)
     }
 }
 
@@ -394,6 +441,7 @@ fn keep_clips_out_of_git(project: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 pub mod tests {
+    use super::super::budget::tests::video;
     use super::super::provider::Kind;
     use super::*;
 
@@ -444,6 +492,8 @@ pub mod tests {
             estimate_micro_usd: 250_000,
             estimate_is_approximate: true,
             charged_micro_usd: None,
+            not_charged: false,
+            video: None,
             created: 1,
             finished: None,
             clip: None,
@@ -609,7 +659,7 @@ pub mod tests {
         let project = Project::new("beside");
         let named = |id: &str, job: &str, state| Shot { job: job.into(), clip: Some(clip_of(id)), ..shot(id, state) };
         let mut ours = Manifest { shots: vec![named("shot-001", "a", State::Ready)], ..Manifest::default() };
-        let film = Film { clip: ".lup/studio/films/film-001.mp4".into(), shots: vec![], created: 1 };
+        let film = Film { clip: ".lup/studio/films/film-001.mp4".into(), shots: vec![], video: None, created: 1 };
         let theirs = Manifest {
             shots: vec![named("shot-001", "a", State::Making), named("shot-001", "b", State::Ready), named("shot-007", "c", State::Making), named("shot-008", "gone", State::Unknown)],
             films: vec![film.clone()],
@@ -622,6 +672,41 @@ pub mod tests {
         let now: Vec<_> = ours.shots.iter().map(|shot| (shot.id.as_str(), shot.job.as_str(), &shot.state, shot.clip.is_some())).collect();
         assert_eq!(now, [("shot-001", "a", &State::Ready, true), ("shot-002", "b", &State::Ready, false), ("shot-007", "c", &State::Unknown, true)]);
         assert_eq!(ours.films, [film]);
+    }
+
+    #[test]
+    fn a_list_from_before_there_were_videos_is_read_and_all_in_it_is_loose() {
+        let project = Project::new("before");
+        let before = Manifest { shots: vec![shot("shot-001", State::Ready)], ..Manifest::default() };
+        before.write(&project.0).unwrap();
+        let written = fs::read_to_string(file(&project.0)).unwrap();
+        assert!(!written.contains("video") && !written.contains("not_charged"), "{written}");
+        let read = Manifest::read(&project.0).unwrap().0;
+        assert_eq!((read.shots_of(None).count(), read.last_video()), (1, None));
+    }
+
+    #[test]
+    fn a_pull_brings_the_others_videos_and_raises_no_limit() {
+        let project = Project::new("videos");
+        let of = |id: &str, video: &str| Shot { video: Some(video.into()), ..shot(id, State::Ready) };
+        let mut ours = Manifest { shots: vec![of("shot-001", "a")], videos: vec![video("a", 1_000_000)], ..Manifest::default() };
+        let theirs = Manifest { shots: vec![of("shot-002", "b"), of("shot-003", "nobody")], videos: vec![video("a", 9_000_000), video("b", 500_000)], ..Manifest::default() };
+        for _ in 0..2 {
+            ours.takes_in(theirs.clone(), &project.0, &HashSet::new());
+        }
+        assert_eq!(ours.videos, [video("a", 1_000_000), video("b", 500_000)]);
+        assert_eq!(ours.purse("b").map(Purse::left), Some(250_000));
+        assert_eq!(ours.shots_of(None).map(|shot| shot.id.as_str()).collect::<Vec<_>>(), ["shot-003"], "of a video that is not here");
+    }
+
+    #[test]
+    fn it_opens_on_the_video_that_was_being_worked_on() {
+        let at = |id: &str, created, video: Option<&str>| Shot { created, video: video.map(Into::into), ..shot(id, State::Ready) };
+        let videos = vec![video("a", 1), Video { created: 20, ..video("b", 1) }];
+        let last = |shots| Manifest { shots, videos: videos.clone(), ..Manifest::default() }.last_video();
+        assert_eq!(last(vec![at("shot-001", 10, Some("a"))]).as_deref(), Some("b"));
+        assert_eq!(last(vec![at("shot-001", 30, Some("a"))]).as_deref(), Some("a"));
+        assert_eq!(last(vec![at("shot-001", 30, None)]), None);
     }
 
     #[test]

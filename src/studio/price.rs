@@ -39,7 +39,26 @@ pub fn micro_of(dollars: &str) -> Option<u64> {
 
 /// "$0.25". Up to the cent, so that nobody pays more than what they read.
 pub fn shown(micro: u64) -> String {
-    let cents = micro.div_ceil(10_000);
+    in_cents(micro.div_ceil(10_000))
+}
+
+/// The same for what is left, which goes the other way: nobody has less than what they read.
+pub fn shown_down(micro: u64) -> String {
+    in_cents(micro / 10_000)
+}
+
+/// An amount as a person writes it: "10", "$10", "7.50" or "7,50". None if it could be taken for another.
+pub fn typed(written: &str) -> Option<u64> {
+    let plain = written.trim();
+    let plain = plain.strip_prefix('$').or_else(|| plain.strip_suffix('$')).unwrap_or(plain).trim().replace(',', ".");
+    // With three decimals it would be "1,000", which for some is a thousand and for others one.
+    let decimals = plain.split_once('.').map_or(0, |(_, part)| part.len());
+    let whole = plain.split('.').next().unwrap_or_default().len();
+    let fits = (1..=6).contains(&whole) && decimals <= 2 && !plain.ends_with('.');
+    micro_of(&plain).filter(|micro| fits && *micro > 0)
+}
+
+fn in_cents(cents: u64) -> String {
     t!("price.amount", amount = format!("{}.{:02}", cents / 100, cents % 100)).into_owned()
 }
 
@@ -138,6 +157,16 @@ mod tests {
         for bad in ["", ".5", "-1", "1e3", "0,25", "$1", "1.2.3", "99999999999"] {
             assert_eq!(micro_of(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn an_amount_is_read_only_if_it_is_beyond_doubt() {
+        assert_eq!(["10", " $10 ", "7.50", "7,5", "10$", "0.01"].map(typed), [10_000_000, 10_000_000, 7_500_000, 7_500_000, 10_000_000, 10_000].map(Some));
+        for bad in ["", "$", "0", "0.00", "1,000", "1.000", "1,000.50", "-5", "ten", "1e3", "10.", ".5", "5 5", "1000000"] {
+            assert_eq!(typed(bad), None, "{bad}");
+        }
+        // What is left is never said to be more than it is.
+        assert_eq!([shown_down(249_999), shown(249_999)], ["$0.24", "$0.25"]);
     }
 
     #[test]

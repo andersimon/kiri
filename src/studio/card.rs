@@ -19,7 +19,7 @@ use super::clip::NotSaved;
 use super::manifest::{Shot, State};
 use super::models::{MODELS, Model, Provider, Quality, Shape};
 use super::preview::Preview;
-use super::price::{Price, shown};
+use super::price::{Price, shown, shown_down};
 use super::provider::{Kind, Trouble};
 use super::queue::{NotShot, Order};
 use super::reel::{Picture, Reel};
@@ -88,6 +88,7 @@ fn like_the_last(reel: &Reel, thread: Option<u64>) -> Order {
         last_frame: None,
         follows: None,
         master_of: None,
+        video: None,
         thread,
     };
     let shots = reel.shots();
@@ -115,6 +116,8 @@ fn why_not(why: &NotShot, provider: Provider) -> SharedString {
         NotShot::NoKey => t!("studio.key.needed", who = provider.name()),
         NotShot::NoPrice => t!("studio.wrong.no_price", who = provider.name()),
         NotShot::PriceUp(price) => t!("studio.wrong.price_up", price = price.shown()),
+        NotShot::OverLimit(purse) => t!("studio.wrong.over_limit", left = shown_down(purse.left()), limit = shown(purse.limit)),
+        NotShot::NoVideo => t!("studio.wrong.no_video"),
         NotShot::Disk(why) => t!("studio.wrong.disk", why = why),
     }
     .into_owned()
@@ -414,6 +417,7 @@ fn again(shot: &Shot, thread: Option<u64>) -> Option<Order> {
         last_frame: shot.last_frame.clone(),
         follows: shot.follows.clone(),
         master_of: None,
+        video: None,
         thread,
     })
 }
