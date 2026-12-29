@@ -1,0 +1,19 @@
+# The folder a chat works in, beside how much it is allowed and the model: its name, the whole path on passing over it,
+# and that it is a copy when it is one. With fake AIs, and with positions, so at TAM=3200x2000. In narrow columns it is
+# seen in medidor-estrecho.
+repositorio {"rama":"carta-de-otono","cambiado":true}
+memoria {"mesa":[[1]],"nuevos":[1]}
+pausa 3000
+screenshot 01-in-a-chat.png
+move 590 956
+pausa 1200
+screenshot 02-the-whole-path.png
+key alt-home
+pausa 3000
+type cambia la carta y la web para el otoño
+click label:"In a copy of the project"
+pausa 500
+click label:"Start"
+pausa 14000
+screenshot 03-in-a-copy.png
+cierra
