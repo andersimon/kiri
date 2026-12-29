@@ -17,6 +17,7 @@ use crate::ias::Ia;
 use crate::motor::claude::AGENTE;
 use crate::motor::herramienta::{nombre_de_archivo, recorta};
 use crate::motor::{Agente, DeQuien, Modelo, OrdenDeIa};
+use crate::own_commands::{FREEZE_IS_LISTED, Own};
 use crate::selector::para_que;
 
 /// Cuántas salen como mucho, corriendo la lista.
@@ -77,7 +78,7 @@ impl Cosa {
     pub fn entera(&self) -> Option<String> {
         match &self.hace {
             Hace::Escribe { texto, .. } => Some(texto.clone()),
-            Hace::Manda(_) | Hace::Elige(Elegido::Ias(_) | Elegido::Modelos(_)) => {
+            Hace::Manda(_) | Hace::Elige(Elegido::Ias(_) | Elegido::Modelos(_) | Elegido::Own(_)) => {
                 Some(format!("/{}", self.ve.nombre))
             }
             Hace::Abre(_) | Hace::Elige(_) => None,
@@ -96,6 +97,8 @@ pub enum Elegido {
     /// Se va a elegir en su propia lista, la misma de su botón, con esto ya buscado.
     Ias(String),
     Modelos(String),
+    /// A command of Lup's own, done at once.
+    Own(Own),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,6 +170,9 @@ enum DeLup {
     Modelo,
     Modo,
     Manda(Mando),
+    Focus,
+    Freeze,
+    Unfreeze,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -186,7 +192,7 @@ struct Ficha {
 }
 
 impl DeLup {
-    const TODAS: [Self; 7] = [
+    const TODAS: [Self; 10] = [
         Self::Ia,
         Self::Modelo,
         Self::Modo,
@@ -194,7 +200,24 @@ impl DeLup {
         Self::Manda(Mando::Terminal),
         Self::Manda(Mando::Cambios),
         Self::Manda(Mando::Video),
+        Self::Focus,
+        Self::Freeze,
+        Self::Unfreeze,
     ];
+
+    /// One Lup does itself with any AI (`own_commands`): nobody else's command by that name can be sent.
+    fn takes_the_place(self) -> bool {
+        matches!(self, Self::Focus | Self::Freeze | Self::Unfreeze)
+    }
+
+    /// Whether the AI's command of that name is left out of the list.
+    fn hides(name: &str) -> bool {
+        Self::TODAS.into_iter().any(|one| one.takes_the_place() && one.listed() && one.ficha().nombre == name)
+    }
+
+    fn listed(self) -> bool {
+        FREEZE_IS_LISTED || !matches!(self, Self::Freeze | Self::Unfreeze)
+    }
 
     /// Its name is typed, so it is the same in every language. The other names, the Spanish ones of before among them,
     /// are found when typed but never shown.
@@ -229,6 +252,9 @@ impl DeLup {
                 let otros = &["shot", "clip", "studio", "plano"];
                 (IconName::Clapperboard, "video", otros, t!("suggest.lup.video"), "".into())
             }
+            Self::Focus => (IconName::Eye, "focus", &[], t!("suggest.lup.focus"), "".into()),
+            Self::Freeze => (IconName::Lock, "freeze", &[], t!("suggest.lup.freeze"), "".into()),
+            Self::Unfreeze => (IconName::LockOpen, "unfreeze", &[], t!("suggest.lup.unfreeze"), "".into()),
         };
         Ficha { icono, nombre, otros, detalle, tecla }
     }
@@ -284,6 +310,10 @@ pub fn de_entrada(grupos: &[Grupo]) -> usize {
 /// Lo que pide una orden que se acaba de poner, mientras no se le escriba nada detrás.
 pub fn lo_que_pide(que: &Que, ordenes: &[OrdenDeIa]) -> Option<String> {
     let Que::Detras { orden, pide } = que else { return None };
+    // What the AI's one of that name asks for is not what Lup's does.
+    if DeLup::hides(orden) {
+        return None;
+    }
     let suya = ordenes.iter().find(|una| pide.is_empty() && una.nombre == *orden)?;
     Some(en_una_linea(&suya.pide)).filter(|pide| !pide.is_empty())
 }
@@ -300,8 +330,14 @@ impl<'a> Hay<'a> {
         self.ordenes.map_or(&[], |(_, ordenes)| ordenes)
     }
 
+    /// Those listed: where Lup has one of its own by the same name, in a chat, its own takes the place.
+    fn listed_orders(&self) -> impl Iterator<Item = &'a OrdenDeIa> {
+        let in_a_chat = self.contexto.otras.is_some();
+        self.ordenes().iter().filter(move |una| !(in_a_chat && DeLup::hides(&una.nombre)))
+    }
+
     fn ordenes_de(&self, quien: DeQuien) -> impl Iterator<Item = &'a OrdenDeIa> {
-        self.ordenes().iter().filter(move |una| una.de == quien)
+        self.listed_orders().filter(move |una| una.de == quien)
     }
 
     /// Las de Lup que aquí sirven de algo. Si la IA tiene una que se llama igual, manda la suya.
@@ -317,8 +353,12 @@ impl<'a> Hay<'a> {
                 // Al empezar ya se está en un hilo nuevo.
                 DeLup::Manda(Mando::Hilo) => otras.is_some(),
                 DeLup::Manda(_) => true,
+                // Only in a chat: there is nothing for them to act on before one.
+                DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze => otras.is_some() && una.listed(),
             })
-            .filter(|una| !self.ordenes().iter().any(|suya| suya.nombre == una.ficha().nombre))
+            .filter(|una| {
+                una.takes_the_place() || !self.ordenes().iter().any(|suya| suya.nombre == una.ficha().nombre)
+            })
     }
 
     /// Delante, las de Lup: son las que hacen falta en cualquier proyecto. Las de cada persona suelen ser muchas y
@@ -443,7 +483,7 @@ impl<'a> Hay<'a> {
     fn detras_de(&self, orden: &str, pide: &str) -> Vec<Grupo> {
         let pide = pide.trim();
         // If the AI or the person has a command by the name typed, what goes behind it is for that one.
-        if self.ordenes().iter().any(|suya| suya.nombre == orden || suya.otros.iter().any(|otro| otro == orden)) {
+        if self.listed_orders().any(|suya| suya.nombre == orden || suya.otros.iter().any(|otro| otro == orden)) {
             return vec![];
         }
         let Some(suya) = self.de_lup().find(|una| una.answers_to(orden)) else { return vec![] };
@@ -451,7 +491,7 @@ impl<'a> Hay<'a> {
             DeLup::Ia => ("suggest.search_ais", Elegido::Ias),
             DeLup::Modelo => ("suggest.search_models", Elegido::Modelos),
             DeLup::Modo => return self.modos(pide),
-            DeLup::Manda(_) => return vec![],
+            DeLup::Manda(_) | DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze => return vec![],
         };
         let mut cosa = self.cosa(&Candidata::DeLup(suya), Encaje::default());
         if !pide.is_empty() {
@@ -571,6 +611,10 @@ impl<'a> Hay<'a> {
                         (self.modo_puesto(), Hace::Escribe { texto: format!("/{nombre} "), acabado: false })
                     }
                     DeLup::Manda(mando) => (tecla.into_owned(), Hace::Manda(mando)),
+                    DeLup::Focus => (String::new(), Hace::Elige(Elegido::Own(Own::Focus))),
+                    // Written and not done: what to lock goes behind it.
+                    DeLup::Freeze => (String::new(), escribe(format!("/{nombre}"))),
+                    DeLup::Unfreeze => (String::new(), Hace::Elige(Elegido::Own(Own::Unfreeze))),
                 };
                 (Renglon { valor: valor.into(), ..renglon(icono, nombre, &detalle) }, hace)
             }
@@ -814,7 +858,8 @@ mod pruebas {
 
     #[test]
     fn con_solo_la_barra_salen_delante_las_de_lup_y_despues_las_demas_en_grupos() {
-        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "This project:", "hornea",
+        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze",
+            "This project:", "hornea",
             "From Claude:", "compact", "clear", "code-review", "Yours:", "docx"];
         assert_eq!(Todo::en_un_hilo().nombres("/"), hilo);
         // Al empezar ya se está en un hilo nuevo.
@@ -826,7 +871,7 @@ mod pruebas {
         let mut todo = Todo::en_un_hilo();
         (todo.ordenes, todo.contexto.modelo, todo.contexto.modos) = (vec![], None, &[]);
         todo.contexto.otras = Some(vec![]);
-        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "video"]);
+        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze"]);
     }
 
     #[test]
@@ -974,6 +1019,29 @@ mod pruebas {
         let mut todo = Todo::al_empezar();
         todo.contexto.ias.clear();
         assert_eq!(todo.nombres("/")[1], "ai");
+    }
+
+    #[test]
+    fn lups_own_takes_the_place_of_the_ais_command_of_the_same_name_and_only_in_a_chat() {
+        let mut todo = Todo::en_un_hilo();
+        todo.ordenes.push(orden("focus", "The AI's own, only in its terminal", &[], DeQuien::Ia));
+        let found: Vec<Cosa> = todo.sale("/focus", None).into_iter().flat_map(|group| group.cosas).collect();
+        assert_eq!(found.iter().map(visto).collect::<Vec<_>>(), ["focus"]);
+        assert_eq!(found[0].hace, Hace::Elige(Elegido::Own(Own::Focus)));
+        assert_eq!(todo.nombres("/").iter().filter(|name| *name == "focus").count(), 1);
+        // Before a chat there is nothing for it to act on: the AI's is listed as ever.
+        let mut start = Todo::al_empezar();
+        assert!(!start.nombres("/").contains(&"focus".to_string()));
+        start.ordenes.push(orden("focus", "The AI's own", &[], DeQuien::Ia));
+        assert_eq!(start.primera("/focus").hace, escribe("/focus".into()));
+    }
+
+    #[test]
+    fn freeze_and_unfreeze_are_not_listed_until_they_lock_something() {
+        let listed = Todo::en_un_hilo().nombres("/");
+        for name in ["freeze", "unfreeze"] {
+            assert_eq!(listed.contains(&name.to_string()), FREEZE_IS_LISTED);
+        }
     }
 
     #[test]

@@ -59,7 +59,7 @@ mod tests {
 
     /// Modules that hold only tests: their `#[cfg(test)]` is where they are declared, not inside them.
     fn is_tests(path: &Path) -> bool {
-        path.file_name().is_some_and(|name| ["pruebas.rs", "tropiezos.rs", "tests.rs"].iter().any(|file| name == *file))
+        path.file_name().is_some_and(|name| ["pruebas.rs", "tropiezos.rs", "tests.rs", "review_tests.rs"].iter().any(|file| name == *file))
     }
 
     fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -193,13 +193,15 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 6] = [
+    const FOR_AN_AI: [&str; 8] = [
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
         "tu_sistema/peticion.rs",
         "handoff/note.rs",
         "handoff/gather.rs",
+        "volver/learned.rs",
+        "motor/told.rs",
     ];
 
     /// The Spanish those files still understand in an answer, which a person's own prompt may ask for. Excused only there.
@@ -234,6 +236,9 @@ mod tests {
         "For your toughest challenges",
         "Most efficient for simpler tasks",
         "Fastest for quick answers",
+        // What an AI may call its own note, in a title over it: it is matched and taken off.
+        "nota",
+        "aquí",
         // What Claude answers when it is not signed in: it is matched too.
         "Not logged in",
         // Names of models, programs and keys on the keyboard: the same in every language.
@@ -339,6 +344,7 @@ mod tests {
         "CLAUDE_CODE_",
         "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
         "CLAUDE_CODE_ENABLE_TODO_TOOLS",
+        "CLAUDE_CODE_ATTRIBUTION_HEADER",
         "CLAUDE_PID",
         // Said only if Lup itself breaks while starting a program.
         "entrada pedida",
@@ -819,6 +825,17 @@ mod tests {
         "N/A",
         // What fal is asked with and answers with.
         "PUT",
+        "PATCH",
+        "DELETE",
+        "Idempotency-Key",
+        "SECURE",
+        "NEVER",
+        "PROVISIONING",
+        "STARTING",
+        "RUNNING",
+        "EXITED",
+        "TERMINATED",
+        "s=$(({ends}-$(date +%s))); [ $s -gt {most} ] && s={most}; [ $s -gt 0 ] && sleep $s",
         "Key {}",
         "X-Fal-Store-IO",
         "X-Fal-Object-Lifecycle-Preference",

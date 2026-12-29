@@ -11,13 +11,21 @@
 //   trabaja 4    da cuatro pasos de segundo y medio. Entre uno y otro lee lo que le hayan escrito, como el de verdad
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
+//   cache 74490 5608   reads that much from the provider's cache and that much not, and says its tools. "cache 9000
+//                  21000 Bash" says another list of them
 //   /compact     resume lo anterior
+//   falla        one step, and the turn fails
+//   /noisy       a skill that runs apart
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
+//   escribe a b  writes those files. Opened with hooks, it asks before each one, as the real one, and obeys the answer
+//   corre …      wants to run the rest as a command, asking the same way: it never runs it
 // Con una casa de mentira (CLAUDE_CASA) lo apunta todo como el de verdad, y entonces sabe seguir una conversación por la
 // mitad y devolver los archivos a como estaban (apuntes.mjs).
 // Con la orden «cuentas» del guion dice además los modelos del de verdad (2.1.358) y lo gastado del plan, y sabe entrar.
 // Si se enciende lo del móvil, a los tres segundos le escriben desde allí. Con CLAUDE_SIN_MOVIL, dice que no puede.
 // Sabe además de conexiones: cómo están, volver a conectar, encender y apagar.
+// Asked for the note of "Go back with a note", in its process apart, it tries a tool, writes down whether it was let,
+// and answers after a few seconds. If the message it is about says "slow" it never does, and with "broken" it fails.
 // Lo que le llega lo apunta en el archivo CLAUDE_OYE.
 import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -50,6 +58,10 @@ let enMarcha = false
 let corta = () => {}
 /// Whether it was asked to suggest the next message.
 let sugiere = false
+/// What to call before a tool runs, if it was asked for on saying hello.
+let gancho = null
+/// The mode it is in, as it tells the hooks.
+let modo = process.argv[process.argv.indexOf('--permission-mode') + 1]
 
 // Un recado suelto, como los del lobo: contesta y se va.
 if (process.argv.includes('--system-prompt')) {
@@ -290,6 +302,42 @@ async function haz(pasos, id, cada) {
   }
 }
 
+/// Before a tool runs, as the 2.1.358 does it: the hook first, and if it says to ask, the person. Returns why not, or
+/// nothing if it may run.
+async function antes(name, input, tool_use_id) {
+  if (!gancho) return
+  const request_id = `antes-${tool_use_id}`
+  const contesta = id => new Promise(sigue => esperan.set(id, sigue))
+  const hecho = contesta(request_id)
+  manda({ type: 'control_request', request_id, request: { subtype: 'hook_callback', callback_id: gancho, tool_use_id,
+    input: { session_id: apuntes.sesion, cwd: process.cwd(), permission_mode: modo, hook_event_name: 'PreToolUse', tool_name: name, tool_input: input, tool_use_id } } })
+  const dicho = (await hecho)?.hookSpecificOutput
+  if (!dicho) return
+  apunta(`antes de ${name}: ${dicho.permissionDecision}`)
+  // Allowed or refused by whoever was asked while the hook waited.
+  if (dicho.permissionDecision === 'allow') return
+  // The 2.1.358 puts the hook's name before the reason in some places, as for a write.
+  if (dicho.permissionDecision === 'deny') return `${name === 'Write' ? 'PreToolUse:Write hook error: ' : ''}${dicho.permissionDecisionReason}`
+  const pregunta = `pregunta-${tool_use_id}`
+  const respuesta = contesta(pregunta)
+  manda({ type: 'control_request', request_id: pregunta, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id,
+    decision_reason: dicho.permissionDecisionReason, decision_reason_type: 'hook' } })
+  const elegido = await respuesta
+  if (elegido?.behavior !== 'allow') return elegido?.message ?? 'The person said no.'
+}
+
+/// One tool, asked about first. Returns whether it ran.
+async function intenta(id, name, input, hace) {
+  dePrincipal([{ type: 'tool_use', id, name, input }])
+  const porque = await antes(name, input, id)
+  if (porque) {
+    contesta(id, porque, { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: porque, is_error: true }] } })
+    return false
+  }
+  contesta(id, 'Done', { tool_use_result: hace?.() })
+  return true
+}
+
 const HORARIO = '# Horario\n\nLunes a viernes, de 7:00 a 20:00\nSábados, de 8:00 a 14:30\n'
 const cambiado = (de, a) => [de, a, habia => habia?.includes(de) ? habia.replace(de, a) : `${habia ?? ''}${a}\n`]
 /// Lo que cambia con cada palabra: el archivo y, si no es nuevo, qué por qué.
@@ -325,10 +373,12 @@ async function turno(todo) {
   const texto = todo.replace(/^<system-reminder>[^]*?<\/system-reminder>\s*/, '')
   const id = `m${++turnos}`
   const [que, cuanto, mas] = texto.trim().split(/\s+/)
-  manda({ type: 'system', subtype: 'init', session_id: apuntes.sesion, model: con_clave && pedido ? pedido : cuentas ? 'claude-opus-5-6' : 'claude-haiku-5-5', permissionMode: 'default' })
+  const tools = que === 'cache' ? texto.trim().split(/\s+/)[3]?.split(',') ?? ['Bash', 'Read'] : undefined
+  manda({ type: 'system', subtype: 'init', session_id: apuntes.sesion, model: con_clave && pedido ? pedido : cuentas ? 'claude-opus-5-6' : 'claude-haiku-5-5', permissionMode: 'default', tools })
   // "llena 55": from here on this chat is that full, as a long one would be.
   if (que === 'llena') usage.input_tokens = CONTESTA.get_context_usage.totalTokens = Number(cuanto) * 2000
-  suceso({ type: 'message_start', message: { id, usage } })
+  const read = que === 'cache' ? { ...usage, cache_read_input_tokens: Number(cuanto), input_tokens: Number(mas) } : usage
+  suceso({ type: 'message_start', message: { id, usage: read } })
   const mal = con_clave?.includes('caducada') ? 'API Error: 401 {"type":"error","error":{"type":"authentication_error"}}' : con_clave?.includes('seca') && 'API Error: 402 Insufficient credits'
   const falla = mal || (cuentas && !con_clave && !CLAUDE_CON_AJUSTES && !existsSync(dentro) && 'Not logged in · Please run /login')
   if (falla) {
@@ -348,9 +398,23 @@ async function turno(todo) {
       contesta(suyo, 'Hecho')
     }, pausa)
   }
+  // A turn that does one step and then fails.
+  if (que === 'falla') {
+    dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test' } }])
+    contesta(`${id}-1`, 'Exit code 1')
+    return manda({ type: 'result', subtype: 'success', is_error: true, result: 'You have reached the limit of your plan' })
+  }
+  if (que === '/noisy') return skillApart()
   if (que === '/compact') return compacta()
   if (que === 'images') return conImagenes(id)
   if (TANDAS[que]) await cambia_archivos(que, id)
+  if (que === 'escribe') {
+    for (const [n, nombre] of texto.trim().split(/\s+/).slice(1).entries()) {
+      const input = { file_path: join(process.cwd(), nombre), content: 'hecho\n' }
+      await intenta(`${id}-${n}`, 'Write', input, () => apuntes.escribe(nombre, () => input.content))
+    }
+  }
+  if (que === 'corre') await intenta(`${id}-orden`, 'Bash', { command: texto.trim().slice(que.length + 1), description: 'Una orden' })
   if (que === 'agentes') await reparte(Number(cuanto || 3), id, mas === 'permiso')
   if (que === 'de') await haz(DE_TODO, id, Number(mas || 250))
   if (que === 'largo') await haz(largo(Number(cuanto || 400)), id, 0)
@@ -370,6 +434,21 @@ async function turno(todo) {
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
 }
 
+/// A skill with `context: fork` typed by the person, as 2.1.358 tells it: its steps come after it has ended.
+async function skillApart() {
+  const task_id = `a7${turnos}`
+  const helper = { task_id, description: '/noisy', subagent_type: 'general-purpose', task_type: 'local_agent', ambient: true }
+  sistema('task_started', { ...helper, is_backgrounded: false, prompt: 'List the files of this folder, then answer only: "FOUND <number>".' })
+  await pausa(2500)
+  sistema('task_notification', { task_id, status: 'completed', summary: '/noisy', ambient: true })
+  const own = { parent_tool_use_id: 'forked-command-noisy', agent_id: task_id }
+  const step = `${task_id}-1`
+  manda({ type: 'assistant', ...own, message: { id: `${step}-m`, content: [{ type: 'tool_use', id: step, name: 'Bash', input: { command: 'ls -la', description: 'List the files' } }] } })
+  manda({ type: 'user', ...own, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: step, content: 'SKILL.md' }] } })
+  manda({ type: 'assistant', parent_tool_use_id: null, message: { id: `${task_id}-answer`, model: '<synthetic>', content: [{ type: 'text', text: 'FOUND 1' }] } })
+  manda({ type: 'result', subtype: 'success', is_error: false })
+}
+
 async function conImagenes(id) {
   prepara()
   for (let n = 1; n <= 8; n++) copyFileSync('dibujos/hogaza.png', `a${n}.png`)
@@ -381,6 +460,33 @@ async function conImagenes(id) {
   suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text: dicho } })
   suceso({ type: 'content_block_stop' })
   apuntes.ella([{ type: 'text', text: dicho }])
+  manda({ type: 'result', subtype: 'success', is_error: false })
+}
+
+const NOTE = '```\n## Note to myself\n\n- Tried the new price in carta.md: the shop still charges the old one.\n'
+  + '- `npm run publica` failed without the VPN (a guess).\n- notas.md is the list for the mill, not for changes.\n```'
+let watched = false
+
+/// The note, asked in a process apart: it tries a tool first, as the real one might.
+async function note(asked) {
+  const value = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : 'none'
+  apunta(`asked for a note: mode ${value('--permission-mode')}, model ${value('--model')}, file copies `
+    + `${process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING ?? 'off'}, tools ${watched ? 'watched' : 'NOT WATCHED'}\n${asked}`)
+  const about = asked.match(/message "([^"]*)"/)?.[1] ?? ''
+  manda({ type: 'system', subtype: 'init', session_id: `aside-${process.pid}`, model: 'claude-haiku-5-5', permissionMode: value('--permission-mode') })
+  const answers = (id, request) => {
+    manda({ type: 'control_request', request_id: id, request })
+    return new Promise(sigue => esperan.set(id, sigue))
+  }
+  const call = { tool_name: 'Edit', tool_input: { file_path: join(process.cwd(), 'carta.md') } }
+  const hook = await answers('note-hook', { subtype: 'hook_callback', callback_id: 'lup-guard', input: { hook_event_name: 'PreToolUse', ...call } })
+  const permission = await answers('note-permission', { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo no > no.txt' } })
+  apunta(`the tool was answered: ${hook?.hookSpecificOutput?.permissionDecision} and ${permission?.behavior}`)
+  await pausa(about.includes('slow') ? 3_600_000 : 3000)
+  if (about.includes('broken')) return manda({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' })
+  suceso({ type: 'message_start', message: { id: 'note', usage } })
+  suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text: NOTE } })
+  suceso({ type: 'content_block_stop' })
   manda({ type: 'result', subtype: 'success', is_error: false })
 }
 
@@ -456,8 +562,11 @@ for await (const linea of createInterface({ input: process.stdin })) {
   } else if (type === 'control_request') {
     // As the real one: once changed, that is what it says it is on.
     const { applied } = CONTESTA.get_settings
+    if (request.subtype === 'set_permission_mode') modo = request.mode
     if (request.subtype === 'set_model') applied.model = request.model
     if (request.subtype === 'apply_flag_settings' && request.settings.effortLevel) applied.effort = request.settings.effortLevel
+    if (request.subtype === 'initialize') gancho = request.hooks?.PreToolUse?.[0]?.hookCallbackIds[0] ?? null
+    if (request.subtype === 'initialize') watched = !!request.hooks
     if (request.subtype === 'initialize' && request.promptSuggestions) {
       sugiere = true
       apunta('le piden sugerencias')
@@ -465,12 +574,15 @@ for await (const linea of createInterface({ input: process.stdin })) {
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: CONTESTA[request.subtype] ?? {} } })
   } else if (type === 'user') {
     const texto = message.content.map(parte => parte.text ?? '').join(' ')
-    apunta(`le dicen${priority ? ` (${priority})` : ''}: ${texto}`)
-    llega({ uuid, content: message.content, texto, priority })
+    if (apuntes.aside) note(texto)
+    else {
+      apunta(`le dicen${priority ? ` (${priority})` : ''}: ${texto}`)
+      llega({ uuid, content: message.content, texto, priority })
+    }
   } else if (type === 'control_response') {
     const { behavior, message: porque, updatedInput } = response.response ?? {}
     const elegido = updatedInput?.answers ? JSON.stringify(updatedInput.answers) : ''
-    apunta(`le contestan: ${behavior ?? response.subtype}${porque ? `, ${porque}` : ""}${elegido && `, ${elegido}`}`)
-    esperan.get(response.request_id)?.()
+    if (!String(response.request_id).startsWith('antes-')) apunta(`le contestan: ${behavior ?? response.subtype}${porque ? `, ${porque}` : ""}${elegido && `, ${elegido}`}`)
+    esperan.get(response.request_id)?.(response.response)
   }
 }

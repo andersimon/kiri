@@ -105,6 +105,7 @@ impl Conversacion {
             // Se ha seguido hablando en otro programa desde que se trajo: se lee otra vez.
             self.charla = Charla::default();
             self.abiertas.clear();
+            self.turns.clear();
             self.ida = Ida { pendiente: Some(sitio), releida: true, ..Ida::default() };
             self.trae_lo_de_antes(cx);
         } else {
@@ -162,15 +163,18 @@ impl Conversacion {
         self.lista.update(cx, |lista, cx| {
             lista.splice(0..quita, pone, cx);
         });
+        self.measure_all(cx);
     }
 
     /// Lo que se sabe de cada mensaje por su número, cuando los primeros `quita` se cambian por otros `pone`.
     pub(super) fn se_corren(&mut self, quita: usize, pone: usize, cx: &mut Context<Self>) {
         self.abiertas = self.abiertas.iter().filter_map(|ix| Some(ix.checked_sub(quita)? + pone)).collect();
+        self.turns.shift(quita, pone);
         self.marcado.se_corren(quita, pone, cx);
     }
 
     fn ensena(&mut self, ix: usize, parte: f32, cx: &mut Context<Self>) {
+        self.unfold_for(ix, cx);
         // Lo que se busca puede estar en lo plegado de un mensaje largo.
         if matches!(self.charla.piezas[ix], Pieza::Persona { .. }) && self.abiertas.insert(ix) {
             self.lista.update(cx, |lista, cx| {

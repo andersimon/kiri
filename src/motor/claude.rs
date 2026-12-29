@@ -3,6 +3,7 @@
 //! Comprobado con la versión 2.1.358: las pruebas de abajo usan líneas suyas, recortadas.
 
 use crate::kept::Picture;
+use crate::lock::{Lock, Verdict};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -17,6 +18,7 @@ use super::{
 };
 use super::asks_first::ASKS_FIRST;
 use super::conexiones::CONEXION;
+use super::told::{SAID_YES, WORDS_ONLY};
 use crate::agentes::donde_escribe;
 use crate::historial::dicho_por_la_persona;
 use crate::lleno::Lleno;
@@ -33,6 +35,24 @@ const MOVIL: &str = "lup-movil";
 const SIN_MOVIL: &str = "lup-sin-movil";
 /// Y los de cuando se retira algo que se le ha escrito.
 const RETIRA: &str = "lup-retira";
+/// The name Claude calls back with when Lup has asked to hear its tools before they run.
+const GUARD: &str = "lup-guard";
+/// How many seconds Claude waits for the hook of a lock: the person may be away. If it runs out, the tool does not run.
+const WAITS: u32 = 86_400;
+/// Where the card Lup shows for a hook keeps the number of the call it is about.
+pub const HOOKED: &str = "lup_hook";
+
+/// What Lup holds Claude to beyond its mode. It is asked for on saying hello, so it holds in every mode, also in
+/// "Never ask", and for its helpers.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub enum Guard {
+    #[default]
+    Nothing,
+    /// It may answer, but use no tool.
+    NoTools,
+    /// It may change files only inside one folder.
+    Inside(Lock),
+}
 
 fn rules_on() -> Value {
     let both = ["Bash", "PowerShell"].iter();
@@ -99,6 +119,9 @@ pub struct Claude {
     risky: Risky,
     /// The steps into and out of it that are still to be answered: what is written waits for them.
     steps: HashSet<String>,
+    guard: Guard,
+    /// The calls the lock asked about, by their number: whatever reason Claude then gives, the person answers them.
+    asked: HashSet<String>,
 }
 
 pub fn argumentos(
@@ -152,6 +175,10 @@ impl Claude {
 
     pub fn suggesting(self, suggests: bool) -> Self {
         Self { suggests, ..self }
+    }
+
+    pub fn guarded(self, guard: Guard) -> Self {
+        Self { guard, ..self }
     }
 
     /// The mode the chat is in. `argumentos` opens it with all but "Ask only if risky", which is set once it is open.
@@ -393,7 +420,7 @@ impl Claude {
         let mensaje = &linea["message"];
         // Lo que cuenta de un fallo lo repite al acabar el turno, y es entonces cuando se enseña.
         let ya_visto = self.a_trozos.contains(texto(mensaje, "id")) || linea["is_api_error_message"] == true;
-        if let Some(suyo) = linea["parent_tool_use_id"].as_str() {
+        if let Some(suyo) = whose(linea) {
             return de_un_agente(suyo, mensaje);
         }
         let mut sucesos = Vec::new();
@@ -424,7 +451,8 @@ impl Claude {
                 self.a_trozos.insert(texto(&evento["message"], "id").into());
                 // Al acabar algo de fondo sigue ella sola, sin que nadie le escriba.
                 let lleno = ocupa(&evento["message"]["usage"]).and_then(|lleva| self.lleno(lleva));
-                [Suceso::Empieza].into_iter().chain(lleno).collect()
+                let read = super::cache::from_claude(&evento["message"]["usage"]).map(Suceso::Cache);
+                [Suceso::Empieza].into_iter().chain(lleno).chain(read).collect()
             }
             "message_delta" => {
                 ocupa(&evento["usage"]).and_then(|lleva| self.lleno(lleva)).into_iter().collect()
@@ -445,8 +473,20 @@ impl Claude {
         }
     }
 
-    fn permiso(linea: &Value) -> Suceso {
-        let pedido = &linea["request"];
+    /// What Claude asks the person. `held` is the locked folder, if the lock is what asks.
+    fn permiso(linea: &Value, held: Option<&str>) -> Suceso {
+        let mut pedido = linea["request"].clone();
+        let mut said_first = vec![];
+        if let Some(folder) = held {
+            // The reason the lock gave Claude is said to the person in their words. A reason of its own stays.
+            if pedido["decision_reason_type"] == "hook"
+                && let Some(fields) = pedido.as_object_mut()
+            {
+                fields.remove("decision_reason");
+            }
+            said_first.push(t!("lock.warn", folder = folder).into_owned());
+        }
+        let pedido = &pedido;
         let entrada = pedido["input"].clone();
         let nombre = texto(pedido, "tool_name");
         let clase = match nombre {
@@ -457,7 +497,8 @@ impl Claude {
         let mut opciones = vec![OpcionPermiso::nueva("si", &t!("permission.allow"), ClaseOpcion::Permitir)];
         let delicado = clase == ClasePermiso::Accion && permisos_claude::es_delicado(pedido);
         // Lo delicado se decide cada vez.
-        let vetado = delicado || pedido["suppress_always_allow_rule"] == true || pedido["managed_rules_only"] == true;
+        // "Always" would not stop the lock from asking.
+        let vetado = delicado || held.is_some() || pedido["suppress_always_allow_rule"] == true || pedido["managed_rules_only"] == true;
         if let (ClasePermiso::Accion, false) = (&clase, vetado)
             && let Some((nombre, detalle)) = permisos_claude::siempre(&pedido["permission_suggestions"])
         {
@@ -471,8 +512,9 @@ impl Claude {
             entrada,
             opciones,
             de: pedido["agent_id"].as_str().map(Into::into),
-            avisos: permisos_claude::avisos(pedido),
+            avisos: said_first.into_iter().chain(permisos_claude::avisos(pedido)).collect(),
             delicado,
+            held: held.is_some(),
             clase,
             // Hacen falta tal cual para contestar «siempre».
             para_contestar: pedido["permission_suggestions"].clone(),
@@ -538,6 +580,13 @@ pub fn entorno(con_pasos: bool) -> Vec<(&'static str, &'static str)> {
     [CON_PUNTOS].into_iter().chain(con_pasos.then_some(("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1"))).collect()
 }
 
+/// What `init` says it has, turn by turn. Of the connections only the names: how each one is doing changes by itself.
+fn tool_list(linea: &Value) -> Option<Suceso> {
+    let tools = linea["tools"].as_array()?.iter().filter_map(Value::as_str).map(String::from);
+    let servers = linea["mcp_servers"].as_array().into_iter().flatten().map(|server| format!("mcp:{}", texto(server, "name")));
+    Some(Suceso::Tools(tools.chain(servers).collect()))
+}
+
 /// Un mensaje de un agente. Su texto llega siempre entero, no a trozos.
 fn de_un_agente(suyo: &str, mensaje: &Value) -> Vec<Suceso> {
     let modelo = mensaje["model"].as_str().map(|modelo| aparte(suyo, Aparte::Modelo(modelo.into())));
@@ -561,11 +610,31 @@ fn de_un_agente(suyo: &str, mensaje: &Value) -> Vec<Suceso> {
     sucesos
 }
 
+/// A skill that runs apart. Claude marks it like its own housekeeping (`ambient`), but it is named after the command.
+fn skill_apart(linea: &Value, name: &str) -> bool {
+    linea["ambient"] == true && texto(linea, name).starts_with('/')
+}
+
+/// Under which id a helper is kept: the step it was asked with. A skill typed by the person has none: its own number.
+fn helper_id<'a>(linea: &'a Value, name: &str) -> Option<&'a str> {
+    linea["tool_use_id"].as_str().or_else(|| linea["task_id"].as_str().filter(|_| skill_apart(linea, name)))
+}
+
+/// Whose line this is, if a helper's. Those of a typed skill say its name, the same in two runs: their number tells them apart.
+fn whose(linea: &Value) -> Option<&str> {
+    let parent = linea["parent_tool_use_id"].as_str()?;
+    if parent.starts_with("forked-command-") {
+        return Some(linea["agent_id"].as_str().unwrap_or(parent));
+    }
+    Some(parent)
+}
+
 /// Pone en marcha un agente, o una orden que se queda de fondo. Las que no se quedan son un paso como los demás.
 fn empieza_aparte(linea: &Value) -> Option<Suceso> {
-    let (id, tipo) = (linea["tool_use_id"].as_str()?, linea["subagent_type"].as_str());
+    let (id, tipo) = (helper_id(linea, "description")?, linea["subagent_type"].as_str());
     let de_fondo = linea["is_backgrounded"] != false;
-    if linea["ambient"] == true || (tipo.is_none() && !de_fondo) {
+    let housekeeping = linea["ambient"] == true && !skill_apart(linea, "description");
+    if housekeeping || (tipo.is_none() && !de_fondo) {
         return None;
     }
     Some(aparte(id, Aparte::Empieza(Encargo {
@@ -582,7 +651,7 @@ fn lo_gastado(linea: &Value) -> Option<Suceso> {
 }
 
 fn acaba_aparte(linea: &Value) -> Vec<Suceso> {
-    let Some(id) = linea["tool_use_id"].as_str() else { return vec![] };
+    let Some(id) = helper_id(linea, "summary") else { return vec![] };
     let como = match texto(linea, "status") {
         "completed" => Final::Bien,
         "failed" => Final::Mal,
@@ -617,6 +686,14 @@ impl Lengua for Claude {
         if self.suggests {
             hello["promptSuggestions"] = true.into();
         }
+        if self.guard != Guard::Nothing {
+            // No matcher: every tool.
+            let mut heard = json!({"hookCallbackIds": [GUARD]});
+            if matches!(self.guard, Guard::Inside(_)) {
+                heard["timeout"] = WAITS.into();
+            }
+            hello["hooks"] = json!({"PreToolUse": [heard]});
+        }
         let mut lines = vec![self.como_esta(), self.control(hello), self.cuanto_lleva()];
         if std::mem::take(&mut self.starts_risky) {
             lines.push(self.enter_risky());
@@ -643,7 +720,23 @@ impl Lengua for Claude {
                 return (sucesos, self.ha_cambiado());
             }
             ("control_request", _) => match texto(&linea["request"], "subtype") {
-                "can_use_tool" => vec![Self::permiso(linea)],
+                "can_use_tool" if self.guard == Guard::NoTools => {
+                    let no = json!({"behavior": "deny", "message": WORDS_ONLY});
+                    return (vec![], vec![answered(linea, no)]);
+                }
+                "can_use_tool" => {
+                    let held = match &self.guard {
+                        Guard::Inside(lock) if self.asked.contains(texto(&linea["request"], "tool_use_id")) => {
+                            Some(lock.folder())
+                        }
+                        _ => None,
+                    };
+                    vec![Self::permiso(linea, held)]
+                }
+                // A tool about to run. One that was not asked for gets the answer for what Lup does not know.
+                "hook_callback" if self.guard != Guard::Nothing && texto(&linea["request"], "callback_id") == GUARD => {
+                    return self.heard(linea);
+                }
                 // Algo que esta versión no sabe hacer: se le dice, para que no se quede esperando.
                 otro => {
                     let no = json!({"type": "control_response", "response": {
@@ -662,6 +755,7 @@ impl Lengua for Claude {
                 ];
                 let (modo, mut manda) = self.reports(texto(linea, "permissionMode"));
                 sucesos.extend(modo);
+                sucesos.extend(tool_list(linea));
                 // Recién abierta aún puede no saber desde cuándo resume, y cree que le cabe más.
                 manda.push(self.cuanto_lleva());
                 return (sucesos, manda);
@@ -688,7 +782,7 @@ impl Lengua for Claude {
             ("system", "bridge_state") => self.va_el_movil(linea).map(Suceso::Movil).into_iter().collect(),
             ("user", _) if linea["isReplay"] == true => self.repetido(linea),
             ("user", _) if linea["parent_tool_use_id"].is_string() => {
-                let suyo = texto(linea, "parent_tool_use_id");
+                let suyo = whose(linea).unwrap_or_default();
                 resultados(linea).into_iter().map(|suceso| hace(suyo, suceso)).collect()
             }
             ("user", _) if linea["isSynthetic"] == true && std::mem::take(&mut self.ha_resumido) => {
@@ -745,6 +839,52 @@ impl Lengua for Claude {
 }
 
 impl Claude {
+    /// A tool about to run: it is answered by what it is held to, or left waiting while the person is asked.
+    fn heard(&mut self, line: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        let call = &line["request"]["input"];
+        let answer = match &self.guard {
+            Guard::Nothing => json!({}),
+            Guard::NoTools => verdict("deny", WORDS_ONLY),
+            Guard::Inside(lock) => match lock.judge(texto(call, "tool_name"), &call["tool_input"], texto(call, "cwd")) {
+                Verdict::GoOn => json!({}),
+                Verdict::Refuse(why) => verdict("deny", &why),
+                Verdict::Ask(why) => {
+                    let number = texto(call, "tool_use_id");
+                    self.asked.insert(number.into());
+                    // Only in these two does Claude ask the person whenever a hook says to. In the others, for the files
+                    // it holds as sensitive (`.git`, `.claude`, `.bashrc`), it runs the command and asks nobody (2.1.358):
+                    // so Lup asks, and the hook waits for the answer.
+                    if !matches!(texto(call, "permission_mode"), "default" | "acceptEdits") {
+                        let request = json!({"tool_name": call["tool_name"], "input": call["tool_input"],
+                            "agent_id": call["agent_id"], "tool_use_id": number});
+                        let asks = json!({"request_id": line["request_id"], "request": request});
+                        let mut card = Self::permiso(&asks, Some(lock.folder()));
+                        if let Suceso::Permiso(card) = &mut card {
+                            card.para_contestar = json!({HOOKED: number});
+                        }
+                        return (vec![card], vec![]);
+                    }
+                    verdict("ask", &why)
+                }
+            },
+        };
+        (vec![], vec![answered(line, answer)])
+    }
+
+    /// The person's answer to a card of Lup's, given to the hook that waits for it.
+    fn decided(&mut self, card: &Permiso, answer: Respuesta) -> Value {
+        let line = json!({"request_id": card.id});
+        match answer {
+            Respuesta::Opcion(option) if option == "si" => {
+                // Asked and allowed: a rule that asks about it again is not the lock asking.
+                self.asked.remove(texto(&card.para_contestar, HOOKED));
+                answered(&line, verdict("allow", SAID_YES))
+            }
+            Respuesta::No(why) if !why.is_empty() => answered(&line, verdict("deny", &format!("{DICHO_QUE_NO} {why}"))),
+            _ => answered(&line, verdict("deny", DICHO_QUE_NO)),
+        }
+    }
+
     /// Un mensaje de aquí, con su número: al leerlo, lo repite con el mismo.
     fn escrito(&mut self, numero: String, texto: &str, imagenes: &[Imagen]) -> Value {
         let imagen = |imagen: &Imagen| {
@@ -771,6 +911,9 @@ impl Claude {
             }
             Orden::Retira(id) => {
                 vec![self.pide(RETIRA, json!({"subtype": "cancel_async_message", "message_uuid": id}))]
+            }
+            Orden::Responder { permiso, respuesta } if permiso.para_contestar[HOOKED].is_string() => {
+                vec![self.decided(&permiso, respuesta)]
             }
             Orden::Responder { permiso, respuesta } => {
                 let entrada = &permiso.entrada;
@@ -828,6 +971,18 @@ impl Claude {
             Orden::Conexiones(que) => vec![self.pide(CONEXION, que.en_su_lengua())],
         }
     }
+}
+
+/// The answer to something Claude asked for.
+fn answered(line: &Value, response: Value) -> Value {
+    json!({"type": "control_response", "response": {
+        "subtype": "success", "request_id": line["request_id"], "response": response}})
+}
+
+/// What a tool about to run is told: `deny` or `ask`, and why.
+fn verdict(decision: &str, reason: &str) -> Value {
+    json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
+        "permissionDecisionReason": reason}})
 }
 
 fn no_risky() -> Suceso {
@@ -1111,6 +1266,161 @@ mod pruebas {
     }
 
     #[test]
+    fn with_nothing_to_hold_it_to_the_hello_is_the_same_as_ever() {
+        // Byte for byte: whoever never uses a guard must not be able to tell it is there.
+        let hello = |claude: Claude| {
+            let mut claude = claude;
+            claude.saludo()[1].to_string()
+        };
+        let plain = r#"{"type":"control_request","request_id":"lup-2","request":{"subtype":"initialize"}}"#;
+        assert_eq!(hello(Claude::default()), plain);
+        assert_eq!(hello(Claude::default().guarded(Guard::Nothing)), plain);
+    }
+
+    /// As the 2.1.358 asks before a tool runs, with other ids and paths.
+    fn about_to(callback: &str, tool: &str, input: Value) -> Value {
+        json!({"type":"control_request","request_id":"r-1","request":{"subtype":"hook_callback","callback_id":callback,
+            "input":{"session_id":"s","transcript_path":"C:\\Users\\ana\\.claude\\projects\\C--shop\\s.jsonl",
+                "cwd":"C:\\shop","permission_mode":"bypassPermissions","hook_event_name":"PreToolUse","tool_name":tool,
+                "tool_input":input,"tool_use_id":"toolu_1"},"tool_use_id":"toolu_1"}})
+    }
+
+    #[test]
+    fn with_no_tools_every_one_is_heard_and_refused() {
+        let mut claude = Claude::default().guarded(Guard::NoTools);
+        assert_eq!(claude.saludo()[1]["request"],
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"]}]}}));
+        for tool in ["Read", "Edit", "Bash", "mcp__files__write_file"] {
+            let (events, lines) = claude.oye(&about_to("lup-guard", tool, json!({})));
+            assert!(events.is_empty() && lines.len() == 1, "{events:?} {lines:?}");
+            assert_eq!(lines[0]["response"]["subtype"], "success");
+            assert_eq!(lines[0]["response"]["request_id"], "r-1");
+            let said = &lines[0]["response"]["response"]["hookSpecificOutput"];
+            assert_eq!((said["hookEventName"].as_str(), said["permissionDecision"].as_str()), (Some("PreToolUse"), Some("deny")));
+            assert!(!said["permissionDecisionReason"].as_str().unwrap().is_empty());
+        }
+        // One that is asked for all the same is refused, without showing a card.
+        let line = json!({"type":"control_request","request_id":"r-2","request":{"subtype":"can_use_tool",
+            "tool_name":"Bash","input":{"command":"ls"}}});
+        let (events, lines) = claude.oye(&line);
+        assert_eq!(events, []);
+        assert_eq!(lines[0]["response"]["request_id"], "r-2");
+        assert_eq!(lines[0]["response"]["response"]["behavior"], "deny");
+    }
+
+    /// Locked to `src/studio` of a project that is not there: nothing is read or written.
+    fn locked() -> Claude {
+        let project = std::path::Path::new(r"C:\lup-no-such-shop");
+        Claude::default().guarded(Guard::Inside(Lock::kept(project, "src/studio")))
+    }
+
+    fn in_the_shop(tool: &str, input: Value) -> Value {
+        let mut line = about_to("lup-guard", tool, input);
+        line["request"]["input"]["cwd"] = json!(r"C:\lup-no-such-shop");
+        // Where a hook that says to ask is enough.
+        line["request"]["input"]["permission_mode"] = json!("default");
+        line
+    }
+
+    #[test]
+    fn locked_to_a_folder_each_tool_is_judged_before_it_runs() {
+        let mut claude = locked();
+        assert_eq!(claude.saludo()[1]["request"],
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"],"timeout":86400}]}}));
+        let mut told = |line: Value| {
+            let (events, lines) = claude.oye(&line);
+            assert_eq!(events, []);
+            assert_eq!((lines[0]["response"]["subtype"].as_str(), lines[0]["response"]["request_id"].as_str()), (Some("success"), Some("r-1")));
+            lines[0]["response"]["response"].clone()
+        };
+        let edit = |path: &str| in_the_shop("Edit", json!({"file_path":path,"old_string":"a","new_string":"b","replace_all":false}));
+        assert_eq!(told(edit(r"C:\lup-no-such-shop\src\studio\y.txt")), json!({}));
+        let outside = told(edit(r"C:\lup-no-such-shop\other\x.txt"))["hookSpecificOutput"].clone();
+        assert_eq!((outside["hookEventName"].as_str(), outside["permissionDecision"].as_str()), (Some("PreToolUse"), Some("deny")));
+        assert!(outside["permissionDecisionReason"].as_str().unwrap().contains("\"src/studio\""));
+        let command = told(in_the_shop("Bash", json!({"command":"echo hi > made.txt"})));
+        assert_eq!(command["hookSpecificOutput"]["permissionDecision"], "ask");
+        assert_eq!(told(in_the_shop("Bash", json!({"command":"ls"}))), json!({}));
+        // A helper's call comes the same way.
+        let mut helpers = edit(r"C:\lup-no-such-shop\other\x2.txt");
+        helpers["request"]["input"]["agent_id"] = json!("a1");
+        assert_eq!(told(helpers)["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+
+    #[test]
+    fn where_an_ask_could_reach_nobody_lup_asks_and_the_hook_waits() {
+        for mode in ["bypassPermissions", "auto", "plan", "dontAsk", ""] {
+            let mut claude = locked();
+            let mut line = in_the_shop("Bash", json!({"command":"echo x > .git/config"}));
+            line["request"]["input"]["permission_mode"] = json!(mode);
+            let (events, lines) = claude.oye(&line);
+            assert!(lines.is_empty(), "{mode}: {lines:?}");
+            let [Suceso::Permiso(card)] = &events[..] else { panic!("{events:?}") };
+            assert!(card.held && card.herramienta == "Bash", "{mode}");
+            assert_eq!((card.id.as_str(), card.entrada["command"].as_str()), ("r-1", Some("echo x > .git/config")));
+            assert_eq!(card.avisos, ["This could change files outside src/studio."]);
+            assert_eq!(card.opciones.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["si", "no"]);
+            let answers = [
+                (Respuesta::Opcion("si".into()), "allow"),
+                (Respuesta::No(String::new()), "deny"),
+                (Respuesta::No("not there".into()), "deny"),
+            ];
+            for (answer, decision) in answers {
+                let said = claude.dice(Orden::Responder { permiso: card.clone(), respuesta: answer });
+                assert_eq!(said[0]["response"]["request_id"], "r-1");
+                let said = &said[0]["response"]["response"]["hookSpecificOutput"];
+                assert_eq!((said["hookEventName"].as_str(), said["permissionDecision"].as_str()), (Some("PreToolUse"), Some(decision)));
+            }
+            // If Claude stops waiting, the card goes.
+            let gone = json!({"type":"control_cancel_request","request_id":"r-1"});
+            assert_eq!(oye(&mut claude, gone), [Suceso::PermisoRetirado("r-1".into())]);
+        }
+    }
+
+    #[test]
+    fn what_the_lock_asks_is_for_the_person_to_answer_in_their_words() {
+        let asked = |claude: &mut Claude, kind: &str| {
+            claude.oye(&in_the_shop("Bash", json!({"command":"echo hi > made.txt"})));
+            let ls = json!([{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"echo"}],"behavior":"allow","destination":"localSettings"}]);
+            let line = json!({"type":"control_request","request_id":"r-3","request":{"subtype":"can_use_tool",
+                "tool_name":"Bash","input":{"command":"echo hi > made.txt"},"permission_suggestions":ls,
+                "decision_reason":"This command could change files outside.","decision_reason_type":kind,"tool_use_id":"toolu_1"}});
+            let sucesos = oye(claude, line);
+            let [Suceso::Permiso(permiso)] = &sucesos[..] else { panic!("{sucesos:?}") };
+            permiso.clone()
+        };
+        let held = asked(&mut locked(), "hook");
+        assert!(held.held);
+        assert_eq!(held.avisos, ["This could change files outside src/studio."]);
+        assert_eq!(held.opciones.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["si", "no"]);
+        // It is told by the number of the call: a rule of the person's own, or a sensitive file, names another reason.
+        for kind in ["rule", "safetyCheck"] {
+            let card = asked(&mut locked(), kind);
+            assert!(card.held && card.avisos.len() > 1, "{kind}: {:?}", card.avisos);
+        }
+        // What the lock did not ask about is as ever, and so is what a hook asks in a chat that is not locked.
+        let mut claude = locked();
+        let line = json!({"type":"control_request","request_id":"r-4","request":{"subtype":"can_use_tool",
+            "tool_name":"Bash","input":{"command":"ls"},"decision_reason_type":"hook","tool_use_id":"toolu_9"}});
+        assert!(matches!(&oye(&mut claude, line)[..], [Suceso::Permiso(card)] if !card.held));
+        let free = asked(&mut Claude::default(), "hook");
+        assert!(!free.held && free.opciones.len() == 3);
+        assert_eq!(free.avisos, ["Claude Code warns: This command could change files outside."]);
+    }
+
+    #[test]
+    fn a_call_back_lup_did_not_ask_for_is_answered_as_one_it_does_not_know() {
+        let unknown = |mut claude: Claude, callback: &str| {
+            let (events, lines) = claude.oye(&about_to(callback, "Edit", json!({})));
+            assert_eq!(events, []);
+            assert_eq!(lines, [json!({"type":"control_response","response":{"subtype":"error","request_id":"r-1",
+                "error":"Lup does not know how to do \"hook_callback\""}})]);
+        };
+        unknown(Claude::default(), "lup-guard");
+        unknown(Claude::default().guarded(Guard::NoTools), "someone-elses");
+    }
+
+    #[test]
     fn el_texto_que_llega_a_trozos_no_se_repite_con_el_mensaje_entero() {
         let mut c = Claude::default();
         oye(&mut c, json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"m1"}}}));
@@ -1193,6 +1503,37 @@ mod pruebas {
         let empieza = |padre: Value| json!({"type":"stream_event","parent_tool_use_id":padre,"event":{"type":"message_start","message":{"id":"m9"}}});
         assert_eq!(oye(&mut c, empieza(json!("t1"))), []);
         assert_eq!(oye(&mut c, empieza(Value::Null)), [Suceso::Empieza]);
+    }
+
+    #[test]
+    fn a_skill_typed_by_the_person_that_runs_apart_is_seen_as_a_helper() {
+        let mut c = Claude::default();
+        let started = oye(&mut c, json!({"type":"system","subtype":"task_started","task_id":"a71","description":"/noisy","subagent_type":"general-purpose",
+            "is_backgrounded":false,"task_type":"local_agent","prompt":"List the files","ambient":true}));
+        let [Suceso::Aparte { id, que: Aparte::Empieza(job) }] = &started[..] else { panic!("{started:?}") };
+        assert_eq!((id.as_str(), job.tarea.as_str(), job.de_fondo), ("a71", "/noisy", false));
+        let ended = oye(&mut c, json!({"type":"system","subtype":"task_notification","task_id":"a71","status":"completed","summary":"/noisy","ambient":true}));
+        assert!(matches!(&ended[..], [Suceso::Aparte { id, que: Aparte::Acaba { como: Final::Bien, .. } }] if id == "a71"), "{ended:?}");
+        // Its steps come after the end, under the skill's name and its own number.
+        let step = oye(&mut c, json!({"type":"assistant","parent_tool_use_id":"forked-command-noisy","agent_id":"a71",
+            "message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}));
+        assert!(matches!(&step[..], [Suceso::Aparte { id, que: Aparte::Hace(_) }] if id == "a71"), "{step:?}");
+        let result = oye(&mut c, json!({"type":"user","parent_tool_use_id":"forked-command-noisy","agent_id":"a71",
+            "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"SKILL.md","is_error":false}]}}));
+        assert!(matches!(&result[..], [Suceso::Aparte { id, .. }] if id == "a71"), "{result:?}");
+        // Its answer is the one the person reads.
+        let answer = oye(&mut c, json!({"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","model":"<synthetic>","content":[{"type":"text","text":"FOUND 1"}]}}));
+        assert_eq!(answer, [Suceso::Texto("FOUND 1".into()), Suceso::FinTexto]);
+    }
+
+    #[test]
+    fn a_skill_claude_runs_apart_goes_under_its_step_and_housekeeping_stays_out() {
+        let mut c = Claude::default();
+        let started = oye(&mut c, json!({"type":"system","subtype":"task_started","task_id":"a15","tool_use_id":"toolu_1","description":"/noisy",
+            "subagent_type":"general-purpose","is_backgrounded":false,"prompt":"List","ambient":true}));
+        assert!(matches!(&started[..], [Suceso::Aparte { id, .. }] if id == "toolu_1"), "{started:?}");
+        let own = json!({"type":"system","subtype":"task_started","task_id":"z","description":"Housekeeping","subagent_type":"x","ambient":true});
+        assert_eq!(oye(&mut c, own), []);
     }
 
     #[test]
@@ -1722,12 +2063,14 @@ mod pruebas {
         let mut c = Claude::default();
         let empieza = |gasto: Value, padre: Value| json!({"type":"stream_event","parent_tool_use_id":padre,"event":{"type":"message_start","message":{"id":"m1","usage":gasto}}});
         let gasto = json!({"input_tokens":2,"cache_creation_input_tokens":566,"cache_read_input_tokens":35441,"output_tokens":1});
+        // What the request read goes apart, for the cache readout.
+        let read = Suceso::Cache(crate::motor::cache::Read { cached: 35441, written: 566, fresh: 2 });
         // Sin saber cuánto le cabe, no se inventa.
-        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza]);
+        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza, read.clone()]);
         // Vacío ya lleva algo: sus instrucciones y sus herramientas.
         let vacio = lleva(json!({"totalTokens":30574,"maxTokens":1000000,"autoWindowAhead":400000,"isAutoCompactEnabled":true,"apiUsage":null}));
         assert_eq!(oye(&mut c, vacio), [lleno(30_574, 400_000)]);
-        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza, lleno(36_010, 400_000)]);
+        assert_eq!(oye(&mut c, empieza(gasto.clone(), Value::Null)), [Suceso::Empieza, lleno(36_010, 400_000), read]);
         // Lo de sus ayudantes va aparte: tienen su propio sitio.
         assert_eq!(oye(&mut c, empieza(gasto, json!("t1"))), []);
         let acaba = json!({"input_tokens":2,"cache_creation_input_tokens":566,"cache_read_input_tokens":35441,"output_tokens":25});

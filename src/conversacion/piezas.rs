@@ -66,12 +66,30 @@ impl Conversacion {
         }
         self.marcado.pieza(ix);
         let es_ultima = ix + 1 == self.la_charla().piezas.len();
+        // The focus view answers first: in a turn that has not been opened, nothing is grouped.
+        let turn = self.in_turn(ix, cx);
         // Lo que se ha juntado con otros pasos solo ocupa si es él quien lleva la línea o si se ha abierto.
-        let (tanda, se_ve) = self.en_su_tanda(ix);
-        if tanda.is_none() && !se_ve {
+        let (tanda, se_ve) = match &turn {
+            Some(turn) if turn.folded => (None, !turn.hidden),
+            _ => self.en_su_tanda(ix),
+        };
+        let has_turn_line = turn.as_ref().is_some_and(|turn| turn.line.is_some());
+        if tanda.is_none() && !se_ve && !has_turn_line {
             return if es_ultima { div().pb_5().into_any_element() } else { Empty.into_any_element() };
         }
-        let encima = aire(self.la_charla().piezas[..ix].iter().rfind(|antes| antes.se_ve()), &pieza);
+        let encima = match &turn {
+            None => aire(self.la_charla().piezas[..ix].iter().rfind(|antes| antes.se_ve()), &pieza),
+            Some(_) => match self.shown_before(ix) {
+                (_, true) => px(10.),
+                (before, false) => aire(before, &pieza),
+            },
+        };
+        let turn_line = turn.and_then(|turn| turn.line).map(|turn| self.turn_line(turn, cx));
+        // What goes right under its turn's line is apart from it.
+        let under = turn_line.is_some().then(|| match pieza {
+            Pieza::Paso(_) | Pieza::Pensado { .. } => px(6.),
+            _ => px(10.),
+        });
         let linea = tanda.map(|tanda| self.linea_de_la_tanda(tanda, cx));
         let dibujada = match pieza {
             _ if !se_ve => Empty.into_any_element(),
@@ -93,7 +111,15 @@ impl Conversacion {
             .when(es_ultima, |fila| fila.pb_5())
             .group(grupo_de(ix))
             .children(self.mas_arriba(ix, cx))
-            .child(dentro.children(linea).child(dibujada).children(self.luz_de(ix, window, cx)).children(self.que_hacer_con(ix, window, cx)))
+            .child(
+                dentro
+                    .children(turn_line)
+                    .children(under.filter(|_| se_ve || linea.is_some()).map(|gap| div().h(gap)))
+                    .children(linea)
+                    .child(dibujada)
+                    .children(self.luz_de(ix, window, cx))
+                    .children(self.que_hacer_con(ix, window, cx).filter(|_| se_ve)),
+            )
             .into_any_element()
     }
 

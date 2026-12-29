@@ -1,0 +1,55 @@
+# A chat locked to one folder, with the fake Claude, which asks before each tool as the real one does when it is opened
+# with hooks: nothing to see until it is used, /freeze, a write refused, a command that asks also in "Never ask", the
+# label's menu, a folder that is not there, a narrow column, and unlocked again. With positions, so at TAM=3200x2000.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"modos":{"1":"bypassPermissions"}}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+type escribe src/studio/a.txt
+key enter
+pausa 3500
+screenshot 01-never-used.png
+# The right click on the folder, before anything is locked. The picker it opens is Windows', and stays shut in tests.
+click 590 956 right
+pausa 900
+screenshot 01b-right-click.png
+key escape
+pausa 400
+type /freeze src/studio
+key enter
+pausa 1500
+screenshot 02-locked-by-command.png
+type escribe src/studio/b.txt notas.txt
+key enter
+pausa 4500
+screenshot 03-an-edit-refused.png
+ha oído
+dice src/studio/b.txt hecho
+dice notas.txt Llamar al harinero.\nPedir cajas.\nCambiar la bombilla del horno.
+type corre echo hola > notas.txt
+key enter
+pausa 3500
+screenshot 04-asks-in-never-ask.png
+click label:"No"
+pausa 3000
+type /freeze src/nothing
+key enter
+pausa 1200
+screenshot 05-no-such-folder.png
+click label:"Edits to files stay inside src/studio. Commands that plainly write outside ask you first. Scripts, build tools and connected programs can still change other files."
+pausa 1200
+screenshot 06-the-menu.png
+click label:"Unlock"
+pausa 1200
+screenshot 07-unlocked.png
+type escribe notas.txt
+key enter
+pausa 4500
+screenshot 08-written-again.png
+ha oído
+dice notas.txt hecho
+type /
+pausa 1200
+screenshot 09-the-commands.png
+cierra

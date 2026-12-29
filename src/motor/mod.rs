@@ -6,12 +6,14 @@
 
 pub mod acp;
 mod asks_first;
+pub mod cache;
 pub mod claude;
 pub mod codex;
 pub mod conexiones;
 pub mod en_llano;
 pub mod herramienta;
 pub mod permisos_claude;
+pub mod told;
 
 use crate::kept::Picture;
 use std::collections::VecDeque;
@@ -110,6 +112,10 @@ pub enum Suceso {
     Limites(Vec<Limite>),
     /// Cuánto lleva lleno el chat.
     Lleno(Lleno),
+    /// What one request read, and how much of it from the cache.
+    Cache(cache::Read),
+    /// The names of the tools and connections it has this turn, in its order.
+    Tools(Vec<String>),
     /// Ha empezado de nuevo: de lo anterior ya no se acuerda.
     DeNuevo,
     /// Lup changed the session behind the chat here. No engine says it: it is read back with what was said.
@@ -321,6 +327,8 @@ pub struct Permiso {
     pub avisos: Vec<String>,
     /// De las que conviene pensarse: no se dice que sí con un toque cualquiera.
     pub delicado: bool,
+    /// The person has to answer this one, also in "Never ask": a folder lock is asking.
+    pub held: bool,
     /// Lo que el motor necesita para contestar. No es cosa de la pantalla.
     pub para_contestar: Value,
 }

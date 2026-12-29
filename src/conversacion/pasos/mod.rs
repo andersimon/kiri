@@ -11,6 +11,8 @@ pub mod imagen;
 mod juntos;
 mod leido;
 mod terminal;
+mod turn_line;
+pub mod turns;
 mod web;
 
 use gpui_kit::assets::IconName;
@@ -79,6 +81,7 @@ impl Conversacion {
 
     /// Ha llegado algo nuevo, o se ha acabado: la última tanda puede haberse juntado o plegado.
     pub(super) fn remide_las_tandas(&mut self, cx: &mut Context<Self>) {
+        self.measure_last_turns(cx);
         self.repasa_las_tandas();
         let Some(desde) = self.tandas.de_las_ultimas() else { return };
         let cuantas = self.la_charla().piezas.len();
@@ -261,6 +264,9 @@ impl Conversacion {
     fn como_ha_ido(&self, paso: &Paso, cx: &App) -> Option<Div> {
         let t = cx.t();
         let (dicho, color) = match paso.resultado.as_ref()? {
+            fin if fin.outside_lock().is_some() => {
+                (t!("step.outside_lock", folder = fin.outside_lock().unwrap_or_default()), t.lana_tenue())
+            }
             fin if fin.es_un_no() => (t!("step.you_said_no"), t.lana_tenue()),
             fin if fin.error => (t!("status.failed"), t.grana()),
             _ => return None,
@@ -392,7 +398,8 @@ impl Conversacion {
         let t = cx.t();
         let que = describe(&paso.nombre, &paso.entrada);
         let fin = paso.resultado.as_ref();
-        let salida = fin.map(|fin| fin.texto.trim()).filter(|texto| !texto.is_empty());
+        // What the lock answers is for the AI: the person has it said beside the step.
+        let salida = fin.filter(|fin| fin.outside_lock().is_none()).map(|fin| fin.texto.trim()).filter(|texto| !texto.is_empty());
         // Lo de un agente se ve entero en su sitio, no aquí plegado.
         let lleva_a = self.lleva_a(&paso.id);
         let hay_detalle = lleva_a || salida.is_some() || !paso.ayudante.is_empty();

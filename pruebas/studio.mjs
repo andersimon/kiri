@@ -15,7 +15,7 @@ import { join } from 'node:path'
 const RATES = [['480p', 0.05], ['768p', 0.04], ['1080p', 0.2], ['Text/Image to Video · 720p', 0.10237], ['Text/Image to Video · 1080p', 0.20582], ['720p · with audio', 0.1], ['1080p · with audio', 0.12]]
 const CARD = { info: { 'x-pricing': { currency: 'USD', rates: RATES.map(([label, amount]) => ({ label, amount, unit: 'durationSecond' })) } } }
 
-export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0, send } = {}) {
+export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0, send, stray = false } = {}) {
   const clip = join(datos, 'fake-clip.mp4')
   // Something that changes along the way, to see that the frames are of different moments.
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=832x480:r=24:d=5', '-f', 'lavfi', '-i', 'sine=330:d=5', '-pix_fmt', 'yuv420p', '-shortest', clip])
@@ -32,6 +32,12 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
       const short = sent && JSON.stringify(sent, (_, value) => (typeof value === 'string' && value.startsWith('data:') ? `${value.slice(0, 22)}…` : value))
       appendFileSync(heard, `${asks.method} ${who}${path}${short ? ` ${short}` : ''}\n`)
       if (who === 'runware.ai') return answer(200, CARD)
+      // RunPod with one machine of Lup's on that Lup has not written down, and that will not be deleted.
+      if (who === 'api.runpod.io' && stray) {
+        const pod = { id: 'pod123abc', name: 'lup-00000000-0000-4000-8000-000000000001', status: 'RUNNING', cost: 0.89, gpu: { id: 'NVIDIA GeForce RTX 4090' }, disk: 62 }
+        if (asks.method === 'DELETE') return answer(500, { detail: 'Not now' })
+        return answer(200, path.startsWith('/v2/pods/') ? pod : { pods: [pod] })
+      }
       if (who.endsWith('fal.media')) {
         const film = readFileSync(clip)
         return says.writeHead(200, { 'content-type': 'video/mp4', 'content-length': film.length }).end(film)
@@ -69,6 +75,7 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
   const store = join(datos, 'almacen-de-mentira.json')
   const keys = existsSync(store) ? JSON.parse(readFileSync(store, 'utf8')) : {}
   if (key) keys['Lup/clave/studio-fal'] = 'a-good-invented-key-7K2f'
+  if (stray) keys['Lup/clave/runpod'] = 'rpa_an-invented-key'
   writeFileSync(store, JSON.stringify(keys))
   return { LUP_INTERNET: `http://127.0.0.1:${server.address().port}` }
 }

@@ -1,0 +1,347 @@
+{
+  "checked": "2026-12-29",
+  "gpus": [
+    {
+      "id": "a40",
+      "name": "A40",
+      "runpod": "NVIDIA A40",
+      "vram_gb": 48,
+      "usd_per_hour": "0.59",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "rtx-a6000",
+      "name": "RTX A6000",
+      "runpod": "NVIDIA RTX A6000",
+      "vram_gb": 48,
+      "usd_per_hour": "0.69",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "l40",
+      "name": "L40",
+      "runpod": "NVIDIA L40",
+      "vram_gb": 48,
+      "usd_per_hour": "0.82",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "rtx-4090",
+      "name": "RTX 4090",
+      "runpod": "NVIDIA GeForce RTX 4090",
+      "vram_gb": 24,
+      "usd_per_hour": "0.89",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "l40s",
+      "name": "L40S",
+      "runpod": "NVIDIA L40S",
+      "vram_gb": 48,
+      "usd_per_hour": "1.09",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "rtx-6000-ada",
+      "name": "RTX 6000 Ada",
+      "runpod": "NVIDIA RTX 6000 Ada Generation",
+      "vram_gb": 48,
+      "usd_per_hour": "1.09",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "rtx-5090",
+      "name": "RTX 5090",
+      "runpod": "NVIDIA GeForce RTX 5090",
+      "vram_gb": 32,
+      "usd_per_hour": "1.39",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "a100-pcie",
+      "name": "A100 PCIe",
+      "runpod": "NVIDIA A100 80GB PCIe",
+      "vram_gb": 80,
+      "usd_per_hour": "2.09",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "a100-sxm",
+      "name": "A100 SXM",
+      "runpod": "NVIDIA A100-SXM4-80GB",
+      "vram_gb": 80,
+      "usd_per_hour": "2.19",
+      "source": "https://www.runpod.io/pricing"
+    },
+    {
+      "id": "rtx-pro-6000",
+      "name": "RTX PRO 6000",
+      "runpod": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "vram_gb": 96,
+      "usd_per_hour": "2.69",
+      "source": "https://www.runpod.io/pricing"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "filmmaker",
+      "name": "Filmmaker & Anime",
+      "line": "Makes 10-second clips with sound from a description, optionally guided by one picture, using MAGI-2-preview.",
+      "weights": [
+        {
+          "name": "MAGI-2-preview video model (compressed)",
+          "repo": "colinb83/MAGI-2-preview-NVFP4",
+          "gb": 71.83,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/colinb83/MAGI-2-preview-NVFP4"
+        },
+        {
+          "name": "Sharpening model for 1080p",
+          "repo": "colinb83/MAGI-2-preview-NVFP4",
+          "gb": 13.48,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/colinb83/MAGI-2-preview-NVFP4"
+        },
+        {
+          "name": "Text reader",
+          "repo": "sand-ai/MAGI-2-preview",
+          "gb": 55.59,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/sand-ai/MAGI-2-preview"
+        },
+        {
+          "name": "Video decoder",
+          "repo": "colinb83/MAGI-2-preview-NVFP4",
+          "gb": 2.82,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/colinb83/MAGI-2-preview-NVFP4"
+        },
+        {
+          "name": "Sound decoder (Stability AI)",
+          "repo": "sand-ai/MAGI-2-preview",
+          "gb": 4.85,
+          "license": "Stability AI Community License",
+          "gated": false,
+          "source": "https://huggingface.co/sand-ai/MAGI-2-preview"
+        }
+      ],
+      "min_vram_gb": 96,
+      "disk_extra_gb": 20,
+      "prep_minutes": 15,
+      "commercial": "conditions",
+      "license_note": "You may sell what you make, but the sound part belongs to Stability AI, so for business use you must register with them and show \"Powered by Stability AI\", and buy their licence if you earn over 1 million US dollars a year.",
+      "local_vram_gb": null
+    },
+    {
+      "id": "fast-social",
+      "name": "Fast Social / Bulk",
+      "line": "Makes many short videos with sound quickly, using the fast version of LTX-2.5.",
+      "weights": [
+        {
+          "name": "LTX-2.5 fast model (compressed)",
+          "repo": "Lightricks/LTX-2.5",
+          "gb": 21.5,
+          "license": "LTX-2.x Community License",
+          "gated": true,
+          "source": "https://huggingface.co/Lightricks/LTX-2.5"
+        },
+        {
+          "name": "Text reader (compressed)",
+          "repo": "Lightricks/LTX-2.5",
+          "gb": 15.37,
+          "license": "LTX-2.x Community License",
+          "gated": true,
+          "source": "https://huggingface.co/Lightricks/LTX-2.5"
+        },
+        {
+          "name": "Video decoder",
+          "repo": "Lightricks/LTX-2.5",
+          "gb": 1.47,
+          "license": "LTX-2.x Community License",
+          "gated": true,
+          "source": "https://huggingface.co/Lightricks/LTX-2.5"
+        },
+        {
+          "name": "Audio decoder",
+          "repo": "Lightricks/LTX-2.5",
+          "gb": 0.37,
+          "license": "LTX-2.x Community License",
+          "gated": true,
+          "source": "https://huggingface.co/Lightricks/LTX-2.5"
+        },
+        {
+          "name": "Built-in size doubler",
+          "repo": "Lightricks/LTX-2.5",
+          "gb": 1.0,
+          "license": "LTX-2.x Community License",
+          "gated": true,
+          "source": "https://huggingface.co/Lightricks/LTX-2.5"
+        }
+      ],
+      "min_vram_gb": 32,
+      "disk_extra_gb": 20,
+      "prep_minutes": 6,
+      "commercial": "conditions",
+      "license_note": "Free to sell with only if your company earns under 10 million US dollars a year and your service does not compete with its maker's, and you must accept its terms on Hugging Face before downloading.",
+      "local_vram_gb": null
+    },
+    {
+      "id": "apache",
+      "name": "Apache-2.0 Commercial",
+      "line": "Turns a picture into video with Wan 2.2 A14B, under a licence that lets you sell what you make.",
+      "weights": [
+        {
+          "name": "Wan 2.2 A14B first half (compressed)",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 14.3,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "name": "Wan 2.2 A14B second half (compressed)",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 14.3,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "name": "Text reader (compressed)",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 6.74,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "name": "Video decoder",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 0.25,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "name": "Speed-up file, first half",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 1.23,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "name": "Speed-up file, second half",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 1.23,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        }
+      ],
+      "min_vram_gb": 24,
+      "disk_extra_gb": 20,
+      "prep_minutes": 6,
+      "commercial": "yes",
+      "license_note": "The Apache 2.0 licence allows selling what you make and running it as a service.",
+      "local_vram_gb": null
+    },
+    {
+      "id": "wan-5b",
+      "name": "Wan 2.2 5B at home",
+      "line": "Makes video on your own graphics card with the smaller Wan 2.2 model.",
+      "weights": [
+        {
+          "name": "Wan 2.2 5B model",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 10.0,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "name": "Text reader (compressed)",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 6.74,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "name": "Video decoder",
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "gb": 1.41,
+          "license": "Apache-2.0",
+          "gated": false,
+          "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        }
+      ],
+      "min_vram_gb": 8,
+      "disk_extra_gb": 20,
+      "prep_minutes": 4,
+      "commercial": "yes",
+      "license_note": "The Apache 2.0 licence allows selling what you make.",
+      "local_vram_gb": 8
+    }
+  ],
+  "addons": [
+    {
+      "id": "blocking-3d",
+      "name": "3D blocking",
+      "line": "Lays out a scene with simple 3D shapes in Blender to plan where things and the camera go.",
+      "gb": 0.38,
+      "min_vram_gb": 0,
+      "prep_minutes": 2,
+      "license": "GPL (Blender)",
+      "commercial": "yes",
+      "license_note": "Blender is free software and what you make with it is yours to sell.",
+      "for_profiles": [
+        "filmmaker"
+      ],
+      "asks_for": null,
+      "source": "https://download.blender.org/release/Blender5.2/"
+    },
+    {
+      "id": "upscaler",
+      "name": "1080p/4K upscaler",
+      "line": "Enlarges and sharpens finished video with SeedVR2.",
+      "gb": 8.84,
+      "min_vram_gb": null,
+      "prep_minutes": 2,
+      "license": "Apache-2.0",
+      "commercial": "yes",
+      "license_note": "The Apache 2.0 licence allows selling what you make.",
+      "for_profiles": [
+        "filmmaker",
+        "fast-social",
+        "apache",
+        "wan-5b"
+      ],
+      "asks_for": null,
+      "source": "https://huggingface.co/Comfy-Org/SeedVR2"
+    },
+    {
+      "id": "custom-repo",
+      "name": "Your own LoRA or model",
+      "line": "Adds a style or character file from a Hugging Face repository you write in.",
+      "gb": null,
+      "min_vram_gb": null,
+      "prep_minutes": null,
+      "license": null,
+      "commercial": null,
+      "license_note": "The licence is whatever that repository says, so read it before selling anything.",
+      "for_profiles": [
+        "filmmaker",
+        "fast-social",
+        "apache",
+        "wan-5b"
+      ],
+      "asks_for": "repo",
+      "source": "https://huggingface.co/docs/hub/repositories-licenses"
+    }
+  ]
+}

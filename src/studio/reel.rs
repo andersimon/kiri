@@ -16,6 +16,7 @@ use super::models::Provider;
 use super::price::Price;
 use super::provider::Stopped;
 use super::queue::{NotShot, Order, Queue};
+use super::rig::Rig;
 use crate::claves::almacen;
 use crate::claves::clave::Clave;
 use crate::conversacion::{DeDonde, open_picture};
@@ -188,6 +189,19 @@ impl Reel {
 
     pub fn is_stitching(&self) -> bool {
         self.stitching
+    }
+
+    /// What the person has chosen for a rented machine in this project.
+    pub fn rig(&self) -> Rig {
+        self.queue.manifest().rig.clone().unwrap_or_default()
+    }
+
+    /// Keeps it in the project's list. In one that cannot be used, nothing is written.
+    pub fn keeps_rig(&mut self, rig: Rig, cx: &mut Context<Self>) {
+        if self.is_usable() {
+            self.queue.notes(|manifest| manifest.rig = Some(rig));
+            cx.notify();
+        }
     }
 
     /// None until it has been looked for.

@@ -122,7 +122,11 @@ impl Conversacion {
 
     /// Un paso con el que se encargó algo de lo que se sabe todo: al pulsarlo se va a ello.
     pub(super) fn lleva_a(&self, paso: &str) -> bool {
-        self.se_ve_lo_hablado() && self.agentes.el(paso).is_some_and(|uno| uno.se_ve_por_dentro)
+        // A skill's step stays itself, with what it answered: what it did apart is in the strip of helpers.
+        let skill = |piece: &Pieza| matches!(piece, Pieza::Paso(one) if one.id == paso && one.nombre == "Skill");
+        self.se_ve_lo_hablado()
+            && self.agentes.el(paso).is_some_and(|uno| uno.se_ve_por_dentro)
+            && !self.charla.piezas.iter().any(skill)
     }
 
     pub(super) fn mira_a(&mut self, id: &str, cx: &mut Context<Self>) {

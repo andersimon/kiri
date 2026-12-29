@@ -122,6 +122,7 @@ impl Conversacion {
             self.charla.piezas.truncate(quedan);
             self.textos.retain(|ix, _| *ix < quedan);
             self.abiertas.retain(|ix| *ix < quedan);
+            self.turns.keep_before(quedan);
             self.lista.update(cx, |lista, cx| {
                 lista.splice(quedan..cuantas, 0, cx);
             });

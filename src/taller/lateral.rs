@@ -14,6 +14,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{BuscaEnTodos, Taller, Vista, Vivo};
+use crate::conversacion::FocusView;
 use crate::copias::{Copia, Copias};
 use crate::disco::Clase;
 use crate::discord::Discord;
@@ -398,6 +399,7 @@ impl Taller {
         let t = cx.t();
         let este = cx.entity().downgrade();
         let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.discord);
+        let focus = self.memoria.focus_view;
         div()
             .h_flex()
             .flex_none()
@@ -448,11 +450,14 @@ impl Taller {
                         }))
                     });
                     let size = este.clone();
-                    let menu = menu.separator().item(PopupMenuItem::new(t!("sidebar.text_size", size = letra)).on_click(
-                        move |_, window, cx| {
+                    let menu = menu
+                        .separator()
+                        .item(PopupMenuItem::new(t!("sidebar.focus_view")).checked(focus).on_click(|_, _, cx| {
+                            FocusView::switch(cx);
+                        }))
+                        .item(PopupMenuItem::new(t!("sidebar.text_size", size = letra)).on_click(move |_, window, cx| {
                             size.update(cx, |este, cx| este.open_text_size(window, cx)).ok();
-                        },
-                    ));
+                        }));
                     let este = este.clone();
                     menu.when(Discord::se_puede(), |menu| {
                         menu.separator().item(PopupMenuItem::new(t!("sidebar.show_in_discord")).checked(en_discord).on_click(
@@ -653,6 +658,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::Sun, "theme_white", none(), Mando::TemaBlanco),
         mando(IconName::Monitor, "theme_system", none(), Mando::TemaSistema),
         mando(IconName::AArrowUp, "text_size", "Ctrl +/−".into(), Mando::TextSize),
+        mando(IconName::Eye, "focus_view", none(), Mando::FocusView),
     ];
     mandos.retain(|cosa| !en_el_principio || cosa.eleccion != Eleccion::Mando(Mando::CierraHueco));
     mandos

@@ -263,6 +263,7 @@ impl Conversacion {
             kept.as_ref().map_or(0, |kept| kept.1),
         );
         self.hilo.take_up(back, until, &line, copy, told);
+        self.hilo.remind_of_lock();
         (self.desde, self.tardo) = (None, None);
         self.nueva_pieza(Pieza::Refreshed(line), cx);
         self.empieza_otro_archivo();

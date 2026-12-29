@@ -55,6 +55,67 @@ pub struct Cosa {
     pub ruta: PathBuf,
     /// Las que la leen.
     pub de: Vec<Ia>,
+    /// What a skill does beyond being read.
+    pub marks: Marks,
+}
+
+/// What Claude does with a skill that other AIs read as plain text. Worked out from the file: nothing is run.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Marks {
+    /// `context: fork`.
+    pub apart: bool,
+    /// A command whose output goes into it before it is read.
+    pub runs_first: bool,
+    /// Only with these files.
+    pub paths: Vec<String>,
+}
+
+impl Marks {
+    pub fn any(&self) -> bool {
+        self.apart || self.runs_first || !self.paths.is_empty()
+    }
+
+    fn of(text: &str) -> Self {
+        let apart = header(text).is_some_and(|head| head.lines().any(|line| {
+            line.split_once(':').is_some_and(|(key, value)| key == "context" && value.trim() == "fork")
+        }));
+        let runs_first = text.lines().any(|line| {
+            let inline = line.match_indices("!`").any(|(at, _)| {
+                let spaced = line[..at].chars().next_back().is_none_or(char::is_whitespace);
+                spaced && line[at + 2..].find('`').is_some_and(|end| end > 0)
+            });
+            inline || line.trim_start().starts_with("```!")
+        });
+        Self { apart, runs_first, paths: paths(text) }
+    }
+}
+
+/// What goes between the two `---` a file may start with.
+fn header(text: &str) -> Option<&str> {
+    let rest = text.trim_start_matches('\u{feff}').strip_prefix("---")?;
+    rest.split_once("\n---").map(|(head, _)| head)
+}
+
+/// Its `paths:`, on one line or as a list.
+pub(super) fn paths(text: &str) -> Vec<String> {
+    let Some(head) = header(text) else { return vec![] };
+    let mut lines = head.lines().skip_while(|line| !line.starts_with("paths:"));
+    let Some(first) = lines.next().and_then(|line| line.strip_prefix("paths:")) else { return vec![] };
+    let clean = |one: &str| one.trim().trim_matches(['"', '\'']).to_string();
+    let first = first.trim().trim_start_matches('[').trim_end_matches(']');
+    let all: Vec<String> = if first.is_empty() {
+        let listed = lines.map(str::trim).take_while(|line| line.starts_with('-'));
+        listed.map(|line| clean(&line[1..])).collect()
+    } else {
+        // A comma between braces is part of one pattern.
+        let mut depth = 0;
+        let cut = |letter: char| {
+            depth += i32::from(letter == '{') - i32::from(letter == '}');
+            letter == ',' && depth == 0
+        };
+        clean(first).split(cut).map(clean).collect()
+    };
+    all.into_iter().filter(|one| !one.is_empty()).collect()
 }
 
 /// Una carpeta donde se buscan, con las IA que miran ahí.
@@ -180,7 +241,7 @@ fn acaba_en(ruta: &Path, fines: &[&str]) -> bool {
 const DE_SCRIPT: [&str; 13] = ["ps1", "sh", "cmd", "bat", "py", "js", "mjs", "cjs", "ts", "rb", "php", "lua", "pl"];
 
 /// Los archivos de una carpeta, entrando en las de dentro.
-fn dentro_de(carpeta: &Path, hondo: usize, hay: &mut Vec<PathBuf>) {
+pub(super) fn dentro_de(carpeta: &Path, hondo: usize, hay: &mut Vec<PathBuf>) {
     for uno in std::fs::read_dir(carpeta).into_iter().flatten().flatten() {
         let ruta = uno.path();
         let nombre = uno.file_name();
@@ -250,7 +311,10 @@ pub fn mira(clase: Clase, ias: &[Ia], donde: Donde, sitios: &Sitios) -> Vec<Cosa
         rutas.sort();
         hay.extend(rutas.into_iter().filter_map(|ruta| {
             let nombre = se_llama(clase, &carpeta, &ruta)?;
-            Some(Cosa { clase, frase: lo_que_dice(clase, &nombre, &ruta), nombre, ruta, de: de.clone() })
+            // The marks are Claude's: where it does not read, they say nothing.
+            let marked = clase == Clase::Habilidad && de.contains(&Ia::Claude);
+            let marks = marked.then(|| Marks::of(&principio(&ruta).unwrap_or_default())).unwrap_or_default();
+            Some(Cosa { clase, frase: lo_que_dice(clase, &nombre, &ruta), nombre, ruta, de: de.clone(), marks })
         }));
     }
     if clase == Clase::Gancho {
@@ -325,7 +389,7 @@ fn ganchos_puestos(ias: &[Ia], donde: Donde, sitios: &Sitios) -> Vec<(Cosa, Stri
                     let cuando = cuando_salta(&momento.clave);
                     let nombre =
                         con.map_or_else(|| cuando.clone(), |con| format!("{cuando} ({})", con.replace('|', ", ")));
-                    let cosa = Cosa { clase: Clase::Gancho, nombre, frase, ruta: ruta.clone(), de: vec![Ia::Claude] };
+                    let cosa = Cosa { clase: Clase::Gancho, nombre, frase, ruta: ruta.clone(), de: vec![Ia::Claude], marks: Marks::default() };
                     hay.push((cosa, orden));
                 }
             }
@@ -495,6 +559,17 @@ mod pruebas {
 
     fn dichas(clase: Clase, ias: &[Ia], sitios: &Sitios) -> Vec<(String, String)> {
         mira(clase, ias, Donde::Proyecto, sitios).into_iter().map(|una| (una.nombre, una.frase)).collect()
+    }
+
+    #[test]
+    fn a_skill_is_marked_by_what_its_file_says() {
+        let all = Marks::of("---\nname: x\ncontext: fork\npaths: src/api/**, \"*.{ts,tsx}\"\n---\nNow: !`git status`\n");
+        assert_eq!(all, Marks { apart: true, runs_first: true, paths: vec!["src/api/**".into(), "*.{ts,tsx}".into()] });
+        let listed = Marks::of("---\npaths:\n  - \"src/api/**\"\n  - docs/*\ndescription: x\n---\n```!\nls\n```\n");
+        assert_eq!(listed, Marks { apart: false, runs_first: true, paths: vec!["src/api/**".into(), "docs/*".into()] });
+        assert_eq!(paths("---\npaths: [\"a/**\", \"b\"]\n---\n"), ["a/**", "b"]);
+        // In the middle of a word, or with nothing to run, it is only text. Without a header `context` says nothing.
+        assert!(!Marks::of("Wow!`x` and `!` alone\ncontext: fork\n").any());
     }
 
     #[test]

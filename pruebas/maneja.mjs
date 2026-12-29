@@ -43,7 +43,7 @@
 // gustos). Donde sus archivos digan CARPETA, va la carpeta en la que trabajar.
 import { execFile, spawn } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, delimiter, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { inventa } from './conversaciones.mjs'
 import { cuentas } from './cuentas.mjs'
@@ -196,6 +196,7 @@ for (const orden of ordenes) {
   }
   if (!vivo) break
   if (que === 'escribe') {
+    mkdirSync(dirname(join(resolve(carpetas[0] ?? '.'), resto[0])), { recursive: true })
     writeFileSync(join(resolve(carpetas[0] ?? '.'), resto[0]), `${resto.slice(1).join(' ').replaceAll('\\n', '\n')}\n`)
   } else if (que === 'quita') {
     rmSync(join(resolve(carpetas[0] ?? '.'), resto[0]), { force: true })

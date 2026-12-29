@@ -21,6 +21,8 @@ mod price;
 mod provider;
 mod queue;
 mod reel;
+mod rig;
+mod rig_view;
 mod runware;
 mod videos;
 
@@ -29,6 +31,7 @@ use gpui_kit::actions;
 pub use card::{CardEvent, ShotCard};
 pub use pane::Studio;
 pub use reel::Reel;
+pub use rig::watches as watches_rig;
 
 actions!(
     studio,

@@ -140,14 +140,11 @@ pub(super) fn quita_de(sitio: &Path, copia: &Copia, visto: &Dentro) -> anyhow::R
         None => ultimo.filter(|ultimo| !visto.ya_no_esta() || *ultimo == copia.base),
     };
     escribe_json(&nota, &Quitando { punta: punta.clone() })?;
-    if copia.raiz.exists() {
-        // Escrita así, Windows no mira qué nombres son ni lo largos que son.
-        suelta_los_accesos(&fs::canonicalize(&copia.raiz)?)
-            .with_context(|| t!("remove.link_stuck"))?;
-    }
+    // Also with no git to call: what is renamed below must not be reached through a link either.
+    unlink_inside(&copia.raiz)?;
     if la_tiene_git {
         // Lo que no haya podido con ello se mira abajo.
-        git.bruto(&["worktree", "remove", "--force", &copia.raiz.to_string_lossy()], b"").ok();
+        remove_worktree(git, &copia.raiz)?.ok();
     }
     if copia.raiz.exists() {
         let queda = || {
@@ -160,6 +157,27 @@ pub(super) fn quita_de(sitio: &Path, copia: &Copia, visto: &Dentro) -> anyhow::R
     }
     llevar::olvida(&donde, copia)?;
     Ok(None)
+}
+
+/// The only way Lup asks git to remove a copy. Git 2.52 follows a junction and deletes what is behind it, so every link
+/// inside is taken away just before, and if one stays git is not called. That is the outer error; the inner one is
+/// git's answer. A program still running in there could make another in between: nothing here can stop that.
+pub(super) fn remove_worktree(git: Git, folder: &Path) -> anyhow::Result<anyhow::Result<()>> {
+    unlink_inside(folder)?;
+    Ok(git.bruto(&["worktree", "remove", "--force", &folder.to_string_lossy()], b"").map(|_| ()))
+}
+
+/// Takes away every link in the folder, or the folder itself if it is one. A folder that is not there has none.
+fn unlink_inside(folder: &Path) -> anyhow::Result<()> {
+    let taken = match folder.symlink_metadata() {
+        Ok(found) if found.file_type().is_symlink_dir() => fs::remove_dir(folder),
+        Ok(found) if found.file_type().is_symlink_file() => fs::remove_file(folder),
+        // Escrita así, Windows no mira qué nombres son ni lo largos que son.
+        Ok(_) => fs::canonicalize(folder).and_then(|folder| suelta_los_accesos(&folder)),
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(why) => Err(why),
+    };
+    taken.with_context(|| t!("remove.link_stuck"))
 }
 
 /// La IA puede haber puesto en su copia un acceso a otra carpeta, como el «node_modules» de la de verdad. Git no sabe
@@ -192,7 +210,7 @@ fn quita_los_restos(git: Git, copia: &Copia) -> anyhow::Result<()> {
         let ruta = al_lado.to_string_lossy();
         if al_lado.exists() {
             // De otra vez que tampoco acabó.
-            git.bruto(&["worktree", "remove", "--force", &ruta], b"").ok();
+            remove_worktree(git, &al_lado)?.ok();
             fs::remove_dir(&al_lado).ok();
         }
         let nueva = ["worktree", "add", "--quiet", "--force", "--no-checkout", "--detach"];
@@ -201,7 +219,7 @@ fn quita_los_restos(git: Git, copia: &Copia) -> anyhow::Result<()> {
         fs::remove_dir(&al_lado)?;
         git.bruto(&["worktree", "repair", &aqui], b"")?;
     }
-    git.bruto(&["worktree", "remove", "--force", &aqui], b"").with_context(|| t!("remove.git_failed"))?;
+    remove_worktree(git, &copia.raiz)?.with_context(|| t!("remove.git_failed"))?;
     anyhow::ensure!(!copia.raiz.exists(), t!("remove.git_failed").into_owned());
     Ok(())
 }

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -198,7 +199,13 @@ impl Vista {
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().truncate().child(una.nombre.clone()))
+                    .child(
+                        div()
+                            .h_flex()
+                            .gap(px(6.))
+                            .child(div().min_w_0().truncate().child(una.nombre.clone()))
+                            .children(marks(n, una, cx)),
+                    )
                     .when(!una.frase.is_empty(), |caja| caja.child(tenue(una.frase.clone(), cx).truncate())),
             )
             .children(quien.map(|quien| tenue(quien, cx).flex_none().max_w(px(200.)).truncate()))
@@ -276,6 +283,34 @@ impl Vista {
     }
 }
 
+/// What a skill does beyond being read, said small beside it. Passing over says who else takes it as plain text.
+fn marks(n: usize, one: &Cosa, cx: &App) -> Option<Stateful<Div>> {
+    if !one.marks.any() {
+        return None;
+    }
+    let paths = one.marks.paths.join(", ");
+    let said = [
+        one.marks.apart.then(|| t!("skills.runs_apart")),
+        one.marks.runs_first.then(|| t!("skills.runs_first")),
+        (!paths.is_empty()).then(|| t!("skills.only_for", paths = paths)),
+    ];
+    let others: Vec<Ia> = one.de.iter().copied().filter(|ia| *ia != Ia::Claude).collect();
+    let plain = match others.len() {
+        0 => None,
+        1 => Some(t!("skills.plain_one", ais = nombradas(&others)).into_owned()),
+        _ => Some(t!("skills.plain_many", ais = nombradas(&others)).into_owned()),
+    };
+    let chips = said.into_iter().flatten().map(|said| {
+        let t = cx.t();
+        tenue(said.into_owned(), cx).text_xs().max_w(px(180.)).truncate().px(px(6.)).rounded(px(5.)).border_1().border_color(t.hebra())
+    });
+    let row = div().id(("marks", n)).h_flex().flex_none().gap(px(4.)).children(chips);
+    Some(match plain {
+        Some(plain) => row.tooltip(move |window, cx| Tooltip::new(plain.clone()).build(window, cx)),
+        None => row,
+    })
+}
+
 impl Render for Vista {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(todas) = self.hay.clone() else { return div() };
@@ -315,6 +350,7 @@ impl Render for Vista {
                         frase: self.con.sitios.en_corto(ruta),
                         ruta: ruta.clone(),
                         de: vec![],
+                        marks: Default::default(),
                     },
                     cx,
                 )
