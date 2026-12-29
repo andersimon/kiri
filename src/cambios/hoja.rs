@@ -26,7 +26,10 @@ impl Cambios {
     }
 
     pub(super) fn cierra_la_hoja(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hoja.take().is_some() {
+        if let Some(hoja) = self.hoja.take() {
+            if let Hoja::Manda(manda) = &hoja {
+                self.keep_the_message(manda, cx);
+            }
             self.foco.focus(window, cx);
             cx.notify();
         }

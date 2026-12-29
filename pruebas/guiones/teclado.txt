@@ -1,5 +1,5 @@
 # El teclado nunca se queda sin dueño: tras pulsar donde no hay nada, en la cabecera, en la lista de hilos o en
-# una respuesta, lo que se escribe cae en el cuadro, y Esc para a la IA. Tiene que quedar escrito «abcde».
+# una respuesta, lo que se escribe cae en el cuadro, y Esc dos veces para a la IA. Tiene que quedar escrito «abcde».
 memoria {"mesa":[[1]]}
 pausa 1500
 type a
@@ -18,6 +18,8 @@ type trabaja 20
 key enter
 pausa 1800
 click 1440 300
+key escape
+pausa 200
 key escape
 pausa 2000
 screenshot 02-parada.png

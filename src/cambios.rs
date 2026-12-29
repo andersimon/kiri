@@ -143,6 +143,8 @@ pub struct Cambios {
     subida: Subida,
 
     mensaje: Entity<TextareaState>,
+    /// What was changed in the message with the comments before closing it unsent: as written, and as left.
+    left: Option<(String, String)>,
     guardando: bool,
     /// Se está quitando o preparando algo: de uno en uno.
     tocando: bool,
@@ -240,6 +242,7 @@ impl Cambios {
             foco_hoja: cx.focus_handle(),
             subida: Subida::nueva(window, cx),
             mensaje,
+            left: None,
             guardando: false,
             tocando: false,
             dicho: None,

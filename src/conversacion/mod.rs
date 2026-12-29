@@ -25,6 +25,7 @@ mod piezas;
 mod redactar;
 mod retrato;
 mod titulo;
+mod twice;
 mod vista;
 mod volver;
 
@@ -183,6 +184,9 @@ pub struct Conversacion {
     agentes: Agentes,
     en_marcha: en_marcha::EnMarcha,
     tecla: Tecla,
+    /// A first press of Esc, waiting for the second, and what takes its hint away.
+    armed: twice::Armed,
+    hint: Task<()>,
     /// La lista que sale al escribir «/» o «@».
     sugerencias: Entity<Sugerencias>,
     /// La lista para cambiar de modelo o de IA, mientras está abierta.
@@ -303,6 +307,8 @@ impl Conversacion {
             agentes: Agentes::default(),
             en_marcha: en_marcha::EnMarcha::default(),
             tecla: Tecla::default(),
+            armed: twice::Armed::default(),
+            hint: Task::ready(()),
             sugerencias,
             selector: None,
             medidor: Medidor::de(hilo.lleno, cx),

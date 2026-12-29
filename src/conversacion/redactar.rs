@@ -16,6 +16,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::piezas::ANCHO;
+use super::twice::{self, Target};
 use super::{Conversacion, Hoja, Recado};
 use crate::efectos::{self, FRANJA, FRANJA_BAJA, Viva};
 use crate::flotante::ancho_en_un_cuadro;
@@ -266,30 +267,75 @@ impl Conversacion {
         if self.hay_algo_abierto() {
             // Lo cierra. Si se queda apretada, que no pare también lo que esté haciendo.
             self.tecla.nueva(Instant::now());
+            self.armed.disarm();
+            cx.notify();
             return;
         }
         self.deja(window, cx);
         cx.stop_propagation();
     }
 
-    /// Esc: quita la lista o lo marcado, dice que no o para, lo primero que haya.
+    /// Esc: the first of these there is. What is harmless takes one press. Saying no to a request and stopping the
+    /// turn take two, so that neither happens by accident.
     pub(super) fn deja(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.tecla.nueva(Instant::now()) {
             return;
         }
-        if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx)) || self.marcado.desmarca(cx) {
-            return;
-        }
-        if !self.permisos.is_empty() {
-            self.niega(window, cx);
-        } else if self.deja_lo_de_volver(window, cx) || self.quita_lo_del_lobo(cx) {
-            // Una cosa cada vez: con otro Esc, lo siguiente.
+        // Una cosa cada vez: con otro Esc, lo siguiente.
+        let harmless = if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx))
+            || self.marcado.desmarca(cx)
+            || self.deja_lo_de_volver(window, cx)
+            || self.quita_lo_del_lobo(cx)
+        {
+            true
         } else if !self.se_ve_lo_hablado() {
             self.vuelve_a_la_hoja(window, cx);
+            true
         } else if self.se_ve_el_esquema() {
             self.pon(Hoja::Chat, window, cx);
+            true
         } else {
-            self.para(cx);
+            false
+        };
+        if harmless {
+            self.armed.disarm();
+            cx.notify();
+        } else {
+            self.stop_or_deny(window, cx);
+        }
+    }
+
+    /// What a second Esc would do now: say no to what is being asked, or else stop the turn.
+    fn esc_would(&self) -> Option<Target> {
+        match self.permisos.front() {
+            Some(permiso) => Some(Target::Deny(permiso.id.clone())),
+            None => self.desde.filter(|_| self.motor.is_some()).map(Target::Stop),
+        }
+    }
+
+    /// What the hint has to ask a second press for, if it is waiting for one.
+    pub(super) fn waiting_for_esc(&self) -> Option<Target> {
+        self.esc_would().filter(|target| self.armed.waits_for(target, Instant::now()))
+    }
+
+    fn stop_or_deny(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        // A request that has only just come out is not answered nor armed: the key was for what was there before.
+        if !self.permisos.is_empty() && !self.borrador.se_ha_visto() {
+            return self.armed.disarm();
+        }
+        let Some(target) = self.esc_would() else { return self.armed.disarm() };
+        if !self.armed.press(target.clone(), Instant::now()) {
+            // The hint goes by itself.
+            self.hint = cx.spawn(async move |este, cx| {
+                cx.background_executor().timer(twice::WAIT).await;
+                este.update(cx, |_, cx| cx.notify()).ok();
+            });
+            return;
+        }
+        match target {
+            Target::Deny(_) => self.niega(window, cx),
+            Target::Stop(_) => self.para(cx),
         }
     }
 
@@ -513,7 +559,19 @@ impl Conversacion {
                     .child(self.con_quien(cx))
                     .children(self.cuanto_lleva(cx)),
             )
-            .children(self.tiempo(cx))
+            // The hint takes the place of the time: the buttons on the right stay where they are.
+            .children(match self.waiting_for_esc() {
+                Some(Target::Stop(_)) => Some(
+                    div()
+                        .flex_none()
+                        .px_1()
+                        .text_sm()
+                        .text_color(cx.t().lana())
+                        .child(t!("chat.box.esc_again"))
+                        .into_any_element(),
+                ),
+                _ => self.tiempo(cx).map(IntoElement::into_any_element),
+            })
             .children(self.boton_de_ordenar(cx))
             .children(self.boton_del_movil(cx))
             .child(

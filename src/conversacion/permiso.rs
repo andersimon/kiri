@@ -15,6 +15,7 @@ use rust_i18n::t;
 use super::copiar::TARJETA;
 use super::{Conversacion, SIN_PREGUNTAR};
 use super::piezas::{ANCHO, fijo};
+use super::twice::Target;
 use super::vista::{Archivo, Cuerpo, Fila, Lineas, Vista};
 use crate::efectos::{self, Mantener};
 use crate::hilo::Estado;
@@ -81,7 +82,7 @@ impl Borrador {
     }
 
     /// Si ya ha dado tiempo a verla.
-    fn se_ha_visto(&self) -> bool {
+    pub(super) fn se_ha_visto(&self) -> bool {
         self.desde.is_some_and(|desde| desde.elapsed() >= RECIEN)
     }
 
@@ -470,7 +471,12 @@ impl Conversacion {
     fn botones(&self, permiso: &Permiso, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let fila = div().h_flex().flex_wrap().gap_2().px_4().pt_3().pb_3();
-        let pista = |texto: std::borrow::Cow<'static, str>| div().ml_auto().text_xs().text_color(t.lana_tenue()).child(texto);
+        // Where the keys are told, the hint to press Esc again.
+        let armed = matches!(self.waiting_for_esc(), Some(Target::Deny(_)));
+        let pista = |texto: std::borrow::Cow<'static, str>| {
+            let (texto, color) = if armed { (t!("card.esc_again"), t.lana()) } else { (texto, t.lana_tenue()) };
+            div().ml_auto().text_xs().text_color(color).child(texto)
+        };
         if let ClasePermiso::Preguntas(preguntas) = &permiso.clase {
             let escrito = self.entrada.read(cx).value();
             let listas = self.borrador.respuestas(preguntas, &escrito).is_some();

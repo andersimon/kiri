@@ -81,6 +81,8 @@ impl Conversacion {
 
     /// De lo de un agente, a la hoja en la que se estaba. El teclado se va con ella.
     pub(super) fn vuelve_a_la_hoja(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Going back from a sheet is not the first of two presses of Esc.
+        self.armed.disarm();
         self.deja_de_mirar(cx);
         let foco = match &self.hojas.esquema {
             Some(esquema) if self.hojas.cual == Hoja::Esquema => esquema.focus_handle(cx),

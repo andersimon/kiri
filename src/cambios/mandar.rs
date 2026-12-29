@@ -21,6 +21,8 @@ pub struct Manda {
     /// La persona ya ha dicho a cuál.
     elegido: bool,
     cuadro: Entity<TextareaState>,
+    /// The message as it was written from the comments, before the person touched it.
+    written: String,
     /// Cuántos ya no están sobre las mismas líneas.
     cambiados: usize,
     /// Para no mandarlo dos veces con dos clics seguidos.
@@ -62,13 +64,15 @@ impl Cambios {
             return;
         }
         let recado = para_la_ia(&comentarios, &self.proyecto, &cambiadas);
-        let cuadro = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 14).default_value(recado));
+        let dentro = as_it_was_left(&recado, self.left.as_ref());
+        let cuadro = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 14).default_value(dentro));
         let _oye = cx.subscribe_in(&cuadro, window, |este, _, suceso: &InputEvent, window, cx| match suceso {
             InputEvent::PressEnter { secondary: true, .. } => este.manda(window, cx),
             _ => cx.notify(),
         });
         let numeros = comentarios.iter().map(|uno| uno.numero).collect();
-        let manda = Manda { numeros, hilo: None, elegido: false, cuadro, cambiados: cambiadas.len(), ya: false, _oye };
+        let cambiados = cambiadas.len();
+        let manda = Manda { numeros, hilo: None, elegido: false, cuadro, written: recado, cambiados, ya: false, _oye };
         self.abre_la_hoja(Hoja::Manda(manda), window, cx);
         self.elige_a_quien(cx);
     }
@@ -98,6 +102,12 @@ impl Cambios {
         }
         cx.emit(AvisoCambios::Manda { hilo: manda.hilo, recado, numeros: manda.numeros.clone() });
         self.cierra_la_hoja(window, cx);
+    }
+
+    /// Esc or a click outside closes the sheet: what the person has changed in the message is there the next time.
+    pub(super) fn keep_the_message(&mut self, sheet: &Manda, cx: &App) {
+        let now = sheet.cuadro.read(cx).value().to_string();
+        self.left = (!sheet.ya && now != sheet.written).then(|| (sheet.written.clone(), now));
     }
 
     /// Ya le han llegado a la IA. Se quedan aquí, apuntados como mandados.
@@ -230,5 +240,27 @@ impl Cambios {
                     .on_click(cx.listener(|este, _, window, cx| este.manda(window, cx))),
             );
         (titulo, dentro.into_any_element(), Some(botones.into_any_element()))
+    }
+}
+
+/// The message for the box: what the person left there, if the comments still say the same.
+fn as_it_was_left(written: &str, left: Option<&(String, String)>) -> String {
+    match left {
+        Some((before, now)) if before == written && !now.trim().is_empty() => now.clone(),
+        _ => written.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::as_it_was_left;
+
+    #[test]
+    fn what_was_changed_in_the_message_comes_back_while_the_comments_are_the_same() {
+        let left = ("one".to_string(), "one, and careful".to_string());
+        assert_eq!(as_it_was_left("one", Some(&left)), "one, and careful");
+        assert_eq!(as_it_was_left("two", Some(&left)), "two");
+        assert_eq!(as_it_was_left("one", Some(&("one".into(), " ".into()))), "one");
+        assert_eq!(as_it_was_left("one", None), "one");
     }
 }

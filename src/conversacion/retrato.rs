@@ -88,11 +88,6 @@ impl Conversacion {
         self.agentes.del_esquema().next().is_some()
     }
 
-    /// Si hay algo a la espera de que la persona conteste, sea de quien sea.
-    pub fn te_pide_algo(&self) -> bool {
-        !self.permisos.is_empty()
-    }
-
     /// Si ese espera a que la persona le conteste.
     pub(super) fn te_espera(&self, agente: &Agente) -> bool {
         agente.en_marcha() && self.permisos.iter().any(|permiso| permiso.de.is_some() && permiso.de == agente.para)

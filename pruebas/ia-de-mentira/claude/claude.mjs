@@ -413,6 +413,11 @@ for await (const linea of createInterface({ input: process.stdin })) {
     apunta(`le paran: ${request.task_id}`)
     parados.get(request.task_id)?.()
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: {} } })
+  } else if (type === 'control_request' && request.subtype === 'interrupt') {
+    // As the real one does: it drops the steps it is on.
+    apunta('le piden que pare')
+    corta()
+    manda({ type: 'control_response', response: { subtype: 'success', request_id, response: {} } })
   } else if (type === 'control_request' && request.subtype === 'rewind_files') {
     apunta(`${request.dry_run ? 'le preguntan qué volvería' : 'le piden que vuelvan los archivos'}`)
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: apuntes.devuelve(request) } })
