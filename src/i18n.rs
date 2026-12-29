@@ -238,8 +238,7 @@ mod tests {
         "Ctrl W",
         "Ctrl B",
         "Ctrl N",
-        "Ctrl +",
-        "Ctrl −",
+        "Ctrl +/−",
         "Alt {}",
         // Names for the code, not for people.
         "Lanzador",

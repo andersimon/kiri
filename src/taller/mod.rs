@@ -20,6 +20,7 @@ mod principio;
 mod rastreo;
 mod repetidas;
 mod revisar;
+mod text_size;
 mod tu_sistema;
 
 use std::collections::{HashMap, HashSet};
@@ -93,6 +94,7 @@ actions!(
         AlQueEspera,
         LetraMas,
         LetraMenos,
+        TextNormal,
         MueveDerecha,
         MueveIzquierda,
     ]
@@ -127,6 +129,7 @@ pub fn teclas() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-+", LetraMas, None),
         KeyBinding::new("ctrl-=", LetraMas, None),
         KeyBinding::new("ctrl--", LetraMenos, None),
+        KeyBinding::new("ctrl-0", TextNormal, None),
         KeyBinding::new("ctrl-alt-right", MueveDerecha, None),
         KeyBinding::new("ctrl-alt-left", MueveIzquierda, None),
         KeyBinding::new("ctrl-s", crate::archivo::Guardar, Some("Archivo")),
@@ -204,6 +207,8 @@ pub struct Taller {
     enteros: HashSet<PathBuf>,
     renombra: Option<(u64, Entity<InputState>, Subscription)>,
     paleta: Option<(Entity<Paleta>, Subscription)>,
+    /// "Text size", while it is open.
+    text_size: Option<text_size::TextSize>,
     /// «Tus IA», por encima de todo.
     tus_ias: Option<(Entity<Panel>, Subscription)>,
     /// «Claves y proveedores», igual.
@@ -296,6 +301,7 @@ impl Taller {
             enteros: HashSet::new(),
             renombra: None,
             paleta: None,
+            text_size: None,
             tus_ias: None,
             claves: None,
             ayuda: None,
@@ -1406,12 +1412,6 @@ impl Taller {
         self.guarda(cx);
     }
 
-    fn cambia_letra(&mut self, paso: f32, window: &mut Window, cx: &mut Context<Self>) {
-        self.memoria.letra = (self.memoria.letra + paso).clamp(12., 20.);
-        self.pon_tema(window, cx);
-        self.guarda(cx);
-    }
-
     fn puede_cerrarse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(detalle) = self.lo_que_se_corta(cx).filter(|_| !self.se_puede_cerrar) else {
             // Si no se ha podido guardar y aún no lo sabe, se queda abierta para que lo vea.
@@ -1540,6 +1540,7 @@ impl Taller {
         if self.paleta.take().is_some() {
             return self.vuelve(window, cx);
         }
+        self.close_text_size(window, cx);
         let grupos = self.grupos_de_la_paleta(cx);
         let archivos = self.archivos.clone();
         let dicho = self.donde_buscar(cx);
@@ -1565,6 +1566,8 @@ impl Taller {
     fn vuelve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((panel, _)) = &self.tu_sistema {
             window.focus(&panel.focus_handle(cx), cx);
+        } else if let Some(panel) = &self.text_size {
+            window.focus(&panel.focus, cx);
         } else if let Some(foco) = self.foco_de_encima(cx) {
             window.focus(&foco, cx);
         } else if let Some(id) = self.mesa.activo().map(|hueco| hueco.id) {
@@ -1601,8 +1604,7 @@ impl Taller {
                 Mando::TemaNegro => self.cambia_tema(Tema::Negro, window, cx),
                 Mando::TemaBlanco => self.cambia_tema(Tema::Blanco, window, cx),
                 Mando::TemaSistema => self.cambia_tema(Tema::Sistema, window, cx),
-                Mando::LetraMas => self.cambia_letra(1., window, cx),
-                Mando::LetraMenos => self.cambia_letra(-1., window, cx),
+                Mando::TextSize => self.open_text_size(window, cx),
                 Mando::CierraHueco => self.al_cerrar_hueco(&CierraHueco, window, cx),
             },
         }
@@ -1728,8 +1730,9 @@ impl Render for Taller {
             .on_action(cx.listener(|este, _: &PestanaAnterior, window, cx| este.a_la_vecina(-1, window, cx)))
             .on_action(cx.listener(|este, _: &AbrePaleta, window, cx| este.abre_paleta(false, window, cx)))
             .on_action(cx.listener(|este, _: &BuscaArchivo, window, cx| este.abre_paleta(true, window, cx)))
-            .on_action(cx.listener(|este, _: &LetraMas, window, cx| este.cambia_letra(1., window, cx)))
-            .on_action(cx.listener(|este, _: &LetraMenos, window, cx| este.cambia_letra(-1., window, cx)))
+            .on_action(cx.listener(|este, _: &LetraMas, window, cx| este.text_size_to(este.memoria.letra + 1., window, cx)))
+            .on_action(cx.listener(|este, _: &LetraMenos, window, cx| este.text_size_to(este.memoria.letra - 1., window, cx)))
+            .on_action(cx.listener(|este, _: &TextNormal, window, cx| este.text_size_to(text_size::NORMAL, window, cx)))
             .on_action(cx.listener(|este, _: &MueveDerecha, _, cx| este.al_mover(true, cx)))
             .on_action(cx.listener(|este, _: &MueveIzquierda, _, cx| este.al_mover(false, cx)))
             .child(self.barra(window, cx))
@@ -1747,6 +1750,7 @@ impl Render for Taller {
             )
             .children(self.las_carpetas_abiertas(cx))
             .children(self.el_gasto_abierto(cx))
+            .children(self.text_size_panel(cx))
             // Por delante también de lo que se mueve. El buscador, delante de «Tu sistema».
             .children(self.tu_sistema.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
             .children(self.paleta.as_ref().map(|(paleta, _)| deferred(paleta.clone()).with_priority(1)))

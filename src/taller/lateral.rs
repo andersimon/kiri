@@ -438,16 +438,12 @@ impl Taller {
                             este.update(cx, |este, cx| este.cambia_tema(cual, window, cx)).ok();
                         }))
                     });
-                    let sizes = [(t!("sidebar.bigger_text"), 1.), (t!("sidebar.smaller_text"), -1.)];
-                    let menu = sizes.into_iter().fold(
-                        menu.separator().label(t!("sidebar.text_size", size = letra)),
-                        |menu, (nombre, paso)| {
-                            let este = este.clone();
-                            menu.item(PopupMenuItem::new(nombre).on_click(move |_, window, cx| {
-                                este.update(cx, |este, cx| este.cambia_letra(paso, window, cx)).ok();
-                            }))
+                    let size = este.clone();
+                    let menu = menu.separator().item(PopupMenuItem::new(t!("sidebar.text_size", size = letra)).on_click(
+                        move |_, window, cx| {
+                            size.update(cx, |este, cx| este.open_text_size(window, cx)).ok();
                         },
-                    );
+                    ));
                     let este = este.clone();
                     menu.when(Discord::se_puede(), |menu| {
                         menu.separator().item(PopupMenuItem::new(t!("sidebar.show_in_discord")).checked(en_discord).on_click(
@@ -646,8 +642,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::Moon, "theme_black", none(), Mando::TemaNegro),
         mando(IconName::Sun, "theme_white", none(), Mando::TemaBlanco),
         mando(IconName::Monitor, "theme_system", none(), Mando::TemaSistema),
-        mando(IconName::AArrowUp, "bigger_text", "Ctrl +".into(), Mando::LetraMas),
-        mando(IconName::AArrowDown, "smaller_text", "Ctrl −".into(), Mando::LetraMenos),
+        mando(IconName::AArrowUp, "text_size", "Ctrl +/−".into(), Mando::TextSize),
     ];
     mandos.retain(|cosa| !en_el_principio || cosa.eleccion != Eleccion::Mando(Mando::CierraHueco));
     mandos

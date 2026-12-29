@@ -1,0 +1,45 @@
+# "Text size": found in Ctrl K by "bigger", set in one go with the keys or the mouse, seen live, and back to normal.
+# The panel stays where it is while the text grows. Ctrl + and Ctrl 0 work without it.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+key secondary-k
+pausa 400
+type bigger
+pausa 400
+screenshot 01-found.png
+key enter
+pausa 500
+screenshot 02-at-15.png
+key home
+pausa 500
+screenshot 03-at-12.png
+drag 660 134 to 960 134 duration=600
+pausa 500
+screenshot 04-dragged-to-20.png
+click label:"Normal"
+pausa 500
+screenshot 05-normal-again.png
+key right right right
+pausa 300
+key escape
+pausa 900
+screenshot 06-closed-at-18.png
+click label:"Settings"
+pausa 500
+screenshot 07-in-settings.png
+click label:"Text size 18"
+pausa 500
+screenshot 08-from-settings.png
+click 200 600
+pausa 400
+key secondary-0
+pausa 900
+screenshot 09-closed-and-normal.png
+key secondary-= secondary-=
+pausa 1500
+reabre
+pausa 1500
+screenshot 10-reopened-at-17.png
+cierra

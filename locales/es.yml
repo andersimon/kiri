@@ -464,8 +464,6 @@ sidebar:
   theme_black: "Negro"
   theme_white: "Blanco"
   theme_system: "El que tenga Windows"
-  bigger_text: "Letra más grande"
-  smaller_text: "Letra más pequeña"
   text_size: "Letra a %{size}"
   show_in_discord: "Que se vea en Discord"
 phone:
@@ -636,12 +634,12 @@ palette:
     theme_system:
       name: "El tema que tenga Windows"
       words: "automatico sistema"
-    bigger_text:
-      name: "Letra más grande"
-      words: "tamaño zoom"
-    smaller_text:
-      name: "Letra más pequeña"
-      words: "tamaño zoom"
+    text_size:
+      name: "Tamaño de la letra"
+      words: "bigger smaller zoom size letra texto grande pequeña"
+text_size:
+  title: "Tamaño de la letra"
+  normal: "Normal"
 tidy:
   button: "Ordenar lo escrito con el lobo. No se manda nada"
   offer: "¿Te la ordeno antes de mandarla? La lee %{who}, y no se manda hasta que tú quieras."

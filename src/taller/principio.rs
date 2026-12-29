@@ -33,6 +33,9 @@ impl Taller {
             // El buscador la oye y la deja seguir, pero era para cerrarlo a él.
             return;
         }
+        if self.text_size.is_some() {
+            return self.close_text_size(window, cx);
+        }
         if self.renombra.take().is_some() {
             self.vuelve(window, cx);
         } else if self.deja_de_nombrar(window, cx) {

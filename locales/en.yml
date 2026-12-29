@@ -465,8 +465,6 @@ sidebar:
   theme_black: "Black"
   theme_white: "White"
   theme_system: "Same as Windows"
-  bigger_text: "Bigger text"
-  smaller_text: "Smaller text"
   text_size: "Text size %{size}"
   show_in_discord: "Show in Discord"
 phone:
@@ -637,12 +635,12 @@ palette:
     theme_system:
       name: "Use the Windows theme"
       words: "automatic system"
-    bigger_text:
-      name: "Bigger text"
-      words: "size zoom"
-    smaller_text:
-      name: "Smaller text"
-      words: "size zoom"
+    text_size:
+      name: "Text size"
+      words: "bigger smaller larger zoom size font letra texto"
+text_size:
+  title: "Text size"
+  normal: "Normal"
 tidy:
   button: "Tidy up what you wrote, with the wolf. Nothing gets sent"
   offer: "Shall I tidy it up before you send it? %{who} reads it, and nothing is sent until you say so."

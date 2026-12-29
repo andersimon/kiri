@@ -40,8 +40,7 @@ pub enum Mando {
     TemaNegro,
     TemaBlanco,
     TemaSistema,
-    LetraMas,
-    LetraMenos,
+    TextSize,
     CierraHueco,
 }
 
