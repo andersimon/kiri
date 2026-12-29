@@ -2358,6 +2358,11 @@ setup:
   one_more_line: "and one more line"
   more_lines: "and %{count} more lines"
 skills:
+  runs_apart: "Runs apart"
+  runs_first: "Runs commands first"
+  only_for: "Only for %{paths}"
+  plain_one: "%{ais} reads it as plain text"
+  plain_many: "%{ais} read it as plain text"
   many_skill: "Skills"
   many_command: "Commands"
   many_agent: "Agents"
@@ -2412,6 +2417,8 @@ skills:
   name_missing: "The name is missing."
   ai_has_none: "That AI doesn't have those."
 instructions:
+  rule_always: "Rule, always"
+  rule_paths: "Rule, only when it works with %{paths}"
   not_the_same: "Your AIs don't all read the same"
   can_share: "You can give them the same instructions and write them only once."
   use_the_same: "Use the same ones"

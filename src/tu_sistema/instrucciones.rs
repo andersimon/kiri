@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 
 use super::escribe::{self, Pega};
-use super::{Donde, Sitios, json};
+use super::{Donde, Sitios, cosas, json};
 use crate::ias::Ia;
 use crate::piezas::nombre_de;
 
@@ -21,6 +21,8 @@ pub struct Hoja {
 /// Lo de una IA: lo que lee ahora y, si no lee nada, dónde se crearía.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suyas {
+    /// The rules Claude also reads, from `rules/`. Empty for the others.
+    pub rules: Vec<Rule>,
     pub ia: Ia,
     pub hojas: Vec<Hoja>,
     pub seria: PathBuf,
@@ -110,6 +112,26 @@ fn lo_que_lee(ia: Ia, donde: Donde, sitios: &Sitios) -> (Vec<PathBuf>, PathBuf) 
     }
 }
 
+/// One file of Claude's `rules/`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rule {
+    pub ruta: PathBuf,
+    /// With which files it is read. Empty: always.
+    pub paths: Vec<String>,
+}
+
+fn rules(donde: Donde, sitios: &Sitios) -> Vec<Rule> {
+    let folder = match donde {
+        Donde::Proyecto => sitios.proyecto.join(".claude").join("rules"),
+        Donde::ParaTodo => sitios.claude.join("rules"),
+    };
+    let mut found = vec![];
+    cosas::dentro_de(&folder, 6, &mut found);
+    found.sort();
+    let markdown = found.into_iter().filter(|path| path.extension().is_some_and(|end| end.eq_ignore_ascii_case("md")));
+    markdown.map(|ruta| Rule { paths: cosas::paths(&std::fs::read_to_string(&ruta).unwrap_or_default()), ruta }).collect()
+}
+
 fn hoja(ruta: PathBuf) -> Hoja {
     let texto = escribe::lee(&ruta).ok().flatten().unwrap_or_default();
     let texto = texto.trim_start_matches('\u{feff}');
@@ -121,7 +143,8 @@ pub fn mira(ias: &[Ia], donde: Donde, sitios: &Sitios) -> Vec<Suyas> {
     ias.iter()
         .map(|ia| {
             let (lee, seria) = lo_que_lee(*ia, donde, sitios);
-            Suyas { ia: *ia, hojas: lee.into_iter().map(hoja).collect(), seria }
+            let rules = if *ia == Ia::Claude { rules(donde, sitios) } else { vec![] };
+            Suyas { rules, ia: *ia, hojas: lee.into_iter().map(hoja).collect(), seria }
         })
         .collect()
 }
@@ -352,6 +375,19 @@ mod pruebas {
 
     fn lee(sitios: &Sitios, ruta: &str) -> String {
         std::fs::read_to_string(sitios.proyecto.join(ruta)).unwrap_or_default()
+    }
+
+    #[test]
+    fn claude_also_reads_the_rules_and_each_says_when() {
+        let (_folder, sitios) = casa("rules", &[
+            ("obra/.claude/rules/api/naming.md", "---\npaths: src/api/**\n---\nUse nouns."),
+            ("obra/.claude/rules/style.md", "Short sentences."),
+            ("obra/.claude/rules/notes.txt", "Not one."),
+        ]);
+        let all = mira(&[Ia::Claude, Ia::Codex], Donde::Proyecto, &sitios);
+        let said: Vec<_> = all[0].rules.iter().map(|rule| (crate::piezas::nombre_de(&rule.ruta), rule.paths.clone())).collect();
+        assert_eq!(said, [("naming.md".to_string(), vec!["src/api/**".to_string()]), ("style.md".to_string(), vec![])]);
+        assert!(all[1].rules.is_empty() && mira(&[Ia::Claude], Donde::ParaTodo, &sitios)[0].rules.is_empty());
     }
 
     #[test]
