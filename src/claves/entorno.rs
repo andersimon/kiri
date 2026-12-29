@@ -4,6 +4,7 @@
 //! cobra por uso sin decirlo. Una clave se le da solo al programa que la usa, y no va en sus argumentos: esos los ve
 //! cualquiera en el Administrador de tareas.
 
+use std::collections::BTreeMap;
 use std::process::Command;
 
 use serde_json::{Map, Value, json};
@@ -78,6 +79,9 @@ pub fn claude_con(suya: &Suya, clave: Option<Clave>, modelo: Option<&str>) -> En
         return este;
     }
     este.pon.push(("ANTHROPIC_BASE_URL".into(), suya.direccion.into()));
+    // Claude Code starts the system prompt with a billing line that changes with each chat's first message. Away from
+    // Anthropic nobody reads it, and it keeps one chat from finding what another left in the provider's cache.
+    este.pon.push(("CLAUDE_CODE_ATTRIBUTION_HEADER".into(), "0".into()));
     // Vacía a propósito: es lo que piden ellos para que no use la de Anthropic.
     este.pon.push((LAS_DE_CLAUDE[0].into(), String::new()));
     // Uno en este ordenador no mira la clave, pero Claude Code no llama a nadie sin una.
@@ -123,7 +127,7 @@ fn variable_de_uno_a_mano(id: &str) -> String {
 /// diga por la misma puerta, para no pisárselo.
 pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<String>) -> Entorno {
     let mut este = Entorno::default();
-    let mut suyos = Map::new();
+    let mut suyos = BTreeMap::new();
     for (puesto, clave) in puestos {
         let proveedor = &puesto.proveedor;
         if let (Some(variable), false) = (proveedor.variable(), proveedor.es_a_mano()) {
@@ -133,7 +137,9 @@ pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<Str
         let Some(direccion) = proveedor.direccion() else { continue };
         let escritos = proveedor.modelos.iter().map(|id| (id.clone(), id.clone()));
         let traidos = puesto.modelos.iter().map(|uno: &Suyo| (uno.id.clone(), uno.nombre.clone()));
-        let modelos: Map<String, Value> = traidos.chain(escritos).map(|(id, nombre)| (id, json!({"name": nombre}))).collect();
+        // By name, not as they happened to arrive: `serde_json` keeps the order things are put in (GPUI turns that on).
+        let by_id: BTreeMap<String, String> = traidos.chain(escritos).collect();
+        let modelos: Map<String, Value> = by_id.into_iter().map(|(id, nombre)| (id, json!({"name": nombre}))).collect();
         let mut uno = json!({
             "npm": "@ai-sdk/openai-compatible",
             "name": proveedor.nombre,
@@ -148,7 +154,7 @@ pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<Str
         suyos.insert(proveedor.id.clone(), uno);
     }
     if !suyos.is_empty()
-        && let Some(entero) = junta(ya_tiene, suyos)
+        && let Some(entero) = junta(ya_tiene, suyos.into_iter().collect())
     {
         este.pon.push(("OPENCODE_CONFIG_CONTENT".into(), entero));
     }
@@ -218,6 +224,39 @@ mod pruebas {
         assert_eq!(pone(&este, "ANTHROPIC_API_KEY"), Some("inventada-0000"));
         assert_eq!((pone(&este, "ANTHROPIC_BASE_URL"), pone(&este, "ANTHROPIC_AUTH_TOKEN")), (None, None));
         assert!(este.quita.contains(&"ANTHROPIC_BASE_URL"));
+    }
+
+    #[test]
+    fn the_attribution_line_is_left_out_only_at_somebody_elses_address() {
+        const HEADER: &str = "CLAUDE_CODE_ATTRIBUTION_HEADER";
+        for id in ["deepseek", "openrouter", "ollama"] {
+            let suya = conocido(id).unwrap().claude.unwrap();
+            assert_eq!(pone(&claude_con(&suya, clave(), None), HEADER), Some("0"), "{id}");
+        }
+        // With the person's own account, or their Anthropic key, nothing changes.
+        let anthropic = conocido("anthropic").unwrap().claude.unwrap();
+        assert_eq!(pone(&claude_con(&anthropic, clave(), None), HEADER), None);
+        for has_key in [false, true] {
+            let own = claude_de_siempre(|_| has_key);
+            assert!(own.pon.is_empty() && !own.quita.contains(&HEADER));
+        }
+    }
+
+    /// What goes before the first message has to be the same bytes every time, or the provider reads it all again.
+    #[test]
+    fn what_a_program_is_sent_comes_out_in_the_same_order_every_time() {
+        let typed = |name: &str| Proveedor::a_mano(name, &Direccion::de("http://127.0.0.1:9000/v1").unwrap(), vec![]);
+        let one = |id: &str, models: &[&str]| Puesto {
+            proveedor: conocido(id).map_or_else(|| typed(id), Into::into),
+            tapada: None,
+            modelos: Arc::new(models.iter().map(|model| Suyo::llamado(model)).collect()),
+        };
+        let (a, b) = (one("ollama", &["one", "two"]), one("Mine", &["three"]));
+        let (a_again, b_again) = (one("ollama", &["two", "one"]), one("Mine", &["three"]));
+        let told = |list| opencode_con(list, None).pon;
+        assert_eq!(told(vec![(&a, None), (&b, None)]), told(vec![(&b_again, None), (&a_again, None)]));
+        let suya = conocido("deepseek").unwrap().claude.unwrap();
+        assert_eq!(claude_con(&suya, clave(), None), claude_con(&suya, clave(), None));
     }
 
     #[test]

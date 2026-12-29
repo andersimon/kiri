@@ -10,6 +10,8 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Beside the arc, "Cache 93%": how much of the last turn was read from the provider's cache, for Claude and Codex. Passing over it gives the exact tokens and, with Claude, whether its list of tools changed. It turns amber when a big turn found less than half there.
+- With a key for DeepSeek, OpenRouter or another address that is not Anthropic's, Claude Code no longer puts its billing line before everything else, which changed from one chat to the next and kept a new chat from finding what another had left in the cache.
 - Video, in any chat: type `/video` and what happens in it. A card opens above the box with the model, a draft or a master, how long it lasts and its price on the button; nothing is sent until you press it. You pay fal.ai or Runware directly, with your own key, which Windows keeps encrypted.
 - The clip is saved in your project, in `.lup/studio`, with its frames, so that you or an AI can use it. Move the mouse over its picture to look through it; "Play" opens it in your video player.
 - "Next shot" starts where the last one ended, "Make the master" prepares the same shot at full size, and a picture called `mira.png` in the cast is `@mira` in any shot.

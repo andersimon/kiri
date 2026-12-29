@@ -456,7 +456,8 @@ impl Lengua for Codex {
             "account/rateLimits/updated" => limites(&datos["rateLimits"]),
             // Los ayudantes van en su propio hilo, con su propio sitio.
             "thread/tokenUsage/updated" if self.es_su_hilo(texto(datos, "threadId")) => {
-                lleno(&datos["tokenUsage"]).into_iter().collect()
+                let read = super::cache::from_codex(&datos["tokenUsage"]["last"]).map(Suceso::Cache);
+                lleno(&datos["tokenUsage"]).into_iter().chain(read).collect()
             }
             "turn/completed" => {
                 self.turno = None;
@@ -901,9 +902,13 @@ mod pruebas {
     #[test]
     fn dice_cuanto_lleva_el_chat_por_lo_ultimo_y_no_por_la_suma() {
         let mut c = lista("default");
-        let lleno = |lleva| [Suceso::Lleno(Lleno::nuevo(lleva, 258_400, true).unwrap())];
+        // And what the last one read, for the cache readout.
+        let lleno = |lleva: u64| {
+            let read = crate::motor::cache::Read { cached: 0, written: 0, fresh: lleva - 100 };
+            [Suceso::Lleno(Lleno::nuevo(lleva, 258_400, true).unwrap()), Suceso::Cache(read)]
+        };
         assert_eq!(c.oye(&gasta("h1", 64_600, json!(258_400))).0, lleno(64_600));
-        assert!(c.oye(&gasta("h1", 64_600, Value::Null)).0.is_empty(), "se inventa cuánto cabe");
+        assert!(!c.oye(&gasta("h1", 64_600, Value::Null)).0.iter().any(|one| matches!(one, Suceso::Lleno(_))), "se inventa cuánto cabe");
         assert!(c.oye(&gasta("ayudante", 9_000, json!(258_400))).0.is_empty());
         // Al retomar, lo dice antes de que el hilo esté abierto.
         let mut c = Codex::nueva("C:\\x", Some(Retoma { sesion: "h1", hasta: None }), None, "default");

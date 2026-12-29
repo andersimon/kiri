@@ -1,0 +1,27 @@
+# The same as "cache-readout", in white.
+memoria {"tema":"Blanco","mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+pausa 3000
+pausa 800
+type cache 0 30000
+key enter
+pausa 2500
+screenshot 01-first-turn.png
+type cache 74500 5600
+key enter
+pausa 2500
+screenshot 02-most-of-it.png
+move label:"Read from the cache: 74,500 · Not from the cache: 5,600. The list of tools has not changed since the last turn"
+pausa 1200
+screenshot 03-explained.png
+type cache 8000 22000 Bash
+key enter
+pausa 2500
+move label:"Read from the cache: 8,000 · Not from the cache: 22,000. The list of tools changed: that empties the cache"
+pausa 1200
+screenshot 04-little-of-much.png
+type hello
+key enter
+pausa 2500
+screenshot 05-does-not-tell.png

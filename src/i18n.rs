@@ -339,6 +339,7 @@ mod tests {
         "CLAUDE_CODE_",
         "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
         "CLAUDE_CODE_ENABLE_TODO_TOOLS",
+        "CLAUDE_CODE_ATTRIBUTION_HEADER",
         "CLAUDE_PID",
         // Said only if Lup itself breaks while starting a program.
         "entrada pedida",

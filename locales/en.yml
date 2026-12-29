@@ -1299,6 +1299,11 @@ handoff:
   ask_me: "Ask me"
   never: "Never"
   from: "From"
+cache:
+  rate: "Cache %{percent}"
+  tokens: "Read from the cache: %{cached} · Not from the cache: %{fresh}"
+  same_tools: "The list of tools has not changed since the last turn"
+  other_tools: "The list of tools changed: that empties the cache"
 meter:
   empty: "It's empty: you haven't talked yet."
   unused: "You haven't talked yet: what it carries is its instructions and tools."

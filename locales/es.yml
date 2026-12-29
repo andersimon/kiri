@@ -1298,6 +1298,11 @@ handoff:
   ask_me: "Pregúntame"
   never: "Nunca"
   from: "Desde"
+cache:
+  rate: "Caché %{percent}"
+  tokens: "Leído de la caché: %{cached} · No de la caché: %{fresh}"
+  same_tools: "La lista de herramientas no ha cambiado desde el último turno"
+  other_tools: "La lista de herramientas ha cambiado: eso vacía la caché"
 meter:
   empty: "Está vacío: aún no habéis hablado."
   unused: "Aún no habéis hablado: lo que lleva son sus instrucciones y sus herramientas."
