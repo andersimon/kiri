@@ -11,9 +11,11 @@
 // `modos` dice cómo pregunta cada uno ({"2":"bypassPermissions"}).
 // Los lleva OpenCode, que en las pruebas es el programa de `ia-de-mentira/`; `ias` dice cuál lleva cada uno
 // ({"2":"Codex"}), menos Claude, que guarda sus charlas en otro sitio.
+// With `english`, all that is said is in English, about the bakery of `bakery.mjs`: it is for the README photos.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ANSWERS, QUESTIONS, STEPS, THOUGHT, TITLES } from './bakery.mjs'
 
 const TITULOS = ['La carta de otoño', 'El horario de verano', 'Fotos para la web', 'Pedidos por WhatsApp', 'El pan de centeno',
   'Etiquetas de alérgenos', 'La factura del harinero', 'Un cartel para el puente']
@@ -87,23 +89,24 @@ function deTodo() {
 }
 
 /** Una charla de `cuantas` piezas: pregunta, piensa, da unos pasos y contesta. */
-function charla(id, cuantas) {
+function charla(id, cuantas, english) {
+  const [preguntas, pasos, respuestas] = english ? [QUESTIONS, STEPS, ANSWERS] : [PREGUNTAS, PASOS, RESPUESTAS]
   const piezas = []
   for (let vuelta = id; piezas.length < cuantas; vuelta++) {
-    piezas.push({ Persona: { texto: PREGUNTAS[vuelta % PREGUNTAS.length], imagenes: 0 } })
-    piezas.push({ Pensado: { texto: 'Primero la carta y luego las ventas.', acabado: true } })
+    piezas.push({ Persona: { texto: preguntas[vuelta % preguntas.length], imagenes: 0 } })
+    piezas.push({ Pensado: { texto: english ? THOUGHT : 'Primero la carta y luego las ventas.', acabado: true } })
     for (let ix = 0; ix < 1 + vuelta % 3; ix++) {
-      const [nombre, entrada, texto] = PASOS[(vuelta + ix) % PASOS.length]
+      const [nombre, entrada, texto] = pasos[(vuelta + ix) % pasos.length]
       piezas.push({ Paso: { id: `paso-${piezas.length}`, nombre, entrada, resultado: { texto, error: false }, ayudante: [] } })
     }
-    piezas.push({ Respuesta: { texto: RESPUESTAS[vuelta % RESPUESTAS.length], acabada: true } })
+    piezas.push({ Respuesta: { texto: respuestas[vuelta % respuestas.length], acabada: true } })
   }
   return piezas
 }
 
 export function prepara(datos, carpeta, como = {}) {
   const { mesa = [[1]], guardados = 0, nuevos = [], en_otra = [], sin_carpeta = [] } = como
-  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, ias = {}, hace_horas = 0, ayuda, modos = {} } = como
+  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, ias = {}, hace_horas = 0, ayuda, modos = {}, english = false } = como
   const [proyecto, otra] = [resolve(carpeta), join(resolve(datos), 'otra-carpeta')]
   const donde = id => sin_carpeta.includes(id) ? `${proyecto}-que-ya-no-esta` : en_otra.includes(id) ? otra : proyecto
   for (const nueva of [join(datos, 'hilos'), otra]) mkdirSync(nueva, { recursive: true })
@@ -113,12 +116,12 @@ export function prepara(datos, carpeta, como = {}) {
     const sinHablar = nuevos.includes(id)
     if (!sinHablar) {
       const cuantas = typeof piezas === 'number' ? piezas : piezas[id] ?? 12
-      const dichas = cuantas === 'de todo' ? deTodo() : charla(id, cuantas)
+      const dichas = cuantas === 'de todo' ? deTodo() : charla(id, cuantas, english)
       writeFileSync(join(datos, 'hilos', `${id}.json`), JSON.stringify(dichas))
     }
     return {
       id, ia: ias[id] ?? 'OpenCode', proyecto: donde(id), sesion: sinHablar ? null : `de-mentira-${id}`, modelo: null, modo: modos[id] ?? 'default',
-      titulo: sinHablar ? '' : abiertos.includes(id) ? TITULOS[(id - 1) % TITULOS.length] : PREGUNTAS[id % PREGUNTAS.length].slice(0, 60),
+      titulo: sinHablar ? '' : abiertos.includes(id) ? (english ? TITLES : TITULOS)[(id - 1) % TITULOS.length] : PREGUNTAS[id % PREGUNTAS.length].slice(0, 60),
       titulo_a_mano: !sinHablar && abiertos.includes(id),
       cuando: Math.floor(Date.now() / 1000) - 600 * (ix + 1) - 3600 * hace_horas,
       lleno: lleno[id] === undefined ? null : { lleva: lleno[id] * 2000, cabe: 200000, se_resume: true },

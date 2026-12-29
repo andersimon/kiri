@@ -82,7 +82,9 @@ if (configurado >= 0) {
 }
 const memoria = ordenes.findIndex(orden => orden.startsWith('memoria '))
 if (memoria >= 0) {
-  prepara(datos, carpetas[0], JSON.parse(ordenes.splice(memoria, 1)[0].slice('memoria '.length)))
+  const how = JSON.parse(ordenes.splice(memoria, 1)[0].slice('memoria '.length))
+  prepara(datos, carpetas[0], how)
+  if (how.english) entorno.LUP_ENGLISH = '1'
   const ruta = Object.keys(entorno).find(nombre => nombre.toUpperCase() === 'PATH') ?? 'PATH'
   entorno[ruta] = [join(aqui, 'ia-de-mentira'), entorno[ruta]].join(delimiter)
   entorno.LUP_NODE = process.execPath

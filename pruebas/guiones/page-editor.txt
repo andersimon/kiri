@@ -1,0 +1,40 @@
+# The second photo of the README: the editor, with what was searched on one side and a question about some lines. See
+# `page-threads.txt` for the folder and the size.
+memoria {"english":true,"mesa":[[1]],"piezas":5,"lleno":{"1":22}}
+pausa 1200
+key ctrl-p
+type prices.ts
+pausa 500
+aprieta 13 100 28
+pausa 900
+key end
+key enter
+type // In euros.
+key ctrl-s
+pausa 500
+key ctrl-p
+type oven.rs:36
+pausa 500
+aprieta 13 100 28
+pausa 1200
+key end
+key enter
+type // Empty ones do not count.
+key ctrl-s
+pausa 700
+key home
+key down
+key shift-down
+key shift-down
+key shift-down
+key shift-down
+pausa 300
+key ctrl-shift-l
+pausa 700
+type What if a batch does not fit in the oven?
+key ctrl-shift-f
+pausa 300
+type batch
+pausa 3800
+screenshot lup-editor.png
+cierra
