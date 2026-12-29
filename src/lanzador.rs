@@ -5,6 +5,7 @@ mod diagram;
 mod flows;
 mod ordenar;
 mod pago;
+mod under_way;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,6 +49,7 @@ use crate::tema::ConTintes as _;
 use crate::viewer::{Viewer, ViewerEvent};
 use copias::AlEmpezar;
 use pago::en_macizo;
+use under_way::Stands;
 pub use pago::cobro_de;
 
 /// Pone o quita la IA número tal de la fila, contando desde la izquierda.
@@ -117,6 +119,8 @@ pub struct Lanzador {
     borde: Percha,
     tecla: Tecla,
     viejas: Vec<Vieja>,
+    /// Where the project of that folder is.
+    stands: Stands,
     hebras: Entity<Hebras>,
     /// Tiene que entrar con todo su movimiento: es lo primero que se ve de Lup, o se acaba de volver al principio.
     estreno: bool,
@@ -218,6 +222,7 @@ impl Lanzador {
             borde: Percha::default(),
             tecla: Tecla::default(),
             viejas: vec![],
+            stands: Stands::default(),
             hebras,
             estreno: true,
             llegaron: None,
@@ -289,6 +294,7 @@ impl Lanzador {
             self.sugerencias.update(cx, |lista, cx| lista.cierra(cx));
             self.selector = None;
             (self.open_step, self.opening_since) = (None, None);
+            self.stands = Stands::default();
         }
         self.proyecto = proyecto;
         self.mira_si_hay_copias(cx);
@@ -313,16 +319,17 @@ impl Lanzador {
         };
         let lee = cx.background_spawn({
             let proyecto = proyecto.clone();
-            async move { historial::lista(&proyecto, VIEJAS) }
+            async move { (historial::lista(&proyecto, VIEJAS), crate::under_way::look(&proyecto)) }
         });
         cx.spawn(async move |este, cx| {
-            let viejas = lee.await;
+            let (viejas, found) = lee.await;
             este.update(cx, |este, cx| {
                 if este.proyecto.as_ref() == Some(&proyecto) {
                     if este.viejas.is_empty() && !viejas.is_empty() && !cx.reduce_motion() {
                         este.llegaron = Some(Instant::now());
                     }
                     este.viejas = viejas;
+                    este.stands.known(found);
                     cx.notify();
                 }
             })
@@ -1047,6 +1054,7 @@ impl Render for Lanzador {
                     .child(colgador(borde, Hebras::en_su_sitio(&self.hebras)).child(self.cuadro(window, cx)))
                     .children(self.tarjeta_de_ordenar(cx))
                     .children(self.las_copias(cx))
+                    .children(self.where_it_is(cx))
                     .children(flows)
                     .children(self.aviso(cx))
                     .children(self.seguir(cx)),
