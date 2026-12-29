@@ -193,7 +193,7 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 7] = [
+    const FOR_AN_AI: [&str; 8] = [
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
@@ -201,6 +201,7 @@ mod tests {
         "handoff/note.rs",
         "handoff/gather.rs",
         "volver/learned.rs",
+        "motor/told.rs",
     ];
 
     /// The Spanish those files still understand in an answer, which a person's own prompt may ask for. Excused only there.

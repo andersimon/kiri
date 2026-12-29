@@ -17,6 +17,7 @@ use super::{
 };
 use super::asks_first::ASKS_FIRST;
 use super::conexiones::CONEXION;
+use super::told::WORDS_ONLY;
 use crate::agentes::donde_escribe;
 use crate::historial::dicho_por_la_persona;
 use crate::lleno::Lleno;
@@ -35,8 +36,6 @@ const SIN_MOVIL: &str = "lup-sin-movil";
 const RETIRA: &str = "lup-retira";
 /// The name Claude calls back with when Lup has asked to hear its tools before they run.
 const GUARD: &str = "lup-guard";
-/// What it is told when a tool is asked for where only words are wanted.
-const WORDS_ONLY: &str = "Lup asked for words only here, so no tool can be used. Answer in plain text with what you already know.";
 
 /// What Lup holds Claude to beyond its mode. It is asked for on saying hello, so it holds in every mode, also in
 /// "Never ask", and for its helpers.
