@@ -108,6 +108,8 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
     let ignored = git.pieces(&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?;
     let tree = match write_tree(&git, &files) {
         Ok(tree) => tree,
+        // It was the time that ran out: reading them all once more would only take longer.
+        Err(error) if Instant::now() >= until => return Err(error),
         Err(_) => {
             // One that another program has locked stops git: it is left out, and the rest are kept.
             let (read, unread): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| can_read(&root.join(&file.0)));
