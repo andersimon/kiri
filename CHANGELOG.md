@@ -10,6 +10,9 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- A chat that reaches 50 % is given a clean context before it fills up: the same chat, a fresh session behind it with a note of where things stood, and a checkpoint of the files. It happens at the end of a turn; in the panel of the arc you can have it ask you instead, or never. "See the note" shows what the fresh session is told.
+- "Go back", on that line, takes up the session from before, leaving the files as they are or putting them back as at the checkpoint. It shows the list first, what was made since goes to the Recycle Bin, and what is in no copy is not touched.
+- In the arc's panel, "Start fresh here" is now "Start from nothing" where a clean context can be given.
 - A new mode for Claude, between "Edit without asking" and "Never ask": "Ask only if risky" works without stopping, but asks before deleting or pushing, and Claude blocks what it finds dangerous.
 - Copying no longer closes Lup. It happened every time with `Ctrl C`, or the right button, when what was marked included a message of yours.
 - "What are you making?" has a seventh kind of work, Code, for adding to a project you already have. Like the others, for now it is only shown: it does not run.

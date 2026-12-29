@@ -1,5 +1,5 @@
 # Cuánto lleva lleno el chat: gris mientras va bien y, al pasar del 40 %, azul y con palabras una sola vez.
-memoria {"mesa":[[1]],"lleno":{"1":31}}
+memoria {"mesa":[[1]],"lleno":{"1":31},"refresh":{"mode":"Never"}}
 pausa 3000
 screenshot 01-tranquilo.png
 type llena 38
@@ -44,6 +44,8 @@ screenshot 12-casi.png
 click label:"This chat is at 86%. It's running out of room. 172,000 of 200,000 tokens used"
 pausa 800
 screenshot 13-globo-casi.png
+# Past what it carries on with: the last row starts from nothing.
+key down down
 key enter
 pausa 1800
 screenshot 14-de-nuevo.png

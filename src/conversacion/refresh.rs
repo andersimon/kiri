@@ -441,3 +441,34 @@ async fn wait_for(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use smol::channel::unbounded;
+
+    use super::wait_for;
+    use crate::motor::Suceso;
+
+    fn waited(events: Vec<Suceso>) -> (Result<(), Option<String>>, usize) {
+        let (tells, hears) = unbounded();
+        for event in events {
+            tells.try_send(event).unwrap();
+        }
+        drop(tells);
+        let ready = |event: &Suceso| matches!(event, Suceso::Sesion(_));
+        let mut held = vec![];
+        let opened = smol::block_on(wait_for(&hears, ready, &mut held));
+        (opened, held.len())
+    }
+
+    #[test]
+    fn it_takes_its_place_only_once_it_says_it_is_open() {
+        let open = Suceso::Sesion("new".into());
+        // What it says before that is kept, to be heard in its place.
+        assert_eq!(waited(vec![Suceso::Empieza, open.clone(), Suceso::Empieza]), (Ok(()), 2));
+        let why = || Some("no such model".to_string());
+        assert_eq!(waited(vec![Suceso::Cerrado(why()), open.clone()]).0, Err(why()));
+        assert_eq!(waited(vec![Suceso::FinTurno { error: why() }, open]).0, Err(why()));
+        assert_eq!(waited(vec![Suceso::Empieza]).0, Err(None));
+    }
+}
