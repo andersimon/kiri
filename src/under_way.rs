@@ -55,14 +55,23 @@ pub fn look(folder: &Path) -> Option<UnderWay> {
         }
         let last = git.line(&log).unwrap_or_default();
         found.last = last.split_once(' ').and_then(|(when, what)| Some(Commit { what: what.trim().into(), when: when.parse().ok()? }));
-        let status = ["status", "--porcelain=v1", "-z", "--branch", "--no-renames", "--untracked-files=all", "--", "."];
-        let status = git.pieces(&status).unwrap_or_default();
+        let status = status(folder, GIT);
         let (head, files): (Vec<_>, Vec<_>) = status.iter().partition(|line| line.starts_with("## "));
         found.changed = files.len();
         found.branch = head.first().and_then(|head| branch(head));
     }
     let any = found.last.is_some() || !found.notes.is_empty() || !found.made_of.is_empty();
     any.then_some(found)
+}
+
+/// What git says has changed, with its branch first. With thousands of loose files that nobody ignores, one by one it does
+/// not end in time: then each folder of them counts as one.
+fn status(folder: &Path, one_by_one: Duration) -> Vec<String> {
+    let ask = |new: &str, gets: Duration| {
+        let git = Git { folder, index: None, until: Instant::now() + gets };
+        git.pieces(&["status", "--porcelain=v1", "-z", "--branch", "--no-renames", new, "--", "."])
+    };
+    ask("--untracked-files=all", one_by_one).or_else(|_| ask("--untracked-files=normal", GIT)).unwrap_or_default()
 }
 
 /// "## main...origin/main [ahead 1]" is "main". Without one, as on going back to an old commit, there is nothing to say.
@@ -248,6 +257,8 @@ mod tests {
         pon(&base, "photos/two.jpg", "x");
         let found = look(&base).unwrap();
         assert_eq!((found.last.unwrap().what.as_str(), found.changed), ("Merge the menu", 2));
+        // With no time to count them one by one, there is still a branch and something changed.
+        assert_eq!(status(&base, Duration::ZERO), ["## main", "?? photos/"]);
         // Out of any branch, as on looking at an old commit, none is said.
         git(&["checkout", "-q", "--detach"]);
         assert_eq!(look(&base).unwrap().branch, None);
