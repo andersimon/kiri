@@ -17,6 +17,7 @@ use super::budget::{self, Purse, Video};
 use super::clip::{NotSaved, is_whole};
 use super::models::{Provider, Quality, Shape};
 use super::provider::Trouble;
+use super::rig::Rig;
 use crate::guardado::{Lectura, escribe_json, lee_json};
 
 /// Goes up when an older Lup could no longer read it, or would lose something that matters: 2 brought the videos' limits.
@@ -155,11 +156,14 @@ pub struct Manifest {
     pub films: Vec<Film>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub videos: Vec<Video>,
+    /// What the person has chosen for a rented machine. Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<Rig>,
 }
 
 impl Default for Manifest {
     fn default() -> Self {
-        Self { version: VERSION, shots: vec![], films: vec![], videos: vec![] }
+        Self { version: VERSION, shots: vec![], films: vec![], videos: vec![], rig: None }
     }
 }
 
@@ -245,6 +249,7 @@ impl Manifest {
     /// taken off the list.
     pub fn takes_in(&mut self, theirs: Self, project: &Path, gone: &HashSet<String>) {
         self.videos = budget::one_of_each(std::mem::take(&mut self.videos).into_iter().chain(theirs.videos));
+        self.rig = self.rig.take().or(theirs.rig);
         let known: HashMap<String, usize> = self.shots.iter().enumerate().map(|(n, shot)| (shot.job.clone(), n)).collect();
         let mut names: HashSet<String> = self.shots.iter().map(|shot| shot.id.clone()).collect();
         let mut free = self.free_ids(project);
@@ -742,5 +747,14 @@ pub mod tests {
         assert_eq!(manifest.next_id(&project.0), "shot-002");
         manifest.shots.push(shot("shot-002", State::Ready));
         assert_eq!(manifest.next_id(&project.0), "shot-003");
+    }
+
+    #[test]
+    fn a_list_without_a_rig_still_opens_and_one_with_it_keeps_it() {
+        let old: Manifest = serde_json::from_str(r#"{"version":2,"shots":[],"films":[]}"#).unwrap();
+        assert_eq!(old.rig, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("rig"));
+        let chosen = Manifest { rig: Some(Rig { profile: "apache".into(), ..Rig::default() }), ..Manifest::default() };
+        assert_eq!(serde_json::from_str::<Manifest>(&serde_json::to_string(&chosen).unwrap()).unwrap(), chosen);
     }
 }

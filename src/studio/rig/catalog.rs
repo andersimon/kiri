@@ -108,7 +108,7 @@ impl Addon {
 pub struct Rig {
     #[serde(default)]
     pub profile: String,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub addons: BTreeSet<String>,
     /// "org/name" at Hugging Face, for the add-on that asks for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,7 +183,7 @@ impl Catalog {
         static BUILT_IN: OnceLock<Catalog> = OnceLock::new();
         // A test reads it whole.
         BUILT_IN.get_or_init(|| {
-            serde_json::from_str(include_str!("../../../recursos/studio/rigs.json")).expect("the built-in catalog")
+            serde_json::from_str(include_str!("../../../recursos/studio/rigs.json")).expect("catalog")
         })
     }
 
