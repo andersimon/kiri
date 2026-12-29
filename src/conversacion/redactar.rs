@@ -179,7 +179,9 @@ impl Adjunto {
             .tooltip(t!("viewer.remove"))
             .accessibility_label(t!("viewer.remove"))
             .on_click(remove);
-        div().relative().flex_none().pt_1().pr_1().child(small).child(div().absolute().top_0().right_0().child(cross))
+        // Without it, a press on the X is also one on the small one under it, which opens what is left.
+        let cross = div().absolute().top_0().right_0().occlude().child(cross);
+        div().relative().flex_none().pt_1().pr_1().child(small).child(cross)
     }
 
     /// Those of a box, to be gone through in the viewer.
