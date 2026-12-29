@@ -464,6 +464,7 @@ top_bar:
   home: "Volver al principio (Alt+Inicio)"
   change_folder: "Cambiar de carpeta"
 sidebar:
+  focus_view: "Vista enfocada"
   threads: "Hilos"
   files: "Archivos"
   search: "Buscar"
@@ -611,6 +612,9 @@ palette:
     folder: "carpeta proyecto"
     copies: "git worktree ramas quitar quedarme"
   command:
+    focus_view:
+      name: "Vista enfocada"
+      words: "enfocar foco tranquila ocultar pasos solo respuestas"
     home:
       name: "Volver al principio"
       words: "inicio casa logo portada"
@@ -1597,6 +1601,9 @@ suggest:
     terminal: "Abre un terminal en esta carpeta"
     changes: "Lo que ha cambiado en la carpeta"
     video: "Hacer un clip de vídeo, con su precio antes de empezar"
+    focus: "Ver solo lo que pediste y lo que salió, o todo otra vez"
+    freeze: "Que solo pueda cambiar archivos dentro de una carpeta"
+    unfreeze: "Que vuelva a poder cambiar archivos en cualquier sitio"
   ai: "IA"
   model: "Modelo"
   mode: "Modo"
@@ -1607,6 +1614,18 @@ suggest:
   add: "Añadirla"
   remove: "Quitarla"
   follow: "Sigue con ella al lado, en otro hilo"
+own:
+  freeze_not_yet: "Bloquear una carpeta todavía no está listo."
+focus:
+  one_step: "1 paso"
+  steps: "%{count} pasos"
+  one_file: "1 archivo cambiado"
+  files: "%{count} archivos cambiados"
+  notes: "Pensamientos y notas"
+  working: "Trabajando"
+  writing: "Escribiendo"
+  open: "%{said}. Abrir este turno"
+  fold: "%{said}. Plegar este turno"
 recycle:
   link: "Es un acceso a otro sitio, y no se sabe qué haría Windows con lo que hay allí. Bórralo desde el Explorador."
   off: "La papelera de este disco está apagada en Windows, y se borraría del todo."
@@ -2343,6 +2362,11 @@ setup:
   one_more_line: "y una línea más"
   more_lines: "y %{count} líneas más"
 skills:
+  runs_apart: "Se ejecuta aparte"
+  runs_first: "Antes ejecuta comandos"
+  only_for: "Solo para %{paths}"
+  plain_one: "%{ais} la lee como texto sin más"
+  plain_many: "%{ais} la leen como texto sin más"
   many_skill: "Habilidades"
   many_command: "Órdenes"
   many_agent: "Agentes"
@@ -2397,6 +2421,8 @@ skills:
   name_missing: "Falta el nombre."
   ai_has_none: "Esa IA no tiene de esas."
 instructions:
+  rule_always: "Regla, siempre"
+  rule_paths: "Regla, solo cuando trabaja con %{paths}"
   not_the_same: "No todas tus IA leen lo mismo"
   can_share: "Puedes darles las mismas instrucciones y escribirlas una sola vez."
   use_the_same: "Usar las mismas"

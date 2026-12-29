@@ -132,6 +132,7 @@ impl Conversacion {
         self.lista.update(cx, |lista, cx| {
             lista.prepend(cuantas, cx);
         });
+        self.measure_all(cx);
     }
 
     /// Encima de lo primero que se ve, si aún hay más.

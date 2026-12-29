@@ -393,7 +393,7 @@ impl Claude {
         let mensaje = &linea["message"];
         // Lo que cuenta de un fallo lo repite al acabar el turno, y es entonces cuando se enseña.
         let ya_visto = self.a_trozos.contains(texto(mensaje, "id")) || linea["is_api_error_message"] == true;
-        if let Some(suyo) = linea["parent_tool_use_id"].as_str() {
+        if let Some(suyo) = whose(linea) {
             return de_un_agente(suyo, mensaje);
         }
         let mut sucesos = Vec::new();
@@ -561,11 +561,31 @@ fn de_un_agente(suyo: &str, mensaje: &Value) -> Vec<Suceso> {
     sucesos
 }
 
+/// A skill that runs apart. Claude marks it like its own housekeeping (`ambient`), but it is named after the command.
+fn skill_apart(linea: &Value, name: &str) -> bool {
+    linea["ambient"] == true && texto(linea, name).starts_with('/')
+}
+
+/// Under which id a helper is kept: the step it was asked with. A skill typed by the person has none: its own number.
+fn helper_id<'a>(linea: &'a Value, name: &str) -> Option<&'a str> {
+    linea["tool_use_id"].as_str().or_else(|| linea["task_id"].as_str().filter(|_| skill_apart(linea, name)))
+}
+
+/// Whose line this is, if a helper's. Those of a typed skill say its name, the same in two runs: their number tells them apart.
+fn whose(linea: &Value) -> Option<&str> {
+    let parent = linea["parent_tool_use_id"].as_str()?;
+    if parent.starts_with("forked-command-") {
+        return Some(linea["agent_id"].as_str().unwrap_or(parent));
+    }
+    Some(parent)
+}
+
 /// Pone en marcha un agente, o una orden que se queda de fondo. Las que no se quedan son un paso como los demás.
 fn empieza_aparte(linea: &Value) -> Option<Suceso> {
-    let (id, tipo) = (linea["tool_use_id"].as_str()?, linea["subagent_type"].as_str());
+    let (id, tipo) = (helper_id(linea, "description")?, linea["subagent_type"].as_str());
     let de_fondo = linea["is_backgrounded"] != false;
-    if linea["ambient"] == true || (tipo.is_none() && !de_fondo) {
+    let housekeeping = linea["ambient"] == true && !skill_apart(linea, "description");
+    if housekeeping || (tipo.is_none() && !de_fondo) {
         return None;
     }
     Some(aparte(id, Aparte::Empieza(Encargo {
@@ -582,7 +602,7 @@ fn lo_gastado(linea: &Value) -> Option<Suceso> {
 }
 
 fn acaba_aparte(linea: &Value) -> Vec<Suceso> {
-    let Some(id) = linea["tool_use_id"].as_str() else { return vec![] };
+    let Some(id) = helper_id(linea, "summary") else { return vec![] };
     let como = match texto(linea, "status") {
         "completed" => Final::Bien,
         "failed" => Final::Mal,
@@ -688,7 +708,7 @@ impl Lengua for Claude {
             ("system", "bridge_state") => self.va_el_movil(linea).map(Suceso::Movil).into_iter().collect(),
             ("user", _) if linea["isReplay"] == true => self.repetido(linea),
             ("user", _) if linea["parent_tool_use_id"].is_string() => {
-                let suyo = texto(linea, "parent_tool_use_id");
+                let suyo = whose(linea).unwrap_or_default();
                 resultados(linea).into_iter().map(|suceso| hace(suyo, suceso)).collect()
             }
             ("user", _) if linea["isSynthetic"] == true && std::mem::take(&mut self.ha_resumido) => {
@@ -1193,6 +1213,37 @@ mod pruebas {
         let empieza = |padre: Value| json!({"type":"stream_event","parent_tool_use_id":padre,"event":{"type":"message_start","message":{"id":"m9"}}});
         assert_eq!(oye(&mut c, empieza(json!("t1"))), []);
         assert_eq!(oye(&mut c, empieza(Value::Null)), [Suceso::Empieza]);
+    }
+
+    #[test]
+    fn a_skill_typed_by_the_person_that_runs_apart_is_seen_as_a_helper() {
+        let mut c = Claude::default();
+        let started = oye(&mut c, json!({"type":"system","subtype":"task_started","task_id":"a71","description":"/noisy","subagent_type":"general-purpose",
+            "is_backgrounded":false,"task_type":"local_agent","prompt":"List the files","ambient":true}));
+        let [Suceso::Aparte { id, que: Aparte::Empieza(job) }] = &started[..] else { panic!("{started:?}") };
+        assert_eq!((id.as_str(), job.tarea.as_str(), job.de_fondo), ("a71", "/noisy", false));
+        let ended = oye(&mut c, json!({"type":"system","subtype":"task_notification","task_id":"a71","status":"completed","summary":"/noisy","ambient":true}));
+        assert!(matches!(&ended[..], [Suceso::Aparte { id, que: Aparte::Acaba { como: Final::Bien, .. } }] if id == "a71"), "{ended:?}");
+        // Its steps come after the end, under the skill's name and its own number.
+        let step = oye(&mut c, json!({"type":"assistant","parent_tool_use_id":"forked-command-noisy","agent_id":"a71",
+            "message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}));
+        assert!(matches!(&step[..], [Suceso::Aparte { id, que: Aparte::Hace(_) }] if id == "a71"), "{step:?}");
+        let result = oye(&mut c, json!({"type":"user","parent_tool_use_id":"forked-command-noisy","agent_id":"a71",
+            "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"SKILL.md","is_error":false}]}}));
+        assert!(matches!(&result[..], [Suceso::Aparte { id, .. }] if id == "a71"), "{result:?}");
+        // Its answer is the one the person reads.
+        let answer = oye(&mut c, json!({"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","model":"<synthetic>","content":[{"type":"text","text":"FOUND 1"}]}}));
+        assert_eq!(answer, [Suceso::Texto("FOUND 1".into()), Suceso::FinTexto]);
+    }
+
+    #[test]
+    fn a_skill_claude_runs_apart_goes_under_its_step_and_housekeeping_stays_out() {
+        let mut c = Claude::default();
+        let started = oye(&mut c, json!({"type":"system","subtype":"task_started","task_id":"a15","tool_use_id":"toolu_1","description":"/noisy",
+            "subagent_type":"general-purpose","is_backgrounded":false,"prompt":"List","ambient":true}));
+        assert!(matches!(&started[..], [Suceso::Aparte { id, .. }] if id == "toolu_1"), "{started:?}");
+        let own = json!({"type":"system","subtype":"task_started","task_id":"z","description":"Housekeeping","subagent_type":"x","ambient":true});
+        assert_eq!(oye(&mut c, own), []);
     }
 
     #[test]

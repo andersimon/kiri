@@ -16,6 +16,9 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - The Studio, with `Ctrl Shift M`: all the project's shots in a strip, beside your chats. Choose the good ones and put them together in a film.
 - In the Studio, "New video" asks for the most it may cost. Lup says what is gone of it and does not send a shot that does not fit.
 - If you close Lup while a clip is being made, it is brought when you come back. If an answer is lost, Lup tells you it may have been charged and does not send it again by itself.
+- A skill that runs apart shows as a helper, under its name and with its steps, and what it answered is still there when the chat is opened again.
+- "Your setup" says of each skill whether Claude runs it apart, runs commands before reading it or only uses it for some files, and lists the rules Claude also reads, with when.
+- Focus view, off until you ask for it: of each turn only your message, the last answer, warnings, errors, images and what needs you stay. Steps, thinking and what was said along the way fold into one line, which says how much there was, what it is doing while it works, and opens with a click. Switch it with `/focus` in any chat, in the menu beside "Text size" or with `Ctrl K`. `/focus`, `/freeze` and `/unfreeze` are Lup's own: they are never sent to an AI.
 - A chat says which folder it works in, beside the mode and the model, and whether it is a copy. Passing over it shows the whole path; a click opens it in Windows.
 - Images open large inside Lup: click one in a chat to see it over the whole window, zoom, move through the others, copy it or save a copy. `Esc` closes it without stopping the AI.
 - Images you could not see now have small frames: those you sent, those a tool answered with and the image files an answer names. In the box, a click opens an attached image and its X removes it.

@@ -217,6 +217,10 @@ impl Conversacion {
 
     /// Lo mismo que mandarlo desde el cuadro, que se queda como estaba: puede haber algo a medio escribir.
     pub fn le_escriben(&mut self, texto: &str, ya: bool, cx: &mut Context<Self>) -> Result<(), String> {
+        if let Some(own) = crate::own_commands::Own::typed(texto) {
+            self.run_own(own, cx);
+            return Ok(());
+        }
         self.la_tiene_otro(cx);
         if let Some(porque) = self.no_se_le_escribe(cx) {
             return Err(porque);

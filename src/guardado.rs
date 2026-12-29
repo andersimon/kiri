@@ -65,6 +65,8 @@ pub struct Memoria {
     /// Lo mismo que el de un hilo, pero de lo que aún no se había empezado.
     pub borrador: String,
     pub lateral: bool,
+    /// Of each turn, only what was asked and what came of it.
+    pub focus_view: bool,
     /// Que en el perfil de Discord salga que se está con Lup.
     pub discord: bool,
     /// La última vez que se empezó con varias se quitó lo de darle a cada una su copia del proyecto.
@@ -97,6 +99,7 @@ impl Default for Memoria {
             proveedores: vec![],
             borrador: String::new(),
             lateral: true,
+            focus_view: false,
             discord: true,
             sin_copias: false,
             con_claves: vec![],
@@ -694,6 +697,16 @@ mod pruebas {
         assert_eq!(prueba(&[ErrorKind::PermissionDenied; 2]), (true, 3));
         assert_eq!(prueba(&[ErrorKind::PermissionDenied; 9]), (false, 3));
         assert_eq!(prueba(&[ErrorKind::NotFound; 9]), (false, 1));
+    }
+
+    #[test]
+    fn the_focus_view_is_kept_and_a_memory_from_a_lup_without_it_has_it_off() {
+        let sitio = con_memoria("focus", r#"{"lateral":false}"#);
+        let (mut book, old) = Cuaderno::abre(sitio.clone());
+        assert_eq!((old.focus_view, old.lateral), (false, false));
+        book.guarda(&Memoria { focus_view: true, ..old });
+        assert!(Cuaderno::abre(sitio.clone()).1.focus_view);
+        fs::remove_dir_all(sitio).ok();
     }
 
     #[test]

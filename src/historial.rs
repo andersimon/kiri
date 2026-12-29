@@ -366,8 +366,23 @@ fn lee(texto_: &str) -> Vec<Pasado> {
     lee_filas(filas(texto_))
 }
 
+/// Whether what that command answers is something to read in the chat. Not what `/clear` or `/compact` print.
+fn answers_the_person(said: &str) -> bool {
+    let name = said.split_whitespace().next().unwrap_or_default();
+    name.starts_with('/') && !["/clear", "/reset", "/new", "/compact"].contains(&name)
+}
+
+/// What a command printed, as Claude writes it down when no model was asked.
+fn printed(fila: &Value) -> Option<&str> {
+    let line = texto(fila, "type") == "system" && texto(fila, "subtype") == "local_command";
+    let said = texto(fila, "content").strip_prefix("<local-command-stdout>")?.strip_suffix("</local-command-stdout>")?;
+    Some(said.trim()).filter(|said| line && !said.is_empty())
+}
+
 fn lee_filas(filas: impl Iterator<Item = Value>) -> Vec<Pasado> {
     let mut pasado = Vec::new();
+    // The command the person has just typed, while nothing has answered it.
+    let mut command = false;
     for fila in filas {
         if fila["isCompactSummary"] == true {
             let (resumen, _) = dicho_por_la_persona(&fila["message"]["content"]);
@@ -376,7 +391,16 @@ fn lee_filas(filas: impl Iterator<Item = Value>) -> Vec<Pasado> {
         if !es_de_la_charla(&fila) {
             continue;
         }
+        if let Some(said) = printed(&fila).filter(|_| command) {
+            pasado.push(Pasado::Suceso(Suceso::Texto(said.into())));
+            pasado.push(Pasado::Suceso(Suceso::FinTexto));
+            command = false;
+        }
         let contenido = &fila["message"]["content"];
+        match texto(&fila, "type") {
+            "assistant" if texto(&fila["message"], "model") != "<synthetic>" => command = false,
+            _ => {}
+        }
         match texto(&fila, "type") {
             "user" | "attachment" => {
                 let Some(contenido) = escrito_en(&fila) else { continue };
@@ -392,6 +416,9 @@ fn lee_filas(filas: impl Iterator<Item = Value>) -> Vec<Pasado> {
                     }
                 }
                 let (dicho, imagenes) = dicho_por_la_persona(contenido);
+                if !dicho.is_empty() {
+                    command = answers_the_person(&dicho);
+                }
                 match dicho.as_str() {
                     // El archivo de una que se ha vaciado empieza así, y ahí no hay nada de lo de antes.
                     VACIA => pasado.push(Pasado::Suceso(Suceso::DeNuevo)),
@@ -613,6 +640,20 @@ esto no es json"#;
         let (_, despues, _) = alrededor(&ruta, byte, largo - tres.len() as u64).unwrap();
         assert_eq!(despues.pasado, [persona("dos")]);
         std::fs::remove_file(ruta).ok();
+    }
+
+    #[test]
+    fn what_a_typed_command_answered_is_read_again_and_what_clear_prints_is_not() {
+        let printed = r#"{"type":"system","subtype":"local_command","content":"<local-command-stdout>FOUND 1</local-command-stdout>"}"#;
+        let typed = |name: &str| format!(r#"{{"type":"user","message":{{"content":"<command-name>{name}</command-name>"}}}}"#);
+        let answers = |file: String| lee(&file).iter().filter(|one| matches!(one, Pasado::Suceso(Suceso::Texto(said)) if said == "FOUND 1")).count();
+        assert_eq!(answers(format!("{}\n{printed}", typed("/noisy"))), 1);
+        assert_eq!(answers(format!("{}\n{printed}", typed("/compact"))), 0);
+        assert_eq!(answers(format!("{}\n{printed}", typed("/clear"))), 0);
+        // With nothing typed before it, it is the program's own.
+        assert_eq!(answers(printed.to_string()), 0);
+        let said = r#"{"type":"user","message":{"content":"hello"}}"#;
+        assert_eq!(answers(format!("{said}\n{printed}")), 0);
     }
 
     #[test]

@@ -213,6 +213,35 @@ impl Vista {
             .when(abierta, |caja| caja.bg(t.hondo()).border_1().border_color(t.hebra()))
             .child(div().h_flex().gap(px(6.)).pr(px(8.)).child(nombre).child(gesto.small().outline().flex_none()))
             .when(abierta, |caja| caja.child(self.el_detalle(una, todas, cx)))
+            .children((!una.rules.is_empty()).then(|| self.rules(n, una, cx)))
+    }
+
+    /// Under Claude's: the rules it also reads, and when.
+    fn rules(&self, n: usize, one: &Suyas, cx: &mut Context<Self>) -> Div {
+        let rows = one.rules.iter().enumerate().map(|(at, rule)| {
+            let path = rule.ruta.clone();
+            let name = self.con.sitios.en_corto(&rule.ruta);
+            let when = if rule.paths.is_empty() {
+                t!("instructions.rule_always")
+            } else {
+                t!("instructions.rule_paths", paths = rule.paths.join(", "))
+            };
+            div()
+                .h_flex()
+                .gap(px(8.))
+                .child(tenue(name.clone(), cx).min_w_0().truncate())
+                .child(tenue(when.into_owned(), cx).flex_1().min_w_0().truncate())
+                .child(
+                    Button::new(("open-rule", n * 1000 + at))
+                        .xsmall()
+                        .ghost()
+                        .flex_none()
+                        .label(t!("setup.open"))
+                        .accessibility_label(t!("setup.open_name", name = name))
+                        .on_click(cx.listener(move |this, _, _, cx| this.con.abre(path.clone(), cx))),
+                )
+        });
+        div().v_flex().gap(px(2.)).pl(px(30.)).pr(px(8.)).pb(px(6.)).children(rows)
     }
 
     fn el_detalle(&self, una: &Suyas, todas: &[Suyas], cx: &mut Context<Self>) -> Div {

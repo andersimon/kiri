@@ -45,7 +45,7 @@ use crate::ayuda::{Ayuda, PanelAyuda};
 use crate::cambios::{AvisoCambios, Cambios, Revision};
 use crate::claves::{Claves, VentanaDeClaves};
 use crate::capas;
-use crate::conversacion::{Aparte, AvisoHilo, Conversacion, Hoja, Recado, modo_para, modos};
+use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
 use crate::copias::{Copia, Copias};
 use crate::cuentas::Panel;
 use crate::dicho::Leido;
@@ -279,6 +279,7 @@ impl Taller {
         }
         cx.set_global(memoria.avisa_al);
         cx.set_global(memoria.refresh);
+        cx.set_global(FocusView(memoria.focus_view));
         cx.set_global(memoria.ayuda.clone());
         Claves::abre(&memoria.proveedores, cx);
         let mesa = std::mem::take(&mut memoria.mesa);
@@ -351,6 +352,10 @@ impl Taller {
             }),
             cx.observe_global::<Setting>(|este, cx| {
                 este.memoria.refresh = Setting::get(cx);
+                este.guarda(cx);
+            }),
+            cx.observe_global::<FocusView>(|este, cx| {
+                este.memoria.focus_view = FocusView::is_on(cx);
                 este.guarda(cx);
             }),
             cx.observe_global::<Claves>(|este, cx| {
@@ -1627,6 +1632,7 @@ impl Taller {
                 Mando::TusIas => self.abre_tus_ias(None, None, window, cx),
                 Mando::Claves => self.abre_las_claves(window, cx),
                 Mando::Ayuda => self.abre_la_ayuda(window, cx),
+                Mando::FocusView => FocusView::switch(cx),
                 Mando::TuSistema => self.abre_tu_sistema(window, cx),
                 Mando::Movil => self.abre_el_movil(window, cx),
                 Mando::Lateral => self.al_lateral(&MuestraLateral, window, cx),

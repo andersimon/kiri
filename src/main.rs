@@ -40,6 +40,7 @@ mod marcar;
 mod mesa;
 mod modelos;
 mod motor;
+mod own_commands;
 mod paleta;
 mod papelera;
 mod pestanas;

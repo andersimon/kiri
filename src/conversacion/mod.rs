@@ -19,6 +19,7 @@ mod ir;
 mod medidor;
 mod movil;
 mod nota;
+mod own;
 mod ordenar;
 mod pasos;
 pub use pasos::imagen;
@@ -80,6 +81,7 @@ use crate::sugerencias::typed::Typed;
 use crate::sugerencias::{Contexto, Elegido, Sugerencias};
 use crate::tema::ConTintes as _;
 
+use crate::own_commands::Own;
 use medidor::Medidor;
 use nota::Nota;
 use refresh::Refresh;
@@ -90,6 +92,7 @@ pub use desde_fuera::nombre_del_estado;
 pub use hojas::Hoja;
 pub use pasos::{DeDonde, open_picture, sitio_de};
 pub use permiso::Tecla;
+pub use pasos::turns::FocusView;
 
 pub use permiso::{Dejar, Permitir};
 pub use shot::video_order;
@@ -162,6 +165,8 @@ pub struct Conversacion {
     marcado: Marcado,
     /// Los pasos seguidos que se juntan en una línea, y las imágenes que han salido en ellos.
     tandas: pasos::Tandas,
+    /// The turns opened whole in the focus view.
+    turns: pasos::turns::Opened,
     miniaturas: pasos::Miniaturas,
     /// The image open large, if there is one.
     viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
@@ -255,7 +260,7 @@ pub struct Conversacion {
     apuntador: Option<volver::Apuntador>,
     /// The shot that is being written or made from here.
     shot_card: shot::OpenCard,
-    _oyen: [Subscription; 9],
+    _oyen: [Subscription; 10],
 }
 
 impl EventEmitter<AvisoHilo> for Conversacion {}
@@ -294,6 +299,7 @@ impl Conversacion {
                 este.pon_modelo(&gusto, cx);
             }
             Elegido::Ia(ia) => este.sigue_con(*ia, cx),
+            Elegido::Own(own) => este.run_own(own.clone(), cx),
             Elegido::Modelos(pide) => este.abre(Cual::Modelo(este.hilo.ia), pide, window, cx),
             Elegido::Ias(pide) => este.abre(Cual::Otras, pide, window, cx),
         });
@@ -303,6 +309,7 @@ impl Conversacion {
         // Al encender o apagar algo de lo que hace el lobo, su botón sale o se va.
         let mira_ayuda = cx.observe_global::<Ayuda>(|_, cx| cx.notify());
         let mira_archivos = cx.observe_global::<Restoring>(Self::files_are_back);
+        let watches_focus = cx.observe_global::<FocusView>(Self::measure_all);
         back::joins(cx);
         let de_antes = hilo.sesion.is_some() || !hilo.antes.is_empty() || guardado::hay_charla(&guardado::sitio(), hilo.id);
         Listas::recuerda(hilo.ia, &hilo.proyecto, cx);
@@ -316,6 +323,7 @@ impl Conversacion {
             abiertas: HashSet::new(),
             marcado: Marcado::nuevo(cx, Self::dibuja),
             tandas: pasos::Tandas::default(),
+            turns: Default::default(),
             miniaturas: pasos::Miniaturas::default(),
             viewer: None,
             hojas: hojas::Hojas::default(),
@@ -375,7 +383,7 @@ impl Conversacion {
             shot_card: None,
             _oyen: [
                 oye_entrada, mira_listas, mira_cuentas, mira_claves, oye_sugerencias, oye_preparador, mira_preparador,
-                mira_ayuda, mira_archivos,
+                mira_ayuda, mira_archivos, watches_focus,
             ],
             hilo,
         };
@@ -881,6 +889,7 @@ impl Conversacion {
                 self.lista.update(cx, |lista, cx| {
                     lista.remeasure_items(ix..ix + 1, cx);
                 });
+                self.measure_changed_turn(ix, cx);
             }
         }
         cx.notify();
@@ -891,6 +900,10 @@ impl Conversacion {
 
     /// Manda algo desde fuera (el lanzador), sin pasar por el cuadro de escribir.
     pub fn encarga(&mut self, recado: Recado, cx: &mut Context<Self>) {
+        // From the box that starts a chat: each one that opens does its own.
+        if let Some(own) = Own::typed(&recado.texto).filter(|_| recado.adjuntos.is_empty()) {
+            return self.run_own(own, cx);
+        }
         if !recado.vacio() {
             self.manda(recado, cx);
         }
@@ -898,10 +911,15 @@ impl Conversacion {
 
     /// Lo que hay en el cuadro. Con `ya`, si está trabajando lo deja y contesta.
     fn envia(&mut self, ya: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let texto = self.entrada.read(cx).value().trim().to_string();
+        // Lup's own are done whatever keeps a message from going.
+        if let Some(own) = Own::typed(&texto).filter(|_| self.adjuntos.is_empty()) {
+            self.vacia_el_cuadro(window, cx);
+            return self.run_own(own, cx);
+        }
         if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
             return;
         }
-        let texto = self.entrada.read(cx).value().trim().to_string();
         if self.takes_for_the_studio(&texto, window, cx) {
             return;
         }
