@@ -33,6 +33,21 @@ const MOVIL: &str = "lup-movil";
 const SIN_MOVIL: &str = "lup-sin-movil";
 /// Y los de cuando se retira algo que se le ha escrito.
 const RETIRA: &str = "lup-retira";
+/// The name Claude calls back with when Lup has asked to hear its tools before they run.
+const GUARD: &str = "lup-guard";
+/// What it is told when a tool is asked for where only words are wanted.
+const WORDS_ONLY: &str = "Lup asked for words only here, so no tool can be used. Answer in plain text with what you already know.";
+
+/// What Lup holds Claude to beyond its mode. It is asked for on saying hello, so it holds in every mode, also in
+/// "Never ask", and for its helpers.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub enum Guard {
+    #[default]
+    Nothing,
+    /// It may answer, but use no tool.
+    #[allow(dead_code)] // For asking it something on the side, without letting it do anything.
+    NoTools,
+}
 
 fn rules_on() -> Value {
     let both = ["Bash", "PowerShell"].iter();
@@ -99,6 +114,7 @@ pub struct Claude {
     risky: Risky,
     /// The steps into and out of it that are still to be answered: what is written waits for them.
     steps: HashSet<String>,
+    guard: Guard,
 }
 
 pub fn argumentos(
@@ -152,6 +168,11 @@ impl Claude {
 
     pub fn suggesting(self, suggests: bool) -> Self {
         Self { suggests, ..self }
+    }
+
+    #[allow(dead_code)] // Only the tests give one so far.
+    pub fn guarded(self, guard: Guard) -> Self {
+        Self { guard, ..self }
     }
 
     /// The mode the chat is in. `argumentos` opens it with all but "Ask only if risky", which is set once it is open.
@@ -617,6 +638,10 @@ impl Lengua for Claude {
         if self.suggests {
             hello["promptSuggestions"] = true.into();
         }
+        if self.guard != Guard::Nothing {
+            // No matcher: every tool.
+            hello["hooks"] = json!({"PreToolUse": [{"hookCallbackIds": [GUARD]}]});
+        }
         let mut lines = vec![self.como_esta(), self.control(hello), self.cuanto_lleva()];
         if std::mem::take(&mut self.starts_risky) {
             lines.push(self.enter_risky());
@@ -643,7 +668,15 @@ impl Lengua for Claude {
                 return (sucesos, self.ha_cambiado());
             }
             ("control_request", _) => match texto(&linea["request"], "subtype") {
+                "can_use_tool" if self.guard == Guard::NoTools => {
+                    let no = json!({"behavior": "deny", "message": WORDS_ONLY});
+                    return (vec![], vec![answered(linea, no)]);
+                }
                 "can_use_tool" => vec![Self::permiso(linea)],
+                // A tool about to run. One that was not asked for gets the answer for what Lup does not know.
+                "hook_callback" if self.guard != Guard::Nothing && texto(&linea["request"], "callback_id") == GUARD => {
+                    return (vec![], vec![answered(linea, self.judged(&linea["request"]["input"]))]);
+                }
                 // Algo que esta versión no sabe hacer: se le dice, para que no se quede esperando.
                 otro => {
                     let no = json!({"type": "control_response", "response": {
@@ -745,6 +778,14 @@ impl Lengua for Claude {
 }
 
 impl Claude {
+    /// What a tool about to run is answered with, by what it is held to.
+    fn judged(&self, _call: &Value) -> Value {
+        match self.guard {
+            Guard::Nothing => json!({}),
+            Guard::NoTools => verdict("deny", WORDS_ONLY),
+        }
+    }
+
     /// Un mensaje de aquí, con su número: al leerlo, lo repite con el mismo.
     fn escrito(&mut self, numero: String, texto: &str, imagenes: &[Imagen]) -> Value {
         let imagen = |imagen: &Imagen| {
@@ -828,6 +869,18 @@ impl Claude {
             Orden::Conexiones(que) => vec![self.pide(CONEXION, que.en_su_lengua())],
         }
     }
+}
+
+/// The answer to something Claude asked for.
+fn answered(line: &Value, response: Value) -> Value {
+    json!({"type": "control_response", "response": {
+        "subtype": "success", "request_id": line["request_id"], "response": response}})
+}
+
+/// What a tool about to run is told: `deny` or `ask`, and why.
+fn verdict(decision: &str, reason: &str) -> Value {
+    json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
+        "permissionDecisionReason": reason}})
 }
 
 fn no_risky() -> Suceso {
@@ -1108,6 +1161,61 @@ mod pruebas {
         // As the real one sends it, a moment after the result.
         let line = json!({"type":"prompt_suggestion","suggestion":"more options","uuid":"u","session_id":"s"});
         assert_eq!(oye(&mut claude, line), [Suceso::Suggestion("more options".into())]);
+    }
+
+    #[test]
+    fn with_nothing_to_hold_it_to_the_hello_is_the_same_as_ever() {
+        // Byte for byte: whoever never uses a guard must not be able to tell it is there.
+        let hello = |claude: Claude| {
+            let mut claude = claude;
+            claude.saludo()[1].to_string()
+        };
+        let plain = r#"{"type":"control_request","request_id":"lup-2","request":{"subtype":"initialize"}}"#;
+        assert_eq!(hello(Claude::default()), plain);
+        assert_eq!(hello(Claude::default().guarded(Guard::Nothing)), plain);
+    }
+
+    /// As the 2.1.358 asks before a tool runs, with other ids and paths.
+    fn about_to(callback: &str, tool: &str, input: Value) -> Value {
+        json!({"type":"control_request","request_id":"r-1","request":{"subtype":"hook_callback","callback_id":callback,
+            "input":{"session_id":"s","transcript_path":"C:\\Users\\ana\\.claude\\projects\\C--shop\\s.jsonl",
+                "cwd":"C:\\shop","permission_mode":"bypassPermissions","hook_event_name":"PreToolUse","tool_name":tool,
+                "tool_input":input,"tool_use_id":"toolu_1"},"tool_use_id":"toolu_1"}})
+    }
+
+    #[test]
+    fn with_no_tools_every_one_is_heard_and_refused() {
+        let mut claude = Claude::default().guarded(Guard::NoTools);
+        assert_eq!(claude.saludo()[1]["request"],
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"]}]}}));
+        for tool in ["Read", "Edit", "Bash", "mcp__files__write_file"] {
+            let (events, lines) = claude.oye(&about_to("lup-guard", tool, json!({})));
+            assert!(events.is_empty() && lines.len() == 1, "{events:?} {lines:?}");
+            assert_eq!(lines[0]["response"]["subtype"], "success");
+            assert_eq!(lines[0]["response"]["request_id"], "r-1");
+            let said = &lines[0]["response"]["response"]["hookSpecificOutput"];
+            assert_eq!((said["hookEventName"].as_str(), said["permissionDecision"].as_str()), (Some("PreToolUse"), Some("deny")));
+            assert!(!said["permissionDecisionReason"].as_str().unwrap().is_empty());
+        }
+        // One that is asked for all the same is refused, without showing a card.
+        let line = json!({"type":"control_request","request_id":"r-2","request":{"subtype":"can_use_tool",
+            "tool_name":"Bash","input":{"command":"ls"}}});
+        let (events, lines) = claude.oye(&line);
+        assert_eq!(events, []);
+        assert_eq!(lines[0]["response"]["request_id"], "r-2");
+        assert_eq!(lines[0]["response"]["response"]["behavior"], "deny");
+    }
+
+    #[test]
+    fn a_call_back_lup_did_not_ask_for_is_answered_as_one_it_does_not_know() {
+        let unknown = |mut claude: Claude, callback: &str| {
+            let (events, lines) = claude.oye(&about_to(callback, "Edit", json!({})));
+            assert_eq!(events, []);
+            assert_eq!(lines, [json!({"type":"control_response","response":{"subtype":"error","request_id":"r-1",
+                "error":"Lup does not know how to do \"hook_callback\""}})]);
+        };
+        unknown(Claude::default(), "lup-guard");
+        unknown(Claude::default().guarded(Guard::NoTools), "someone-elses");
     }
 
     #[test]
