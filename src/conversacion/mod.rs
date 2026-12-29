@@ -592,6 +592,7 @@ impl Conversacion {
         let suceso = self.si_es_de_la_clave(suceso, cx);
         Turnos::hace(self.hilo.id, &suceso, cx);
         self.apunta_lo_que_hace(&suceso, cx);
+        images::write_down(&suceso);
         let toque = self.charla.aplica(&suceso);
         if toque != Toque::Nada {
             self.hebra.update(cx, |hebra, cx| hebra.llega(cx));
@@ -876,6 +877,7 @@ impl Conversacion {
         self.cuenta_un_mensaje(&recado.texto);
         self.hilo.cuando = ahora();
         let toque = self.charla.persona(recado.texto.clone(), recado.adjuntos.len());
+        self.keep_sent(toque, &recado.adjuntos);
         self.empieza_a_apuntar(cx);
         self.repinta(toque, cx);
         self.guarda(cx);

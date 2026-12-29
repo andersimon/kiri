@@ -2,7 +2,7 @@
 //! `estudio/movil.md`.
 
 mod apreton;
-mod cifrado;
+pub(crate) mod cifrado;
 mod freno;
 pub mod habla;
 mod http;

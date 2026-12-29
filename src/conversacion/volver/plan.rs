@@ -325,6 +325,7 @@ mod pruebas {
                 entrada: json!({"file_path": ruta}),
                 resultado: Some(crate::charla::Fin { texto: String::new(), error }),
                 ayudante: vec![],
+                kept: vec![],
             })
         };
         let piezas = [paso("a.md", false), paso("no quiso.md", true), paso("Edita a.md", false)];

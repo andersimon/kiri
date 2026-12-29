@@ -1,8 +1,10 @@
 //! Los archivos que nombra una respuesta: `src/tema.rs:42` se puede pulsar, aunque la IA no lo haya puesto como enlace.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use super::pasos::imagen::es_imagen;
 use crate::archivo::{Punto, separa_punto};
 
 /// Los signos que pueden ir pegados a un nombre sin ser suyos.
@@ -16,7 +18,7 @@ pub(super) fn abre_enlace(enlace: &str, proyecto: &Path) -> Option<(PathBuf, Opt
     }
     let enlace = sin_codigo(enlace);
     let (ruta, punto) = separa_punto(&enlace);
-    let esta = |ruta: &str| Some(proyecto.join(ruta)).filter(|ruta| ruta.is_file());
+    let esta = |ruta: &str| crate::local::file(proyecto, ruta);
     // «LEEME.md#las-teclas» también abre el archivo.
     let entera = esta(ruta).or_else(|| esta(ruta.split('#').next()?))?;
     Some((entera, punto))
@@ -98,6 +100,119 @@ fn pon(visto: &str, nombre: &str, esta: &impl Fn(&str) -> bool, nuevo: &mut Stri
     }
     nuevo.push(')');
     true
+}
+
+/// The lines of an answer that are not code.
+fn prose(text: &str) -> impl Iterator<Item = (&str, bool)> {
+    let mut fence: Option<&str> = None;
+    text.split_inclusive('\n').map(move |line| {
+        let inside = line.trim_start();
+        let found = ["```", "~~~"].into_iter().find(|mark| inside.starts_with(mark));
+        if found.is_some() && (fence.is_none() || fence == found) {
+            fence = if fence.is_some() { None } else { found };
+            return (line, false);
+        }
+        let indented = line.len() - inside.len() >= 4 && !es_de_lista(inside);
+        (line, fence.is_none() && !indented)
+    })
+}
+
+/// A line of prose cut where its code spans are: each piece, and whether it is code.
+fn spans(line: &str) -> Vec<(&str, bool)> {
+    let (mut pieces, mut rest) = (vec![], line);
+    while let Some(start) = rest.find('`') {
+        let ticks = rest[start..].len() - rest[start..].trim_start_matches('`').len();
+        let after = &rest[start + ticks..];
+        let Some(end) = after.find(&rest[start..start + ticks]) else { break };
+        pieces.push((&rest[..start], false));
+        pieces.push((&after[..end], true));
+        rest = &after[end + ticks..];
+    }
+    pieces.push((rest, false));
+    pieces
+}
+
+/// The answer with its images written as links: drawing an answer fetches nothing, and the address stays in sight.
+pub(super) fn images_as_links(text: &str) -> Cow<'_, str> {
+    if !text.contains("![") {
+        return Cow::Borrowed(text);
+    }
+    let mut new = String::with_capacity(text.len());
+    for (line, is_prose) in prose(text) {
+        if !is_prose {
+            new += line;
+            continue;
+        }
+        let mut rest = line;
+        // Code spans are left as written.
+        while let Some(at) = rest.find(['!', '`']) {
+            new += &rest[..at];
+            rest = &rest[at..];
+            if let Some(after) = rest.strip_prefix("![") {
+                new.push('[');
+                // With no words of its own, the address is what is read.
+                if let Some(address) = after.strip_prefix("](").and_then(|after| after.split([')', ' ']).next()) {
+                    new += address;
+                }
+                rest = after;
+            } else if rest.starts_with('`') {
+                let ticks = rest.len() - rest.trim_start_matches('`').len();
+                let length = rest[ticks..].find(&rest[..ticks]).map_or(ticks, |end| end + ticks * 2);
+                new += &rest[..length];
+                rest = &rest[length..];
+            } else {
+                new.push('!');
+                rest = &rest[1..];
+            }
+        }
+        new += rest;
+    }
+    Cow::Owned(new)
+}
+
+/// The images an answer names, as a link, an image or between backticks, in the order it names them. Only names: what
+/// they lead to is for `local` to say.
+pub(super) fn named_images(text: &str) -> Vec<String> {
+    let mut all = vec![];
+    for (line, _) in prose(text).filter(|(_, is_prose)| *is_prose) {
+        for (piece, is_code) in spans(line) {
+            if is_code {
+                push_image(&mut all, piece.trim());
+                continue;
+            }
+            for (at, _) in piece.match_indices("](") {
+                push_image(&mut all, &sin_codigo(target(&piece[at + 2..])));
+            }
+        }
+    }
+    all
+}
+
+/// Where a link goes, from just after its `(`.
+fn target(after: &str) -> &str {
+    if let Some(angled) = after.strip_prefix('<') {
+        return angled.split('>').next().unwrap_or_default();
+    }
+    let mut deep = 0;
+    let end = after.find(|c| {
+        deep += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        deep < 0
+    });
+    let inside = &after[..end.unwrap_or(0)];
+    // A title may follow: `(a.png "The loaf")`.
+    inside.split(" \"").next().unwrap_or_default().trim()
+}
+
+fn push_image(all: &mut Vec<String>, named: &str) {
+    let named = named.strip_prefix("file:///").unwrap_or(named);
+    let named = if es_imagen(named) { named } else { named.split('#').next().unwrap_or_default() };
+    if es_imagen(named) && !named.contains("://") {
+        all.push(named.to_string());
+    }
 }
 
 /// Lo que ocupa el enlace que empieza ahí, si lo es: «[esto](aquí)» o «<https://…>».
@@ -195,6 +310,21 @@ mod pruebas {
             assert_eq!(con(dicho), None, "{dicho}");
         }
         assert_eq!(con("```\na\n```\nsrc/tema.rs:1").unwrap(), "```\na\n```\n[src/tema.rs:1](src/tema.rs#L1)");
+    }
+
+    #[test]
+    fn images_become_links_and_code_stays() {
+        let as_links = |text| super::images_as_links(text).into_owned();
+        assert_eq!(as_links("See ![the loaf](http://x/a.png)!"), "See [the loaf](http://x/a.png)!");
+        assert_eq!(as_links("![](http://x/a.png \"t\")"), "[http://x/a.png](http://x/a.png \"t\")");
+        assert_eq!(as_links("![a][ref] and `![b](c)`\n```\n![d](e)\n```\n"), "[a][ref] and `![b](c)`\n```\n![d](e)\n```\n");
+    }
+
+    #[test]
+    fn the_images_an_answer_names_are_found() {
+        let answer = "![a](art/a.png) [b](<my art/b.jpg>) `c.webp` [d](d%20(1).png \"D\") file [e](file:///C:/e.gif)\n\
+                      [web](https://x/f.png) `g.rs` h.png\n```\n`i.png`\n```\n";
+        assert_eq!(super::named_images(answer), ["art/a.png", "my art/b.jpg", "c.webp", "d (1).png", "C:/e.gif"]);
     }
 
     #[test]

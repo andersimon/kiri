@@ -191,7 +191,7 @@ impl Conversacion {
         let dibuja = es_dibujo(&ruta) && porque.is_none() && !negado && paso.resultado.is_some();
         let mini = match cambios.first() {
             Some(Cambio { como: Como::Reescribe, .. }) if dibuja => {
-                self.miniatura(&paso.id, |_| DeDonde::Escrito(texto(&paso.entrada, "content").into()), cx)
+                self.miniatura(ix, &paso.id, |_| DeDonde::Escrito(texto(&paso.entrada, "content").into()), cx)
             }
             _ => None,
         };

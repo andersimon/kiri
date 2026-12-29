@@ -1137,6 +1137,7 @@ chat:
   show_less: "Plegar"
   one_image: "Una imagen"
   images: "%{count} imágenes"
+  more_images: "y %{count} más"
   thought: "Lo ha pensado"
   thinking: "Pensando"
   update_it: "Ponerla al día"

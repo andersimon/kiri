@@ -187,7 +187,7 @@ mod pruebas {
 
     fn paso(nombre: &str, entrada: Value, resultado: Option<&str>) -> charla::Pieza {
         let resultado = resultado.map(|texto| Fin { texto: texto.into(), error: false });
-        charla::Pieza::Paso(Paso { id: "1".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![] })
+        charla::Pieza::Paso(Paso { id: "1".into(), nombre: nombre.into(), entrada, resultado, ayudante: vec![], kept: vec![] })
     }
 
     fn avisos(cuantos: usize) -> Vec<charla::Pieza> {

@@ -32,6 +32,8 @@ mod lanzador;
 mod listas;
 mod lleno;
 mod logos;
+mod kept;
+mod local;
 mod marca;
 mod marcar;
 mod mesa;

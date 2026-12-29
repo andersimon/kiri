@@ -1138,6 +1138,7 @@ chat:
   show_less: "Show less"
   one_image: "An image"
   images: "%{count} images"
+  more_images: "and %{count} more"
   thought: "It thought about it"
   thinking: "Thinking"
   update_it: "Update it"
