@@ -1,6 +1,7 @@
 //! La copia de cómo estaban los archivos justo antes de volver atrás. Es lo que deja deshacerlo, y de donde salen los
 //! que la persona ha pedido que se queden como están.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::guardado::{escribe_json, insiste};
 use crate::handoff::back::remove_bare;
+use crate::handoff::folded;
 use super::punto::mismo;
 use crate::piezas::ahora;
 
@@ -42,6 +44,34 @@ struct Copiado {
 impl Copiado {
     fn leads_where_it_did(&self) -> bool {
         self.place.as_ref().is_none_or(|place| mismo(place, &real_place(&self.ruta)))
+    }
+
+    /// The file it is a note of, however its name is written.
+    fn of_file(&self) -> String {
+        let place = self.place.clone().unwrap_or_else(|| real_place(&self.ruta));
+        folded(&place.to_string_lossy())
+    }
+
+    /// Leaves the file saying that, under the name it had then: a rename that only changed capitals is taken back too.
+    /// If it cannot be written it keeps the name it has.
+    fn put_under_its_name(&self, como: Option<&[u8]>) -> io::Result<()> {
+        let same = |one: &str, other: &str| folded(one) == folded(other);
+        let had = self.place.as_deref().and_then(Path::file_name).filter(|had| {
+            self.ruta.file_name().is_some_and(|name| same(&name.to_string_lossy(), &had.to_string_lossy()))
+        });
+        let (Some(had), Some(como)) = (had, como) else { return deja(&self.ruta, como) };
+        let named = self.ruta.with_file_name(had);
+        let has = real_place(&self.ruta).file_name().filter(|has| *has != had && self.ruta.exists()).map(|has| {
+            self.ruta.with_file_name(has)
+        });
+        if let Some(has) = &has {
+            insiste(10, || fs::rename(has, &named))?;
+        }
+        deja(&named, Some(como)).inspect_err(|_| {
+            if let Some(has) = &has {
+                fs::rename(&named, has).ok();
+            }
+        })
     }
 }
 
@@ -118,11 +148,31 @@ impl Copia {
 
     /// Si ese archivo sigue como quedó al volver. Nada, si no es de los que volvieron.
     pub fn sigue_igual(&self, ruta: &Path) -> Option<bool> {
-        let suyo = self.archivos.iter().find(|uno| uno.ruta == ruta)?;
-        if !suyo.leads_where_it_did() {
-            return Some(false);
+        let notes = self.by_file().into_iter().find(|notes| notes.iter().any(|uno| uno.ruta == ruta))?;
+        Some(self.unchanged(&notes))
+    }
+
+    /// The notes, those of one file together, in the order they have. Windows takes two names that differ only in
+    /// capitals for one file, and a rename of that kind leaves a note under each.
+    fn by_file(&self) -> Vec<Vec<&Copiado>> {
+        let mut at = HashMap::new();
+        let mut files: Vec<Vec<&Copiado>> = vec![];
+        for uno in &self.archivos {
+            let ix = *at.entry(uno.of_file()).or_insert(files.len());
+            if ix == files.len() {
+                files.push(vec![]);
+            }
+            files[ix].push(uno);
         }
-        Some(matches!((file(ruta), self.dentro(&suyo.despues)), (Ok(hay), Ok(quedo)) if hay == quedo))
+        files
+    }
+
+    /// Whether the file those notes are of is still as going back left it. Of two names, the one it was written under
+    /// says what is there.
+    fn unchanged(&self, notes: &[&Copiado]) -> bool {
+        let left = notes.iter().find_map(|uno| uno.despues.clone());
+        notes.iter().all(|uno| uno.leads_where_it_did())
+            && matches!((file(&notes[0].ruta), self.dentro(&left)), (Ok(hay), Ok(quedo)) if hay == quedo)
     }
 
     /// Deja ese archivo como estaba.
@@ -181,17 +231,19 @@ impl Copia {
     /// Los devuelve a como estaban antes de volver, menos los que hayan cambiado desde entonces.
     pub fn deshace(&self) -> Deshecho {
         let mut fin = Deshecho::default();
-        for uno in &self.archivos {
-            if self.sigue_igual(&uno.ruta) != Some(true) {
+        for notes in self.by_file() {
+            let uno = notes[0];
+            if !self.unchanged(&notes) {
                 fin.tocados.push(uno.ruta.clone());
                 continue;
             }
+            let antes = notes.iter().find_map(|uno| uno.antes.clone());
             // Folders left where the file was. Only a tree with no file and no way out anywhere in it is taken away, and
             // nothing is looked for behind a link that is there instead.
-            if uno.antes.is_some() && fs::symlink_metadata(&uno.ruta).is_ok_and(|about| about.is_dir()) {
+            if antes.is_some() && fs::symlink_metadata(&uno.ruta).is_ok_and(|about| about.is_dir()) {
                 remove_bare(&uno.ruta).ok();
             }
-            if self.dentro(&uno.antes).and_then(|habia| deja(&uno.ruta, habia.as_deref())).is_ok() {
+            if self.dentro(&antes).and_then(|habia| uno.put_under_its_name(habia.as_deref())).is_ok() {
                 fin.archivos += 1;
             } else {
                 fin.no.push(uno.ruta.clone());

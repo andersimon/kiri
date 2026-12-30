@@ -262,6 +262,7 @@ mod tests {
     use super::super::plan::Plan;
     use crate::handoff::turns;
     use crate::volver::copia::{Copia, Deshecho};
+    use crate::repo::en_bruto;
     use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
     use crate::volver::Corte;
     use crate::volver::punto::Tocado;
@@ -326,6 +327,73 @@ mod tests {
         let undone = Copia::abre(&back.copia).unwrap().deshace();
         assert_eq!(undone, Deshecho { archivos: 2, ..Deshecho::default() });
         assert_eq!(fs::read_to_string(base.join("one/x.md")).unwrap(), "by the AI\n");
+    }
+
+    /// `readme.md`, added and not committed, is renamed with `git mv` to `README.md`, and that has gone back.
+    fn a_rename_of_capitals_gone_back(name: &str, then: &str, now: &str) -> (Carpeta, Carpeta, Copia) {
+        let base = repo_de_usar_y_tirar(name);
+        pon(&base, "menu.md", "bread\n");
+        guarda_todo(&base, "first");
+        pon(&base, "readme.md", then);
+        en_bruto(&base, &["add", "readme.md"], b"").unwrap();
+        let data = Carpeta::nueva(&format!("{name}-data"));
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        en_bruto(&base, &["mv", "readme.md", "README.md"], b"").unwrap();
+        pon(&base, "README.md", now);
+        let plan = card(&base, &data, &[]);
+        let recycle = |path: &Path, _| fs::remove_file(path).map_err(|error| error.to_string());
+        let (back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        assert_eq!((failed, texts(&base)), (None, both(("menu.md", "bread\n"), ("readme.md", then))));
+        let copy = Copia::abre(&back.copia).unwrap();
+        (base, data, copy)
+    }
+
+    /// The files of a folder, by name and capitals as the disk has them, with what each says.
+    fn texts(base: &Path) -> Vec<(String, String)> {
+        let entries = fs::read_dir(base).unwrap().flatten().filter(|entry| entry.path().is_file());
+        let read = |entry: fs::DirEntry| {
+            (entry.file_name().to_string_lossy().into_owned(), fs::read_to_string(entry.path()).unwrap())
+        };
+        let mut texts: Vec<_> = entries.map(read).collect();
+        texts.sort();
+        texts
+    }
+
+    fn both(one: (&str, &str), other: (&str, &str)) -> Vec<(String, String)> {
+        let mut both: Vec<_> = [one, other].map(|(name, says)| (name.to_string(), says.to_string())).into();
+        both.sort();
+        both
+    }
+
+    #[test]
+    fn undo_gives_a_renamed_file_its_capitals_back() {
+        for (name, then, now) in [("turn-capitals", "same\n", "same\n"), ("turn-capitals-changed", "then\n", "now\n")] {
+            let (base, _data, copy) = a_rename_of_capitals_gone_back(name, then, now);
+            assert_eq!(copy.deshace(), Deshecho { archivos: 1, ..Deshecho::default() });
+            assert_eq!(texts(&base), both(("menu.md", "bread\n"), ("README.md", now)));
+        }
+    }
+
+    #[test]
+    fn a_renamed_file_that_undo_cannot_give_back_keeps_its_name_and_is_said_once() {
+        // Saved since it went back: it is the person's.
+        let (base, _data, copy) = a_rename_of_capitals_gone_back("turn-capitals-mine", "then\n", "now\n");
+        pon(&base, "readme.md", "mine\n");
+        let undone = copy.deshace();
+        assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (0, 1, 0));
+        assert_eq!(texts(&base), both(("menu.md", "bread\n"), ("readme.md", "mine\n")));
+        // Read-only since: it cannot be written, and nor is its name left changed.
+        let (base, _data, copy) = a_rename_of_capitals_gone_back("turn-capitals-locked", "then\n", "now\n");
+        let locked = |locked| {
+            let mut may = fs::metadata(base.join("readme.md")).unwrap().permissions();
+            may.set_readonly(locked);
+            fs::set_permissions(base.join("readme.md"), may).unwrap();
+        };
+        locked(true);
+        let undone = copy.deshace();
+        locked(false);
+        assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (0, 0, 1));
+        assert_eq!(texts(&base), both(("menu.md", "bread\n"), ("readme.md", "then\n")));
     }
 
     #[test]
