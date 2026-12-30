@@ -15,7 +15,7 @@ use rust_i18n::t;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_ARCHIVE, SetFileAttributesW};
 
 use super::away_files::holds_something;
-use super::checkpoint::{self, Checkpoint, Folders, Shelf, Why, hashes, marks};
+use super::checkpoint::{self, Checkpoint, Folders, Shelf, Why, hashes, looks_secret, marks};
 use super::folded;
 use super::git::{self, Git};
 use crate::guardado::insiste;
@@ -80,6 +80,10 @@ pub struct Plan {
     pub outside: usize,
     /// There have been commits or a change of branch since: putting the files back undoes those in them too.
     pub head_moved: bool,
+    /// What neither the checkpoint nor the copy of now holds, by name, in the folder of the project.
+    pub left: Vec<(String, Why)>,
+    /// How many more git ignores there, a whole folder as one.
+    pub ignored: usize,
 }
 
 impl Plan {
@@ -141,31 +145,68 @@ fn look(project: &Path, thread: u64, target: &Checkpoint, shelf: Shelf, budget: 
     let (then, is) = (tree(&git, &target.commit)?, tree(&git, &now.commit)?);
     let Compared { steps, stays, outside } = compare(&git, target, &now, &then, &is, &prefix)?;
     let head_moved = target.head.is_some() && target.head != now.head;
+    let (left, ignored) = left_out(target, &now, &prefix);
     let (project, target) = (project.to_path_buf(), target.clone());
-    Ok(Plan { project, thread, target, saved: now.commit, steps, stays, outside, head_moved })
+    Ok(Plan { project, thread, target, saved: now.commit, steps, stays, outside, head_moved, left, ignored })
+}
+
+/// What is in neither, by name, and how many more are only ignored. A secret among the ignored is named too.
+fn left_out(then: &Checkpoint, now: &Checkpoint, prefix: &str) -> (Vec<(String, Why)>, usize) {
+    let (prefix, lups) = (folded(prefix), folded(&format!("{prefix}.lup/")));
+    let ours = |path: &str| folded(path).starts_with(&prefix) && !folded(path).starts_with(&lups);
+    let mut named: BTreeMap<String, Why> = BTreeMap::new();
+    for (path, why) in then.left_out.iter().chain(&now.left_out).filter(|one| ours(&one.0)) {
+        named.insert(path.clone(), *why);
+    }
+    let mut ignored = BTreeSet::new();
+    for path in then.ignored.iter().chain(&now.ignored).filter(|path| ours(path)) {
+        if looks_secret(path) {
+            named.insert(path.clone(), Why::Secret);
+        } else if !named.contains_key(path) {
+            ignored.insert(folded(path));
+        }
+    }
+    (named.into_iter().collect(), ignored.len())
 }
 
 /// Does what was said. It looks again first, and if anything differs from what was said nothing is touched. If one
 /// thing fails, what had been done is undone.
 pub fn apply(seen: &Plan, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
+    does(seen, None, recycle, budget)
+}
+
+/// The same for those files alone. Only they have to be as they were shown: the rest is not touched.
+pub fn apply_only(seen: &Plan, chosen: &BTreeSet<String>, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
+    does(seen, Some(chosen), recycle, budget)
+}
+
+fn does(seen: &Plan, chosen: Option<&BTreeSet<String>>, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
     // How they are now is saved first, where it is kept: it is what "halfway" names.
     let again = look(&seen.project, seen.thread, &seen.target, Shelf::BeforeBack, budget)?;
-    if again.steps != seen.steps || again.stays != seen.stays || again.head_moved != seen.head_moved {
+    let of_these = |steps: &[Step]| -> Vec<Step> {
+        steps.iter().filter(|step| chosen.is_none_or(|chosen| chosen.contains(&step.path))).cloned().collect()
+    };
+    let steps = of_these(&again.steps);
+    let changed = match chosen {
+        None => again.steps != seen.steps || again.stays != seen.stays || again.head_moved != seen.head_moved,
+        Some(chosen) => steps.len() != chosen.len() || steps != of_these(&seen.steps),
+    };
+    if changed {
         return Err(Stop::Changed);
     }
     let root = git::root(&seen.project)?.ok_or(Stop::NoGit)?;
     let git = Git { folder: &root, index: None, until: Instant::now() + budget, stop: None };
     // All it will need is read before anything is touched.
-    let names = again.steps.iter().flat_map(|step| step.from.iter().chain(&step.to)).map(String::as_str);
+    let names = steps.iter().flat_map(|step| step.from.iter().chain(&step.to)).map(String::as_str);
     let contents = blobs(&git, &names.collect())?;
-    for (done, step) in again.steps.iter().enumerate() {
+    for (done, step) in steps.iter().enumerate() {
         if let Err(why) = one(&root, step, &contents, recycle) {
-            return Err(undo(&root, &again.steps[..done], &contents, why, &again.saved));
+            return Err(undo(&root, &steps[..done], &contents, why, &again.saved));
         }
     }
     let folder = Git { folder: &seen.project, ..git }.line(&["rev-parse", "--show-prefix"])?;
     let top = at(&root, folder.trim_end_matches('/'));
-    for step in again.steps.iter().filter(|step| step.change == Change::Recycled) {
+    for step in steps.iter().filter(|step| step.change == Change::Recycled) {
         remove_emptied(&at(&root, &step.path), &top);
     }
     Ok(())
@@ -183,8 +224,61 @@ fn tree(git: &Git, commit: &str) -> anyhow::Result<BTreeMap<String, String>> {
     Ok(entries.iter().filter_map(file).collect())
 }
 
+/// Git's name for a file with nothing in it: two of those are not the same file under another name.
+const EMPTY: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
+/// Steps that only make sense together, by their place in the list.
+pub struct Lot {
+    pub steps: Vec<usize>,
+    /// The one that comes back and the one that goes are one file under two names.
+    pub renamed: Option<(usize, usize)>,
+}
+
+/// What goes together: a file and the name it had, or one that cannot be written before another has gone.
+pub fn lots(steps: &[&Step]) -> Vec<Lot> {
+    let mut of: Vec<usize> = (0..steps.len()).collect();
+    let join = |of: &mut Vec<usize>, one: usize, other: usize| {
+        let (keep, gone) = (of[one], of[other]);
+        of.iter_mut().filter(|lot| **lot == gone).for_each(|lot| *lot = keep);
+    };
+    let low: Vec<String> = steps.iter().map(|step| folded(&step.path)).collect();
+    let under = |inner: &str, outer: &str| inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('/'));
+    let mut renames = vec![];
+    for (gone, step) in steps.iter().enumerate().filter(|one| one.1.change == Change::Recycled) {
+        for written in (0..steps.len()).filter(|ix| steps[*ix].change != Change::Recycled) {
+            let (one, other) = (&low[gone], &low[written]);
+            if one == other || under(one, other) || under(other, one) {
+                join(&mut of, gone, written);
+            }
+        }
+        // The same contents, and only one of each: with more there is no telling which was which.
+        let Some(says) = step.from.as_deref().filter(|says| *says != EMPTY) else { continue };
+        let same = |change: Change| {
+            let says = Some(says);
+            (0..steps.len()).filter(move |ix| {
+                let step = steps[*ix];
+                step.change == change && if change == Change::Returns { step.to.as_deref() == says } else { step.from.as_deref() == says }
+            })
+        };
+        let back: Vec<usize> = same(Change::Returns).collect();
+        if let [back] = back[..]
+            && same(Change::Recycled).count() == 1
+        {
+            join(&mut of, gone, back);
+            renames.push((back, gone));
+        }
+    }
+    let lots: BTreeSet<usize> = of.iter().copied().collect();
+    let lot = |id: usize| {
+        let inside: Vec<usize> = (0..steps.len()).filter(|ix| of[*ix] == id).collect();
+        let renamed = renames.iter().find(|one| inside.len() == 2 && inside.contains(&one.0) && inside.contains(&one.1));
+        Lot { renamed: renamed.copied(), steps: inside }
+    };
+    lots.into_iter().map(lot).collect()
+}
+
 /// A path from the top of the repository, as Windows writes it.
-fn at(root: &Path, path: &str) -> PathBuf {
+pub(super) fn at(root: &Path, path: &str) -> PathBuf {
     root.components().chain(Path::new(path).components()).collect()
 }
 
