@@ -105,6 +105,8 @@ pub(super) fn lifts_the_limits(there: &Path) -> bool {
 fn patched(patch: &str) -> (Vec<&str>, Vec<&str>) {
     let (mut writes, mut takes, mut from) = (vec![], vec![], None);
     for line in patch.lines() {
+        // OpenCode takes a header with room in front of it, a byte order mark too.
+        let line = line.trim_start_matches(|letter: char| letter.is_whitespace() || letter == '\u{feff}');
         let named = |start: &str| line.strip_prefix(start).map(str::trim);
         if let Some(path) = named("*** Add File: ") {
             writes.push(path);

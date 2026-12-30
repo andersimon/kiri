@@ -1235,6 +1235,11 @@ fn a_patch_is_judged_by_what_it_says_it_does() {
     assert_eq!(says(&whole("*** Update File: .git/HEAD\n*** Move to: head.txt")), Some(AwayNo::NoWayBack));
     assert_eq!(says(&whole("*** Update File: README.md\n*** Move to: ../other/README.md")), Some(AwayNo::Outside));
     assert_eq!(says("nothing that can be read"), Some(AwayNo::Untold));
+    // The real one takes a header with room in front of it.
+    assert_eq!(says(&whole(" *** Delete File: .git/config")), Some(AwayNo::NoWayBack));
+    assert_eq!(says(&whole("\t*** Add File: ../other/new.txt\n+hi")), Some(AwayNo::Outside));
+    assert_eq!(says(&whole("  *** Update File: ../other/x.txt\n@@\n-a\n+b")), Some(AwayNo::Outside));
+    assert_eq!(says(&whole("\u{feff}*** Delete File: .git/config")), Some(AwayNo::NoWayBack));
 }
 
 #[test]
