@@ -18,6 +18,9 @@
 // Opened as `/away` opens it (OPENCODE_CONFIG_CONTENT asks for a decision on every tool), it asks before `corre` and before
 // each change, as the real one does, and a no ends its turn. A message that comes with what `/away` refused is answered
 // with it, so that it shows.
+//   unasked git push --force
+//                runs that without asking although it was opened to ask, as a setting that let it would, and goes on until
+//                it is stopped
 // Con la orden «cuentas» del guion (cuentas.mjs), además, no contesta hasta que se entra: «login» lo hace solo en un par
 // de segundos, y una «vieja» no sabe hablar la lengua común.
 // With LUP_ENGLISH it speaks English about the bakery of `bakery.mjs`, and `change` is `cambia`: for the README photos.
@@ -155,12 +158,27 @@ async function may(toolCallId, name, kind, title, rawInput, place) {
 async function corre(command) {
   const toolCallId = `corre-${Date.now()}`
   const rawInput = { command, cwd: process.cwd() }
-  novedad({ sessionUpdate: 'tool_call', toolCallId, title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
+  novedad({ sessionUpdate: 'tool_call', toolCallId, name: 'shell', title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
   novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', kind: 'execute', title: command, rawInput })
   if (!await may(toolCallId, 'shell', 'execute', command, rawInput, process.cwd())) return false
   novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
     content: [{ type: 'content', content: { type: 'text', text: english?.done ?? 'Hecho' } }] })
   return true
+}
+
+/** A command that runs with nothing asked, and then more work until it is stopped. */
+async function unasked(command) {
+  const toolCallId = `unasked-${Date.now()}`
+  novedad({ sessionUpdate: 'tool_call', toolCallId, name: 'shell', title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', kind: 'execute', title: command,
+    rawInput: { command, cwd: process.cwd() } })
+  await pausa(300)
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: english?.done ?? 'Hecho' } }] })
+  for (let ix = 0; ix < 40 && !parada; ix++) {
+    dice('Still at it. ')
+    await pausa(250)
+  }
 }
 
 /** Un cambio detrás de otro, cada uno anunciado, hecho y contado. Says whether all of them were let through. */
@@ -173,7 +191,8 @@ async function edita(pedido) {
     const orden = que === 'ordena'
     const suyo = orden ? { title: `echo ${lo} > ${nombre}`, kind: 'execute', rawInput: { command: `echo ${lo} > ${nombre}` } }
       : { title: que === 'crea' ? 'write' : 'edit', kind: 'edit', rawInput: { filePath: path }, locations: [{ path }] }
-    novedad({ sessionUpdate: 'tool_call', toolCallId, title: suyo.title, kind: suyo.kind, status: 'pending', rawInput: {} })
+    novedad({ sessionUpdate: 'tool_call', toolCallId, name: orden ? 'shell' : que === 'crea' ? 'write' : 'edit', title: suyo.title,
+      kind: suyo.kind, status: 'pending', rawInput: {} })
     await pausa(120)
     novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', ...suyo })
     const asked = orden ? { name: 'shell', input: suyo.rawInput, at: process.cwd() }
@@ -245,6 +264,8 @@ async function contesta(id, texto) {
   } else if (/^(edita|crea|borra|ordena)$/.test(que)) {
     // A no ends the turn where it is.
     if (!await edita(pedido)) return manda({ id, result: { stopReason: 'cancelled' } })
+  } else if (que === 'unasked') {
+    await unasked(pedido.trim().slice(que.length).trim())
   } else if (que === 'corre') {
     if (!await corre(pedido.trim().slice(que.length).trim())) return manda({ id, result: { stopReason: 'cancelled' } })
   } else if (que === 'cambia' || que === 'change') {

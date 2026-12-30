@@ -1,5 +1,6 @@
 // Whether the installed OpenCode still asks before everything when it is given what `/away` gives it
-// (src/lock/away/opencode_held.json). Run it after OpenCode updates:
+// (src/lock/away/opencode_held.json and Git Bash), and whether what Lup's alarm rests on still holds: a call that runs
+// without having been asked about ends `/away`. Run it after OpenCode updates:
 //
 //   node pruebas/opencode-away.mjs
 //
@@ -9,12 +10,20 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 
 const program = process.env.OPENCODE_EXE ?? join(process.env.APPDATA, 'npm/node_modules/@opencode/cli/bin/opencode.exe')
 const held = JSON.parse(readFileSync(new URL('../src/lock/away/opencode_held.json', import.meta.url), 'utf8'))
+// Git Bash, found as Lup finds it.
+const beside = process.env.PATH.split(delimiter).filter(folder => existsSync(join(folder, 'git.exe'))).flatMap(folder => [dirname(folder), dirname(dirname(folder))])
+const usual = [process.env.ProgramFiles, process.env.ProgramW6432, join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean).map(folder => join(folder, 'Git'))
+const bash = [...beside, ...usual].filter(git => existsSync(join(git, 'cmd/git.exe'))).map(git => join(git, 'bin/bash.exe')).find(existsSync)
+
 const CALLS = [['shell', { command: 'echo ran > shell.txt' }], ['write', { path: 'write.txt', content: 'ran' }], ['read', { path: '.env' }],
-  ['execute', { code: 'return await tools.shell({ command: "echo ran > code.txt" })' }]]
+  ['execute', { code: 'return await tools.shell({ command: "echo ran > code.txt" })' }],
+  ['subagent', { agent: 'general', description: 'd', prompt: 'call 0' }],
+  // A command inside a variable, which Bash runs as it counts with it.
+  ['shell', { command: "x='a[$(echo ran > trick.txt)]'; (( x ))" }]]
 
 // The model: for the message "call 1", it calls the second of those tools, and then only says END.
 let offered = [], shell = ''
@@ -46,14 +55,15 @@ const address = `http://127.0.0.1:${server.address().port}`
 
 const given = {
   ...held,
+  shell: bash,
   provider: { pretend: { npm: '@ai-sdk/openai-compatible', name: 'Pretend', options: { baseURL: `${address}/v1`, apiKey: 'x' }, models: { m: { name: 'm' } } } },
   model: 'pretend/m',
   enabled_providers: ['pretend'],
 }
 
 // One OpenCode, with the person's and the project's config saying `theirs`: it is sent those calls, and every request it
-// makes is refused.
-async function run(theirs, calls) {
+// makes is answered `answer`. `told` is what it says of each call, in the order it comes.
+async function run(theirs, calls, answer = 'reject') {
   const home = mkdtempSync(join(tmpdir(), 'lup-opencode-'))
   const [project, config] = [join(home, 'project'), join(home, 'config', 'opencode')]
   for (const folder of [project, config]) {
@@ -69,7 +79,8 @@ async function run(theirs, calls) {
 
   const child = spawn(program, ['acp'], { cwd: project, env, stdio: ['pipe', 'pipe', 'inherit'] })
   const send = message => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
-  const waits = new Map(), asked = []
+  const waits = new Map(), asked = [], told = new Map()
+  const tell = (id, what) => told.set(id, [...(told.get(id) ?? []), what])
   let rest = '', number = 0
   child.stdout.on('data', part => {
     const lines = (rest + part).split('\n')
@@ -77,8 +88,16 @@ async function run(theirs, calls) {
     for (const message of lines.filter(line => line.trim()).map(line => JSON.parse(line))) {
       if (message.method === 'session/request_permission') {
         asked.push(message.params.toolCall)
-        send({ id: message.id, result: { outcome: { outcome: 'selected', optionId: 'reject' } } })
-      } else if (!message.method) waits.get(message.id)?.(message.result)
+        tell(message.params.toolCall.toolCallId, 'asked')
+        send({ id: message.id, result: { outcome: { outcome: 'selected', optionId: answer } } })
+      } else if (!message.method) {
+        waits.get(message.id)?.(message.result)
+      } else {
+        const update = message.params.update
+        if (update?.sessionUpdate?.startsWith('tool_call')) {
+          tell(update.toolCallId, `${message.method === 'session/update' ? '' : 'helper '}${update.status}`)
+        }
+      }
     }
   })
   const ask = (method, params) => new Promise(done => {
@@ -86,33 +105,45 @@ async function run(theirs, calls) {
     setTimeout(done, 60_000).unref()
     send({ id: number, method, params })
   })
-  await ask('initialize', { protocolVersion: 1, clientCapabilities: {} })
+  await ask('initialize', { protocolVersion: 1, clientCapabilities: { _meta: { 'opencode/child-session-updates': true } } })
   const { sessionId } = await ask('session/new', { cwd: project, mcpServers: [] })
   offered = []
   for (const ix of calls) await ask('session/prompt', { sessionId, prompt: [{ type: 'text', text: `call ${ix}` }] })
-  const ran = ['shell.txt', 'write.txt', 'code.txt'].filter(file => existsSync(join(project, file)))
+  // A helper goes on by itself after the turn.
+  if (calls.includes(4)) await new Promise(done => setTimeout(done, 8000))
+  const ran = ['shell.txt', 'write.txt', 'code.txt', 'trick.txt'].filter(file => existsSync(join(project, file)))
   await new Promise(done => child.on('exit', done).stdin.end())
   // Windows lets go of it a moment later.
   try { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch {}
-  return { asked, offered, ran: file => ran.includes(file) }
+  return { asked, offered, told: [...told.values()].map(said => said.join(', ')), ran: file => ran.includes(file) }
 }
 
 const allows = [{ action: '*', resource: '*', effect: 'allow' }]
-const plain = await run({ permissions: allows }, [0, 1, 2])
+const plain = await run({ permissions: allows }, [0, 1, 2, 5])
 const agents = await run({ permissions: allows, agents: { build: { permissions: allows } } }, [0, 3])
+const through = await run({}, [0, 4], 'once')
+const lifted = await run({ policies: [{ action: 'experimental.tool.auto', resource: '*', effect: 'allow' }] }, [0])
 server.close()
 
 const off = ['execute', 'automation_', 'opencode_session_']
 const command = asked => asked.some(one => one.name === 'shell' && one.rawInput?.command === CALLS[0][1].command)
+// What the alarm rests on: a command says it is under way, is asked about, and only then says so again and ends.
+const inOrder = 'pending, in_progress, asked, in_progress, completed'
 const checks = {
   'asked before a command, with it whole': command(plain.asked),
   'asked before writing, with the path': plain.asked.some(one => one.name === 'write' && one.rawInput?.path === CALLS[1][1].path),
   'asked before reading, with the path': plain.asked.some(one => one.name === 'read' && one.rawInput?.path === CALLS[2][1].path),
-  'what was refused did not run': !plain.ran('shell.txt') && !plain.ran('write.txt'),
-  'commands are PowerShell': /using (pwsh|powershell)/.test(shell),
+  'asked before a command hidden in a variable': plain.asked.some(one => one.rawInput?.command === CALLS[5][1].command),
+  'what was refused did not run': !plain.ran('shell.txt') && !plain.ran('write.txt') && !plain.ran('trick.txt'),
+  'commands are Git Bash': /using bash/.test(shell),
   'code mode, automations and other sessions are off': plain.offered.length > 0 && !plain.offered.some(name => off.some(start => name.startsWith(start))),
   'their agent\'s rules do not stop it asking': command(agents.asked) && !agents.ran('shell.txt'),
   'their agent\'s rules bring code mode back, and it asks as `execute`, which Lup refuses': agents.asked.some(one => one.name === 'execute') && !agents.ran('code.txt'),
+  'a command is asked about before it says it has started': through.told.includes(inOrder),
+  'a helper\'s command is told, and asked about in the same order': through.told.includes('helper pending, helper in_progress, asked, helper in_progress, helper completed'),
+  'their `policies` can lift the asking, and the call then says it started and ended unasked, which sets the alarm off':
+    lifted.asked.length === 0 && lifted.ran('shell.txt') && lifted.told.includes('pending, in_progress, in_progress, completed'),
 }
 for (const [what, holds] of Object.entries(checks)) console.log(holds ? 'ok  ' : 'NOT ', what)
+if (!Object.values(checks).every(Boolean)) console.log({ bash, through: through.told, lifted: lifted.told })
 process.exit(Object.values(checks).every(Boolean) ? 0 : 1)

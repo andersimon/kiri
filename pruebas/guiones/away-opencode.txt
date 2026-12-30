@@ -48,3 +48,12 @@ key enter
 pausa 3000
 dice ../outside.txt x
 screenshot 04-off-again-nothing-refused.png
+# And what runs without being asked about, although everything was to be: the turn is stopped, /away goes off and says
+# what ran.
+type /away
+key enter
+pausa 800
+type unasked git push --force
+key enter
+pausa 4000
+screenshot 05-ran-without-asking.png
