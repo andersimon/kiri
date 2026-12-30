@@ -2884,6 +2884,19 @@ studio:
     wears: "@%{name} wears: %{outfit}"
     change: "Describe the outfit"
     save: "Save"
+  trim:
+    start: "Cut from the start: %{seconds} s"
+    end: "from the end: %{seconds} s"
+    more: "Leave out half a second more"
+    less: "Leave out half a second less"
+  backing:
+    add: "Add backing audio"
+    change: "Change the audio"
+    remove: "Remove it"
+    tip: "A WAV or MP3 that goes under the whole film, cut to its length. It is copied into the project"
+    under: "Under the film: %{name}"
+    odd: "That is not a WAV or MP3 that can be used: %{name}"
+    gone: "The backing audio is no longer in the project."
   key:
     needed: "It needs your key from %{who}."
     why: "To make videos with %{who} you need a key of your own. You pay them directly, for what you use. Windows stores it, encrypted."

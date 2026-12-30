@@ -145,6 +145,48 @@ impl Studio {
             .children(self.amiss.clone().map(|amiss| wrong_line(amiss, cx)))
     }
 
+    /// The audio under the film: which it is, and the way to choose one or to take it away. Nothing until there is a film to
+    /// put it under.
+    pub(super) fn backing_line(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let reel = self.reel.read(cx);
+        let backing = reel.backing(self.video.as_deref());
+        if backing.is_none() && !reel.shots_of(self.video.as_deref()).iter().any(|shot| shot.kept) {
+            return None;
+        }
+        let chosen = Button::new("backing").small().ghost().icon(Icon::new(IconName::Plus));
+        let chosen = chosen.label(if backing.is_some() { t!("studio.backing.change") } else { t!("studio.backing.add") });
+        let chosen = chosen.tooltip(t!("studio.backing.tip")).on_click(cx.listener(|this, _, _, cx| this.chooses_backing(cx)));
+        let said = backing.as_deref().map(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            quiet(t!("studio.backing.under", name = name).into_owned(), cx).min_w_0()
+        });
+        let removes = backing.is_some().then(|| {
+            let button = Button::new("no-backing").small().ghost().label(t!("studio.backing.remove"));
+            button.on_click(cx.listener(|this, _, _, cx| {
+                let video = this.video.clone();
+                this.reel.update(cx, |reel, cx| reel.removes_backing(video, cx));
+            }))
+        });
+        Some(div().h_flex().flex_none().flex_wrap().gap_2().children(said).child(chosen).children(removes))
+    }
+
+    fn chooses_backing(&mut self, cx: &mut Context<Self>) {
+        // In the scripts nobody can work Windows' own dialog.
+        if cfg!(feature = "manejo") {
+            return;
+        }
+        let asks = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("studio.backing.add").into()) });
+        let video = self.video.clone();
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asks.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.reel.update(cx, |reel, cx| reel.brings_backing(video, path, cx))).ok();
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn first_line(&self, cx: &mut Context<Self>) -> Div {
         let reel = self.reel.read(cx);
         let (videos, usable) = (reel.videos(), reel.is_usable());

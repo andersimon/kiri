@@ -26,7 +26,7 @@ use super::budget::{Purse, Video};
 use super::clip::{self, NotSaved};
 use super::fal;
 use super::ffmpeg::{FRAMES, Ffmpeg};
-use super::manifest::{Manifest, Shot, State, Unusable, clip_at, clip_of, existing, frame_of, to_write};
+use super::manifest::{Manifest, Shot, State, Trim, Unusable, clip_at, clip_of, existing, frame_of, to_write};
 use super::models::{MOST_CAST, Model, Provider, Quality, Route, Shape};
 use super::price::{self, Price};
 use super::provider::{Addresses, Kind, Look, Pictures, Request, Sent, Stopped, Trouble};
@@ -291,6 +291,7 @@ impl Order {
             master_of: self.master_of.clone(),
             take_of: self.take_of.clone(),
             declined: false,
+            trim: Trim::default(),
             thread: self.thread,
             estimate_micro_usd: agreed.micro,
             estimate_is_approximate: agreed.about,

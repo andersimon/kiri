@@ -5,7 +5,7 @@
 //! key, a file outside the studio's folder is never read, sent nor written, what is not a clip is never opened as one, and
 //! nothing that costs money starts because of it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -63,6 +63,29 @@ pub struct Member {
     pub outfit: Option<String>,
 }
 
+/// What is left out of a clip at each end when the film is put together. The clip itself stays whole.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trim {
+    #[serde(default)]
+    pub start_ms: u32,
+    #[serde(default)]
+    pub end_ms: u32,
+}
+
+impl Trim {
+    /// More, or with a negative step less, off one end. Something of a clip that long is always left.
+    pub fn moves(&mut self, at_start: bool, by_ms: i64, seconds: u32) {
+        let other = if at_start { self.end_ms } else { self.start_ms };
+        let most = (i64::from(seconds) * 1000 - 500 - i64::from(other)).clamp(0, i64::from(u32::MAX));
+        let end = if at_start { &mut self.start_ms } else { &mut self.end_ms };
+        *end = (i64::from(*end).saturating_add(by_ms)).clamp(0, most) as u32;
+    }
+}
+
+fn uncut(trim: &Trim) -> bool {
+    *trim == Trim::default()
+}
+
 /// One shot. The paths are from the project's folder, with `/`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Shot {
@@ -102,6 +125,8 @@ pub struct Shot {
     /// A master that the person has passed over, to stay with its draft.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub declined: bool,
+    #[serde(default, skip_serializing_if = "uncut")]
+    pub trim: Trim,
     /// The chat it was asked from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<u64>,
@@ -163,6 +188,9 @@ pub struct Manifest {
     pub shots: Vec<Shot>,
     #[serde(default)]
     pub films: Vec<Film>,
+    /// The audio that goes under each video's film, by the video's name; the loose shots' is under "".
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub backing: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub videos: Vec<Video>,
     /// What the person has chosen for a rented machine. Older files have none.
@@ -172,7 +200,7 @@ pub struct Manifest {
 
 impl Default for Manifest {
     fn default() -> Self {
-        Self { version: VERSION, shots: vec![], films: vec![], videos: vec![], rig: None }
+        Self { version: VERSION, shots: vec![], films: vec![], backing: BTreeMap::new(), videos: vec![], rig: None }
     }
 }
 
@@ -259,6 +287,9 @@ impl Manifest {
     pub fn takes_in(&mut self, theirs: Self, project: &Path, gone: &HashSet<String>) {
         self.videos = budget::one_of_each(std::mem::take(&mut self.videos).into_iter().chain(theirs.videos));
         self.rig = self.rig.take().or(theirs.rig);
+        for (video, audio) in theirs.backing {
+            self.backing.entry(video).or_insert(audio);
+        }
         let known: HashMap<String, usize> = self.shots.iter().enumerate().map(|(n, shot)| (shot.job.clone(), n)).collect();
         let mut names: HashSet<String> = self.shots.iter().map(|shot| shot.id.clone()).collect();
         let mut free = self.free_ids(project);
@@ -389,6 +420,10 @@ impl Manifest {
         kept.into_iter()
     }
 
+    pub fn backing_of(&self, video: Option<&str>) -> Option<&str> {
+        self.backing.get(video.unwrap_or_default()).map(String::as_str)
+    }
+
     /// The name of the first take of the shot this one is of. A master from before there were takes is one of its draft's.
     pub fn root<'a>(&'a self, shot: &'a Shot) -> &'a str {
         let mut at = shot;
@@ -448,6 +483,10 @@ pub fn clip_of(id: &str) -> String {
 
 pub fn frame_of(id: &str, n: usize) -> String {
     format!("{FOLDER}/frames/{id}/{n:02}.png")
+}
+
+pub fn audio(name: &str) -> String {
+    format!("{FOLDER}/audio/{name}")
 }
 
 pub fn picture(name: &str) -> String {
@@ -527,7 +566,7 @@ fn keep_clips_out_of_git(project: &Path) -> io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(project.join(FOLDER))?;
-    fs::write(file, "/shots/\n/frames/\n/films/\n/pictures/\n*.part\n*.nuevo\n*.roto-*\n")
+    fs::write(file, "/shots/\n/frames/\n/films/\n/pictures/\n/audio/\n*.part\n*.nuevo\n*.roto-*\n")
 }
 
 #[cfg(test)]
@@ -581,6 +620,7 @@ pub mod tests {
             master_of: None,
             take_of: None,
             declined: false,
+            trim: Trim::default(),
             thread: Some(3),
             estimate_micro_usd: 250_000,
             estimate_is_approximate: true,

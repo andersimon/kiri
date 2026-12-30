@@ -2883,6 +2883,19 @@ studio:
     wears: "@%{name} lleva: %{outfit}"
     change: "Describir el vestuario"
     save: "Guardar"
+  trim:
+    start: "Recortar del principio: %{seconds} s"
+    end: "del final: %{seconds} s"
+    more: "Quitar medio segundo más"
+    less: "Quitar medio segundo menos"
+  backing:
+    add: "Añadir audio de fondo"
+    change: "Cambiar el audio"
+    remove: "Quitarlo"
+    tip: "Un WAV o MP3 que suena por debajo de toda la película, cortado a su duración. Se copia en el proyecto"
+    under: "Debajo de la película: %{name}"
+    odd: "No es un WAV o MP3 que se pueda usar: %{name}"
+    gone: "El audio de fondo ya no está en el proyecto."
   key:
     needed: "Hace falta tu clave de %{who}."
     why: "Para hacer vídeos con %{who} hace falta una clave tuya. Les pagas a ellos, por lo que uses. La guarda Windows, cifrada."

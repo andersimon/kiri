@@ -1035,8 +1035,29 @@ impl ShotCard {
         let (wide, tall) = if self.in_studio && !self.low { (px(480.), px(270.)) } else { (px(256.), px(144.)) };
         let picture = has_frames.then(|| div().flex_none().w(wide).max_w_full().h(tall).child(self.preview.clone()));
         let takes = self.takes(shot, cx);
-        let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(takes).child(row);
+        let trim = self.trim(shot, cx);
+        let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(takes).child(trim).child(row);
         div().flex().flex_row().flex_wrap().items_start().gap_3().children(picture).child(rest)
+    }
+
+    /// How much of each end is left out of the film.
+    fn trim(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {
+        let mut row = div().h_flex().flex_wrap().gap_1p5();
+        for (n, at_start, ms) in [(0, true, shot.trim.start_ms), (1, false, shot.trim.end_ms)] {
+            let seconds = format!("{:.1}", f64::from(ms) / 1000.);
+            let label = if at_start { t!("studio.trim.start", seconds = seconds) } else { t!("studio.trim.end", seconds = seconds) };
+            let step = |id: &'static str, sign: &'static str, by_ms: i64, tip: Cow<'static, str>, cx: &mut Context<Self>| {
+                let id_of_shot = shot.id.clone();
+                let button = Button::new((id, n as usize)).xsmall().ghost().label(sign).tooltip(tip);
+                button.on_click(cx.listener(move |this, _, _, cx| {
+                    this.reel.update(cx, |reel, cx| reel.trims(&id_of_shot, at_start, by_ms, cx));
+                }))
+            };
+            let less = step("trim-less", "−", -500, t!("studio.trim.less"), cx).disabled(ms == 0);
+            let more = step("trim-more", "+", 500, t!("studio.trim.more"), cx);
+            row = row.child(quiet(label.into_owned(), cx)).child(less).child(more);
+        }
+        row
     }
 
     /// The takes of a shot that has one here: which one is seen, which one is in the film and, when the master of an approved
