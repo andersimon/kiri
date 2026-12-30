@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hilo::Estado;
 
-pub use win32::{Event, WindowsDesk, asks_to_open, ends_what_runs_in};
+pub use win32::{Event, WindowsDesk, answers_about_consoles, asks_to_open, ends_what_runs_in};
 
 /// The tag of the notification that says, the first time, where Lup has gone. A thread's is its number.
 pub const FIRST_TIME: &str = "tray";
@@ -92,15 +92,20 @@ pub fn ends_quietly(was_away: bool, away: bool, state: Estado) -> bool {
 pub trait Desk {
     /// Takes the window out of sight, or brings it back; `in_front`, on top of what the person has in front.
     fn window(&self, window: isize, seen: bool, in_front: bool);
-    /// The icon that stands for the window while it is out of sight, with that tooltip; or none.
-    fn icon(&self, tip: Option<&str>);
+    /// The icon that stands for the window while it is out of sight, with that tooltip; or none. Whether Windows has it:
+    /// it can refuse one.
+    fn icon(&self, tip: Option<&str>) -> bool;
+    /// Takes the window down to the taskbar, where the person can still reach it.
+    fn minimise(&self, window: isize);
 }
 
 /// Where the window stands: in sight, or out of it with an icon in its place.
 #[derive(Default)]
 pub struct Place {
     hidden: bool,
-    tip: String,
+    /// Windows has refused the icon: the window waits in the taskbar until it takes it.
+    waits: bool,
+    window: isize,
 }
 
 impl Place {
@@ -108,28 +113,52 @@ impl Place {
         self.hidden
     }
 
+    /// Whether the window is only minimised, until Windows takes the icon it can hide behind.
+    pub fn waits(&self) -> bool {
+        self.waits
+    }
+
     pub fn hides(&mut self, desk: &dyn Desk, window: isize, tip: String) {
+        self.window = window;
         // The icon first: the window is never gone with nothing in its place.
-        desk.icon(Some(&tip));
-        desk.window(window, false, false);
-        (self.hidden, self.tip) = (true, tip);
+        let there = desk.icon(Some(&tip));
+        match there {
+            true => desk.window(window, false, false),
+            false => desk.minimise(window),
+        }
+        (self.hidden, self.waits) = (there, !there);
     }
 
     /// Brings the window back, or only to the front. Whether it was hidden.
     pub fn shows(&mut self, desk: &dyn Desk, window: isize, in_front: bool) -> bool {
         desk.window(window, true, in_front);
         let was_hidden = std::mem::take(&mut self.hidden);
-        if was_hidden {
+        if was_hidden | std::mem::take(&mut self.waits) {
             desk.icon(None);
         }
         was_hidden
     }
 
-    /// The tooltip, as things change while it is hidden.
+    /// Every little while out of sight, or waiting to be: the tooltip is brought up to date, and the icon asked for again,
+    /// as Explorer can refuse it, or lose it.
     pub fn says(&mut self, desk: &dyn Desk, tip: String) {
-        if self.hidden && self.tip != tip {
-            desk.icon(Some(&tip));
-            self.tip = tip;
+        if !self.hidden && !self.waits {
+            return;
+        }
+        let there = desk.icon(Some(&tip));
+        if there != self.hidden {
+            match there {
+                true => desk.window(self.window, false, false),
+                false => desk.minimise(self.window),
+            }
+            (self.hidden, self.waits) = (there, !there);
+        }
+    }
+
+    /// The person has brought the minimised window back: there is nothing to hide any more.
+    pub fn is_back(&mut self, desk: &dyn Desk) {
+        if std::mem::take(&mut self.waits) {
+            desk.icon(None);
         }
     }
 }

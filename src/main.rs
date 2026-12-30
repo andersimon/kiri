@@ -88,6 +88,10 @@ fn main() {
     if memory::server::runs() {
         return;
     }
+    // Opened by Lup itself, to look at the consoles of what a terminal has running.
+    if tray::answers_about_consoles() {
+        return;
+    }
     // SAFETY: es lo primero que se hace, sin más hilos en marcha.
     // Si Lup se abre desde un terminal de Claude, el Claude de dentro creería que ya hay otro.
     unsafe {

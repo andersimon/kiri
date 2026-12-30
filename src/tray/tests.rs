@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use super::*;
@@ -69,15 +69,20 @@ fn the_end_of_away_is_told_only_when_nothing_else_tells_it() {
 }
 
 #[derive(Default)]
-struct Written(RefCell<Vec<String>>);
+struct Written(RefCell<Vec<String>>, Cell<bool>);
 
 impl Desk for Written {
     fn window(&self, window: isize, seen: bool, in_front: bool) {
         self.0.borrow_mut().push(format!("window {window} seen {seen} in front {in_front}"));
     }
 
-    fn icon(&self, tip: Option<&str>) {
+    fn icon(&self, tip: Option<&str>) -> bool {
         self.0.borrow_mut().push(format!("icon {}", tip.unwrap_or("none")));
+        !self.1.get()
+    }
+
+    fn minimise(&self, window: isize) {
+        self.0.borrow_mut().push(format!("minimise {window}"));
     }
 }
 
@@ -97,8 +102,9 @@ fn hidden_the_window_has_an_icon_in_its_place_which_keeps_up() {
     assert!(place.hidden());
     // The icon first: the window is never gone with nothing in its place.
     assert_eq!(desk.takes(), ["icon Lup: 2 working", "window 7 seen false in front false"]);
+    // Asked again each time, as Explorer can lose it; the window stays as it is.
     place.says(&desk, "Lup: 2 working".into());
-    assert_eq!(desk.takes(), Vec::<String>::new(), "only what changes is told");
+    assert_eq!(desk.takes(), ["icon Lup: 2 working"]);
     place.says(&desk, "Lup: nothing working".into());
     assert_eq!(desk.takes(), ["icon Lup: nothing working"]);
     assert!(place.shows(&desk, 7, true));
@@ -110,6 +116,34 @@ fn hidden_the_window_has_an_icon_in_its_place_which_keeps_up() {
     // Hidden again, it says it all again.
     place.hides(&desk, 7, "Lup: 2 working".into());
     assert_eq!(desk.takes().len(), 2);
+}
+
+#[test]
+fn an_icon_windows_refuses_leaves_the_window_in_the_taskbar_until_it_takes_it() {
+    let (desk, mut place) = (Written::default(), Place::default());
+    desk.1.set(true);
+    place.hides(&desk, 7, "Lup: 1 working".into());
+    assert!(!place.hidden() && place.waits(), "never out of sight with nothing in its place");
+    assert_eq!(desk.takes(), ["icon Lup: 1 working", "minimise 7"]);
+    place.says(&desk, "Lup: 1 working".into());
+    assert_eq!(desk.takes(), ["icon Lup: 1 working"], "it goes on trying");
+    desk.1.set(false);
+    place.says(&desk, "Lup: 1 working".into());
+    assert!(place.hidden() && !place.waits());
+    assert_eq!(desk.takes(), ["icon Lup: 1 working", "window 7 seen false in front false"]);
+    // Lost while hidden, as when Explorer starts again and will not have it back yet.
+    desk.1.set(true);
+    place.says(&desk, "Lup: nothing working".into());
+    assert!(!place.hidden() && place.waits());
+    assert_eq!(desk.takes(), ["icon Lup: nothing working", "minimise 7"]);
+    // The person brings it back: no more trying, and no icon turns up later.
+    place.is_back(&desk);
+    assert!(!place.waits());
+    assert_eq!(desk.takes(), ["icon none"]);
+    desk.1.set(false);
+    place.says(&desk, "Lup: nothing working".into());
+    place.is_back(&desk);
+    assert_eq!(desk.takes(), Vec::<String>::new());
 }
 
 #[test]
