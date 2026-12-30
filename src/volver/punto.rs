@@ -38,6 +38,9 @@ pub struct Hecho {
     pub fuera: Vec<String>,
     /// Los que ha cambiado sin que se sepa cómo estaban.
     pub archivos: Vec<PathBuf>,
+    /// Those behind a link to another folder: they stay as they are. Worked out on looking, not saved.
+    #[serde(skip)]
+    pub linked: Vec<PathBuf>,
 }
 
 impl Hecho {
@@ -47,7 +50,7 @@ impl Hecho {
     }
 
     pub fn nada(&self) -> bool {
-        self.solo_archivos() && self.archivos.is_empty()
+        self.solo_archivos() && self.archivos.is_empty() && self.linked.is_empty()
     }
 }
 

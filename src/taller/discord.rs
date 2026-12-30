@@ -10,14 +10,14 @@ impl Taller {
     /// Se llama cada vez que algo cambia: si es lo mismo de antes, no se vuelve a mandar.
     pub(super) fn cuenta_en_discord(&self, cx: &App) {
         let Some(discord) = &self.discord else { return };
-        discord.di(self.memoria.discord.then(|| Estoy {
+        discord.di(self.memoria.show_in_discord.then(|| Estoy {
             con: sin_repetir(self.memoria.hilos.iter().filter(|hilo| self.vivos.contains_key(&hilo.id)).map(|hilo| hilo.ia)),
             en_marcha: self.trabajando(cx),
         }));
     }
 
     pub(super) fn cambia_discord(&mut self, cx: &mut Context<Self>) {
-        self.memoria.discord = !self.memoria.discord;
+        self.memoria.show_in_discord = !self.memoria.show_in_discord;
         self.cuenta_en_discord(cx);
         self.guarda(cx);
     }

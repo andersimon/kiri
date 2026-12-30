@@ -9,7 +9,7 @@ mod panel;
 mod vista;
 
 pub use ordenes::Paso;
-pub use panel::{AvisoPanel, Panel};
+pub use panel::{AvisoPanel, Panel, Tab};
 pub use vista::conexion;
 
 use std::collections::{HashMap, HashSet};

@@ -398,7 +398,7 @@ impl Taller {
     fn pie_del_lateral(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.t();
         let este = cx.entity().downgrade();
-        let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.discord);
+        let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.show_in_discord);
         let focus = self.memoria.focus_view;
         div()
             .h_flex()
@@ -460,11 +460,15 @@ impl Taller {
                         }));
                     let este = este.clone();
                     menu.when(Discord::se_puede(), |menu| {
-                        menu.separator().item(PopupMenuItem::new(t!("sidebar.show_in_discord")).checked(en_discord).on_click(
-                            move |_, _, cx| {
-                                este.update(cx, |este, cx| este.cambia_discord(cx)).ok();
-                            },
-                        ))
+                        // Under its name, what others would see.
+                        let item = PopupMenuItem::element(|_, cx| {
+                            let shown = div().text_xs().text_color(cx.t().lana_tenue()).child(t!("sidebar.discord_shows"));
+                            div().v_flex().py(px(3.)).child(t!("sidebar.show_in_discord")).child(shown)
+                        });
+                        let name = format!("{}. {}", t!("sidebar.show_in_discord"), t!("sidebar.discord_shows"));
+                        menu.separator().item(item.accessibility_label(name).checked(en_discord).on_click(move |_, _, cx| {
+                            este.update(cx, |este, cx| este.cambia_discord(cx)).ok();
+                        }))
                     })
                 }),
             )

@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::{Icon, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::*;
 use rust_i18n::t;
 
@@ -67,6 +67,36 @@ pub fn boton(id: impl Into<ElementId>, icono: IconName, nombre: impl Into<Shared
         .icon(Icon::new(icono))
         .tooltip(nombre.clone())
         .accessibility_label(nombre)
+}
+
+/// Elegir una de unas pocas, todas a la vista.
+pub fn segmentos(
+    id: &'static str,
+    cuales: Vec<(SharedString, bool)>,
+    al_elegir: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> Div {
+    let t = cx.t();
+    div()
+        .h_flex()
+        .flex_wrap()
+        .flex_none()
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(px(9.))
+        .border_1()
+        .border_color(t.hebra())
+        .children(cuales.into_iter().enumerate().map(|(n, (nombre, aqui))| {
+            let al_elegir = al_elegir.clone();
+            Button::new((id, n))
+                .ghost()
+                .small()
+                .selected(aqui)
+                .label(nombre)
+                .rounded(px(7.))
+                .text_color(if aqui { t.lana() } else { t.lana_tenue() })
+                .on_click(move |_, window, cx| al_elegir(n, window, cx))
+        }))
 }
 
 /// Una fila entera que se pulsa: se cuenta como botón, y con su nombre, a quien usa un lector de pantalla.

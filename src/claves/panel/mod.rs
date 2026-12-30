@@ -1,11 +1,8 @@
-//! «Claves y proveedores»: los que tiene puestos la persona, añadir otro y probar que su clave vale.
+//! "API keys & local models": los que tiene puestos la persona, añadir otro y probar que su clave vale.
 //!
-//! `Contenido` es la pieza, sin marco: vale dentro de otra ventana. `VentanaDeClaves` es ella sola con el suyo.
+//! `Contenido` es la pieza, sin marco: it is the second tab of the "Agents" window (`cuentas/panel.rs`).
 
-mod ventana;
 mod vista;
-
-pub use ventana::{AvisoClaves, VentanaDeClaves};
 
 use std::borrow::Cow;
 use std::rc::Rc;

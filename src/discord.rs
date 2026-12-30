@@ -3,6 +3,8 @@
 //!
 //! Se habla con el Discord que esté abierto en este ordenador, por su tubería, sin cuenta ni contraseña. Si no está
 //! abierto, se vuelve a probar de rato en rato. Al cerrarse Lup, Discord lo quita solo.
+//!
+//! It is off until the person turns it on, and while it is off nothing connects to that pipe.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -78,14 +80,7 @@ fn cuenta(llega: &Receiver<Option<Estoy>>, desde: u64) {
             quiere = otro;
         }
         if dicho.as_ref() != Some(&quiere) {
-            if tuberia.is_none() {
-                tuberia = conecta();
-            }
-            let va = tuberia.as_mut().map(|tuberia| pon(tuberia, quiere.as_ref(), desde));
-            match va {
-                Some(Ok(())) => dicho = Some(quiere.clone()),
-                _ => (tuberia, dicho) = (None, None),
-            }
+            dicho = tells(&mut tuberia, quiere.as_ref(), desde, conecta).then(|| quiere.clone());
             toca = Instant::now() + ENTRE_CAMBIOS;
         }
         match llega.recv_timeout(SE_REPITE) {
@@ -94,6 +89,26 @@ fn cuenta(llega: &Receiver<Option<Estoy>>, desde: u64) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Tells Discord what there is to show now, and whether it has been told. With nothing to show nothing connects, and what
+/// was connected is emptied and let go.
+fn tells<P: Read + Write>(pipe: &mut Option<P>, wants: Option<&Estoy>, since: u64, connect: impl FnOnce() -> Option<P>) -> bool {
+    let Some(wants) = wants else {
+        if let Some(mut open) = pipe.take() {
+            // Closing it takes it off too.
+            pon(&mut open, None, since).ok();
+        }
+        return true;
+    };
+    if pipe.is_none() {
+        *pipe = connect();
+    }
+    let told = pipe.as_mut().is_some_and(|pipe| pon(pipe, Some(wants), since).is_ok());
+    if !told {
+        *pipe = None;
+    }
+    told
 }
 
 /// Puede haber varias, si hay más de un Discord abierto: vale la primera que conteste.
@@ -210,7 +225,7 @@ mod pruebas {
     use serde_json::json;
 
     use super::{
-        Estoy, LATE, LATIDO, RECADO, actividad, ahora, con_quien, conecta, contesta, en_que, lee, pon, recado, trama,
+        Estoy, LATE, LATIDO, RECADO, actividad, ahora, con_quien, conecta, contesta, en_que, lee, pon, recado, tells, trama,
     };
 
     /// Un Discord de mentira: lo que va a contestar y lo que se le ha dicho.
@@ -267,6 +282,30 @@ mod pruebas {
         for queja in [trama(RECADO, &json!({ "evt": "ERROR" })), trama(2, &json!({ "code": 4000 }))] {
             assert!(contesta(&mut DeMentira::que_dice(&[queja])).is_err());
         }
+    }
+
+    #[test]
+    fn while_it_is_off_nothing_connects_to_the_pipe() {
+        let mut pipe: Option<DeMentira> = None;
+        for _ in 0..3 {
+            assert!(tells(&mut pipe, None, 5, || panic!("it connected while off")));
+        }
+        assert!(pipe.is_none());
+    }
+
+    #[test]
+    fn turned_off_it_is_taken_off_the_profile_and_let_go() {
+        let answers = [trama(RECADO, &json!({})), trama(RECADO, &json!({}))];
+        let mut pipe = None;
+        let wants = Estoy { con: vec!["Claude"], en_marcha: 1 };
+        assert!(tells(&mut pipe, Some(&wants), 5, || Some(DeMentira::que_dice(&answers))));
+        assert!(pipe.is_some());
+        assert!(tells(&mut pipe, None, 5, || panic!("it connected while off")));
+        assert!(pipe.is_none());
+        // One that is not there, or does not answer, is tried again another time.
+        assert!(!tells::<DeMentira>(&mut pipe, Some(&wants), 5, || None));
+        assert!(!tells(&mut pipe, Some(&wants), 5, || Some(DeMentira::que_dice(&[]))));
+        assert!(pipe.is_none());
     }
 
     #[test]

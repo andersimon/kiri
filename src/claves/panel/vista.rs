@@ -1,4 +1,4 @@
-//! Lo que se ve de «Claves y proveedores».
+//! Lo que se ve de "API keys & local models".
 
 use std::borrow::Cow;
 
@@ -37,21 +37,10 @@ fn pequeno(cx: &App) -> Div {
 }
 
 impl Contenido {
-    fn icono(&self, puesto: &Puesto, cx: &App) -> Icon {
-        let t = cx.t();
-        if puesto.listo() {
-            Icon::new(IconName::CircleCheck).text_color(t.lana())
-        } else {
-            Icon::new(IconName::Circle).text_color(t.azul_letra())
-        }
-    }
-
     /// Una fila que se despliega. A la derecha, algo corto.
-    #[allow(clippy::too_many_arguments)]
     fn fila(
         &self,
         n: usize,
-        icono: Option<Icon>,
         nombre: String,
         detalle: String,
         lado: Option<AnyElement>,
@@ -60,7 +49,6 @@ impl Contenido {
     ) -> AnyElement {
         let t = cx.t();
         let (abierta, elegida) = (dentro.is_some(), self.en == n);
-        let sangria = if icono.is_some() { px(40.) } else { px(12.) };
         div()
             .v_flex()
             .flex_none()
@@ -79,7 +67,6 @@ impl Contenido {
                     .cursor_pointer()
                     .when(elegida && !abierta, |fila| fila.bg(t.roce()))
                     .hover(|fila| fila.bg(t.roce()))
-                    .children(icono.map(|icono| icono.size(px(16.)).flex_none()))
                     .child(
                         div()
                             .v_flex()
@@ -91,7 +78,7 @@ impl Contenido {
                     .children(lado)
                     .on_click(cx.listener(move |este, _, window, cx| este.elige(n, window, cx))),
             )
-            .children(dentro.map(|dentro| div().v_flex().gap(px(10.)).pl(sangria).pr(px(14.)).pt(px(2.)).pb(px(14.)).child(dentro)))
+            .children(dentro.map(|dentro| div().v_flex().gap(px(10.)).pl(px(12.)).pr(px(14.)).pt(px(2.)).pb(px(14.)).child(dentro)))
             .into_any_element()
     }
 
@@ -248,12 +235,13 @@ impl Contenido {
                 };
                 let abierto = self.abierto.as_ref().is_some_and(|abierto| abierto.id == uno.id);
                 let dentro = abierto.then(|| self.detalle_de_uno_puesto(puesto, cx));
-                self.fila(n, Some(self.icono(puesto, cx)), shown_name(&uno.nombre), detalle, Some(lado.into_any_element()), dentro, cx)
+                self.fila(n, shown_name(&uno.nombre), detalle, Some(lado.into_any_element()), dentro, cx)
             })
             .collect();
-        let mas = Icon::new(IconName::Plus).text_color(cx.t().lana_media());
+        // At the right, where the others say how they are: every name starts at the same place.
+        let mas = Icon::new(IconName::Plus).size(px(16.)).flex_none().text_color(cx.t().lana_media());
         let (more, which) = (t!("keys.add_another").into_owned(), t!("keys.add_another_hint").into_owned());
-        filas.push(self.fila(puestos.len(), Some(mas), more, which, None, None, cx));
+        filas.push(self.fila(puestos.len(), more, which, Some(mas.into_any_element()), None, cx));
         filas
     }
 
@@ -277,21 +265,20 @@ impl Contenido {
 
     fn los_que_faltan(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let filas = self.filas(cx);
-        // Sin dibujo: el mismo en todos no diría nada.
         let una = |(n, fila): (usize, &Fila)| {
             match fila {
                 Fila::Uno { proveedor, detalle } => {
                     let abierto = self.abierto.as_ref().is_some_and(|abierto| abierto.id == proveedor.id);
                     let dentro = abierto.then(|| self.detalle_de_uno_nuevo(proveedor, cx));
-                    self.fila(n, None, shown_name(&proveedor.nombre), detalle.clone(), None, dentro, cx)
+                    self.fila(n, shown_name(&proveedor.nombre), detalle.clone(), None, dentro, cx)
                 }
                 Fila::PideMas { proveedor } => {
                     let detalle = t!("keys.needs_more").into_owned();
-                    self.fila(n, None, shown_name(&proveedor.nombre), detalle, None, None, cx)
+                    self.fila(n, shown_name(&proveedor.nombre), detalle, None, None, cx)
                 }
                 Fila::Otro => {
                     let detalle = t!("keys.any_openai").into_owned();
-                    self.fila(n, None, t!("keys.other_address").into_owned(), detalle, None, None, cx)
+                    self.fila(n, t!("keys.other_address").into_owned(), detalle, None, None, cx)
                 }
             }
         };

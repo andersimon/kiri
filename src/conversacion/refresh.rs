@@ -167,6 +167,7 @@ impl Conversacion {
             on_request: self.refresh.midway.stopped(),
             since: self.hilo.handoff.since,
             dismissed: self.hilo.handoff.dismissed,
+            away: self.away.is_on(),
         }
     }
 

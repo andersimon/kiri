@@ -1,4 +1,4 @@
-# «Claves y proveedores» de punta a punta: se abre desde la paleta, se pone una mala y una buena, se busca otro proveedor, se
+# "API keys & local models" de punta a punta: se abre desde la paleta, se pone una mala y una buena, se busca otro proveedor, se
 # pone uno a mano y se quita. Nadie sale de este ordenador.
 memoria {"mesa":[[1]],"piezas":4}
 cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}

@@ -367,4 +367,47 @@ mod pruebas {
         assert_eq!(manda(&ruta, 19, 0), Ok(()));
         assert!(!ruta.exists());
     }
+
+    /// A junction, made without being an administrator. Who makes it takes it away with `remove_dir` before the folders go.
+    fn junction(link: &std::path::Path, to: &std::path::Path) {
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(to).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+
+    /// Refused before Windows is asked for anything, so the real bin is never reached.
+    #[test]
+    fn a_link_itself_is_not_sent_to_the_bin() {
+        let base = Carpeta::nueva("papelera-link");
+        pon(&base, "theirs/a.txt", "theirs");
+        let link = base.join("shortcut");
+        junction(&link, &base.join("theirs"));
+        let said = manda(&link, 6, 0);
+        let kept = base.join("theirs/a.txt").is_file() && link.symlink_metadata().is_ok();
+        std::fs::remove_dir(&link).unwrap();
+        assert!(said.is_err() && kept, "{said:?}");
+    }
+
+    /// What Windows does with a folder that has ways out inside: they go as links, and nothing behind them goes along.
+    #[test]
+    #[ignore = "leaves a small folder in the real Recycle Bin"]
+    fn a_folder_with_links_inside_takes_nothing_behind_them_to_the_bin() {
+        let base = Carpeta::nueva("papelera-links");
+        pon(&base, "theirs/deep/a.txt", "theirs");
+        pon(&base, "Lup link test (safe to empty)/sub/mine.txt", "A test of Lup.");
+        std::fs::create_dir_all(base.join("theirs/empty")).unwrap();
+        let going = base.join("Lup link test (safe to empty)");
+        junction(&going.join("shortcut"), &base.join("theirs"));
+        junction(&going.join("sub").join("deeper"), &base.join("theirs"));
+        // And one that leads back up.
+        junction(&going.join("sub").join("up"), &base);
+        let said = manda(&going, 14, 0);
+        for link in ["shortcut", "sub/deeper", "sub/up"] {
+            // Only there if it did not go.
+            std::fs::remove_dir(going.join(link)).ok();
+        }
+        assert_eq!(said, Ok(()));
+        assert!(!going.exists());
+        assert_eq!(std::fs::read_to_string(base.join("theirs/deep/a.txt")).unwrap(), "theirs");
+        assert!(base.join("theirs/empty").is_dir());
+    }
 }

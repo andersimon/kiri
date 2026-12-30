@@ -482,3 +482,111 @@ fn lo_guardado_que_se_ve_en_su_carpeta_no_cuenta_dos_veces() {
     let visto = que_lleva(&copia).unwrap();
     assert_eq!((visto.sin_llevar, visto.guardados), (0, 0));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Every kind of way out
+
+/// Takes away the links a test made, whatever happens, before its folders are removed. `remove_dir` takes a link and
+/// nothing behind it, and fails on a folder with something in it.
+struct Links(Vec<PathBuf>);
+
+impl Drop for Links {
+    fn drop(&mut self) {
+        for link in self.0.drain(..).rev() {
+            fs::remove_dir(link).ok();
+        }
+    }
+}
+
+/// A project with a tracked folder, one copy of it, and a folder that is neither's.
+fn with_a_way_out(name: &str) -> (Carpeta, Carpeta, Carpeta, Copia) {
+    let (base, sitio) = (repo_de_usar_y_tirar(name), otro_sitio(name));
+    let outside = Carpeta::nueva(&format!("{name}-outside"));
+    pon(&base, "web/page.md", "page\n");
+    guarda_todo(&base, "first");
+    pon(&outside, "deep/theirs.md", "theirs\n");
+    fs::create_dir_all(outside.join("empty")).unwrap();
+    let copy = copias(&sitio, &base, &["Claude"]).remove(0);
+    (base, sitio, outside, copy)
+}
+
+/// What is behind the links is as it was: nothing gone, emptied or written over.
+fn untouched(base: &Path, outside: &Path) {
+    assert_eq!(lee(base, "web/page.md"), "page\n");
+    assert_eq!(lee(outside, "deep/theirs.md"), "theirs\n");
+    assert!(outside.join("empty").is_dir());
+    assert_eq!(git(base, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn nested_links_links_that_lead_up_and_a_folder_turned_into_one_are_only_taken_away() {
+    let (base, sitio, outside, copy) = with_a_way_out("every-link");
+    let root = &copy.raiz;
+    let mut links = Links(vec![]);
+    let mut link = |at: PathBuf, to: &Path| {
+        enlaza(&at, to);
+        links.0.push(at);
+    };
+    fs::create_dir_all(root.join("a/b/c")).unwrap();
+    link(root.join(r"a\b\c\deep"), &outside);
+    // Back up to the copy itself, and to all that holds it: round and round for whoever goes in.
+    link(root.join(r"a\b\up"), root);
+    link(root.join(r"a\all-of-them"), &sitio);
+    link(root.join("the-project"), &base);
+    // The folder git follows is now a way into the real one.
+    fs::remove_dir_all(root.join("web")).unwrap();
+    link(root.join("web"), &base.join("web"));
+    // And one that only Windows can name, so that git cannot finish on its own.
+    fs::write(tal_cual(root).join("a").join("nul"), "x\n").unwrap();
+    let seen = que_lleva(&copy).unwrap();
+    assert_eq!(quita_de(&sitio, &copy, &seen).unwrap(), None);
+    assert!(!copy.raiz.exists());
+    untouched(&base, &outside);
+}
+
+#[test]
+fn a_copy_whose_folder_has_become_a_link_loses_only_the_link() {
+    let (base, sitio, outside, copy) = with_a_way_out("copy-is-a-link");
+    let seen = que_lleva(&copy).unwrap();
+    fs::remove_dir_all(&copy.raiz).unwrap();
+    let _links = Links(vec![copy.raiz.clone()]);
+    enlaza(&copy.raiz, &base);
+    // Removing it says it is not Lup's: it leads out of where copies are.
+    assert!(quita_de(&sitio, &copy, &seen).is_err());
+    untouched(&base, &outside);
+    assert!(copy.raiz.symlink_metadata().is_ok());
+    // Undoing a half-made one takes the link and nothing behind it.
+    deshaz(&copy).unwrap();
+    assert!(copy.raiz.symlink_metadata().is_err());
+    untouched(&base, &outside);
+}
+
+#[test]
+fn a_link_where_the_leftovers_are_put_together_is_only_taken_away() {
+    let (base, sitio, outside, copy) = with_a_way_out("leftovers-link");
+    // Git no longer knows the copy and what was being removed is noted: the path that builds it again beside itself.
+    pon(&base, ".git/lup/claude-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, copy.base));
+    let pointer = fs::read_to_string(copy.raiz.join(".git")).unwrap();
+    fs::remove_dir_all(pointer.trim().strip_prefix("gitdir: ").unwrap()).unwrap();
+    fs::remove_file(copy.raiz.join(".git")).unwrap();
+    let beside = copy.raiz.with_extension("resto");
+    let _links = Links(vec![beside.clone()]);
+    enlaza(&beside, &outside);
+    assert_eq!(quita_de(&sitio, &copy, &que_lleva(&copy).unwrap()).unwrap(), None);
+    assert!(!copy.raiz.exists() && beside.symlink_metadata().is_err());
+    untouched(&base, &outside);
+}
+
+/// Symbolic links ask for developer mode or an administrator: without them there is nothing to try.
+#[test]
+fn symbolic_links_in_a_copy_are_only_taken_away() {
+    let (base, sitio, outside, copy) = with_a_way_out("symlinks");
+    let folder = std::os::windows::fs::symlink_dir(&*outside, copy.raiz.join("shortcut"));
+    let file = std::os::windows::fs::symlink_file(outside.join("deep/theirs.md"), copy.raiz.join("one.md"));
+    if folder.is_err() || file.is_err() {
+        println!("Windows does not let this account make symbolic links: {:?}", folder.err());
+        return;
+    }
+    assert_eq!(quita_de(&sitio, &copy, &que_lleva(&copy).unwrap()).unwrap(), None);
+    untouched(&base, &outside);
+}

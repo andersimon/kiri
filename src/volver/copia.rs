@@ -3,12 +3,14 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use crate::guardado::{escribe_json, insiste};
+use super::punto::mismo;
 use crate::piezas::ahora;
 
 /// Lo que se guardan. Una que se deshace, o que ya nadie va a deshacer, no hace falta más.
@@ -31,6 +33,15 @@ struct Copiado {
     antes: Option<String>,
     /// Cómo quedó al volver: si luego ha cambiado, al deshacer no se pisa.
     despues: Option<String>,
+    /// Where it really was when this copy was made: if a link has been put on the way since, it is not written.
+    #[serde(default)]
+    place: Option<PathBuf>,
+}
+
+impl Copiado {
+    fn leads_where_it_did(&self) -> bool {
+        self.place.as_ref().is_none_or(|place| mismo(place, &real_place(&self.ruta)))
+    }
 }
 
 /// Un archivo, cómo estaba y cómo ha quedado. Sin nada, es que no está.
@@ -59,7 +70,8 @@ impl Copia {
                 if let Some(habia) = &habia {
                     fs::write(carpeta.join(&nombre), habia)?;
                 }
-                Ok(Copiado { ruta: ruta.clone(), antes: habia.map(|_| nombre), despues: None })
+                let place = Some(real_place(ruta));
+                Ok(Copiado { ruta: ruta.clone(), antes: habia.map(|_| nombre), despues: None, place })
             })
             .collect();
         let copia = Self { carpeta, archivos: archivos? };
@@ -87,12 +99,18 @@ impl Copia {
     /// Si ese archivo sigue como quedó al volver. Nada, si no es de los que volvieron.
     pub fn sigue_igual(&self, ruta: &Path) -> Option<bool> {
         let suyo = self.archivos.iter().find(|uno| uno.ruta == ruta)?;
+        if !suyo.leads_where_it_did() {
+            return Some(false);
+        }
         Some(matches!((lee(ruta), self.dentro(&suyo.despues)), (Ok(hay), Ok(quedo)) if hay == quedo))
     }
 
     /// Deja ese archivo como estaba.
     pub fn repone(&self, ruta: &Path) -> io::Result<()> {
         let Some(suyo) = self.archivos.iter().find(|uno| uno.ruta == ruta) else { return Ok(()) };
+        if !suyo.leads_where_it_did() {
+            return Err(io::Error::other(t!("undo.leads_elsewhere").into_owned()));
+        }
         deja(ruta, self.dentro(&suyo.antes)?.as_deref())
     }
 
@@ -134,6 +152,31 @@ impl Copia {
         }
         fin
     }
+}
+
+/// Whether that path leads out through a junction or a symbolic link: one inside the project, or anywhere on the way to a
+/// file outside it. How the project itself is reached is the person's own business.
+pub fn behind_a_link(path: &Path, project: &Path) -> bool {
+    let low = |part: Component| part.as_os_str().to_string_lossy().to_lowercase();
+    let own: Vec<String> = project.components().map(low).collect();
+    let inside = path.components().take(own.len()).map(low).eq(own.iter().cloned());
+    let skip = if inside { own.len() } else { 0 };
+    let mut here = PathBuf::new();
+    path.components().enumerate().any(|(n, part)| {
+        here.push(part);
+        n >= skip && matches!(part, Component::Normal(_)) && fs::symlink_metadata(&here).is_ok_and(|about| about.is_symlink())
+    })
+}
+
+/// Where that path really is on the disk, through whatever links are on the way. What is not there yet hangs from the
+/// nearest folder that is. Two looks give something else if a link has been put in or taken out in between.
+pub fn real_place(path: &Path) -> PathBuf {
+    let found = path.ancestors().find_map(|above| {
+        let real = fs::canonicalize(above).ok()?;
+        let rest = path.strip_prefix(above).ok()?;
+        Some(if rest.as_os_str().is_empty() { real } else { real.join(rest) })
+    });
+    found.unwrap_or_else(|| path.to_path_buf())
 }
 
 /// Nada, si no está.

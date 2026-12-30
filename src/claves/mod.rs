@@ -21,9 +21,7 @@ mod surtido;
 pub use entorno::{CAP, Entorno};
 pub use lista::{Suyo, dollars, precio_corto};
 /// Lo de dentro, sin título ni velo, para meterlo en otra ventana.
-#[allow(unused_imports)]
 pub use panel::Contenido as ContenidoDeClaves;
-pub use panel::{AvisoClaves, VentanaDeClaves};
 pub use pide::{Contestado, Elegido, pregunta};
 pub use proveedor::Proveedor;
 pub use surtido::{para_el_lobo, unos_cuantos};

@@ -1,5 +1,5 @@
-//! «Tus IA» en la ventana: se abre por encima de todo, y desde ahí o desde un chat se instala una IA, se entra con su
-//! cuenta o se pone al día.
+//! The "Agents" window over everything: from it, or from a chat, an AI is installed, signed in to or updated. Its second
+//! tab holds the keys and the local models, opened from Settings, `Ctrl K` or where the model is chosen.
 
 use std::time::Duration;
 
@@ -7,7 +7,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{Taller, Vivo};
-use crate::cuentas::{AvisoPanel, Cuentas, Panel, Paso};
+use crate::cuentas::{AvisoPanel, Cuentas, Panel, Paso, Tab};
 use crate::ias::{Ia, Instaladas};
 
 /// Lo que tarda en cerrarse del todo el programa de una IA al soltarla: en uso, Windows no deja cambiarlo.
@@ -22,13 +22,18 @@ impl Taller {
         let oye = cx.subscribe_in(&panel, window, |este, _, aviso, window, cx| match aviso {
             AvisoPanel::Pide(ia, paso) => este.da_el_paso(*ia, *paso, cx),
             AvisoPanel::Usa(ia) => {
-                este.tus_ias = None;
+                (este.tus_ias, este.ayuda) = (None, None);
                 este.hilo_nuevo(window, cx);
                 este.el_lanzador(window, cx).update(cx, |lanzador, cx| lanzador.solo_con(*ia, cx));
             }
             AvisoPanel::Cierra => {
                 este.tus_ias = None;
-                este.vuelve(window, cx);
+                cx.notify();
+                // It may have been opened from the writing help, which is still there under it.
+                match &este.ayuda {
+                    Some((panel, _)) => panel.focus_handle(cx).focus(window, cx),
+                    None => este.vuelve(window, cx),
+                }
             }
         });
         self.tus_ias = Some((panel, oye));
@@ -40,6 +45,14 @@ impl Taller {
             self.da_el_paso(ia, paso, cx);
         }
         cx.notify();
+    }
+
+    /// The same window, on the tab of the keys and the local models.
+    pub(super) fn abre_las_claves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.abre_tus_ias(None, None, window, cx);
+        if let Some((panel, _)) = &self.tus_ias {
+            panel.clone().update(cx, |panel, cx| panel.show(Tab::Keys, window, cx));
+        }
     }
 
     pub(super) fn da_el_paso(&mut self, ia: Ia, paso: Paso, cx: &mut Context<Self>) {

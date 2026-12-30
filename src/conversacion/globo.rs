@@ -330,6 +330,8 @@ impl Render for Globo {
         };
         let refresh = self.datos.refreshes.then(|| {
             let mode = row(Choice::Refresh, t!("handoff.setting"), modes);
+            // "Ask me" has no one to ask while `/away` is on.
+            let away = (setting.mode == Mode::AskMe).then(|| nota(t!("handoff.away_note"), cx).px(px(3.)).line_height(rems(1.3)));
             let from = row(Choice::From, t!("handoff.from", tokens = lleno.at(setting.limit)), limits);
             let room = self.datos.cut.then(|| {
                 let names = [(false, en_miles(CAP)), (true, t!("handoff.whole_room").into_owned())];
@@ -340,7 +342,7 @@ impl Render for Globo {
                 let explained = nota(t!("handoff.room_explained"), cx).px(px(3.)).line_height(rems(1.3));
                 div().v_flex().child(row(Choice::Room, t!("handoff.room"), rooms.collect())).child(explained)
             });
-            div().v_flex().child(mode).child(from).children(room)
+            div().v_flex().child(mode).children(away).child(from).children(room)
         });
         let pie = div()
             .v_flex()

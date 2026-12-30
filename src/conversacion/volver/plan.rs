@@ -21,6 +21,7 @@ use crate::volver::diario::los_que_nombra;
 use crate::volver::learned::same_files;
 use crate::volver::programa::{AQuien, NoVuelve};
 use crate::volver::punto::{self, Hecho, Punto, mismo};
+use crate::volver::copia::behind_a_link;
 use crate::volver::vuelve::{Archivo, Quien, Vuelto, los_de_lup, que_volveria};
 use crate::volver::{Corte, Tramo};
 
@@ -111,16 +112,18 @@ impl Plan {
             return Self { sin_archivos: Some(t!("back.files.not_noted").into_owned()), ..self };
         };
         let mut hecho = punto.hecho;
-        let (archivos, no) = los_de_lup(&punto.archivos, &hecho.archivos, copias);
-        hecho.archivos = no;
+        let (archivos, no) = los_de_lup(&punto.archivos, &hecho.archivos, copias, proyecto);
+        (hecho.linked, hecho.archivos) = no.into_iter().partition(|ruta| behind_a_link(ruta, proyecto));
         for ruta in los_que_ha_cambiado(piezas, proyecto) {
-            let consta = punto.archivos.iter().map(|uno| &uno.ruta).chain(&hecho.archivos).any(|otra| mismo(otra, &ruta));
+            let noted = punto.archivos.iter().map(|uno| &uno.ruta).chain(&hecho.archivos).chain(&hecho.linked);
+            let consta = noted.into_iter().any(|otra| mismo(otra, &ruta));
             if !consta {
                 hecho.archivos.push(ruta);
             }
         }
         let sin_archivos = match (archivos.is_empty(), punto.archivos.is_empty(), hecho.archivos.is_empty()) {
             (false, ..) => None,
+            _ if !hecho.linked.is_empty() => Some(t!("back.files.linked").into_owned()),
             (_, _, false) => Some(t!("back.files.unknown").into_owned()),
             (_, false, _) => Some(t!("back.files.already").into_owned()),
             _ => Some(sin_cambios()),
@@ -165,7 +168,7 @@ impl Plan {
                 )
             });
         }
-        let suyos = self.archivos.iter().map(|archivo| &archivo.ruta).chain(&self.hecho.archivos);
+        let suyos = self.archivos.iter().map(|archivo| &archivo.ruta).chain(&self.hecho.archivos).chain(&self.hecho.linked);
         let no_han_vuelto: Vec<PathBuf> = suyos.filter(|ruta| !vuelto.archivos.contains(ruta)).cloned().collect();
         let mut dice = vec![];
         if !no_han_vuelto.is_empty() {
@@ -273,14 +276,16 @@ pub fn piensa(hilo: &HiloGuardado, numero: &str, texto: String, se_van: usize, c
     let copias = historial::copias_de(&sesion).unwrap_or_default();
     let a_quien = AQuien { claude, proyecto: hilo.proyecto.clone(), sesion, numero: numero.into() };
     match que_volveria(&a_quien, &punto.archivos, &copias) {
-        Ok(archivos) => {
+        Ok((archivos, linked)) => {
             // Lo que cambió al volver otra vez, hace un momento, no lo ha cambiado nadie.
             let dejados: Vec<Copia> = hilo.vueltas.iter().rev().filter_map(|vuelta| Copia::abre(vuelta.copia.as_ref()?)).collect();
             plan.archivos = archivos;
             for archivo in &mut plan.archivos {
                 archivo.otra_mano &= !dejados.iter().find_map(|copia| copia.sigue_igual(&archivo.ruta)).unwrap_or(false);
             }
-            plan.sin_archivos = plan.archivos.is_empty().then(sin_cambios);
+            let why_none = || if linked.is_empty() { sin_cambios() } else { t!("back.files.linked").into_owned() };
+            plan.sin_archivos = plan.archivos.is_empty().then(why_none);
+            plan.hecho.linked = linked;
             plan.quien = Some(Quien::Claude(a_quien));
         }
         Err(NoVuelve::SinCopias) => plan.sin_archivos = Some(sin_copias()),

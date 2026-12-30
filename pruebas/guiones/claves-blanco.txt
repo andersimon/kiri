@@ -6,7 +6,7 @@ proveedores {"puestos":["openrouter","nearai","ollama"],"ayuda":{"con":{"proveed
 pausa 900
 key secondary-k
 pausa 400
-type keys and prov
+type api keys
 pausa 400
 key enter
 pausa 700
