@@ -10,8 +10,8 @@ use rust_i18n::t;
 
 use super::budget::{Purse, Video};
 use super::cast;
-use super::ffmpeg::{Ffmpeg, Trouble as Ffmpegs};
-use super::manifest::{self, Film, Manifest, Member, Shot, Unusable, called_a_clip, clip_at, existing, real_folder, to_write};
+use super::ffmpeg::{Ffmpeg, Trouble as Ffmpegs, audio_kind};
+use super::manifest::{self, Film, Manifest, Member, Shot, Trim, Unusable, called_a_clip, clip_at, existing, real_folder, to_write};
 use super::models::Provider;
 use super::price::Price;
 use super::provider::Stopped;
@@ -322,13 +322,35 @@ impl Reel {
     pub fn keeps(&self, id: &str, kept: bool, cx: &mut Context<Self>) {
         let (queue, id) = (self.queue.clone(), id.to_string());
         let keeps = async move {
+            queue.notes(|manifest| manifest.keeps(&id, kept));
+        };
+        cx.background_spawn(keeps).detach();
+    }
+
+    /// The person stays with the draft: its master stays among the takes and is not asked about again.
+    pub fn keeps_draft(&self, master: &str, cx: &mut Context<Self>) {
+        let (queue, id) = (self.queue.clone(), master.to_string());
+        let keeps = async move {
             queue.notes(|manifest| {
                 if let Some(shot) = manifest.shot_mut(&id) {
-                    shot.kept = kept;
+                    shot.declined = true;
                 }
             });
         };
         cx.background_spawn(keeps).detach();
+    }
+
+    /// The name of the first take of that shot.
+    pub fn root(&self, shot: &Shot) -> String {
+        self.queue.manifest().root(shot).to_string()
+    }
+
+    pub fn takes(&self, id: &str) -> Vec<Shot> {
+        self.queue.manifest().takes(id).into_iter().cloned().collect()
+    }
+
+    pub fn to_choose(&self, id: &str) -> Option<(String, String)> {
+        self.queue.manifest().to_choose(id)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -359,12 +381,7 @@ impl Reel {
                 Picture::File(path) => (std::fs::read(&path).map_err(|error| error.to_string())?, name_of(&path)),
                 Picture::Pasted(bytes) => (bytes, String::new()),
             };
-            let kind = match bytes.as_slice() {
-                [0x89, b'P', b'N', b'G', ..] => "png",
-                [0xFF, 0xD8, 0xFF, ..] => "jpg",
-                [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
-                _ => return Err(t!("studio.wrong.picture", name = name).into_owned()),
-            };
+            let kind = kind_of(&bytes).ok_or_else(|| t!("studio.wrong.picture", name = name).into_owned())?;
             // The same picture twice is the same file.
             let path = manifest::picture(&format!("{}.{kind}", uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &bytes)));
             puts(&project, &path, &bytes)?;
@@ -379,10 +396,41 @@ impl Reel {
             let to = to.ok_or_else(|| t!("studio.wrong.picture", name = name_of(&from)).into_owned())?;
             puts(&project, &to, &std::fs::read(&from).map_err(|error| error.to_string())?)
         });
+        self.after_the_cast(adds, cx);
+    }
+
+    /// The picture of an outfit that was named and had none. `name` is "who:outfit", as a prompt says it.
+    pub fn adds_outfit(&mut self, name: String, from: PathBuf, cx: &mut Context<Self>) {
+        let project = self.project().to_path_buf();
+        let adds = cx.background_spawn(async move {
+            let bad = || t!("studio.wrong.picture", name = name_of(&from)).into_owned();
+            let bytes = std::fs::read(&from).map_err(|error| error.to_string())?;
+            let (who, outfit) = name.split_once(':').ok_or_else(bad)?;
+            let kind = kind_of(&bytes).ok_or_else(bad)?;
+            puts(&project, &format!(".lup/studio/cast/{who}.{outfit}.{kind}"), &bytes)
+        });
+        self.after_the_cast(adds, cx);
+    }
+
+    /// Writes down what the outfit of that picture is, or takes it away if nothing is said.
+    pub fn wears(&mut self, picture: &str, outfit: String, cx: &mut Context<Self>) {
+        let (project, path) = (self.project().to_path_buf(), cast::outfit_file(picture));
+        let writes = cx.background_spawn(async move {
+            match outfit.trim() {
+                "" if existing(&project, &path).is_none() => Ok(()),
+                "" => to_write(&project, &path).and_then(std::fs::remove_file).map_err(|error| error.to_string()),
+                outfit => puts(&project, &path, outfit.as_bytes()),
+            }
+        });
+        self.after_the_cast(writes, cx);
+    }
+
+    /// Says what went wrong, if something did, and reads the cast again.
+    fn after_the_cast(&mut self, done: Task<Result<(), String>>, cx: &mut Context<Self>) {
         cx.spawn(async move |reel, cx| {
-            let added = adds.await;
+            let done = done.await;
             reel.update(cx, |reel, cx| {
-                reel.said = added.err().map(Into::into);
+                reel.said = done.err().map(Into::into);
                 reel.looks_around(cx);
                 cx.notify();
             })
@@ -412,6 +460,44 @@ impl Reel {
         None
     }
 
+    /// Cuts more, or less, off one end of a clip in the film. The clip itself is not touched.
+    pub fn trims(&self, id: &str, at_start: bool, by_ms: i64, cx: &mut Context<Self>) {
+        let (queue, id) = (self.queue.clone(), id.to_string());
+        let trims = async move {
+            queue.notes(|manifest| {
+                if let Some(shot) = manifest.shot_mut(&id) {
+                    shot.trim.moves(at_start, by_ms, shot.seconds);
+                }
+            });
+        };
+        cx.background_spawn(trims).detach();
+    }
+
+    /// The audio under a video's film, as the list writes it.
+    pub fn backing(&self, video: Option<&str>) -> Option<String> {
+        self.queue.manifest().backing_of(video).map(str::to_string)
+    }
+
+    /// Copies a WAV or MP3 into the project and puts it under that video's film.
+    pub fn brings_backing(&mut self, video: Option<String>, from: PathBuf, cx: &mut Context<Self>) {
+        let (project, queue) = (self.project().to_path_buf(), self.queue.clone());
+        let brings = cx.background_spawn(async move {
+            let path = copies_audio(&project, &from)?;
+            queue.notes(|manifest| manifest.backing.insert(video.unwrap_or_default(), path));
+            Ok(())
+        });
+        self.after_the_cast(brings, cx);
+    }
+
+    /// Takes it from under the film. The copy stays in the project.
+    pub fn removes_backing(&self, video: Option<String>, cx: &mut Context<Self>) {
+        let queue = self.queue.clone();
+        let removes = async move {
+            queue.notes(|manifest| manifest.backing.remove(&video.unwrap_or_default()));
+        };
+        cx.background_spawn(removes).detach();
+    }
+
     /// Puts the kept clips of a video together in a new one, in the order they were made.
     pub fn stitches(&mut self, video: Option<String>, cx: &mut Context<Self>) {
         let Some(ffmpeg) = self.ffmpeg.clone().filter(|_| !self.stitching) else { return };
@@ -423,13 +509,18 @@ impl Reel {
         cx.notify();
         let (project, at) = (self.project().to_path_buf(), film.clone());
         let clips: Vec<Option<String>> = shots.iter().map(|shot| shot.clip.clone()).collect();
+        let trims: Vec<Trim> = shots.iter().map(|shot| shot.trim).collect();
+        let backing = self.backing(video.as_deref());
         let queue = self.queue.clone();
         let makes = cx.background_spawn(async move {
             let clips: Option<Vec<PathBuf>> = clips.into_iter().map(|clip| clip_at(&project, &clip?)).collect();
             let clips = clips.ok_or_else(|| t!("studio.film.missing").into_owned())?;
             let failed = |why: String| t!("studio.film.failed", why = why).into_owned();
             let to = to_write(&project, &at).map_err(|error| failed(error.to_string()))?;
-            ffmpeg.stitch(&clips, &to).map_err(|(Ffmpegs::Said(why) | Ffmpegs::Disk(why))| failed(why))?;
+            // One that was chosen and is not there is not left out quietly.
+            let gone = || failed(t!("studio.backing.gone").into_owned());
+            let backing = backing.map(|path| existing(&project, &path).filter(|file| audio_kind(file).is_some()).ok_or_else(gone)).transpose()?;
+            ffmpeg.stitch(&clips, &trims, backing.as_deref(), &to).map_err(|(Ffmpegs::Said(why) | Ffmpegs::Disk(why))| failed(why))?;
             let shots = shots.into_iter().map(|shot| shot.id).collect();
             queue.notes(|manifest| manifest.films.push(Film { clip: film, shots, video, created: ahora() }));
             Ok(())
@@ -447,8 +538,42 @@ impl Reel {
     }
 }
 
+/// By what it is and not by its name.
+fn kind_of(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        _ => None,
+    }
+}
+
 fn name_of(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// More than an hour of WAV.
+const HEAVIEST_AUDIO: u64 = 700 << 20;
+
+/// Copies it beside the clips, under a name that still says which it was. Returns its path in the list.
+fn copies_audio(project: &Path, from: &Path) -> Result<String, String> {
+    let bad = || t!("studio.backing.odd", name = name_of(from)).into_owned();
+    if std::fs::metadata(from).map_err(|error| error.to_string())?.len() > HEAVIEST_AUDIO {
+        return Err(bad());
+    }
+    let bytes = std::fs::read(from).map_err(|error| error.to_string())?;
+    let kind = match bytes.as_slice() {
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'A', b'V', b'E', ..] => "wav",
+        [b'I', b'D', b'3', ..] => "mp3",
+        [0xFF, second, ..] if second & 0xE0 == 0xE0 => "mp3",
+        _ => return Err(bad()),
+    };
+    let stem = from.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem: String = stem.chars().map(|letter| if letter.is_alphanumeric() { letter } else { '-' }).take(40).collect();
+    let mark = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &bytes).simple().to_string();
+    let path = manifest::audio(&format!("{stem}-{}.{kind}", &mark[..8]));
+    puts(project, &path, &bytes)?;
+    Ok(path)
 }
 
 fn puts(project: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {

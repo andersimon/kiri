@@ -271,6 +271,7 @@ impl Render for Studio {
         let notice = self.reel.read(cx).notice();
         let strip: Vec<AnyElement> = shots.iter().enumerate().map(|(n, shot)| self.one(n, shot, low, cx)).collect();
         let (film, cast) = (self.film(&shots, cx), self.cast(cx));
+        let backing = self.backing_line(cx);
         let t = cx.t();
         div()
             .id("studio")
@@ -288,6 +289,7 @@ impl Render for Studio {
                 ),
             })
             .children(film)
+            .children(backing)
             .child(self.card.clone())
             .child(cast)
             .child(div().h_flex().flex_none().child(

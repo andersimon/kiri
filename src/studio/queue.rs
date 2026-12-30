@@ -26,8 +26,8 @@ use super::budget::{Purse, Video};
 use super::clip::{self, NotSaved};
 use super::fal;
 use super::ffmpeg::{FRAMES, Ffmpeg};
-use super::manifest::{Manifest, Shot, State, Unusable, clip_at, clip_of, existing, frame_of, to_write};
-use super::models::{Model, Provider, Quality, Route, Shape};
+use super::manifest::{Manifest, Shot, State, Trim, Unusable, clip_at, clip_of, existing, frame_of, to_write};
+use super::models::{MOST_CAST, Model, Provider, Quality, Route, Shape};
 use super::price::{self, Price};
 use super::provider::{Addresses, Kind, Look, Pictures, Request, Sent, Stopped, Trouble};
 use super::cast;
@@ -65,6 +65,8 @@ pub struct Order {
     pub last_frame: Option<String>,
     pub follows: Option<String>,
     pub master_of: Option<String>,
+    /// The first take of the shot this is another take of.
+    pub take_of: Option<String>,
     /// The video it is for, if it is for one.
     pub video: Option<String>,
     pub thread: Option<u64>,
@@ -79,6 +81,8 @@ pub enum NotShot {
     TooLong(usize),
     /// The cast is named, and the model takes no pictures of it.
     NoCast,
+    /// So many more of the cast are named than a shot can carry.
+    TooManyCast(usize),
     /// No model takes a first frame and the cast at once.
     FrameAndCast,
     /// That picture is not there, is not one or weighs too much.
@@ -231,18 +235,26 @@ impl Order {
         if written.is_empty() {
             return Err(NotShot::Empty);
         }
-        let (named, _) = cast::named(written, &cast::all(project));
+        let everyone = cast::all(project);
+        let (named, nobody) = cast::named(written, &everyone);
+        // An outfit that was meant and has no picture is not left out quietly.
+        if let Some(outfit) = cast::lacking(&nobody, &everyone).first() {
+            return Err(NotShot::Picture(format!("@{outfit}")));
+        }
         if route.cast && named.len() != self.cast {
             // A picture has come or gone since it was priced: the price was of another.
             return Err(NotShot::NoPrice);
         }
-        let prompt = cast::in_its_words(written, &named, model.naming);
+        let prompt = cast::sent_words(written, &named, model.naming);
         let letters = prompt.chars().count();
         if letters > model.longest_prompt {
             return Err(NotShot::TooLong(letters - model.longest_prompt));
         }
         if !named.is_empty() && !route.cast {
             return Err(NotShot::NoCast);
+        }
+        if named.len() > MOST_CAST {
+            return Err(NotShot::TooManyCast(named.len() - MOST_CAST));
         }
         let pictures = match (&self.first_frame, &self.last_frame) {
             (None, None) if named.is_empty() => Pictures::None,
@@ -277,6 +289,9 @@ impl Order {
             cast: named,
             follows: self.follows.clone(),
             master_of: self.master_of.clone(),
+            take_of: self.take_of.clone(),
+            declined: false,
+            trim: Trim::default(),
             thread: self.thread,
             estimate_micro_usd: agreed.micro,
             estimate_is_approximate: agreed.about,
@@ -928,6 +943,7 @@ mod tests {
             last_frame: None,
             follows: None,
             master_of: None,
+            take_of: None,
             video: None,
             thread: None,
         }

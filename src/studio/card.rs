@@ -14,10 +14,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use super::cast;
+use super::cast::{self, Unfit};
 use super::clip::NotSaved;
-use super::manifest::{Shot, State};
-use super::models::{MODELS, Model, Provider, Quality, Shape};
+use super::manifest::{Member, Shot, State};
+use super::models::{MODELS, MOST_CAST, Model, Provider, Quality, Shape};
 use super::preview::Preview;
 use super::price::{Price, shown, shown_down};
 use super::provider::{Kind, Trouble};
@@ -50,6 +50,11 @@ pub struct ShotCard {
     key: Entity<InputState>,
     /// The provider whose key is being written, though it may have one.
     changes_key: Option<Provider>,
+    /// What will be sent is open.
+    shows_sent: bool,
+    /// What an outfit is, and the picture of the one that is being written.
+    outfit: Entity<InputState>,
+    outfit_of: Option<String>,
     /// The shot it shows. None while one is being written.
     shot: Option<String>,
     /// It has been pressed, and is being written down: it cannot be pressed again.
@@ -79,6 +84,11 @@ impl Focusable for ShotCard {
     }
 }
 
+/// Of 31 bits, which every model here takes. It is drawn before the press, so that what is shown is what goes.
+fn fresh_seed() -> u64 {
+    u64::from(uuid::Uuid::new_v4().as_u128() as u32 >> 1)
+}
+
 /// What the person liked last time: the last shot's settings, without its pictures.
 fn like_the_last(reel: &Reel, video: Option<String>, thread: Option<u64>) -> Order {
     let first = Order {
@@ -89,11 +99,12 @@ fn like_the_last(reel: &Reel, video: Option<String>, thread: Option<u64>) -> Ord
         shape: Shape::Wide,
         prompt: String::new(),
         cast: 0,
-        seed: None,
+        seed: Some(fresh_seed()),
         first_frame: None,
         last_frame: None,
         follows: None,
         master_of: None,
+        take_of: None,
         video,
         thread,
     };
@@ -117,6 +128,7 @@ fn why_not(why: &NotShot, provider: Provider) -> SharedString {
         NotShot::Empty => t!("studio.wrong.empty"),
         NotShot::TooLong(over) => t!("studio.wrong.too_long", count = over),
         NotShot::NoCast => t!("studio.wrong.no_cast"),
+        NotShot::TooManyCast(over) => t!("studio.wrong.too_many_cast", count = over),
         NotShot::FrameAndCast => t!("studio.wrong.frame_and_cast"),
         NotShot::Picture(name) => t!("studio.wrong.picture", name = name),
         NotShot::NoKey => t!("studio.key.needed", who = provider.name()),
@@ -169,6 +181,7 @@ impl ShotCard {
     pub fn new(reel: Entity<Reel>, thread: Option<u64>, in_studio: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder(t!("studio.describe")));
         let key = cx.new(|cx| InputState::new(window, cx).placeholder(t!("keys.paste")).masked(true));
+        let outfit = cx.new(|cx| InputState::new(window, cx).placeholder(t!("studio.outfit.describe")));
         let looks = cx.observe_in(&reel, window, |this, _, window, cx| this.reel_changed(window, cx));
         let order = like_the_last(reel.read(cx), None, thread);
         let preview = cx.new(|cx| Preview::new(reel.clone(), cx));
@@ -180,6 +193,9 @@ impl ShotCard {
             prompt,
             key,
             changes_key: None,
+            shows_sent: false,
+            outfit,
+            outfit_of: None,
             shot: None,
             leaving: false,
             wrong: None,
@@ -219,6 +235,8 @@ impl ShotCard {
     /// From now on its shots are for that video. What is being written stays, and one that is shown is of another.
     pub fn is_for(&mut self, video: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         (self.video, self.order.video, self.wrong, self.elsewhere) = (video.clone(), video, None, None);
+        // Takes of one shot are of one video.
+        self.order.take_of = None;
         if self.shot.is_some() {
             self.writes("", window, cx);
         }
@@ -344,7 +362,8 @@ impl ShotCard {
     /// The same shot at full size, with its seed and its pictures. It is only made ready: its price is another.
     fn makes_master(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
-        let order = Order { quality: Quality::Master, seed: Some(shot.seed), master_of: Some(shot.id.clone()), ..order };
+        let take_of = Some(self.reel.read(cx).root(shot));
+        let order = Order { quality: Quality::Master, seed: Some(shot.seed), master_of: Some(shot.id.clone()), take_of, ..order };
         self.starts(order, &shot.prompt, window, cx);
     }
 
@@ -357,7 +376,16 @@ impl ShotCard {
 
     fn makes_again(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
-        self.starts(Order { master_of: shot.master_of.clone(), ..order }, &shot.prompt, window, cx);
+        let take_of = Some(self.reel.read(cx).root(shot));
+        self.starts(Order { master_of: shot.master_of.clone(), take_of, ..order }, &shot.prompt, window, cx);
+    }
+
+    /// Another take of the same shot, with a new seed. It is only made ready: it is another shot to pay for, and it is its
+    /// button, with its price, that sends it.
+    fn makes_take(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
+        let take_of = Some(self.reel.read(cx).root(shot));
+        self.starts(Order { take_of, ..order }, &shot.prompt, window, cx);
     }
 
     fn starts_from(&mut self, shot: &Shot, cx: &mut Context<Self>) {
@@ -453,11 +481,12 @@ fn again(shot: &Shot, video: Option<String>, thread: Option<u64>) -> Option<Orde
         shape: shot.shape,
         prompt: String::new(),
         cast: 0,
-        seed: None,
+        seed: Some(fresh_seed()),
         first_frame: shot.first_frame.clone(),
         last_frame: shot.last_frame.clone(),
         follows: shot.follows.clone(),
         master_of: None,
+        take_of: None,
         video,
         thread,
     })
@@ -649,8 +678,73 @@ impl ShotCard {
                 .child(format!("@{}", member.name))
         });
         let members: Vec<Div> = members.collect();
-        let strangers = nobody.iter().map(|name| format!("@{name}")).collect::<Vec<_>>().join(", ");
-        row.children(members).when(!nobody.is_empty(), |row| row.child(quiet(t!("studio.not_in_cast", names = strangers), cx)))
+        let lacking: Vec<String> = cast::lacking(&nobody, self.reel.read(cx).cast()).into_iter().cloned().collect();
+        let strangers = nobody.iter().filter(|name| !lacking.contains(name)).map(|name| format!("@{name}")).collect::<Vec<_>>().join(", ");
+        let row = row.children(members).when(!strangers.is_empty(), |row| row.child(quiet(t!("studio.not_in_cast", names = strangers), cx)));
+        let adds = lacking.into_iter().enumerate().map(|(n, name)| {
+            let label = t!("studio.outfit.add", name = name);
+            let button = Button::new(("add-outfit", n)).ghost().small().icon(Icon::new(IconName::Plus)).label(label);
+            button.on_click(cx.listener(move |this, _, _, cx| this.chooses_outfit(name.clone(), cx)))
+        });
+        let row = row.children(adds.collect::<Vec<_>>());
+        let outfits: Vec<Div> = named.iter().filter(|member| member.name.contains(':')).enumerate().map(|(n, member)| self.outfit_line(n, member, cx)).collect();
+        div().v_flex().gap_2().child(row).children(outfits)
+    }
+
+    /// What a named outfit is, as it will go, and the place to write it.
+    fn outfit_line(&self, n: usize, member: &Member, cx: &mut Context<Self>) -> Div {
+        let (picture, written) = (member.picture.clone(), member.outfit.clone().unwrap_or_default());
+        if self.outfit_of.as_ref() == Some(&picture) {
+            let saves = picture.clone();
+            let save = Button::new(("save-outfit", n)).xsmall().primary().label(t!("studio.outfit.save"));
+            let save = save.on_click(cx.listener(move |this, _, _, cx| this.writes_outfit(&saves, cx)));
+            let box_ = div()
+                .flex_1()
+                .min_w(px(180.))
+                .capture_action(cx.listener(move |this, _: &Enter, _, cx| {
+                    this.writes_outfit(&picture, cx);
+                    cx.stop_propagation();
+                }))
+                .child(Input::new(&self.outfit).small());
+            return div().h_flex().flex_wrap().gap_2().child(div().text_sm().child(format!("@{}", member.name))).child(box_).child(save);
+        }
+        let said = match written.as_str() {
+            "" => t!("studio.outfit.none", name = member.name),
+            written => t!("studio.outfit.wears", name = member.name, outfit = written),
+        };
+        let change = Button::new(("change-outfit", n)).xsmall().ghost().label(t!("studio.outfit.change"));
+        let change = change.on_click(cx.listener(move |this, _, window, cx| {
+            this.outfit_of = Some(picture.clone());
+            this.outfit.update(cx, |box_, cx| {
+                box_.set_value(written.clone(), window, cx);
+                box_.focus(window, cx);
+            });
+            cx.notify();
+        }));
+        div().h_flex().flex_wrap().gap_2().child(quiet(said.into_owned(), cx).min_w_0()).child(change)
+    }
+
+    fn writes_outfit(&mut self, picture: &str, cx: &mut Context<Self>) {
+        let outfit = self.outfit.read(cx).value().to_string();
+        self.reel.update(cx, |reel, cx| reel.wears(picture, outfit, cx));
+        self.outfit_of = None;
+        cx.notify();
+    }
+
+    fn chooses_outfit(&mut self, name: String, cx: &mut Context<Self>) {
+        // In the scripts nobody can work Windows' own dialog.
+        if cfg!(feature = "manejo") {
+            return;
+        }
+        let asks = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("studio.choose_picture").into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asks.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.reel.update(cx, |reel, cx| reel.adds_outfit(name, path, cx))).ok();
+            }
+        })
+        .detach();
     }
 
     /// The place for a key, when there is none or it is being changed.
@@ -686,12 +780,96 @@ impl ShotCard {
         )
     }
 
+    /// The pictures that would not go with what is written, told by name and reason.
+    fn unfit_lines(unfit: &[(String, Unfit)], cx: &App) -> Vec<Div> {
+        let said = |why: Unfit, names: String| match why {
+            Unfit::NoCast => t!("studio.unfit.no_cast", names = names),
+            Unfit::TooMany => t!("studio.unfit.too_many", names = names, most = MOST_CAST),
+            Unfit::WithFrame => t!("studio.unfit.with_frame", names = names),
+            Unfit::NoPicture => t!("studio.unfit.no_picture", names = names),
+        };
+        [Unfit::NoCast, Unfit::TooMany, Unfit::WithFrame, Unfit::NoPicture]
+            .into_iter()
+            .filter_map(|why| {
+                let names: Vec<String> = unfit.iter().filter(|(_, one)| *one == why).map(|(name, _)| format!("@{name}")).collect();
+                (!names.is_empty()).then(|| wrong_line(said(why, names.join(", ")).into_owned(), cx))
+            })
+            .collect()
+    }
+
+    /// Exactly what the provider will receive: the model, the words as sent, each picture and what it is there for, the size,
+    /// the length, the seed and the price.
+    fn sent(&self, price: Option<Price>, cx: &mut Context<Self>) -> Div {
+        let toggle = Button::new("sent").xsmall().ghost().label(t!("studio.sent.title"));
+        let toggle = toggle.icon(Icon::new(if self.shows_sent { IconName::ChevronDown } else { IconName::ChevronRight }));
+        let toggle = toggle.on_click(cx.listener(|this, _, _, cx| {
+            this.shows_sent = !this.shows_sent;
+            // The cast is read again: what is shown is what is on the disk now.
+            this.reel.update(cx, |reel, cx| reel.looks_around(cx));
+            cx.notify();
+        }));
+        let section = div().v_flex().gap_1().child(div().h_flex().child(toggle));
+        let Some((model, route)) = self.order.route().filter(|_| self.shows_sent) else { return section };
+        let written = self.prompt.read(cx).value().to_string();
+        let named = cast::named(&written, self.reel.read(cx).cast()).0;
+        let size = route.size(self.order.quality);
+        let size = match self.order.first_frame {
+            Some(_) => t!("studio.sent.size_of_picture", size = size.name).into_owned(),
+            None => {
+                let (width, height) = size.pixels(self.order.shape);
+                format!("{}, {width}×{height}", size.name)
+            }
+        };
+        let seed = self.order.seed.map(|seed| seed.to_string()).unwrap_or_default();
+        let price = price.map_or_else(|| t!("studio.asking_price", who = self.order.provider.name()).into_owned(), |price| price.shown());
+        let facts = [
+            (t!("studio.sent.model"), format!("{}, {}", model.name, self.order.provider.name())),
+            (t!("studio.sent.size"), size),
+            (t!("studio.sent.length"), t!("studio.seconds", count = self.order.seconds).into_owned()),
+            (t!("studio.sent.seed"), seed),
+            (t!("studio.sent.price"), price),
+            (t!("studio.sent.words"), cast::sent_words(written.trim(), &named, model.naming)),
+        ];
+        let mut pictures: Vec<(String, String)> = vec![];
+        if let Some(first) = &self.order.first_frame {
+            pictures.push((first.clone(), t!("studio.sent.first").into_owned()));
+        }
+        if let Some(last) = &self.order.last_frame {
+            pictures.push((last.clone(), t!("studio.sent.last").into_owned()));
+        }
+        for (n, member) in named.iter().enumerate() {
+            let role = t!("studio.sent.cast", n = n + 1, name = member.name);
+            pictures.push((member.picture.clone(), role.into_owned()));
+        }
+        let pictures: Vec<Div> = pictures
+            .into_iter()
+            .map(|(path, role)| {
+                let picture = self.reel.update(cx, |reel, cx| reel.picture(&path, cx));
+                let small = div().flex_none().w(px(48.)).h(px(32.)).rounded(px(4.)).overflow_hidden().bg(cx.t().realce());
+                let small = small.children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain)));
+                div().h_flex().gap_2().child(small).child(div().min_w_0().text_sm().child(role))
+            })
+            .collect();
+        let facts: Vec<Div> = facts
+            .into_iter()
+            .map(|(label, value)| {
+                let label = quiet(label.into_owned(), cx).flex_none().w(px(90.));
+                div().flex().gap_2().child(label).child(div().min_w_0().flex_1().text_sm().child(value))
+            })
+            .collect();
+        section.children(facts).children(pictures)
+    }
+
     /// What it will be and, apart, the button with its price, which never goes out of sight.
     fn writing(&self, cx: &mut Context<Self>) -> (Div, AnyElement) {
         let provider = self.order.provider;
         let (has_key, usable) = (self.reel.read(cx).has_key(provider), self.reel.read(cx).is_usable());
-        let named = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast()).0.len();
-        let price = self.reel.update(cx, |reel, cx| reel.price(&Order { cast: named, ..self.order.clone() }, cx));
+        let (named, nobody) = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast());
+        let lacking = cast::lacking(&nobody, self.reel.read(cx).cast()).into_iter().map(|name| (name.clone(), Unfit::NoPicture));
+        let lacking: Vec<(String, Unfit)> = lacking.collect();
+        let takes_cast = self.order.route().is_some_and(|(_, route)| route.cast);
+        let unfit = [cast::unfit(&named, takes_cast, self.order.first_frame.is_some()), lacking].concat();
+        let price = self.reel.update(cx, |reel, cx| reel.price(&Order { cast: named.len(), ..self.order.clone() }, cx));
         // Seen before pressing. When it is pressed it is seen again, with the list held.
         let purse = self.order.video.as_ref().and_then(|video| self.reel.read(cx).purse(video));
         let over = purse.filter(|purse| price.is_some_and(|price| !purse.fits(price)));
@@ -722,7 +900,7 @@ impl ShotCard {
                 .small()
                 .primary()
                 .label(if self.leaving { t!("studio.leaving") } else { label })
-                .disabled(self.leaving || price.is_none() || over.is_some() || !usable || self.is_empty(cx))
+                .disabled(self.leaving || price.is_none() || over.is_some() || !unfit.is_empty() || !usable || self.is_empty(cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(price) = price {
                         this.shoots(price, window, cx);
@@ -737,6 +915,8 @@ impl ShotCard {
             div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(shoot).into_any_element()
         };
         let master_of = self.order.master_of.as_ref().map(|id| quiet(t!("studio.master_of", shot = id), cx));
+        let take_of = self.order.take_of.as_ref().map(|id| quiet(t!("studio.take.of", shot = id), cx));
+        let next_seed = self.order.seed.map(|seed| quiet(t!("studio.take.next_seed", seed = seed), cx));
         let rewrites = Model::of(self.order.model).filter(|model| model.rewrites);
         let rewrites = rewrites.map(|model| quiet(t!("studio.rewrites", model = model.name), cx));
         let elsewhere = self.elsewhere.clone().map(|told| quiet(told, cx));
@@ -749,7 +929,8 @@ impl ShotCard {
             }
             None => self.wrong.clone().map(|wrong| wrong_line(wrong, cx)),
         };
-        let foot = div().v_flex().flex_none().gap_2().children(elsewhere).children(wrong).child(foot).into_any_element();
+        let unfit = Self::unfit_lines(&unfit, cx);
+        let foot = div().v_flex().flex_none().gap_2().children(elsewhere).children(unfit).children(wrong).child(foot).into_any_element();
         let body = div()
             .v_flex()
             .gap_2()
@@ -764,9 +945,12 @@ impl ShotCard {
                     .py_1()
                     .child(Textarea::new(&self.prompt).appearance(false)),
             )
+            .children(take_of)
             .children(master_of)
+            .children(next_seed)
             .children(rewrites)
-            .child(self.pictures(cx));
+            .child(self.pictures(cx))
+            .child(self.sent(price, cx));
         (body, foot)
     }
 
@@ -820,6 +1004,10 @@ impl ShotCard {
                 move |this, _, window, cx| this.makes_master(&shot, window, cx),
             )));
         }
+        let take = shot.clone();
+        row = row.child(button("take", t!("studio.take.another")).tooltip(t!("studio.take.another_tip")).on_click(cx.listener(
+            move |this, _, window, cx| this.makes_take(&take, window, cx),
+        )));
         let next = shot.clone();
         row = row
             .child(button("next", t!("studio.next")).tooltip(t!("studio.next_tip")).disabled(!has_frames).on_click(cx.listener(
@@ -846,8 +1034,63 @@ impl ShotCard {
         // What can be done goes beside the picture, where there is room: under it, on a low window, it would not be seen.
         let (wide, tall) = if self.in_studio && !self.low { (px(480.), px(270.)) } else { (px(256.), px(144.)) };
         let picture = has_frames.then(|| div().flex_none().w(wide).max_w_full().h(tall).child(self.preview.clone()));
-        let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(row);
+        let takes = self.takes(shot, cx);
+        let trim = self.trim(shot, cx);
+        let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(takes).child(trim).child(row);
         div().flex().flex_row().flex_wrap().items_start().gap_3().children(picture).child(rest)
+    }
+
+    /// How much of each end is left out of the film.
+    fn trim(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {
+        let mut row = div().h_flex().flex_wrap().gap_1p5();
+        for (n, at_start, ms) in [(0, true, shot.trim.start_ms), (1, false, shot.trim.end_ms)] {
+            let seconds = format!("{:.1}", f64::from(ms) / 1000.);
+            let label = if at_start { t!("studio.trim.start", seconds = seconds) } else { t!("studio.trim.end", seconds = seconds) };
+            let step = |id: &'static str, sign: &'static str, by_ms: i64, tip: Cow<'static, str>, cx: &mut Context<Self>| {
+                let id_of_shot = shot.id.clone();
+                let button = Button::new((id, n as usize)).xsmall().ghost().label(sign).tooltip(tip);
+                button.on_click(cx.listener(move |this, _, _, cx| {
+                    this.reel.update(cx, |reel, cx| reel.trims(&id_of_shot, at_start, by_ms, cx));
+                }))
+            };
+            let less = step("trim-less", "−", -500, t!("studio.trim.less"), cx).disabled(ms == 0);
+            let more = step("trim-more", "+", 500, t!("studio.trim.more"), cx);
+            row = row.child(quiet(label.into_owned(), cx)).child(less).child(more);
+        }
+        row
+    }
+
+    /// The takes of a shot that has one here: which one is seen, which one is in the film and, when the master of an approved
+    /// draft has arrived, the choice between them.
+    fn takes(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {
+        let (takes, choose) = (self.reel.read(cx).takes(&shot.id), self.reel.read(cx).to_choose(&shot.id));
+        let mut row = div().h_flex().flex_wrap().gap_1p5();
+        if takes.len() > 1 {
+            row = row.child(quiet(t!("studio.take.all"), cx));
+            for (n, take) in takes.iter().enumerate() {
+                let id = take.id.clone();
+                let button = Button::new(("take-of", n)).xsmall().label(format!("{} · {}", n + 1, take.size));
+                let button = if take.id == shot.id { button.outline() } else { button.ghost() };
+                let button = button.when(take.kept, |button| button.icon(Icon::new(IconName::CircleCheck)));
+                row = row.child(button.on_click(cx.listener(move |this, _, window, cx| this.shows(&id, window, cx))));
+            }
+        }
+        let (id, kept) = (shot.id.clone(), shot.kept);
+        let label = if kept { t!("studio.film.unkeep") } else { t!("studio.film.keep") };
+        row = row.child(Button::new("keep-take").xsmall().ghost().label(label).on_click(cx.listener(move |this, _, _, cx| {
+            this.reel.update(cx, |reel, cx| reel.keeps(&id, !kept, cx));
+        })));
+        let seed = quiet(t!("studio.take.seed", seed = shot.seed), cx);
+        let choice = choose.map(|(draft, master)| {
+            let line = quiet(t!("studio.take.choose", draft = draft, master = master), cx);
+            let declines = master.clone();
+            let keep = Button::new("keep-draft").small().outline().label(t!("studio.take.keep_draft"));
+            let keep = keep.on_click(cx.listener(move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.keeps_draft(&declines, cx))));
+            let uses = Button::new("use-master").small().outline().label(t!("studio.take.use_master"));
+            let uses = uses.on_click(cx.listener(move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.keeps(&master, true, cx))));
+            div().v_flex().gap_1().child(line).child(div().h_flex().flex_wrap().gap_2().child(keep).child(uses))
+        });
+        div().v_flex().gap_1p5().child(seed).child(row).children(choice)
     }
 
     fn told(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {
