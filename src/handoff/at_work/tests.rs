@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use super::{AwayLeft, Book, Facts, IN_A_ROW, Left, Next, Offer, Why, goal_of, may_go_on_alone, next};
@@ -285,4 +286,70 @@ fn it_goes_on_alone_only_where_nothing_is_known_to_be_paid_for_each_use() {
     for billed in [Cobro::PorUso, Cobro::PuedeCobrar, Cobro::NoSeSabe] {
         assert!(!may_go_on_alone(billed), "{billed:?}");
     }
+}
+
+/// The record held by another program, as an antivirus or a copy of the disk does.
+fn held(path: &Path) -> fs::File {
+    fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap()
+}
+
+#[test]
+fn what_cannot_be_read_at_once_is_read_again_before_anything_is_written() {
+    let (site, list) = (Site::new(), Pretend::default());
+    site.open(&list).change(1, at_away);
+    let lock = held(&site.file());
+    let mut book = site.open(&list);
+    drop(lock);
+    assert_eq!(first_look(&mut book), [1]);
+}
+
+#[test]
+fn while_it_cannot_be_read_nothing_goes_on_and_the_close_of_the_person_is_not_lost() {
+    let (site, list) = (Site::new(), Pretend::default());
+    site.open(&list).change(1, at_away);
+    let lock = held(&site.file());
+    let mut book = site.open(&list);
+    assert_eq!(first_look(&mut book), Vec::<u64>::new());
+    // Nor is Lup's line taken out of the start-up list: what the record says is not known.
+    assert!(list.holds().is_some());
+    drop(lock);
+    book.closed_by_the_person();
+    assert!(list.holds().is_none());
+    let mut next = site.open(&list);
+    assert_eq!(first_look(&mut next), Vec::<u64>::new());
+    assert_eq!(next.offer(1), Some(Offer { why: Why::Cut, away: true }));
+}
+
+#[test]
+fn read_late_what_was_there_is_only_offered_and_what_is_new_is_kept() {
+    let (site, list) = (Site::new(), Pretend::default());
+    let mut before = site.open(&list);
+    before.change(1, at_away);
+    before.change(2, at_turn);
+    let lock = held(&site.file());
+    let mut book = site.open(&list);
+    assert_eq!(first_look(&mut book), Vec::<u64>::new());
+    drop(lock);
+    // The person turns `/away` on in another chat, and deletes one.
+    book.forget(2);
+    assert!(book.change(3, at_away));
+    let mut next = site.open(&list);
+    assert_eq!(next.offer(1), Some(Offer { why: Why::Cut, away: true }));
+    assert!(next.left(2).is_none());
+    assert_eq!(first_look(&mut next), [3]);
+}
+
+#[test]
+fn held_all_along_nothing_is_written_over_it() {
+    let (site, list) = (Site::new(), Pretend::default());
+    site.open(&list).change(1, at_away);
+    let was = fs::read(site.file()).unwrap();
+    let lock = held(&site.file());
+    let mut book = site.open(&list);
+    first_look(&mut book);
+    // Nothing that must be on the disk is taken as written.
+    assert!(!book.change(2, at_away));
+    book.closed_by_the_person();
+    drop(lock);
+    assert_eq!(fs::read(site.file()).unwrap(), was);
 }

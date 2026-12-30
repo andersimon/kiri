@@ -104,9 +104,7 @@ pub fn next(left: &Left, facts: Facts) -> Next {
     if let Some(offer) = left.offer {
         return Next::Offer(offer);
     }
-    // `/away` waiting for its goal, with nothing else going on, has nothing to take up.
-    let under_way = left.turn || left.limit.is_some() || left.away.as_ref().is_some_and(|away| away.goal);
-    if !under_way {
+    if !left.is_under_way() {
         return Next::Nothing;
     }
     let button = |why| Next::Offer(Offer { why, away: left.away.is_some() });
@@ -128,6 +126,11 @@ pub fn next(left: &Left, facts: Facts) -> Next {
 }
 
 impl Left {
+    /// Whether something was going on. `/away` waiting for its goal, with nothing else, has nothing to take up.
+    fn is_under_way(&self) -> bool {
+        self.turn || self.limit.is_some() || self.away.as_ref().is_some_and(|away| away.goal)
+    }
+
     /// Nothing of it is left to take up: what else it says is not worth keeping.
     fn is_empty(&self) -> bool {
         !self.turn && self.away.is_none() && self.limit.is_none() && self.offer.is_none()
@@ -155,10 +158,14 @@ pub struct Book {
     list: Box<dyn startup::List>,
     /// Lup's program. Empty if Windows did not say: then nothing is put in the list.
     program: PathBuf,
-    /// Whether Lup's line is in the list, as last left.
-    at_sign_in: bool,
+    /// Whether Lup's line is in the list, as last left. Nothing, until that is first seen to.
+    at_sign_in: Option<bool>,
     /// The last writing did not get to the disk.
     unwritten: bool,
+    /// The file is there and has not let itself be read: what it says is not known yet.
+    unread: bool,
+    /// Chats taken off the record meanwhile: what the file says of them is not put back.
+    gone: HashSet<u64>,
 }
 
 impl Global for Book {}
@@ -176,11 +183,40 @@ pub fn goal_of(site: &Path, chat: u64) -> Option<String> {
 impl Book {
     pub fn open(site: &Path, list: Box<dyn startup::List>, program: PathBuf) -> Self {
         let file = site.join(FILE);
-        let written = match guardado::lee_json(&file) {
-            Lectura::Bien(written) => written,
-            _ => Written::default(),
+        let (written, unread) = match guardado::lee_json(&file) {
+            Lectura::Bien(written) => (written, false),
+            Lectura::Cogida(_) => (Written::default(), true),
+            Lectura::NoHay | Lectura::Rota(_) => (Written::default(), false),
         };
-        Self { file, written, waiting: HashSet::new(), list, program, at_sign_in: false, unwritten: false }
+        let (waiting, gone) = (HashSet::new(), HashSet::new());
+        Self { file, written, waiting, list, program, at_sign_in: None, unwritten: false, unread, gone }
+    }
+
+    /// Reads what could not be read before: a held file is let go of after a moment, and nothing is written over it until
+    /// then. `late`: the first look is over, so nothing of what is found goes on by itself: it is offered.
+    fn reads_again(&mut self, late: bool) {
+        if !self.unread {
+            return;
+        }
+        let found: Written = match guardado::lee_json(&self.file) {
+            Lectura::Bien(found) => found,
+            Lectura::Cogida(_) => return,
+            Lectura::NoHay | Lectura::Rota(_) => Written::default(),
+        };
+        self.unread = false;
+        self.written.closed_by_person |= !late && found.closed_by_person;
+        for (chat, mut left) in found.chats {
+            if self.gone.contains(&chat) || self.written.chats.contains_key(&chat) {
+                continue;
+            }
+            if late && left.offer.is_none() {
+                if !left.is_under_way() {
+                    continue;
+                }
+                left.offers(Offer { why: Why::Cut, away: left.away.is_some() });
+            }
+            self.written.chats.insert(chat, left);
+        }
     }
 
     pub fn left(&self, chat: u64) -> Option<&Left> {
@@ -198,7 +234,7 @@ impl Book {
 
     /// Lup's line is in the start-up list.
     pub fn opens_at_sign_in(&self) -> bool {
-        self.at_sign_in
+        self.at_sign_in == Some(true)
     }
 
     /// Changes what is written of a chat, and writes it down at once if that changed anything. Whether the disk says
@@ -212,15 +248,19 @@ impl Book {
             return !self.unwritten;
         }
         match after {
-            Some(left) => self.written.chats.insert(chat, left),
-            None => self.written.chats.remove(&chat),
-        };
+            Some(left) => _ = self.written.chats.insert(chat, left),
+            None => {
+                self.gone.insert(chat);
+                self.written.chats.remove(&chat);
+            }
+        }
         self.writes()
     }
 
     /// The chat is gone, or there is nothing left to say of it.
     pub fn forget(&mut self, chat: u64) {
         self.waiting.remove(&chat);
+        self.gone.insert(chat);
         if self.written.chats.remove(&chat).is_some() {
             self.writes();
         }
@@ -247,6 +287,11 @@ impl Book {
         goal_there: impl Fn(u64) -> bool,
         now: u64,
     ) -> Vec<u64> {
+        self.reads_again(false);
+        // While what was written cannot be read, nothing goes on by itself.
+        if self.unread {
+            return vec![];
+        }
         let closed_by_person = std::mem::take(&mut self.written.closed_by_person);
         let mut go_on = vec![];
         let waiting = &mut self.waiting;
@@ -275,9 +320,8 @@ impl Book {
             }
             true
         });
+        // Writing also sees to the start-up list: a line left behind goes, with nothing written of any chat too.
         self.writes();
-        // Also one left behind, with nothing written of any chat.
-        self.at_sign_in = startup::keeps(&*self.list, self.wants_sign_in(), &self.program);
         go_on
     }
 
@@ -286,14 +330,16 @@ impl Book {
     }
 
     fn writes(&mut self) -> bool {
+        self.reads_again(true);
         let written = guardado::escribe_json(&self.file, &self.written);
         if let Err(error) = &written {
             eprintln!("{error:#}");
         }
         self.unwritten = written.is_err();
         let wanted = self.wants_sign_in();
-        if wanted != self.at_sign_in {
-            self.at_sign_in = startup::keeps(&*self.list, wanted, &self.program);
+        // With the record unread, a line that is there is left: what it says of `/away` is not known.
+        if (wanted || !self.unread) && self.at_sign_in != Some(wanted) {
+            self.at_sign_in = Some(startup::keeps(&*self.list, wanted, &self.program));
         }
         !self.unwritten
     }
