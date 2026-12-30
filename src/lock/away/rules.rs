@@ -423,6 +423,10 @@ fn git_may(judging: &Judging, git: &GitCall, run: &Run) -> bool {
                 if path.as_ref().is_some_and(|path| judging.limits.names_closed(path, cwd)) {
                     return judging.no(AwayNo::Outside);
                 }
+                // With its folder gone or moved, there is no going back for one of before, saved or not.
+                if path.as_ref().is_some_and(|path| judging.limits.names_old(path, cwd)) {
+                    return judging.no(AwayNo::NoWayBack);
+                }
                 let folder = path.and_then(|path| real(&path, cwd));
                 // git 2.52 on Windows follows the links in it and deletes what is behind.
                 !folder.is_some_and(|folder| leads_out(&folder)) || judging.no(AwayNo::Outside)

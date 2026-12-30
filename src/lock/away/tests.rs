@@ -698,11 +698,10 @@ fn a_worktree_made_later_in_the_night_can_be_changed() {
 #[test]
 fn removing_a_worktree_with_a_link_out_of_it_is_refused() {
     let mut stage = Stage::new();
+    // Made since `/away` started: one of before is not removed, links or not.
+    let limits = stage.limits("");
     git(&stage.project, &["worktree", "add", "-q", "-b", "two", &stage.at("shop-two")]);
     let two = stage.bash("shop-two");
-    let mut scope = Scope::at_start(&stage.project);
-    scope.keeps(&[PathBuf::from(stage.at("shop-two"))]);
-    let limits = stage.limits("").scoped(&scope);
     all_go_on(&stage, &limits, "Bash", &[&format!("git worktree remove --force {two}")]);
     // git 2.52 on Windows follows it and deletes what is behind.
     stage.junction("shop-two/deps", "other");
@@ -1155,6 +1154,31 @@ fn after_a_crash_a_worktree_of_before_is_not_taken_for_a_new_one() {
     // The same ones are saved again, and not the one that could not be.
     let again = read.to_keep(&stage.project);
     assert_eq!(again.len(), 1, "{again:?}");
+}
+
+#[test]
+fn a_worktree_of_before_is_not_removed_or_moved_even_with_its_files_saved() {
+    let stage = Stage::new();
+    let two = worktree(&stage, "shop-two");
+    let mut scope = Scope::at_start(&stage.project);
+    scope.keeps(std::slice::from_ref(&two));
+    let limits = stage.limits("").scoped(&scope);
+    let (two, away) = (stage.bash("shop-two"), stage.bash("tmp/two"));
+    all_refused(&stage, &limits, "Bash", AwayNo::NoWayBack, &[
+        &format!("git worktree remove --force {two}"),
+        "git worktree remove ../shop-two",
+        "git worktree remove shop-two",
+        &format!("git worktree move {two} {away}"),
+    ]);
+    // What is in it can still be changed, and one made since is removed as before.
+    assert!(writes(&stage, &limits, "shop-two/a.rs"));
+    worktree(&stage, "shop-three");
+    let three = stage.bash("shop-three");
+    all_go_on(&stage, &limits, "Bash", &[
+        &format!("git worktree remove --force {three}"),
+        "git worktree remove shop-three",
+        &format!("git worktree move {three} {away}"),
+    ]);
 }
 
 // OpenCode. The requests are written as the real 2.6.7 sends them to Lup (seen on 2026-12-30).

@@ -214,14 +214,15 @@ impl Limits {
     /// Whether that names one that may not be changed, as `git worktree` takes it: by its path or by the end of it.
     fn names_closed(&self, path: &str, cwd: &str) -> bool {
         let there = real(path, cwd);
-        let end = PathBuf::from(path.trim_end_matches(['/', '\\']).replace('/', "\\"));
-        let ends = |closed: &PathBuf| {
-            let mut mine = closed.components().rev();
-            end.components().rev().all(|part| {
-                mine.next().is_some_and(|one| one.as_os_str().eq_ignore_ascii_case(part.as_os_str()))
-            })
-        };
-        self.closed.iter().any(|closed| there.as_ref().is_some_and(|there| within(there, closed)) || ends(closed))
+        let inside = |closed: &PathBuf| there.as_ref().is_some_and(|there| within(there, closed));
+        self.closed.iter().any(|closed| inside(closed) || ends_as(path, closed))
+    }
+
+    /// Whether that names, in the same way, a folder of the repository there was when `/away` started.
+    fn names_old(&self, path: &str, cwd: &str) -> bool {
+        let there = real(path, cwd);
+        let is = |old: &PathBuf| there.as_ref().is_some_and(|there| within(there, old) && within(old, there));
+        self.before.iter().any(|old| is(old) || ends_as(path, old))
     }
 
     /// Whether it is only in a temporary folder, where what has a git of its own is thrown away too.
@@ -308,6 +309,16 @@ fn is_no_file(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     matches!(path.as_str(), "/dev/null" | "/dev/stdout" | "/dev/stderr" | "nul" | "$null")
         || PROVIDERS.iter().any(|provider| path.starts_with(provider))
+}
+
+/// Whether that path, as written, is how `folder` ends.
+fn ends_as(path: &str, folder: &Path) -> bool {
+    let end = PathBuf::from(path.trim_end_matches(['/', '\\']).replace('/', "\\"));
+    let mut mine = folder.components().rev();
+    let same = |part: std::path::Component| {
+        mine.next().is_some_and(|one| one.as_os_str().eq_ignore_ascii_case(part.as_os_str()))
+    };
+    end.components().rev().all(same)
 }
 
 /// Whether one of the folders it goes through is a `.git`, or it is one.
