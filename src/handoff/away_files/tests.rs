@@ -398,3 +398,62 @@ fn once_it_is_not_wanted_nothing_is_taken() {
     assert!(take(&[base.to_path_buf()], THREAD, PLENTY, Some(&stop)).is_err());
     assert_eq!(refs(&base), 0);
 }
+
+/// A repository of its own in that folder of `base`, with a file it has not committed.
+fn nested(base: &Path, folder: &str) -> PathBuf {
+    let at = base.join(folder);
+    fs::create_dir_all(&at).unwrap();
+    git(&at, &["init", "--quiet", "-b", "main"]);
+    pon(&at, "theirs.md", "theirs\n");
+    at
+}
+
+#[test]
+fn the_repositories_inside_are_kept_too_and_come_back() {
+    let base = worked_on("away-files-nested");
+    let (data, bin) = (Carpeta::nueva("away-files-nested-data"), Carpeta::nueva("away-files-nested-bin"));
+    let lib = nested(&base, "vendor/lib");
+    let deeper = nested(&lib, "deeper");
+    let taken = kept(&[base.to_path_buf()], &data, false);
+    let folders: Vec<(&Path, bool)> = taken.entries.iter().map(|one| (one.folder.as_path(), one.inside)).collect();
+    assert_eq!(folders, [(&*base, false), (lib.as_path(), true), (deeper.as_path(), true)]);
+    assert!(taken.not_held.is_empty(), "{:?}", taken.not_held);
+    pon(&lib, "theirs.md", "ruined\n");
+    fs::remove_file(deeper.join("theirs.md")).unwrap();
+    let record = read(&data, THREAD).unwrap();
+    go_back(&record, 1, &bin);
+    go_back(&record, 2, &bin);
+    assert_eq!(says(&lib, "theirs.md").as_deref(), Some("theirs\n"));
+    assert_eq!(says(&deeper, "theirs.md").as_deref(), Some("theirs\n"));
+}
+
+#[test]
+fn what_the_copy_does_not_hold_is_named() {
+    let base = worked_on("away-files-named");
+    pon(&base, ".env", "KEY=made up\n");
+    fs::File::create(base.join("video.bin")).unwrap().set_len(crate::handoff::checkpoint::TOO_BIG + 1).unwrap();
+    for n in 0..12 {
+        nested(&base, &format!("libs/{n:02}"));
+    }
+    // One taken in whose own git is gone, one never fetched, with nothing in it, and a link to one outside.
+    pon(&base, "gone/lib.md", "theirs\n");
+    como_modulo(&base, "gone");
+    fs::create_dir_all(base.join("never")).unwrap();
+    como_modulo(&base, "never");
+    let elsewhere = worked_on("away-files-named-elsewhere");
+    junction(&base.join("libs").join("linked"), &elsewhere);
+    let taken = take(&[base.to_path_buf()], THREAD, PLENTY, None).unwrap();
+    // The project and ten of those inside it.
+    assert_eq!(taken.entries.len(), 11);
+    assert!(!taken.entries.iter().any(|one| one.folder.ends_with("linked")));
+    let repositories = ["gone/", "libs/10/", "libs/11/", "libs/linked/"];
+    assert_eq!(taken.not_held, [&repositories[..], &[".env", "video.bin"]].concat());
+    assert_eq!(refs(&elsewhere), 0);
+}
+
+#[test]
+fn no_more_than_three_of_them_are_said_by_name() {
+    let names: Vec<String> = ["a/", "b.env", "c.bin", "d.key", "e/"].map(String::from).into();
+    assert_eq!(super::by_name(&names), "a/, b.env, c.bin and 2 more");
+    assert_eq!(super::by_name(&names[..2]), "a/ and b.env");
+}

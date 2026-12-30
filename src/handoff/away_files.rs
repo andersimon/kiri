@@ -23,6 +23,8 @@ use crate::piezas::ahora;
 /// How long all of them may take to be kept. A first time of tens of thousands of files is a matter of minutes where
 /// git writes each on its own; past this, `/away` does not start.
 pub const BUDGET: Duration = Duration::from_secs(600);
+/// How many repositories inside the folders asked for are kept, each as one more folder.
+const INSIDE: usize = 10;
 /// How many runs before the latest one are kept written down.
 const EARLIER: usize = 3;
 
@@ -32,6 +34,9 @@ const EARLIER: usize = 3;
 pub struct Entry {
     pub folder: PathBuf,
     pub checkpoint: Checkpoint,
+    /// A repository inside one of the folders asked for, kept though nobody named it.
+    #[serde(default)]
+    pub inside: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -39,6 +44,9 @@ pub struct Taken {
     pub entries: Vec<Entry>,
     /// Those that are not there, have no git, or git leaves out: nothing of them is kept.
     pub passed_over: Vec<PathBuf>,
+    /// What is in the folders kept and not in the copy, by name: repositories of their own first, and then new secret
+    /// files and new files too big.
+    pub not_held: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -100,11 +108,13 @@ pub fn when(made: u64, now: u64) -> String {
 
 /// Keeps the files of each of those folders as they are, with `budget` for all of them, and only until `stop` is set.
 /// One that is not there, has no git, or that git leaves out, is passed over and said. Of those with git, all or none:
-/// if one cannot be kept, that is an error.
+/// if one cannot be kept, that is an error. The repositories inside them are kept too, the first ten; one that cannot
+/// be is named, with the new files the copy does not hold.
 pub fn take(folders: &[PathBuf], thread: u64, budget: Duration, stop: Option<&AtomicBool>) -> anyhow::Result<Taken> {
     let until = Instant::now() + budget;
     let mut taken = Taken::default();
     let mut made: HashMap<String, Checkpoint> = HashMap::new();
+    let mut within = Within::default();
     for folder in folders {
         let there = match fs::metadata(folder) {
             Ok(about) => about.is_dir(),
@@ -141,9 +151,82 @@ pub fn take(folders: &[PathBuf], thread: u64, budget: Duration, stop: Option<&At
             taken.passed_over.push(folder.clone());
             continue;
         }
-        taken.entries.push(Entry { folder: folder.clone(), checkpoint });
+        within.of(&checkpoint, &prefix);
+        taken.entries.push(Entry { folder: folder.clone(), checkpoint, inside: false });
+    }
+    let mut own = vec![];
+    let mut kept = 0;
+    while let Some(folder) = within.repositories.pop_front() {
+        if taken.entries.iter().any(|one| same(&one.folder, &folder)) {
+            continue;
+        }
+        // Through a link it would not be what is inside: going back would write somewhere else.
+        let link = fs::symlink_metadata(&folder).is_ok_and(|about| about.is_symlink());
+        let repository = !link && git::root(&folder).ok().flatten().is_some_and(|root| same(&root, &folder));
+        if repository && kept < INSIDE {
+            let left = until.saturating_duration_since(Instant::now());
+            if let Ok(Some(checkpoint)) = checkpoint::take_unless(&folder, thread, Shelf::Away, 0, left, stop) {
+                kept += 1;
+                within.of(&checkpoint, "");
+                taken.entries.push(Entry { folder, checkpoint, inside: true });
+                continue;
+            }
+        // A submodule never fetched has nothing to keep.
+        } else if !repository && !holds_something(&folder) {
+            continue;
+        }
+        own.push(folder);
+    }
+    let project = folders.first().map_or(Path::new(""), PathBuf::as_path);
+    let repositories = own.iter().map(|folder| format!("{}/", said_from(project, folder)));
+    let files = within.files.iter().map(|file| said_from(project, file));
+    for name in repositories.chain(files) {
+        if !taken.not_held.contains(&name) {
+            taken.not_held.push(name);
+        }
     }
     Ok(taken)
+}
+
+/// What a checkpoint leaves out that would be expected in it.
+#[derive(Default)]
+struct Within {
+    /// Folders with a git of their own.
+    repositories: VecDeque<PathBuf>,
+    /// New files that are secret or too big.
+    files: Vec<PathBuf>,
+}
+
+impl Within {
+    /// Takes note of those inside that folder of its repository, given from the top and ending in "/".
+    fn of(&mut self, checkpoint: &Checkpoint, prefix: &str) {
+        let (prefix, lups) = (folded(prefix), folded(&format!("{prefix}.lup/")));
+        for (path, why) in &checkpoint.left_out {
+            let low = folded(path);
+            if !low.starts_with(&prefix) || low.starts_with(&lups) {
+                continue;
+            }
+            let there = checkpoint.root.components().chain(Path::new(path).components()).collect();
+            match why {
+                Why::OwnGit => self.repositories.push_back(there),
+                Why::Secret | Why::TooBig => self.files.push(there),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn same(one: &Path, other: &Path) -> bool {
+    folded(&one.to_string_lossy()) == folded(&other.to_string_lossy())
+}
+
+pub(super) fn holds_something(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|mut inside| inside.next().is_some())
+}
+
+/// A path as it is said to whoever works in `project`: from there, if it is inside.
+pub fn said_from(project: &Path, path: &Path) -> String {
+    path.strip_prefix(project).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
 /// The top folder of its repository. A link to a folder that has none has none, though it stands inside one.
@@ -152,6 +235,15 @@ fn root_of(folder: &Path) -> anyhow::Result<Option<PathBuf>> {
         let real = fs::canonicalize(folder)?;
         if real.ancestors().any(|above| above.join(".git").exists()) { Err(error) } else { Ok(None) }
     })
+}
+
+/// Up to three of those names, and how many more there are, as it is said.
+pub fn by_name(names: &[String]) -> String {
+    let mut said: Vec<String> = names.iter().take(3).cloned().collect();
+    if names.len() > said.len() {
+        said.push(t!("list.more", count = names.len() - said.len()).into_owned());
+    }
+    crate::i18n::and(&said, &crate::i18n::current()).into_owned()
 }
 
 /// Where what was taken is written down. Those of the refreshes are under `handoff/`.
@@ -167,7 +259,6 @@ pub fn read(data: &Path, thread: u64) -> Option<Record> {
 /// changes nothing. `again`: it is going on after being cut off, so the way back to before it started stays, and only
 /// a folder that had none gets one now.
 pub fn keep(data: &Path, thread: u64, project: &Path, taken: Vec<Entry>, again: bool) -> anyhow::Result<Record> {
-    let same = |one: &Path, other: &Path| folded(&one.to_string_lossy()) == folded(&other.to_string_lossy());
     let old = read(data, thread);
     if taken.is_empty()
         && let Some(old) = old

@@ -331,7 +331,8 @@ fn another_git_inside_is_not_touched() {
     fs::remove_dir_all(other.join(".git")).unwrap();
     let found = look(&base, &target);
     assert!(found.steps.is_empty(), "{:?}", steps(&found));
-    assert_eq!(stays(&found), [("lib/a.md", Stays::OtherGit), ("lib/new.md", Stays::OtherGit)]);
+    let theirs_stays = ("theirs/", Stays::NotInIt(Why::OwnGit));
+    assert_eq!(stays(&found), [("lib/a.md", Stays::OtherGit), ("lib/new.md", Stays::OtherGit), theirs_stays]);
     let bin = Bin::new("nested");
     go(&found, &bin).unwrap();
     assert_eq!(says(&base, "lib/a.md").as_deref(), Some("changed\n"));
@@ -797,4 +798,21 @@ fn hidden_and_system_files_come_back_as_they_were() {
         assert_eq!(says(&base, file).as_deref(), Some("one\n"), "{file}");
         assert_eq!(attributes(&base.join(file)) & (HIDDEN | SYSTEM), has, "{file}");
     }
+}
+
+#[test]
+fn a_repository_of_its_own_inside_is_said_to_stay() {
+    let base = repo_de_usar_y_tirar("back-inside");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let inner = base.join("vendor");
+    fs::create_dir_all(&inner).unwrap();
+    git(&inner, &["init", "-q"]);
+    pon(&inner, "lib.md", "theirs\n");
+    let target = made(&base);
+    pon(&inner, "lib.md", "changed\n");
+    pon(&base, "menu.md", "rye\n");
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [("menu.md", Change::Rewritten)]);
+    assert_eq!(stays(&found), [("vendor/", Stays::NotInIt(Why::OwnGit))]);
 }

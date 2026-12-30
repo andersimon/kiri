@@ -97,7 +97,7 @@ fn reason(why: Stays) -> Cow<'static, str> {
         Stays::NotInIt(Why::Secret) => t!("handoff.back.secret"),
         Stays::NotInIt(Why::Unread) => t!("handoff.back.unread"),
         Stays::NotInIt(Why::Link) => t!("handoff.back.link"),
-        Stays::NotInIt(Why::OwnGit) => t!("handoff.back.other_git"),
+        Stays::NotInIt(Why::OwnGit) => t!("handoff.back.own_git"),
         Stays::NotInIt(Why::Skipped) => t!("handoff.back.in_the_commit"),
     }
 }

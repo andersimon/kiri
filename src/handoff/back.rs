@@ -14,6 +14,7 @@ use anyhow::Context as _;
 use rust_i18n::t;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_ARCHIVE, SetFileAttributesW};
 
+use super::away_files::holds_something;
 use super::checkpoint::{self, Checkpoint, Shelf, Why, hashes, marks};
 use super::folded;
 use super::git::{self, Git};
@@ -416,9 +417,14 @@ fn compare(
         }
     }
 
-    // Those from then, and those made since that no copy holds.
+    // Those from then, and those made since that no copy holds. Of a repository of its own, inside, none of it is.
     for (path, why) in target.left_out.iter().chain(&now.left_out) {
-        if matches!(why, Why::Secret | Why::TooBig | Why::Unread) && ours(path) && disk(&at(root, path)) == Disk::File {
+        let there = match why {
+            Why::Secret | Why::TooBig | Why::Unread => disk(&at(root, path)) == Disk::File,
+            Why::OwnGit => holds_something(&at(root, path)),
+            Why::Link | Why::Skipped => false,
+        };
+        if there && ours(path) {
             stays.entry(path.clone()).or_insert(Stays::NotInIt(*why));
         }
     }

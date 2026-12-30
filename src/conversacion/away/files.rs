@@ -121,6 +121,10 @@ impl Conversacion {
                 let said = if halfway { t!("away.saved_halfway") } else { t!("away.saved") };
                 self.say_of_away(said.into_owned(), cx);
             }
+            if !again && !taken.not_held.is_empty() {
+                let names = away_files::by_name(&taken.not_held);
+                self.say_of_away(t!("away.not_held", names = names).into_owned(), cx);
+            }
             if !taken.passed_over.is_empty() {
                 let folders: Vec<String> = taken.passed_over.iter().map(|one| one.display().to_string()).collect();
                 self.say_of_away(t!("away.passed_over", folders = folders.join(", ")).into_owned(), cx);
@@ -174,19 +178,24 @@ impl Conversacion {
         let when = |made| away_files::when(de_aqui(made), de_aqui(now));
         let several = runs.len() > 1;
         let row = || div().h_flex().flex_wrap().w_full().min_h(px(28.)).gap_2().text_sm().text_color(cx.t().lana_media());
-        let rows = entries.iter().enumerate().map(|(ix, entry)| {
+        let goes_back = |name: &'static str, ix: usize, label: SharedString| {
+            Button::new((name, ix))
+                .ghost()
+                .xsmall()
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| this.offers_going_back_before_away(made, ix, cx)))
+        };
+        // Those asked for have a line each. The repositories inside them go together on one.
+        let named = entries.iter().filter(|entry| !entry.inside).count();
+        let rows = entries.iter().enumerate().filter(|(_, entry)| !entry.inside).map(|(ix, entry)| {
             let folder = || nombre_de(&entry.folder);
-            let said = match (entries.len(), several) {
+            let said = match (named, several) {
                 (1, false) => t!("away.back_offer"),
                 (1, true) => t!("away.back_offer_when", when = when(made)),
                 (_, false) => t!("away.back_offer_folder", folder = folder()),
                 (_, true) => t!("away.back_offer_folder_when", folder = folder(), when = when(made)),
             };
-            let back = Button::new(("away-back", ix))
-                .ghost()
-                .xsmall()
-                .label(t!("handoff.back.button"))
-                .on_click(cx.listener(move |this, _, _, cx| this.offers_going_back_before_away(made, ix, cx)));
+            let back = goes_back("away-back", ix, t!("handoff.back.button").into());
             let hide = (ix == 0).then(|| {
                 boton("away-back-hide", IconName::X, t!("away.back_hide")).xsmall().on_click(cx.listener(|this, _, _, cx| {
                     this.away.hidden = true;
@@ -195,6 +204,10 @@ impl Conversacion {
             });
             row().child(said).child(back).children(hide)
         });
+        let inside = entries.iter().enumerate().filter(|(_, entry)| entry.inside).map(|(ix, entry)| {
+            goes_back("away-back-inside", ix, away_files::said_from(&record.project, &entry.folder).into())
+        });
+        let inside = (named < entries.len()).then(|| row().child(t!("away.back_inside")).children(inside));
         let others = runs.iter().enumerate().filter(|(run, _)| *run != shown).map(|(run, &(made, entries))| {
             let folders = entries.len();
             Button::new(("away-back-run", run)).ghost().xsmall().label(when(made)).on_click(cx.listener(move |this, _, _, cx| {
@@ -209,6 +222,7 @@ impl Conversacion {
             }))
         });
         let others = several.then(|| row().child(t!("away.back_other_times")).children(others));
-        Some(div().v_flex().w_full().max_w(ANCHO).mx_auto().pb_1().children(rows).children(others).into_any_element())
+        let lines = div().v_flex().w_full().max_w(ANCHO).mx_auto().pb_1();
+        Some(lines.children(rows).children(inside).children(others).into_any_element())
     }
 }
