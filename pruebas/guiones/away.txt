@@ -2,7 +2,7 @@
 # that says it again. Then turned off by hand, stopped with Esc, a permission nobody answers, five failures in a row,
 # an engine that goes silent, and the week's limit.
 repositorio {"sin_guardar":true}
-memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true,"on_close":"Ask"}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
 claude de mentira
 pausa 3000

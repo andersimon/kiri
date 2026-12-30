@@ -5,7 +5,7 @@
 # The fake Claude, told that Lup was restarted, does what comes after "restarted" in the goal: here it says nothing more,
 # so the turn it goes on with never ends well.
 repositorio {"sin_guardar":true}
-memoria {"mesa":[[1],[2],[3]],"ias":{"1":"Claude","2":"Claude","3":"Claude"},"keys":{"3":"openrouter"},"nuevos":[1,2,3],"english":true}
+memoria {"mesa":[[1],[2],[3]],"ias":{"1":"Claude","2":"Claude","3":"Claude"},"keys":{"3":"openrouter"},"nuevos":[1,2,3],"english":true,"on_close":"Ask"}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","CLAUDE_CON_PLAN":"1"}
 claude de mentira
 proveedores {"puestos":["openrouter"]}
@@ -101,7 +101,7 @@ ha oído
 cierra
 pausa 1000
 screenshot 11-closing.png
-click label:"Close anyway"
+click label:"Quit"
 pausa 2500
 sigue cut-off-state.mjs
 reabre

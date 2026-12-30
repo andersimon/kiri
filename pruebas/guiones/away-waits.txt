@@ -1,7 +1,7 @@
 # What happens while /away is keeping the files, made slow here: what else is written waits behind the goal; /away off,
 # Stop and closing send nothing, and the words are back in the box. Then two already in line when /away is turned on.
 repositorio {"sin_guardar":true}
-memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true,"on_close":"Ask"}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","LUP_SLOW_COPY":"5000"}
 claude de mentira
 pausa 3000
@@ -54,7 +54,7 @@ pausa 1500
 cierra
 pausa 800
 screenshot 05-asks-before-closing.png
-click label:"Close anyway"
+click label:"Quit"
 reabre
 pausa 4000
 screenshot 06-reopened-with-the-words.png

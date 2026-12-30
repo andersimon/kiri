@@ -11,7 +11,8 @@
 // `guardados` son cuántos hay además en la lista, sin abrir y llamados como su primera frase.
 // `hace_horas` los hace más viejos, y `ayuda` es lo que el lobo tiene encendido ({"al_dia":true}).
 // `modos` dice cómo pregunta cada uno ({"2":"bypassPermissions"}), and `locked` the folder a chat is locked to
-// ({"1":"src"}). `keys` says which provider's key a chat is paid with ({"3":"openrouter"}).
+// ({"1":"src"}). `keys` says which provider's key a chat is paid with ({"3":"openrouter"}). With `on_close` "Ask", the
+// close button asks before stopping anything; without it, Lup goes on in the notification area.
 // Los lleva OpenCode, que en las pruebas es el programa de `ia-de-mentira/`; `ias` dice cuál lleva cada uno
 // ({"2":"Codex"}), menos Claude, que guarda sus charlas en otro sitio.
 // With `english`, all that is said is in English, about the bakery of `bakery.mjs`: it is for the README photos.
@@ -109,7 +110,7 @@ function charla(id, cuantas, english) {
 
 export function prepara(datos, carpeta, como = {}) {
   const { mesa = [[1]], guardados = 0, nuevos = [], en_otra = [], sin_carpeta = [] } = como
-  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, refresh = { mode: 'ByItself' }, ias = {}, models = {}, hace_horas = 0, ayuda, modos = {}, locked = {}, keys = {}, english = false } = como
+  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, refresh = { mode: 'ByItself' }, on_close, ias = {}, models = {}, hace_horas = 0, ayuda, modos = {}, locked = {}, keys = {}, english = false } = como
   const [proyecto, otra] = [resolve(carpeta), join(resolve(datos), 'otra-carpeta')]
   const donde = id => sin_carpeta.includes(id) ? `${proyecto}-que-ya-no-esta` : en_otra.includes(id) ? otra : proyecto
   for (const nueva of [join(datos, 'hilos'), otra]) mkdirSync(nueva, { recursive: true })
@@ -131,7 +132,7 @@ export function prepara(datos, carpeta, como = {}) {
     }
   })
   writeFileSync(join(datos, 'memoria.json'), JSON.stringify({
-    tema, letra, lateral, avisa_al, refresh, proyectos: [...new Set([proyecto, ...ids.map(donde)])], proyecto, hilos,
+    tema, letra, lateral, avisa_al, refresh, on_close, proyectos: [...new Set([proyecto, ...ids.map(donde)])], proyecto, hilos,
     preferidas: ['OpenCode'], modo: 'default', ayuda,
     mesa: mesa.map(columna => columna.map(id => ({ Hilo: id }))),
   }))

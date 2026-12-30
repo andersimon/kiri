@@ -267,7 +267,7 @@ for (const orden of ordenes) {
   } else if (que === 'sigue') {
     const { default: haz } = await import(pathToFileURL(join(aqui, resto[0])))
     try {
-      await haz({ manda, pausa, sitio, datos, entorno, abierto: () => vivo, lup: () => lup.pid })
+      await haz({ manda, pausa, sitio, datos, entorno, args: resto.slice(1), abierto: () => vivo, lup: () => lup.pid })
     } catch (error) {
       console.log('MAL:', error.stack ?? error)
       process.exitCode = 1

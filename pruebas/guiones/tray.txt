@@ -1,0 +1,75 @@
+# Closing the window without stopping the AIs. No icon and no notification reach the screen: a driven Lup writes down in
+# tray.log what it would show, and `sigue tray.mjs` does what Explorer and a second start would, to this Lup alone.
+# Run it with TAM=3200x2000 where the Windows screen is at 200%.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1],[2]],"ias":{"1":"Claude","2":"Claude"},"nuevos":[1,2],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+key secondary-1
+type trabaja 1 14
+key enter
+pausa 500
+key secondary-2
+type trabaja 1 18
+key enter
+pausa 1500
+screenshot 01-two-working.png
+sigue tray.mjs place
+sigue tray.mjs cpu 3000
+# X with two turns on: out of sight, and they go on.
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs log icon: Lup: 2 working
+sigue tray.mjs log notice: Lup | Lup goes on working
+sigue tray.mjs cpu 3000
+sigue tray.mjs log | Finished 2
+sigue tray.mjs log icon: Lup: nothing working
+ha oído
+sigue tray.mjs show-log
+# Lup started a second time: the first one shows, with the same threads and both answers.
+sigue tray.mjs second
+sigue tray.mjs visible
+sigue tray.mjs same-place
+pausa 1500
+screenshot 02-back-with-both-answers.png
+# A thread asks while Lup is hidden. It is not on the table any more, and its notification opens the window on it.
+key secondary-1
+type pregunta 3
+key enter
+pausa 500
+key secondary-w
+pausa 500
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs log icon: Lup: 1 waiting for you
+sigue tray.mjs log | Waiting for you
+sigue tray.mjs click 1
+sigue tray.mjs visible
+pausa 1500
+screenshot 03-opened-on-the-one-that-asks.png
+sigue tray.mjs show-log
+# "Quit" with a question waiting and a terminal with two programs running, one of them unseen.
+key secondary-shift-t
+pausa 4000
+type Start-Process -WindowStyle Hidden ping.exe -ArgumentList '-n','300','127.0.0.1'; ping -n 300 127.0.0.1
+key enter
+pausa 4000
+screenshot 04-a-terminal-too.png
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs log icon: Lup: 1 working, 1 waiting for you
+sigue tray.mjs quit
+sigue tray.mjs visible
+pausa 1000
+screenshot 05-quit-asks.png
+click label:"Keep working"
+pausa 500
+sigue tray.mjs tree
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs quit
+pausa 1500
+click label:"Quit"
+sigue tray.mjs gone
+sigue tray.mjs left-by-person

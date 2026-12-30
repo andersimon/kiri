@@ -1,0 +1,28 @@
+# /away while Lup is hidden: its rounds notify nothing, and its end does, once. Like tray.txt, nothing reaches the
+# screen. Run it with TAM=3200x2000 where the Windows screen is at 200%.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+key secondary-1
+type /away
+key enter
+pausa 1200
+type away work work done done
+key enter
+pausa 500
+cierra
+sigue tray.mjs hidden
+# Between one round and the next it is still working.
+sigue tray.mjs log icon: Lup: nothing working
+ha oído
+sigue tray.mjs count 1 | Finished
+sigue tray.mjs count 0 | Waiting for you
+sigue tray.mjs count 0 | Failed
+sigue tray.mjs count 1 icon: Lup: 1 working
+sigue tray.mjs show-log
+sigue tray.mjs open
+sigue tray.mjs visible
+pausa 1000
+screenshot 01-done-while-hidden.png

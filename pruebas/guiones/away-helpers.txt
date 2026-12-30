@@ -2,7 +2,7 @@
 # holds it to its limits, also when turned off while it works; closing asks first; and the strip above the box stops it.
 # It clicks by name, so any screen size does.
 repositorio {"sin_guardar":true}
-memoria {"mesa":[[1]],"ias":{"1":"OpenCode"},"modos":{"1":"bypassPermissions"},"nuevos":[1],"english":true}
+memoria {"mesa":[[1]],"ias":{"1":"OpenCode"},"modos":{"1":"bypassPermissions"},"on_close":"Ask","nuevos":[1],"english":true}
 entorno {"USERPROFILE":"{datos}/home"}
 pausa 3500
 # A first message, apart: it carries the note about the project's memory, and the fake one reads one note.
@@ -48,7 +48,7 @@ key enter
 pausa 3000
 screenshot 04-still-in-the-background.png
 cierra
-hasta label:"Close anyway"
+hasta label:"Quit"
 screenshot 05-closing-asks.png
 key escape
 pausa 800

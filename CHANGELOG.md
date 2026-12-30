@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Closing the window no longer stops the AIs. With something working or waiting for you, X leaves Lup in the notification area, with an icon that says how many are working and how many wait; a notification says when each one finishes or needs you, and opens it. "Quit", on the icon, says first what would stop, and ends what the AIs and terminals left running, except programs with a window of their own. With nothing working, X closes Lup as before. The gear menu has "Close, asking first" if you prefer.
 - The "What are you making?" preview is gone from the start screen: its steps never ran. The card "Where you are", of a project already under way, stays, and each of its buttons leaves the start of a message in the box, to finish and send.
 - Going back and discarding a change in the review no longer reach behind a folder link: a file there is not written, deleted or sent to the Recycle Bin, also if the folder became a link after the list was shown. The list says which ones stay.
 - "Show in Discord" is off until you turn it on, also if you come from a version that had it on without asking, and its line says what others see. While it is off Lup does not connect to Discord.

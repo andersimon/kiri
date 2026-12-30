@@ -1,0 +1,63 @@
+# What closes a hidden Lup from outside, as the script that installs a new one does with `CloseMainWindow`, and Windows
+# shutting down while it is hidden; and the choice in Settings of what the close button does. Like tray.txt, nothing
+# reaches the screen. Run it with TAM=3200x2000 where the Windows screen is at 200%.
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+key secondary-1
+type trabaja 1 25
+key enter
+pausa 1500
+cierra
+sigue tray.mjs hidden
+# Asked to close from outside while something works: it shows, and asks. Nothing is forced.
+cierra
+sigue tray.mjs visible
+screenshot 01-asked-from-outside.png
+click label:"Keep working"
+pausa 700
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs log | Finished
+sigue tray.mjs log icon: Lup: nothing working
+# All done and still out of sight: asked again, it closes for real.
+sigue tray.mjs tree
+cierra
+sigue tray.mjs gone
+# Opened again with nothing going on, the close button closes it as ever.
+reabre
+pausa 4000
+sigue tray.mjs tree none
+cierra
+sigue tray.mjs gone
+# Windows ends the session while it is hidden with a turn on: cut, as with the window open, and not closed by the person.
+reabre
+pausa 4000
+key secondary-1
+type trabaja 1 60
+key enter
+pausa 1500
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs tree
+sigue tray.mjs shutdown
+sigue tray.mjs gone
+# The other choice, in Settings: the close button asks, and never hides.
+reabre
+pausa 5000
+click label:"Settings"
+pausa 700
+screenshot 02-settings.png
+click label:"Close, asking first"
+pausa 700
+key secondary-1
+type trabaja 1 40
+key enter
+pausa 1500
+sigue tray.mjs tree
+cierra
+sigue tray.mjs visible
+screenshot 03-asks-first.png
+click label:"Quit"
+sigue tray.mjs gone
