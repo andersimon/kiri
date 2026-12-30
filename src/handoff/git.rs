@@ -3,7 +3,7 @@
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::repo;
@@ -20,6 +20,23 @@ pub struct Git<'a> {
 impl Git<'_> {
     /// What it answers, byte by byte. Past its time, it and whatever it opened are cut off.
     pub fn run(&self, args: &[&str], input: &[u8]) -> anyhow::Result<Vec<u8>> {
+        let (status, said, wrong) = self.ran(args, input)?;
+        anyhow::ensure!(status.success(), "{}", String::from_utf8_lossy(&wrong).trim());
+        Ok(said)
+    }
+
+    /// Yes or no, as git answers it by how it ends: with 0 or with 1. Anything else is an error.
+    pub fn says(&self, args: &[&str]) -> anyhow::Result<bool> {
+        let (status, _, wrong) = self.ran(args, b"")?;
+        match status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => anyhow::bail!("{}", String::from_utf8_lossy(&wrong).trim()),
+        }
+    }
+
+    /// How it ended, what it answered and what it complained of.
+    fn ran(&self, args: &[&str], input: &[u8]) -> anyhow::Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
         anyhow::ensure!(Instant::now() < self.until, "git took too long");
         // A folder that is not there: no hook of the project's or of the person's runs.
         let no_hooks = format!("core.hooksPath={}", std::env::temp_dir().join("lup-no-hooks-here").display());
@@ -64,8 +81,7 @@ impl Git<'_> {
             };
             let (said, wrong) = (said.join().unwrap_or_default(), wrong.join().unwrap_or_default());
             match ended {
-                Some(status) if status.success() => Ok(said),
-                Some(_) => anyhow::bail!("{}", String::from_utf8_lossy(&wrong).trim()),
+                Some(status) => Ok((status, said, wrong)),
                 None => anyhow::bail!("git took too long"),
             }
         })

@@ -7,13 +7,14 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
-use super::checkpoint::{self, Checkpoint, MONTH, Shelf};
-use super::{folded, git};
+use super::checkpoint::{self, Checkpoint, MONTH, Shelf, Why};
+use super::git::{self, Git};
+use super::folded;
 use crate::piezas::ahora;
 
 /// What was kept for one folder. Two folders of one repository share the checkpoint, which is of all of it: going back
@@ -27,7 +28,7 @@ pub struct Entry {
 #[derive(Debug, Default, PartialEq)]
 pub struct Taken {
     pub entries: Vec<Entry>,
-    /// Those that are not there, or have no git: nothing of them is kept.
+    /// Those that are not there, have no git, or git leaves out: nothing of them is kept.
     pub passed_over: Vec<PathBuf>,
 }
 
@@ -51,8 +52,9 @@ impl Record {
     }
 }
 
-/// Keeps the files of each of those folders as they are, giving each repository `budget`. One that is not there, or
-/// has no git, is passed over and said. Of those with git, all or none: if one cannot be kept, that is an error.
+/// Keeps the files of each of those folders as they are, giving each repository `budget`. One that is not there, has
+/// no git, or that git leaves out, is passed over and said. Of those with git, all or none: if one cannot be kept,
+/// that is an error.
 pub fn take(folders: &[PathBuf], thread: u64, budget: Duration) -> anyhow::Result<Taken> {
     let mut taken = Taken::default();
     let mut made: HashMap<String, Checkpoint> = HashMap::new();
@@ -63,11 +65,19 @@ pub fn take(folders: &[PathBuf], thread: u64, budget: Duration) -> anyhow::Resul
             // It may well have git: that is not the same as not being there.
             Err(error) => return Err(error).context(folder.display().to_string()),
         };
-        let root = if there { git::root(folder)? } else { None };
+        let root = if there { root_of(folder)? } else { None };
         let Some(root) = root else {
             taken.passed_over.push(folder.clone());
             continue;
         };
+        let git = Git { folder: &root, index: None, until: Instant::now() + budget };
+        let prefix = Git { folder, ..git }.line(&["rev-parse", "--show-prefix"])?;
+        // One a rule of git's leaves out, with nothing in it followed: there is nothing of it to keep. A repository
+        // higher up, as one of the dotfiles in the home, can say that of the whole project.
+        if !prefix.is_empty() && git.says(&["check-ignore", "--quiet", "--", &prefix])? {
+            taken.passed_over.push(folder.clone());
+            continue;
+        }
         let repository = folded(&root.to_string_lossy());
         let checkpoint = match made.get(&repository) {
             Some(made) => made.clone(),
@@ -77,9 +87,23 @@ pub fn take(folders: &[PathBuf], thread: u64, budget: Duration) -> anyhow::Resul
                 made.entry(repository).or_insert(one).clone()
             }
         };
+        // Nor of one inside a project taken in whose own git is not there: the copy leaves that out whole.
+        let inside = |out: &str| folded(&prefix).starts_with(&folded(out));
+        if checkpoint.left_out.iter().any(|(out, why)| *why == Why::OwnGit && inside(out)) {
+            taken.passed_over.push(folder.clone());
+            continue;
+        }
         taken.entries.push(Entry { folder: folder.clone(), checkpoint });
     }
     Ok(taken)
+}
+
+/// The top folder of its repository. A link to a folder that has none has none, though it stands inside one.
+fn root_of(folder: &Path) -> anyhow::Result<Option<PathBuf>> {
+    git::root(folder).or_else(|error| {
+        let real = fs::canonicalize(folder)?;
+        if real.ancestors().any(|above| above.join(".git").exists()) { Err(error) } else { Ok(None) }
+    })
 }
 
 /// Where what was taken is written down. Those of the refreshes are under `handoff/`.

@@ -10,7 +10,7 @@ use crate::handoff::checkpoint::tests::git;
 use crate::handoff::checkpoint::{Shelf, take as checkpoint};
 use crate::handoff::{back, prepare};
 use crate::repo::en_bruto;
-use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
+use crate::repo::pruebas::{Carpeta, como_modulo, guarda_todo, pon, repo_de_usar_y_tirar};
 
 const PLENTY: Duration = Duration::from_secs(60);
 const THREAD: u64 = 7;
@@ -140,6 +140,62 @@ fn each_repository_is_kept_and_what_has_none_is_said() {
     go_back(&record, 0, &bin);
     as_before(&base);
     assert_eq!(says(&plain, "loose.md").as_deref(), Some("no git here\n"));
+}
+
+fn junction(link: &Path, to: &Path) {
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(to).output().unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+}
+
+/// A home whose own repository, of its dotfiles, ignores all that it is not told to follow.
+fn home_of_dotfiles(name: &str) -> Carpeta {
+    let home = repo_de_usar_y_tirar(name);
+    pon(&home, ".gitignore", "*\n");
+    git(&home, &["add", "--force", ".gitignore"]);
+    git(&home, &["commit", "--quiet", "-m", "dotfiles"]);
+    home
+}
+
+#[test]
+fn a_folder_that_a_repository_higher_up_ignores_is_passed_over() {
+    let home = home_of_dotfiles("away-files-dotfiles");
+    let project = home.join("work").join("bakery");
+    pon(&project, "menu.md", "bread\n");
+    let taken = take(std::slice::from_ref(&project), THREAD, PLENTY).unwrap();
+    assert_eq!((taken.entries, taken.passed_over), (vec![], vec![project]));
+    assert_eq!(refs(&home), 0);
+}
+
+#[test]
+fn so_is_one_inside_something_ignored_or_inside_what_the_copy_leaves_out() {
+    let base = worked_on("away-files-left-out");
+    pon(&base, ".gitignore", "build/\n");
+    pon(&base, "build/out/app.txt", "built\n");
+    // A project taken in whose own git is gone: the repository around it holds none of its files.
+    pon(&base, "vendor/lib.md", "theirs\n");
+    como_modulo(&base, "vendor");
+    // And a link to a folder that has no git.
+    let elsewhere = Carpeta::nueva("away-files-left-out-elsewhere");
+    pon(&elsewhere, "page.md", "outside\n");
+    junction(&base.join("web"), &elsewhere);
+    let folders = [base.join("build"), base.join("build").join("out"), base.join("vendor"), base.join("web")];
+    let taken = take(&folders, THREAD, PLENTY).unwrap();
+    assert_eq!((taken.entries, taken.passed_over), (vec![], folders.to_vec()));
+}
+
+#[test]
+fn a_folder_the_copy_holds_something_of_is_not() {
+    let home = home_of_dotfiles("away-files-held");
+    // Ignored by the rule, though git follows a file of it.
+    pon(&home, "notes/kept.md", "kept\n");
+    git(&home, &["add", "--force", "notes/kept.md"]);
+    let base = worked_on("away-files-held-repo");
+    pon(&base, ".gitignore", "*.log\n");
+    pon(&base, "logs/today.log", "noise\n");
+    fs::create_dir_all(base.join("new")).unwrap();
+    let folders = [home.join("notes"), base.join("logs"), base.join("new"), base.join("notes")];
+    let taken = take(&folders, THREAD, PLENTY).unwrap();
+    assert_eq!((taken.entries.len(), taken.passed_over), (4, vec![]));
 }
 
 #[test]
