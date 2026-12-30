@@ -11,6 +11,7 @@ use std::process::{Command, Output, Stdio};
 
 use rust_i18n::t;
 use crate::motor::orden_sin_ventana;
+use crate::trust;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Estado {
@@ -118,6 +119,14 @@ pub fn en_bruto(carpeta: &Path, argumentos: &[&str], entrada: &[u8]) -> anyhow::
 /// Una orden de git, preparada y sin lanzar.
 pub fn orden(carpeta: &Path, argumentos: &[&str]) -> Command {
     let mut orden = orden_sin_ventana(Path::new("git"));
+    if trust::keeps_git_out(carpeta) {
+        // There git finds no repository, whatever it is asked. Neither can it make one: that is no name for a folder.
+        orden.arg("--git-dir=lup:not-trusted?");
+    }
+    if !matches!(argumentos.first(), Some(&("commit" | "push"))) {
+        // The project's hooks are for what the person does, not for Lup looking.
+        orden.arg("-c").arg(format!("core.hooksPath={}", std::env::temp_dir().join("lup-no-hooks-here").display()));
+    }
     orden
         // Con las rutas de más de 259 letras git no puede si no se le dice, y las trata como si no estuvieran.
         .args(["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.longpaths=true"])
@@ -1028,6 +1037,7 @@ pub mod pruebas {
         let base = repo_de_usar_y_tirar("ganchos");
         // Con «--literal-pathspecs» este gancho no encontraría ningún «*.txt» y daría todo por bueno.
         pon(&base, ".git/hooks/pre-commit", "#!/bin/sh\ngit diff --cached --name-only -- '*.txt' > .git/vistos\n");
+        trust::trust(&base);
         pon(&base, "uno.txt", "uno\n");
         guarda(&base, &[tocado("uno.txt", Estado::Nuevo)], "Uno").unwrap();
         assert_eq!(std::fs::read_to_string(base.join(".git/vistos")).unwrap(), "uno.txt\n");

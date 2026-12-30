@@ -36,6 +36,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
 - `src/studio/`: `/video`, the shots of a project and their film. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
 - `src/terminal.rs`: the terminal, on Alacritty's engine
+- `src/trust.rs`: whether a folder may run things: before git or an AI starts in it, its git settings are read, and if they run programs the person is asked
 - `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
 - `src/tema.rs`: the only place with colors
 - `pruebas/guiones/`: scripts that drive the window. `pruebas/ia-de-mentira/`: fake AIs, which cost nothing

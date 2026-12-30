@@ -5,6 +5,7 @@ mod diagram;
 mod flows;
 mod ordenar;
 mod pago;
+mod trust;
 mod under_way;
 
 use std::path::{Path, PathBuf};
@@ -121,6 +122,8 @@ pub struct Lanzador {
     viejas: Vec<Vieja>,
     /// Where the project of that folder is.
     stands: Stands,
+    /// What its git settings would run, while the person has not said that it is fine.
+    runs: Vec<crate::trust::Runs>,
     hebras: Entity<Hebras>,
     /// Tiene que entrar con todo su movimiento: es lo primero que se ve de Lup, o se acaba de volver al principio.
     estreno: bool,
@@ -223,6 +226,7 @@ impl Lanzador {
             tecla: Tecla::default(),
             viejas: vec![],
             stands: Stands::default(),
+            runs: vec![],
             hebras,
             estreno: true,
             llegaron: None,
@@ -295,6 +299,7 @@ impl Lanzador {
             self.selector = None;
             (self.open_step, self.opening_since) = (None, None);
             self.stands = Stands::default();
+            self.runs.clear();
             // Those of the folder before would still be there to be pressed.
             self.viejas.clear();
         }
@@ -315,6 +320,7 @@ impl Lanzador {
 
     pub fn lee_viejas(&mut self, cx: &mut Context<Self>) {
         self.repasa_si_hay_copias(cx);
+        self.sees_what_it_runs(cx);
         self.sees_where_it_is(cx);
         let Some(proyecto) = self.proyecto.clone() else {
             self.viejas.clear();
@@ -438,6 +444,10 @@ impl Lanzador {
         }
         if !self.puede(cx) {
             return;
+        }
+        // Asked again here: it may not have been looked at yet.
+        if self.proyecto.as_ref().is_some_and(|folder| !crate::trust::asks(folder).is_empty()) {
+            return self.sees_what_it_runs(cx);
         }
         let cuantas = self.quienes(cx).len();
         if self.copias.hay_que_esperar(cuantas, self.proyecto.as_deref()) {
@@ -1053,6 +1063,7 @@ impl Render for Lanzador {
                     .gap_4()
                     .child(div().text_size(rems(1.85)).line_height(rems(2.3)).font_weight(FontWeight::SEMIBOLD).child(titulo))
                     .child(div().pr(px(124.)).child(self.quien(cx)))
+                    .children(self.asks_for_trust(cx))
                     .child(colgador(borde, Hebras::en_su_sitio(&self.hebras)).child(self.cuadro(window, cx)))
                     .children(self.tarjeta_de_ordenar(cx))
                     .children(self.las_copias(cx))

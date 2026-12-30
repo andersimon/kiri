@@ -56,6 +56,7 @@ mod sugerencias;
 mod taller;
 mod tema;
 mod terminal;
+mod trust;
 mod tu_sistema;
 mod under_way;
 mod ventana;

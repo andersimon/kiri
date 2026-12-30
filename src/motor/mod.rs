@@ -491,6 +491,8 @@ impl Motor {
         arranque: &Arranque,
         lengua: Box<dyn Lengua>,
     ) -> anyhow::Result<(Self, smol::channel::Receiver<Suceso>)> {
+        // Any AI runs git, and what the project brings with it, on opening.
+        anyhow::ensure!(crate::trust::asks(&arranque.carpeta).is_empty(), "{}", rust_i18n::t!("trust.blocked"));
         let mut orden = orden_sin_ventana(&arranque.programa);
         orden
             .args(&arranque.argumentos)
@@ -753,6 +755,9 @@ mod pruebas {
 
     #[test]
     fn soltar_un_motor_que_no_se_va_cierra_tambien_lo_que_hay_detras() {
+        // Not the temporary folder itself: other tests leave projects in it, and Lup minds what is in the one it opens.
+        let folder = std::env::temp_dir().join(format!("lup-engine-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
         // A ninguno le importa quedarse sin entrada.
         let arranque = Arranque {
             programa: "cmd".into(),
@@ -760,7 +765,7 @@ mod pruebas {
             argumentos: ["/c", "cmd", "/c", "ping", "-n", "60", "127.0.0.1"].map(String::from).to_vec(),
             entorno: vec![],
             paga: Default::default(),
-            carpeta: std::env::temp_dir(),
+            carpeta: folder,
         };
         let (motor, _sucesos) = Motor::arranca(&arranque, Box::new(Muda)).unwrap();
         let suyo = motor.hijo.lock().unwrap().id();

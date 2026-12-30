@@ -1,0 +1,13 @@
+# Choosing a folder whose git settings run a program: it is asked about, and the program does not run. Then it is trusted,
+# and the card of where the project was comes in its place. With a fake AI. The program only leaves a file, `it-ran`.
+# node pruebas/maneja.mjs pruebas/guiones/trust.txt <throwaway folder>
+repositorio {"cambiado":true,"rama":"autumn-menu","rigged":true}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+pausa 3000
+screenshot 01-asks.png
+enseña it-ran
+click label:"Trust this folder"
+pausa 2500
+screenshot 02-trusted.png
+cierra

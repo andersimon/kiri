@@ -166,7 +166,7 @@ impl Lanzador {
     pub(super) fn las_copias(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let t = cx.t();
         let cuantas = self.quienes(cx).len();
-        if cuantas == 0 || self.proyecto.is_none() {
+        if cuantas == 0 || self.proyecto.is_none() || !self.runs.is_empty() {
             return None;
         }
         // Mientras se mira si se puede ya sale, sin dejarse pulsar: así no aparece luego empujando lo de abajo.

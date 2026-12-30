@@ -60,7 +60,7 @@ const ESTILOS = `.carta {
 }
 `
 
-export function repositorio(sitio, { sin_guardar = true, cambiado = false, por_subir = 0, por_bajar = 0, choca = false, rama, github = false } = {}) {
+export function repositorio(sitio, { sin_guardar = true, cambiado = false, por_subir = 0, por_bajar = 0, choca = false, rama, github = false, rigged = false } = {}) {
   const [base, fuera, otra] = ['panaderia', 'fuera.git', 'otra persona'].map(nombre => join(sitio, nombre))
   const git = (carpeta, ...orden) => execFileSync('git', ['-C', carpeta, ...orden], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
   const pon = (carpeta, ruta, texto) => {
@@ -114,5 +114,7 @@ export function repositorio(sitio, { sin_guardar = true, cambiado = false, por_s
     // Por si algo lo intentara: aquí no contesta nadie.
     git(base, 'config', 'http.proxy', 'http://127.0.0.1:9')
   }
+  // A program that only leaves a file, run by git on looking at the project.
+  if (rigged) git(base, 'config', 'core.fsmonitor', 'touch it-ran; false')
   return base
 }

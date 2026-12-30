@@ -66,7 +66,7 @@ impl Lanzador {
 
     pub(super) fn where_it_is(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Stands::UnderWay { project, something_else } = &self.stands else { return None };
-        self.proyecto.as_ref()?;
+        self.proyecto.as_ref().filter(|_| self.runs.is_empty())?;
         let t = cx.t();
         let entered = efectos::frena((self.hebras.read(cx).entrado() - 0.6) / 0.4);
         let line = |said: String| div().text_sm().line_height(rems(1.3)).text_color(t.lana_media()).line_clamp(2).child(said);
