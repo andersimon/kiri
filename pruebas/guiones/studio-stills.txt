@@ -9,16 +9,16 @@ pausa 1200
 click label:"Stills and keyframes…"
 pausa 800
 type a lighthouse at dusk
-hasta label:"Make it, $0.03"
+hasta label:"Make it, about $0.03"
 screenshot 01-form.png
-click label:"Make it, $0.03"
+click label:"Make it, about $0.03"
 hasta label:"Edit / Iterate"
 pausa 1500
 screenshot 02-made.png
 click label:"Edit / Iterate"
 pausa 800
 screenshot 03-iterate.png
-click label:"Make it, $0.03"
+click label:"Make it, about $0.03"
 pausa 2500
 screenshot 04-iterated.png
 click label:"Add to cast" nth=0
