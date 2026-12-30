@@ -16,6 +16,7 @@ use super::manifest::{Shot, State};
 use super::price::typed;
 use super::reel::Reel;
 use super::rig_view::{RigEvent, RigView};
+use super::stills::{StillsEvent, StillsView};
 use super::videos::Form;
 use crate::piezas::{Pulsable as _, boton};
 use crate::tema::ConTintes as _;
@@ -34,6 +35,8 @@ pub struct Studio {
     strip: ScrollHandle,
     /// The rented machine, when it is in front of the shots.
     rig: Option<(Entity<RigView>, Subscription)>,
+    /// The still pictures, the same.
+    stills: Option<(Entity<StillsView>, Subscription)>,
     /// How many shots there were, to go to the end when there is one more.
     pub(super) had: usize,
     _look: [Subscription; 5],
@@ -41,9 +44,10 @@ pub struct Studio {
 
 impl Focusable for Studio {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        match &self.rig {
-            Some((rig, _)) => rig.focus_handle(cx),
-            None => self.card.focus_handle(cx),
+        match (&self.rig, &self.stills) {
+            (Some((rig, _)), _) => rig.focus_handle(cx),
+            (None, Some((stills, _))) => stills.focus_handle(cx),
+            (None, None) => self.card.focus_handle(cx),
         }
     }
 }
@@ -81,7 +85,7 @@ impl Studio {
         let video = reel.read(cx).queue().manifest().last_video();
         card.update(cx, |card, cx| card.is_for(video.clone(), window, cx));
         let had = reel.read(cx).shots_of(video.as_deref()).len();
-        Self { reel, card, video, form: None, name, amount, amiss: None, saving: false, strip: ScrollHandle::new(), rig: None, had, _look: look }
+        Self { reel, card, video, form: None, name, amount, amiss: None, saving: false, strip: ScrollHandle::new(), rig: None, stills: None, had, _look: look }
     }
 
     pub(super) fn shots(&self, cx: &App) -> Vec<Shot> {
@@ -101,9 +105,27 @@ impl Studio {
         cx.notify();
     }
 
+    fn sees_stills(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (reel, video) = (self.reel.clone(), self.video.clone());
+        let stills = cx.new(|cx| StillsView::new(reel, video, window, cx));
+        let hears = cx.subscribe_in(&stills, window, |this, _, event, window, cx| {
+            this.stills = None;
+            // A new one, so that the picture is not put where another shot is being looked at.
+            if let StillsEvent::FirstFrame(bytes) = event {
+                this.writes("", window, cx);
+                this.card.update(cx, |card, cx| card.takes_bytes(bytes.clone(), true, cx));
+            }
+            this.card.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        });
+        stills.focus_handle(cx).focus(window, cx);
+        self.stills = Some((stills, hears));
+        cx.notify();
+    }
+
     /// Starts a new shot, with this said. What was being written stays if there is nothing to say.
     pub fn writes(&mut self, prompt: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.rig = None;
+        (self.rig, self.stills) = (None, None);
         self.card.update(cx, |card, cx| {
             if !prompt.is_empty() || card.shot().is_some() {
                 card.writes(prompt, window, cx);
@@ -113,7 +135,7 @@ impl Studio {
 
     /// Opens on that shot.
     pub fn shows(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.rig = None;
+        (self.rig, self.stills) = (None, None);
         let reel = self.reel.read(cx);
         let video = reel.shot(id).and_then(|shot| shot.video).filter(|video| reel.purse(video).is_some());
         self.opens(video, window, cx);
@@ -263,6 +285,9 @@ impl Render for Studio {
         if let Some((rig, _)) = &self.rig {
             return div().id("studio").size_full().child(rig.clone());
         }
+        if let Some((stills, _)) = &self.stills {
+            return div().id("studio").size_full().child(stills.clone());
+        }
         // What can be done with the shot has to stay in sight.
         let low = is_low(window);
         let shots = self.shots(cx);
@@ -282,6 +307,11 @@ impl Render for Studio {
             .p_4()
             .children(notice.map(|notice| div().text_sm().text_color(t.lana_media()).child(notice)))
             .child(first_line)
+            .child(div().h_flex().flex_none().child(
+                Button::new("stills").small().outline().icon(Icon::new(IconName::Image)).label(t!("studio.stills.open")).on_click(
+                    cx.listener(|this, _, window, cx| this.sees_stills(window, cx)),
+                ),
+            ))
             .map(|pane| match strip.is_empty() {
                 true => pane.child(div().text_sm().text_color(t.lana_tenue()).child(none)),
                 false => pane.child(

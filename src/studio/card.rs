@@ -122,7 +122,7 @@ fn like_the_last(reel: &Reel, video: Option<String>, thread: Option<u64>) -> Ord
     }
 }
 
-fn why_not(why: &NotShot, provider: Provider) -> SharedString {
+pub(super) fn why_not(why: &NotShot, provider: Provider) -> SharedString {
     match why {
         NotShot::NotOffered => t!("studio.wrong.not_offered"),
         NotShot::Empty => t!("studio.wrong.empty"),
@@ -140,6 +140,11 @@ fn why_not(why: &NotShot, provider: Provider) -> SharedString {
     }
     .into_owned()
     .into()
+}
+
+/// The same of one that is over, or of the account: the stills say it too.
+pub(super) fn how_it_fails(why: &Trouble, provider: Provider) -> String {
+    trouble_said(why, provider, false)
 }
 
 /// What went wrong, and what it said if it said something. `going`: the shot is there, and this only keeps it from being asked

@@ -5,7 +5,7 @@
 //! Without a screen: `models` (what can be asked for), `price`, `budget` (what a video may cost), `provider` with `fal` and `runware` (how they are spoken to),
 //! `queue` (the order that keeps a shot from being paid twice), `clip` (bringing it), `ffmpeg`, `cast` and `manifest` (what is
 //! kept in the project). With one: `reel` (the project's shots), `card`, `preview`,
-//! `pane` and `videos` (its first line, with the limit of the one that is open).
+//! `pane`, `videos` (its first line, with the limit of the one that is open) and `stills` (still pictures: keyframes and cast).
 
 mod budget;
 mod card;
@@ -24,6 +24,7 @@ mod reel;
 mod rig;
 mod rig_view;
 mod runware;
+mod stills;
 mod videos;
 
 use gpui_kit::actions;

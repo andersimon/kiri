@@ -258,6 +258,140 @@ impl Model {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Still pictures. Only at fal.ai. The endpoints, what each is sent and the prices are from fal's own page of each model
+// (https://fal.ai/models/<endpoint>/llms.txt), read on December 30, 2026.
+
+/// Which fields a still model is asked with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    Flux,
+    Qwen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Resolution {
+    #[serde(rename = "1k")]
+    One,
+    #[serde(rename = "2k")]
+    Two,
+}
+
+impl Resolution {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::One => "1k",
+            Self::Two => "2k",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Aspect {
+    Wide,
+    Tall,
+    Square,
+    Landscape,
+    Portrait,
+}
+
+impl Aspect {
+    pub const ALL: [Self; 5] = [Self::Wide, Self::Tall, Self::Square, Self::Landscape, Self::Portrait];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Wide => "16:9",
+            Self::Tall => "9:16",
+            Self::Square => "1:1",
+            Self::Landscape => "4:3",
+            Self::Portrait => "3:4",
+        }
+    }
+
+    /// For a model that is asked in pixels. At 2K no side is over 2048, so that the picture can be given back to it.
+    pub fn pixels(self, resolution: Resolution) -> (u32, u32) {
+        let (one, two) = match self {
+            Self::Wide => ((1344, 768), (2048, 1152)),
+            Self::Tall => ((768, 1344), (1152, 2048)),
+            Self::Square => ((1024, 1024), (2048, 2048)),
+            Self::Landscape => ((1152, 864), (2048, 1536)),
+            Self::Portrait => ((864, 1152), (1536, 2048)),
+        };
+        if resolution == Resolution::One { one } else { two }
+    }
+}
+
+#[derive(Debug)]
+pub struct StillModel {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The owner and app at fal: what a job is asked about under, once sent.
+    pub app: &'static str,
+    /// What goes after the app to make one from words alone, and from pictures too.
+    pub from_words: &'static str,
+    pub from_pictures: &'static str,
+    /// What one costs at 1K and at 2K, in millionths of a dollar.
+    pub micro: [u64; 2],
+    /// What each picture it starts from adds.
+    pub micro_per_reference: u64,
+    pub family: Family,
+    /// In letters. None where its page gives no limit.
+    pub longest_prompt: Option<usize>,
+}
+
+/// What both of them take.
+pub const MOST_REFERENCES: usize = 10;
+
+pub static STILL_MODELS: [StillModel; 3] = [
+    StillModel {
+        id: "flux-3.1",
+        name: "FLUX 3.1 Image",
+        app: "blackforestlabs/flux-3.1",
+        from_words: "text-to-image",
+        from_pictures: "edit-image",
+        micro: [30_000, 60_000],
+        micro_per_reference: 0,
+        family: Family::Flux,
+        longest_prompt: None,
+    },
+    StillModel {
+        id: "flux-3.1-fast",
+        name: "FLUX 3.1 Image Fast",
+        app: "blackforestlabs/flux-3.1",
+        from_words: "fast/text-to-image",
+        from_pictures: "fast/edit-image",
+        micro: [15_000, 40_000],
+        micro_per_reference: 0,
+        family: Family::Flux,
+        longest_prompt: None,
+    },
+    StillModel {
+        id: "qwen-image-3.5",
+        name: "Qwen Image 3.5",
+        app: "alibaba/qwen-image-3.5",
+        from_words: "text-to-image",
+        from_pictures: "edit",
+        micro: [12_000, 24_000],
+        micro_per_reference: 8_000,
+        family: Family::Qwen,
+        longest_prompt: Some(5_000),
+    },
+];
+
+impl StillModel {
+    /// None for one that a newer Lup wrote down.
+    pub fn of(id: &str) -> Option<&'static Self> {
+        STILL_MODELS.iter().find(|model| model.id == id)
+    }
+
+    /// Whether it can leave the background of a picture see-through.
+    pub fn transparent(&self) -> bool {
+        self.family == Family::Qwen
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

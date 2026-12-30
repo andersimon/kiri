@@ -19,6 +19,8 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
   const clip = join(datos, 'fake-clip.mp4')
   // Something that changes along the way, to see that the frames are of different moments.
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=832x480:r=24:d=5', '-f', 'lavfi', '-i', 'sine=330:d=5', '-pix_fmt', 'yuv420p', '-shortest', clip])
+  const still = join(datos, 'fake-still.png')
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1344x768', '-frames:v', '1', still])
   const [asked, heard] = [new Map(), join(datos, 'studio-heard.txt')]
   let made = 0
   const server = createServer((asks, says) => {
@@ -37,6 +39,10 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
         const pod = { id: 'pod123abc', name: 'lup-00000000-0000-4000-8000-000000000001', status: 'RUNNING', cost: 0.89, gpu: { id: 'NVIDIA GeForce RTX 4090' }, disk: 62 }
         if (asks.method === 'DELETE') return answer(500, { detail: 'Not now' })
         return answer(200, path.startsWith('/v2/pods/') ? pod : { pods: [pod] })
+      }
+      if (who.endsWith('fal.media') && path.endsWith('.png')) {
+        const picture = readFileSync(still)
+        return says.writeHead(200, { 'content-type': 'image/png', 'content-length': picture.length }).end(picture)
       }
       if (who.endsWith('fal.media')) {
         const film = readFileSync(clip)
@@ -67,7 +73,7 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
         if (n >= lost + looks) return answer(200, { status: 'COMPLETED' })
         return answer(202, n === lost ? { status: 'IN_QUEUE', queue_position: 2 } : { status: 'IN_PROGRESS' })
       }
-      return answer(200, { video: { url: 'https://v3.fal.media/files/clip.mp4' }, seed: 7 })
+      return answer(200, { video: { url: 'https://v3.fal.media/files/clip.mp4' }, images: [{ url: 'https://v3.fal.media/files/still.png' }], seed: 7 })
     })
   })
   await new Promise(goes => server.listen(0, '127.0.0.1', goes))

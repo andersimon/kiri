@@ -67,11 +67,21 @@ fn body(request: &Request) -> (&'static str, Value) {
 
 pub fn send(at: &Direccion, request: &Request, key: &Clave) -> Sent {
     let (which, body) = body(request);
+    submit(at, &format!("{}/{which}", request.route.at), &body, key)
+}
+
+/// A still, already in the words of its model. `endpoint` comes from Lup's own table, never from a file.
+pub fn send_still(at: &Direccion, endpoint: &str, body: &Value, key: &Clave) -> Sent {
+    submit(at, endpoint, body, key)
+}
+
+/// The only way anything is put in fal's queue, once.
+fn submit(at: &Direccion, endpoint: &str, body: &Value, key: &Clave) -> Sent {
     let mut headers = headers(key);
     // It keeps no record of what was asked, and lets the clip go after a week.
     headers.push(("X-Fal-Store-IO", "0".into()));
     headers.push(("X-Fal-Object-Lifecycle-Preference", json!({"expiration_duration_seconds": KEPT_SECONDS}).to_string()));
-    match pays(at.con(&format!("/{}/{which}", request.route.at)), headers, &body) {
+    match pays(at.con(&format!("/{endpoint}")), headers, body) {
         Ok(answer) => read_sent(&answer, key),
         Err(unanswered) if unanswered.may_have_arrived => Sent::Unknown,
         Err(unanswered) => Sent::NotSent(unanswered.why),
@@ -81,7 +91,11 @@ pub fn send(at: &Direccion, request: &Request, key: &Clave) -> Sent {
 /// What it would cost at the person's own prices, and whether that is exact. Asking is free. `None` if it does not say.
 pub fn estimate(at: &Direccion, request: &Request, key: &Clave) -> Option<Price> {
     let (which, body) = body(request);
-    let asked = json!({"items": [{"endpoint_id": format!("{}/{which}", request.route.at), "input": body}]});
+    estimate_of(at, &format!("{}/{which}", request.route.at), &body, key)
+}
+
+pub fn estimate_of(at: &Direccion, endpoint: &str, input: &Value, key: &Clave) -> Option<Price> {
+    let asked = json!({"items": [{"endpoint_id": endpoint, "input": input}]});
     let answer = asks("POST", at.clone(), headers(key), Some(&asked)).filter(|answer| answer.estado == 200)?.json();
     let item = &answer["items"][0];
     if answer["currency"] != "USD" || item["status"] != "complete" {
@@ -131,13 +145,25 @@ fn read_sent(answer: &Respuesta, key: &Clave) -> Sent {
 }
 
 /// The address is made here and never taken from an answer or from the project: the key goes with it.
-fn of_job(at: &Direccion, route: &Route, remote: &str) -> Option<Direccion> {
-    is_plain_id(remote).then(|| at.con(&format!("/{}/requests/{remote}", route.at)))
+fn of_job(at: &Direccion, app: &str, remote: &str) -> Option<Direccion> {
+    is_plain_id(remote).then(|| at.con(&format!("/{app}/requests/{remote}")))
 }
 
 pub fn look(at: &Direccion, route: &Route, remote: &str, key: &Clave) -> Look {
     debug_assert_eq!(route.provider, Provider::Fal);
-    let Some(job) = of_job(at, route, remote) else { return Look::NoRecord };
+    look_at(at, route.at, remote, key, |body| body["video"]["url"].as_str())
+}
+
+/// The same for a still, whose answer has the pictures in a list.
+pub fn look_still(at: &Direccion, app: &str, remote: &str, key: &Clave) -> Look {
+    look_at(at, app, remote, key, |body| body["images"][0]["url"].as_str())
+}
+
+/// Where in an answer the address of what was made is.
+type Made = fn(&Value) -> Option<&str>;
+
+fn look_at(at: &Direccion, app: &str, remote: &str, key: &Clave, made: Made) -> Look {
+    let Some(job) = of_job(at, app, remote) else { return Look::NoRecord };
     let Some(answer) = asks("GET", job.con("/status"), headers(key), None) else { return Look::NoAnswer };
     let status = answer.json();
     match (answer.estado, status["status"].as_str()) {
@@ -146,7 +172,7 @@ pub fn look(at: &Direccion, route: &Route, remote: &str, key: &Clave) -> Look {
         }
         (200 | 202, Some("IN_PROGRESS")) => Look::Making,
         // One that failed is also said to be completed.
-        (200 | 202, Some("COMPLETED")) => asks("GET", job, headers(key), None).map_or(Look::NoAnswer, |answer| read_result(&answer, key)),
+        (200 | 202, Some("COMPLETED")) => asks("GET", job, headers(key), None).map_or(Look::NoAnswer, |answer| read_result(&answer, key, made)),
         (404, _) => Look::NoRecord,
         (401..=403, _) => trouble(&answer, key).map_or(Look::NoAnswer, Look::Account),
         // It does not take the question, and would not take it later. Those two do ask to come back.
@@ -155,10 +181,10 @@ pub fn look(at: &Direccion, route: &Route, remote: &str, key: &Clave) -> Look {
     }
 }
 
-fn read_result(answer: &Respuesta, key: &Clave) -> Look {
+fn read_result(answer: &Respuesta, key: &Clave, made: Made) -> Look {
     let body = answer.json();
     if answer.estado == 200 {
-        return match body["video"]["url"].as_str() {
+        return match made(&body) {
             Some(address) => Look::Done(Output { address: address.into(), seed: body["seed"].as_u64(), micro: None }),
             None if body.is_object() => Look::Failed(Trouble::new(Kind::Failed, &their_words(&body), key)),
             // Something on the way answered for it.
@@ -181,7 +207,7 @@ fn read_result(answer: &Respuesta, key: &Clave) -> Look {
 }
 
 pub fn stop(at: &Direccion, route: &Route, remote: &str, key: &Clave) -> Stopped {
-    let Some(job) = of_job(at, route, remote) else { return Stopped::NoAnswer };
+    let Some(job) = of_job(at, route.at, remote) else { return Stopped::NoAnswer };
     match asks("PUT", job.con("/cancel"), headers(key), None).map(|answer| answer.estado) {
         // It has heard. If it was only waiting it never runs; if not, the next look says how it ended.
         Some(200 | 202) => Stopped::Yes,

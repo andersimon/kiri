@@ -8,7 +8,7 @@ use std::time::Duration;
 use rust_i18n::t;
 use serde_json::Value;
 
-use super::models::{Rate, Route, Size};
+use super::models::{Rate, Resolution, Route, Size, StillModel};
 use crate::claves::direccion::Direccion;
 use crate::claves::red::{self, Fallo, Peticion};
 
@@ -40,6 +40,22 @@ pub fn micro_of(dollars: &str) -> Option<u64> {
 /// "$0.25". Up to the cent, so that nobody pays more than what they read.
 pub fn shown(micro: u64) -> String {
     in_cents(micro.div_ceil(10_000))
+}
+
+/// What a still costs by fal's published price, with so many pictures to start from. Its page gives it to the thousandth
+/// of a dollar, so it is said and compared whole.
+pub fn still(model: &StillModel, resolution: Resolution, references: usize) -> Price {
+    let each = model.micro[usize::from(resolution == Resolution::Two)];
+    Price { micro: each + model.micro_per_reference * references as u64, about: false }
+}
+
+/// "$0.015": every decimal it has, and never fewer than two. For a price that is paid as it is read.
+pub fn exactly(micro: u64) -> String {
+    let mut part = format!("{:06}", micro % 1_000_000);
+    while part.len() > 2 && part.ends_with('0') {
+        part.pop();
+    }
+    t!("price.amount", amount = format!("{}.{part}", micro / 1_000_000)).into_owned()
 }
 
 /// The same for what is left, which goes the other way: nobody has less than what they read.
@@ -213,6 +229,16 @@ mod tests {
         assert!(!price(250_000).is_more_than(price(250_000)));
         assert!(!price(249_000).is_more_than(price(241_000)));
         assert!(price(250_001).is_more_than(price(250_000)));
+    }
+
+    #[test]
+    fn a_still_costs_what_fals_page_says_and_is_read_whole() {
+        let of = |id: &str, resolution, references| still(StillModel::of(id).unwrap(), resolution, references).micro;
+        let (one, two) = (Resolution::One, Resolution::Two);
+        assert_eq!([of("flux-3.1", one, 0), of("flux-3.1", one, 10), of("flux-3.1", two, 3)], [30_000, 30_000, 60_000]);
+        assert_eq!([of("flux-3.1-fast", one, 0), of("flux-3.1-fast", two, 10)], [15_000, 40_000]);
+        assert_eq!([of("qwen-image-3.5", one, 0), of("qwen-image-3.5", one, 1), of("qwen-image-3.5", two, 3)], [12_000, 20_000, 48_000]);
+        assert_eq!([15_000, 30_000, 28_000, 1_000_000, 1_234_567].map(exactly), ["$0.015", "$0.03", "$0.028", "$1.00", "$1.234567"]);
     }
 
     /// Asks Runware's public pages, with no key: `./compilar.sh test the_live_cards -- --ignored`.
