@@ -1,5 +1,5 @@
 # Lo escrito y sin mandar sigue ahí al volver a abrir Lup: lo del cuadro, lo que esperaba turno y lo del principio.
-memoria {"mesa":[[1]]}
+memoria {"mesa":[[1]],"on_close":"Ask"}
 pausa 1200
 type trabaja 20
 key enter
@@ -13,7 +13,7 @@ type Un encargo que no he mandado
 pausa 300
 screenshot 1-antes.png
 cierra
-click label:"Close anyway"
+click label:"Quit"
 pausa 1500
 reabre
 screenshot 2-el-chat.png
