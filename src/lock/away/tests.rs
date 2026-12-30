@@ -1333,7 +1333,8 @@ fn what_opencode_is_given_to_ask_first_is_added_to_what_it_already_had() {
 fn what_opencode_runs_without_asking_is_told_apart() {
     let done = json!({});
     let unasked = |tool: &str, input: Value| runs_without_asking(tool, &input, &done);
-    for tool in ["opencode_models", "opencode_worktree_list", "opencode_worktree_create"] {
+    // Listing what MCP servers offer asks nothing with none connected (seen on the real one).
+    for tool in ["opencode_models", "opencode_worktree_list", "opencode_worktree_create", "opencode_list_mcp_resources"] {
         assert!(unasked(tool, json!({})), "{tool}");
     }
     for tool in ["read", "write", "edit", "patch", "grep", "glob", "webfetch", "websearch", "skill", "subagent", "question",

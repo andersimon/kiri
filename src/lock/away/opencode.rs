@@ -29,8 +29,10 @@ use crate::motor::told::AwayNo;
 const GIVEN: &str = "OPENCODE_CONFIG_CONTENT";
 const HELD: &str = include_str!("opencode_held.json");
 /// What OpenCode 2.6.7 never asks about, although it is opened to ask about everything (seen on the real one): what
-/// only says what there is, and making a worktree.
-const NEVER_ASK: [&str; 3] = ["opencode_models", "opencode_worktree_list", "opencode_worktree_create"];
+/// only says what there is, and making a worktree. What the MCP servers offer is asked about by server, so with none
+/// connected nothing is; all it does is list.
+const NEVER_ASK: [&str; 4] =
+    ["opencode_models", "opencode_worktree_list", "opencode_worktree_create", "opencode_list_mcp_resources"];
 
 /// The Bash of the `bin` of Git's folder: of the one a folder of `path` with `git.exe` is in, or else of one of those
 /// Git is usually put in. That one puts Git's tools on the way by itself; the ones further in do not.
