@@ -457,3 +457,15 @@ fn no_more_than_three_of_them_are_said_by_name() {
     assert_eq!(super::by_name(&names), "a/, b.env, c.bin and 2 more");
     assert_eq!(super::by_name(&names[..2]), "a/ and b.env");
 }
+
+#[test]
+fn a_repository_reached_through_a_link_is_not_taken_for_one_inside() {
+    let base = worked_on("away-files-through");
+    let elsewhere = Carpeta::nueva("away-files-through-elsewhere");
+    let theirs = nested(&elsewhere, "their");
+    junction(&base.join("way"), &elsewhere);
+    let taken = take(&[base.to_path_buf()], THREAD, PLENTY, None).unwrap();
+    // Going back to it would write outside the project.
+    assert_eq!((taken.entries.len(), taken.not_held), (1, vec!["way/their/".to_string()]));
+    assert_eq!(git(&theirs, &["for-each-ref", "refs/lup"]), "");
+}

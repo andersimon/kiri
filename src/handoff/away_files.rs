@@ -14,7 +14,7 @@ use anyhow::Context as _;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use super::checkpoint::{self, Checkpoint, MONTH, Shelf, Why};
+use super::checkpoint::{self, Checkpoint, Folders, MONTH, Shelf, Why};
 use super::git::{self, Git};
 use super::folded;
 use crate::gasto::fecha;
@@ -156,12 +156,10 @@ pub fn take(folders: &[PathBuf], thread: u64, budget: Duration, stop: Option<&At
     }
     let mut own = vec![];
     let mut kept = 0;
-    while let Some(folder) = within.repositories.pop_front() {
+    while let Some((folder, link)) = within.repositories.pop_front() {
         if taken.entries.iter().any(|one| same(&one.folder, &folder)) {
             continue;
         }
-        // Through a link it would not be what is inside: going back would write somewhere else.
-        let link = fs::symlink_metadata(&folder).is_ok_and(|about| about.is_symlink());
         let repository = !link && git::root(&folder).ok().flatten().is_some_and(|root| same(&root, &folder));
         if repository && kept < INSIDE {
             let left = until.saturating_duration_since(Instant::now());
@@ -191,8 +189,9 @@ pub fn take(folders: &[PathBuf], thread: u64, budget: Duration, stop: Option<&At
 /// What a checkpoint leaves out that would be expected in it.
 #[derive(Default)]
 struct Within {
-    /// Folders with a git of their own.
-    repositories: VecDeque<PathBuf>,
+    /// Folders with a git of their own, and whether each is reached through a link: what is there is not inside, and
+    /// going back to it would write somewhere else.
+    repositories: VecDeque<(PathBuf, bool)>,
     /// New files that are secret or too big.
     files: Vec<PathBuf>,
 }
@@ -208,7 +207,8 @@ impl Within {
             }
             let there = checkpoint.root.components().chain(Path::new(path).components()).collect();
             match why {
-                Why::OwnGit => self.repositories.push_back(there),
+                // It ends in "/", so the folder itself is looked at too.
+                Why::OwnGit => self.repositories.push_back((there, Folders::new(&checkpoint.root).behind_a_link(path))),
                 Why::Secret | Why::TooBig => self.files.push(there),
                 _ => {}
             }
