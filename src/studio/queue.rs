@@ -27,7 +27,7 @@ use super::clip::{self, NotSaved};
 use super::fal;
 use super::ffmpeg::{FRAMES, Ffmpeg};
 use super::manifest::{Manifest, Shot, State, Unusable, clip_at, clip_of, existing, frame_of, to_write};
-use super::models::{Model, Provider, Quality, Route, Shape};
+use super::models::{MOST_CAST, Model, Provider, Quality, Route, Shape};
 use super::price::{self, Price};
 use super::provider::{Addresses, Kind, Look, Pictures, Request, Sent, Stopped, Trouble};
 use super::cast;
@@ -79,6 +79,8 @@ pub enum NotShot {
     TooLong(usize),
     /// The cast is named, and the model takes no pictures of it.
     NoCast,
+    /// So many more of the cast are named than a shot can carry.
+    TooManyCast(usize),
     /// No model takes a first frame and the cast at once.
     FrameAndCast,
     /// That picture is not there, is not one or weighs too much.
@@ -243,6 +245,9 @@ impl Order {
         }
         if !named.is_empty() && !route.cast {
             return Err(NotShot::NoCast);
+        }
+        if named.len() > MOST_CAST {
+            return Err(NotShot::TooManyCast(named.len() - MOST_CAST));
         }
         let pictures = match (&self.first_frame, &self.last_frame) {
             (None, None) if named.is_empty() => Pictures::None,

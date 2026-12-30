@@ -65,8 +65,30 @@ pub fn named(prompt: &str, cast: &[Member]) -> (Vec<Member>, Vec<String>) {
             _ => {}
         }
     }
-    known.truncate(MOST_CAST);
     (known, unknown)
+}
+
+/// Why a picture that is attached would not go with the shot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfit {
+    /// The model takes no pictures of the cast.
+    NoCast,
+    /// One more than a shot can carry.
+    TooMany,
+    /// No model takes a first frame and the cast at once.
+    WithFrame,
+}
+
+/// Those of the named whose pictures would not go, each with why. Nothing is ever left out quietly: with one of these the shot
+/// is not sent.
+pub fn unfit(named: &[Member], takes_cast: bool, has_frame: bool) -> Vec<(String, Unfit)> {
+    let why = |n: usize| match () {
+        _ if !takes_cast => Some(Unfit::NoCast),
+        _ if has_frame => Some(Unfit::WithFrame),
+        _ if n >= MOST_CAST => Some(Unfit::TooMany),
+        _ => None,
+    };
+    named.iter().enumerate().filter_map(|(n, member)| Some((member.name.clone(), why(n)?))).collect()
 }
 
 /// The prompt with each name in the words the model knows its pictures by.
@@ -113,6 +135,18 @@ mod tests {
         assert_eq!(in_its_words(prompt, &known, Naming::Words), "Image 1 runs to Image 2, and Image 2 laughs. Write to ana@example.com, @nobody.");
         assert_eq!(in_its_words("@mira", &known[1..], Naming::At), "@Image1");
         assert_eq!(in_its_words("ñ @fox ñ", &known, Naming::Words), "ñ Image 1 ñ");
+    }
+
+    #[test]
+    fn what_does_not_fit_is_named_and_nothing_is_left_out() {
+        let cast: Vec<Member> = (0..11).filter_map(|n| member(&format!("m{n}.png"))).collect();
+        let prompt: String = cast.iter().map(|one| format!("@{} ", one.name)).collect();
+        let named = named(&prompt, &cast).0;
+        assert_eq!(named.len(), 11);
+        assert_eq!(unfit(&named, true, false), [("m9".to_string(), Unfit::TooMany), ("m10".to_string(), Unfit::TooMany)]);
+        assert_eq!(unfit(&named[..2], false, false), [("m0".to_string(), Unfit::NoCast), ("m1".to_string(), Unfit::NoCast)]);
+        assert_eq!(unfit(&named[..1], true, true), [("m0".to_string(), Unfit::WithFrame)]);
+        assert!(unfit(&named[..9], true, false).is_empty() && unfit(&[], false, true).is_empty());
     }
 
     #[test]

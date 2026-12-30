@@ -2849,6 +2849,23 @@ studio:
     over_limit: "It does not fit in what this video may cost: %{left} left of %{limit}. Nothing was sent."
     no_video: "That video is no longer in the list. Nothing was sent."
     disk: "It could not be written down, so nothing was sent: %{why}"
+    too_many_cast: "%{count} too many of the cast are named for one shot. Nothing was sent."
+  unfit:
+    no_cast: "These pictures would not go: %{names}. This model takes no pictures of the cast."
+    too_many: "These pictures would not go: %{names}. A shot carries at most %{most}."
+    with_frame: "These pictures would not go: %{names}. No model takes a first frame and the cast at once."
+  sent:
+    title: "What will be sent"
+    model: "Model"
+    size: "Size"
+    size_of_picture: "%{size}, the shape of the first picture"
+    length: "Length"
+    seed: "Next seed"
+    price: "Price"
+    words: "Words as sent"
+    first: "First frame"
+    last: "Last frame"
+    cast: "Picture %{n}: @%{name}"
   key:
     needed: "It needs your key from %{who}."
     why: "To make videos with %{who} you need a key of your own. You pay them directly, for what you use. Windows stores it, encrypted."

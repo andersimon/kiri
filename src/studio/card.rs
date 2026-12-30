@@ -14,10 +14,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use super::cast;
+use super::cast::{self, Unfit};
 use super::clip::NotSaved;
 use super::manifest::{Shot, State};
-use super::models::{MODELS, Model, Provider, Quality, Shape};
+use super::models::{MODELS, MOST_CAST, Model, Provider, Quality, Shape};
 use super::preview::Preview;
 use super::price::{Price, shown, shown_down};
 use super::provider::{Kind, Trouble};
@@ -50,6 +50,8 @@ pub struct ShotCard {
     key: Entity<InputState>,
     /// The provider whose key is being written, though it may have one.
     changes_key: Option<Provider>,
+    /// What will be sent is open.
+    shows_sent: bool,
     /// The shot it shows. None while one is being written.
     shot: Option<String>,
     /// It has been pressed, and is being written down: it cannot be pressed again.
@@ -79,6 +81,11 @@ impl Focusable for ShotCard {
     }
 }
 
+/// Of 31 bits, which every model here takes. It is drawn before the press, so that what is shown is what goes.
+fn fresh_seed() -> u64 {
+    u64::from(uuid::Uuid::new_v4().as_u128() as u32 >> 1)
+}
+
 /// What the person liked last time: the last shot's settings, without its pictures.
 fn like_the_last(reel: &Reel, video: Option<String>, thread: Option<u64>) -> Order {
     let first = Order {
@@ -89,7 +96,7 @@ fn like_the_last(reel: &Reel, video: Option<String>, thread: Option<u64>) -> Ord
         shape: Shape::Wide,
         prompt: String::new(),
         cast: 0,
-        seed: None,
+        seed: Some(fresh_seed()),
         first_frame: None,
         last_frame: None,
         follows: None,
@@ -117,6 +124,7 @@ fn why_not(why: &NotShot, provider: Provider) -> SharedString {
         NotShot::Empty => t!("studio.wrong.empty"),
         NotShot::TooLong(over) => t!("studio.wrong.too_long", count = over),
         NotShot::NoCast => t!("studio.wrong.no_cast"),
+        NotShot::TooManyCast(over) => t!("studio.wrong.too_many_cast", count = over),
         NotShot::FrameAndCast => t!("studio.wrong.frame_and_cast"),
         NotShot::Picture(name) => t!("studio.wrong.picture", name = name),
         NotShot::NoKey => t!("studio.key.needed", who = provider.name()),
@@ -180,6 +188,7 @@ impl ShotCard {
             prompt,
             key,
             changes_key: None,
+            shows_sent: false,
             shot: None,
             leaving: false,
             wrong: None,
@@ -453,7 +462,7 @@ fn again(shot: &Shot, video: Option<String>, thread: Option<u64>) -> Option<Orde
         shape: shot.shape,
         prompt: String::new(),
         cast: 0,
-        seed: None,
+        seed: Some(fresh_seed()),
         first_frame: shot.first_frame.clone(),
         last_frame: shot.last_frame.clone(),
         follows: shot.follows.clone(),
@@ -686,12 +695,93 @@ impl ShotCard {
         )
     }
 
+    /// The pictures that would not go with what is written, told by name and reason.
+    fn unfit_lines(unfit: &[(String, Unfit)], cx: &App) -> Vec<Div> {
+        let said = |why: Unfit, names: String| match why {
+            Unfit::NoCast => t!("studio.unfit.no_cast", names = names),
+            Unfit::TooMany => t!("studio.unfit.too_many", names = names, most = MOST_CAST),
+            Unfit::WithFrame => t!("studio.unfit.with_frame", names = names),
+        };
+        [Unfit::NoCast, Unfit::TooMany, Unfit::WithFrame]
+            .into_iter()
+            .filter_map(|why| {
+                let names: Vec<String> = unfit.iter().filter(|(_, one)| *one == why).map(|(name, _)| format!("@{name}")).collect();
+                (!names.is_empty()).then(|| wrong_line(said(why, names.join(", ")).into_owned(), cx))
+            })
+            .collect()
+    }
+
+    /// Exactly what the provider will receive: the model, the words as sent, each picture and what it is there for, the size,
+    /// the length, the seed and the price.
+    fn sent(&self, price: Option<Price>, cx: &mut Context<Self>) -> Div {
+        let toggle = Button::new("sent").xsmall().ghost().label(t!("studio.sent.title"));
+        let toggle = toggle.icon(Icon::new(if self.shows_sent { IconName::ChevronDown } else { IconName::ChevronRight }));
+        let toggle = toggle.on_click(cx.listener(|this, _, _, cx| {
+            this.shows_sent = !this.shows_sent;
+            // The cast is read again: what is shown is what is on the disk now.
+            this.reel.update(cx, |reel, cx| reel.looks_around(cx));
+            cx.notify();
+        }));
+        let section = div().v_flex().gap_1().child(div().h_flex().child(toggle));
+        let Some((model, route)) = self.order.route().filter(|_| self.shows_sent) else { return section };
+        let written = self.prompt.read(cx).value().to_string();
+        let named = cast::named(&written, self.reel.read(cx).cast()).0;
+        let size = route.size(self.order.quality);
+        let size = match self.order.first_frame {
+            Some(_) => t!("studio.sent.size_of_picture", size = size.name).into_owned(),
+            None => {
+                let (width, height) = size.pixels(self.order.shape);
+                format!("{}, {width}×{height}", size.name)
+            }
+        };
+        let seed = self.order.seed.map(|seed| seed.to_string()).unwrap_or_default();
+        let price = price.map_or_else(|| t!("studio.asking_price", who = self.order.provider.name()).into_owned(), |price| price.shown());
+        let facts = [
+            (t!("studio.sent.model"), format!("{}, {}", model.name, self.order.provider.name())),
+            (t!("studio.sent.size"), size),
+            (t!("studio.sent.length"), t!("studio.seconds", count = self.order.seconds).into_owned()),
+            (t!("studio.sent.seed"), seed),
+            (t!("studio.sent.price"), price),
+            (t!("studio.sent.words"), cast::in_its_words(written.trim(), &named, model.naming)),
+        ];
+        let mut pictures: Vec<(String, String)> = vec![];
+        if let Some(first) = &self.order.first_frame {
+            pictures.push((first.clone(), t!("studio.sent.first").into_owned()));
+        }
+        if let Some(last) = &self.order.last_frame {
+            pictures.push((last.clone(), t!("studio.sent.last").into_owned()));
+        }
+        for (n, member) in named.iter().enumerate() {
+            let role = t!("studio.sent.cast", n = n + 1, name = member.name);
+            pictures.push((member.picture.clone(), role.into_owned()));
+        }
+        let pictures: Vec<Div> = pictures
+            .into_iter()
+            .map(|(path, role)| {
+                let picture = self.reel.update(cx, |reel, cx| reel.picture(&path, cx));
+                let small = div().flex_none().w(px(48.)).h(px(32.)).rounded(px(4.)).overflow_hidden().bg(cx.t().realce());
+                let small = small.children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain)));
+                div().h_flex().gap_2().child(small).child(div().min_w_0().text_sm().child(role))
+            })
+            .collect();
+        let facts: Vec<Div> = facts
+            .into_iter()
+            .map(|(label, value)| {
+                let label = quiet(label.into_owned(), cx).flex_none().w(px(90.));
+                div().flex().gap_2().child(label).child(div().min_w_0().flex_1().text_sm().child(value))
+            })
+            .collect();
+        section.children(facts).children(pictures)
+    }
+
     /// What it will be and, apart, the button with its price, which never goes out of sight.
     fn writing(&self, cx: &mut Context<Self>) -> (Div, AnyElement) {
         let provider = self.order.provider;
         let (has_key, usable) = (self.reel.read(cx).has_key(provider), self.reel.read(cx).is_usable());
-        let named = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast()).0.len();
-        let price = self.reel.update(cx, |reel, cx| reel.price(&Order { cast: named, ..self.order.clone() }, cx));
+        let named = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast()).0;
+        let takes_cast = self.order.route().is_some_and(|(_, route)| route.cast);
+        let unfit = cast::unfit(&named, takes_cast, self.order.first_frame.is_some());
+        let price = self.reel.update(cx, |reel, cx| reel.price(&Order { cast: named.len(), ..self.order.clone() }, cx));
         // Seen before pressing. When it is pressed it is seen again, with the list held.
         let purse = self.order.video.as_ref().and_then(|video| self.reel.read(cx).purse(video));
         let over = purse.filter(|purse| price.is_some_and(|price| !purse.fits(price)));
@@ -722,7 +812,7 @@ impl ShotCard {
                 .small()
                 .primary()
                 .label(if self.leaving { t!("studio.leaving") } else { label })
-                .disabled(self.leaving || price.is_none() || over.is_some() || !usable || self.is_empty(cx))
+                .disabled(self.leaving || price.is_none() || over.is_some() || !unfit.is_empty() || !usable || self.is_empty(cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(price) = price {
                         this.shoots(price, window, cx);
@@ -749,7 +839,8 @@ impl ShotCard {
             }
             None => self.wrong.clone().map(|wrong| wrong_line(wrong, cx)),
         };
-        let foot = div().v_flex().flex_none().gap_2().children(elsewhere).children(wrong).child(foot).into_any_element();
+        let unfit = Self::unfit_lines(&unfit, cx);
+        let foot = div().v_flex().flex_none().gap_2().children(elsewhere).children(unfit).children(wrong).child(foot).into_any_element();
         let body = div()
             .v_flex()
             .gap_2()
@@ -766,7 +857,8 @@ impl ShotCard {
             )
             .children(master_of)
             .children(rewrites)
-            .child(self.pictures(cx));
+            .child(self.pictures(cx))
+            .child(self.sent(price, cx));
         (body, foot)
     }
 

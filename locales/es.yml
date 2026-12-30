@@ -2848,6 +2848,23 @@ studio:
     over_limit: "No cabe en lo que puede costar este vídeo: quedan %{left} de %{limit}. No se ha mandado nada."
     no_video: "Ese vídeo ya no está en la lista. No se ha mandado nada."
     disk: "No se ha podido apuntar, así que no se ha mandado nada: %{why}"
+    too_many_cast: "Se nombran %{count} del reparto de más para una toma. No se ha enviado nada."
+  unfit:
+    no_cast: "Estas imágenes no irían: %{names}. Este modelo no admite imágenes del reparto."
+    too_many: "Estas imágenes no irían: %{names}. Una toma lleva como mucho %{most}."
+    with_frame: "Estas imágenes no irían: %{names}. Ningún modelo admite a la vez un primer fotograma y el reparto."
+  sent:
+    title: "Lo que se enviará"
+    model: "Modelo"
+    size: "Tamaño"
+    size_of_picture: "%{size}, con la forma de la primera imagen"
+    length: "Duración"
+    seed: "Próxima semilla"
+    price: "Precio"
+    words: "Texto enviado"
+    first: "Primer fotograma"
+    last: "Último fotograma"
+    cast: "Imagen %{n}: @%{name}"
   key:
     needed: "Hace falta tu clave de %{who}."
     why: "Para hacer vídeos con %{who} hace falta una clave tuya. Les pagas a ellos, por lo que uses. La guarda Windows, cifrada."
