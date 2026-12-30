@@ -27,6 +27,7 @@ use crate::ias::Ia;
 use crate::lleno::{Lleno, Tope};
 use crate::pestanas::Juntos;
 use crate::sistema;
+use crate::tray::OnClose;
 use crate::ventana::Ventana;
 use crate::volver::{Corte, Tramo, Vuelta, los_de_antes};
 
@@ -79,6 +80,11 @@ pub struct Memoria {
     /// What is made in each project, how the person wants to work and which steps have another model.
     #[serde(deserialize_with = "los_conocidos")]
     pub flows: Vec<ProjectFlow>,
+    /// What the close button does.
+    #[serde(deserialize_with = "si_se_conoce")]
+    pub on_close: OnClose,
+    /// Whether it has been said once that Lup goes on in the notification area.
+    pub told_of_tray: bool,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
 }
@@ -121,6 +127,8 @@ impl Default for Memoria {
             sin_copias: false,
             con_claves: vec![],
             flows: vec![],
+            on_close: OnClose::default(),
+            told_of_tray: false,
             ventana: None,
         }
     }
@@ -763,6 +771,22 @@ mod pruebas {
         let (_, memoria) = Cuaderno::abre(sitio.clone());
         assert_eq!((memoria.tema, memoria.letra, memoria.modo.as_str()), (Tema::Blanco, 20., "default"));
         fs::remove_dir_all(sitio).ok();
+    }
+
+    #[test]
+    fn closing_goes_to_the_tray_unless_the_person_has_said_otherwise() {
+        for (saved, on_close, told) in [
+            ("{}", OnClose::Tray, false),
+            (r#"{"on_close":"Ask","told_of_tray":true}"#, OnClose::Ask, true),
+            // Written by a later Lup with something else to choose.
+            (r#"{"on_close":"Sleep"}"#, OnClose::Tray, false),
+        ] {
+            let memoria: Memoria = serde_json::from_str(saved).unwrap();
+            assert_eq!((memoria.on_close, memoria.told_of_tray), (on_close, told), "{saved}");
+            // And what is written is read back.
+            let again: Memoria = serde_json::from_str(&serde_json::to_string(&memoria).unwrap()).unwrap();
+            assert_eq!(again, memoria);
+        }
     }
 
     #[test]

@@ -13,7 +13,7 @@ fn what_closing_does() {
         (Asked::Button, OnClose::Tray, unsaved, Does::Ask),
         // With something working or waiting it goes to the tray, unsaved files or not: hiding loses nothing.
         (Asked::Button, OnClose::Tray, work, Does::Hide),
-        // Waiting for something that closing would not cut, as signing in, is waiting all the same.
+        // Something under way with nothing to name, as files being put back: hiding does not stop it.
         (Asked::Button, OnClose::Tray, waits, Does::Hide),
         (Asked::Button, OnClose::Ask, nothing, Does::Close),
         (Asked::Button, OnClose::Ask, unsaved, Does::Ask),

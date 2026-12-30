@@ -26,6 +26,7 @@ use crate::paleta::{Cosa, Dibujo, Eleccion, Grupo, Mando};
 use crate::piezas::{Pulsable as _, boton, hace_en, nombre_de};
 use crate::selector::colgador;
 use crate::tema::ConTintes as _;
+use crate::tray::OnClose;
 
 /// Los hilos que se ven de cada carpeta antes de pedir más.
 const DE_ENTRADA: usize = 9;
@@ -400,6 +401,7 @@ impl Taller {
         let este = cx.entity().downgrade();
         let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.discord);
         let focus = self.memoria.focus_view;
+        let on_close = self.memoria.on_close;
         div()
             .h_flex()
             .flex_none()
@@ -447,6 +449,14 @@ impl Taller {
                         let este = este.clone();
                         menu.item(PopupMenuItem::new(nombre).checked(tema == cual).on_click(move |_, window, cx| {
                             este.update(cx, |este, cx| este.cambia_tema(cual, window, cx)).ok();
+                        }))
+                    });
+                    let ways = [(t!("sidebar.keep_in_tray"), OnClose::Tray), (t!("sidebar.close_asking"), OnClose::Ask)];
+                    let menu = menu.separator().label(t!("sidebar.on_close"));
+                    let menu = ways.into_iter().fold(menu, |menu, (name, how)| {
+                        let este = este.clone();
+                        menu.item(PopupMenuItem::new(name).checked(on_close == how).on_click(move |_, _, cx| {
+                            este.update(cx, |este, cx| este.sets_on_close(how, cx)).ok();
                         }))
                     });
                     let size = este.clone();

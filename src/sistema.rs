@@ -229,15 +229,20 @@ pub fn closes_with_its_own(pid: u32, born: u64) {
         next += 1;
     }
     for (pid, born) in tree {
-        // SAFETY: the handle is closed right here. While it is open its number is given to nobody else.
-        unsafe {
-            let process = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if !process.is_null() {
-                if nacio(pid) == Some(born) {
-                    TerminateProcess(process, 1);
-                }
-                CloseHandle(process);
+        closes_if_still(pid, born);
+    }
+}
+
+/// Closes a process if it is still the one that started at that moment.
+pub fn closes_if_still(pid: u32, born: u64) {
+    // SAFETY: the handle is closed right here. While it is open its number is given to nobody else.
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if !process.is_null() {
+            if nacio(pid) == Some(born) {
+                TerminateProcess(process, 1);
             }
+            CloseHandle(process);
         }
     }
 }

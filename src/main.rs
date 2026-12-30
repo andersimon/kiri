@@ -112,7 +112,10 @@ fn main() {
     std::fs::create_dir_all(&sitio).ok();
     let cerrojo = std::fs::File::create(sitio.join(guardado::ABIERTO)).ok();
     if cerrojo.as_ref().is_some_and(|cerrojo| cerrojo.try_lock().is_err()) {
-        sistema::trae_el_abierto(NOMBRE);
+        // In sight or in the notification area, the one that is open shows itself.
+        if !tray::asks_to_open(&sitio) {
+            sistema::trae_el_abierto(NOMBRE);
+        }
         return;
     }
 
@@ -146,6 +149,7 @@ fn main() {
         cx.set_global(Turnos::abre(&sitio));
         let program = std::env::current_exe().unwrap_or_default();
         cx.set_global(Book::open(&sitio, startup::of_this_person(), program));
+        cx.set_global(tray::WindowsDesk::opens(&sitio));
         // A rented machine costs by the hour: it is watched from the start.
         studio::watches_rig(cx);
         let (cuaderno, memoria) = Cuaderno::abre(sitio);

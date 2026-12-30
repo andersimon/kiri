@@ -4,6 +4,7 @@
 
 #[cfg(test)]
 mod tests;
+mod win32;
 
 use std::collections::HashSet;
 
@@ -11,6 +12,11 @@ use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use crate::hilo::Estado;
+
+pub use win32::{Event, WindowsDesk, asks_to_open, ends_what_runs_in};
+
+/// The tag of the notification that says, the first time, where Lup has gone. A thread's is its number.
+pub const FIRST_TIME: &str = "tray";
 
 /// What the close button does. Saved.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

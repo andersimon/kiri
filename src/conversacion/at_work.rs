@@ -213,6 +213,20 @@ impl Conversacion {
         cx.notify();
     }
 
+    /// Something of it is under way or waits, so that closing Lup would cut it: a turn, a question, helpers or commands
+    /// left running, `/away` or the wait for the plan's limit, a refresh of the context.
+    pub fn is_under_way(&self) -> bool {
+        self.ocupada()
+            || self.waits_for_a_reset()
+            || self.agentes.en_corto().is_some()
+            || self.refresh.is_under_way()
+            || self.refresh.midway.stopped()
+    }
+
+    pub fn is_away(&self) -> bool {
+        self.away.is_on()
+    }
+
     /// The person is closing Lup, and has been told what that cuts: that gets the button next time, and what it does not
     /// cut was not under way. `/away` still waiting for its goal has nothing to carry on with.
     pub fn is_left_by_the_person(&mut self, cx: &mut Context<Self>) {

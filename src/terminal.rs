@@ -214,6 +214,11 @@ impl Terminal {
         self.escribe(pegado(texto, entre_marcas), cx);
     }
 
+    /// The process of the shell inside, while it runs.
+    pub fn shell(&self) -> Option<u32> {
+        self.interprete.filter(|_| !self.acabado)
+    }
+
     /// El programa que tiene en marcha, si hay alguno. Se le pregunta a Windows en ese momento: es para
     /// cuando se va a cerrar, no para mirarlo cada rato.
     pub fn en_marcha(&self) -> Option<String> {

@@ -24,6 +24,7 @@ mod repetidas;
 mod revisar;
 mod studio;
 mod text_size;
+mod tray;
 mod tu_sistema;
 
 use std::collections::{HashMap, HashSet};
@@ -61,7 +62,6 @@ use crate::historial::Vieja;
 use crate::ias::{Ia, Instaladas};
 use crate::lanzador::{AvisoLanzador, Lanzador};
 use crate::handoff::at_work::Book;
-use crate::handoff::busy::Restoring;
 use crate::handoff::when::Setting;
 use crate::lleno::Tope;
 use crate::mesa::{Donde, Mesa, reparte};
@@ -252,6 +252,8 @@ pub struct Taller {
     se_puede_cerrar: bool,
     foco: FocusHandle,
     suscripciones: Vec<Subscription>,
+    /// The window out of sight, with everything going on.
+    tray: tray::InTray,
 }
 
 /// Si la ventana es la que tiene delante la persona. En las pruebas va fuera de la pantalla, y el guion puede decir que sí.
@@ -338,6 +340,7 @@ impl Taller {
             se_puede_cerrar: false,
             foco: cx.focus_handle(),
             suscripciones: vec![],
+            tray: Default::default(),
         };
         este.pon_tema(window, cx);
         este.wakes_the_shots(cx);
@@ -375,6 +378,9 @@ impl Taller {
             }),
             cx.on_app_quit(|este, cx| {
                 este.se_despide(cx);
+                if let Some(desk) = cx.try_global::<crate::tray::WindowsDesk>() {
+                    desk.gone();
+                }
                 async {}
             }),
         ];
@@ -386,15 +392,14 @@ impl Taller {
             let taller = cx.entity().downgrade();
             let ventana = window.window_handle();
             move |respuesta, cx| {
-                let Ok(id) = respuesta.tag.parse::<u64>() else { return };
                 ventana
                     .update(cx, |_, window, cx| {
-                        window.activate_window();
-                        taller.update(cx, |este, cx| este.abre_hilo(id, false, window, cx)).ok();
+                        taller.update(cx, |este, cx| este.opens_from_a_notice(&respuesta.tag, window, cx)).ok();
                     })
                     .ok();
             }
         });
+        este.listens_to_the_tray(window, cx);
         este.mira_las_ias(cx);
         este.mira_las_cuentas(cx);
         este.repasa_las_copias(window, cx);
@@ -578,6 +583,7 @@ impl Taller {
                     *hilo = nuevo;
                 }
                 self.guarda(cx);
+                self.watches_away(id, charla, window, cx);
             }
             AvisoHilo::Estado(estado) => {
                 self.ha_cambiado(id, *estado, window, cx);
@@ -641,6 +647,7 @@ impl Taller {
         self.que_lata(cx);
         self.cuenta_en_discord(cx);
         cx.notify();
+        self.tells_the_tray(cx);
         if !estado.te_llama() {
             return;
         }
@@ -651,13 +658,7 @@ impl Taller {
             return;
         }
         if !self.activa {
-            window.request_attention();
-            cx.show_system_notification(SystemNotification {
-                tag: id.to_string().into(),
-                title: self.titulo(id, cx).into(),
-                body: estado.palabra().into(),
-                actions: vec![],
-            });
+            self.calls(id, estado.palabra().into_owned(), window, cx);
         }
     }
 
@@ -729,7 +730,7 @@ impl Taller {
     /// Si ese hilo tiene algo a medias: de esto dependen las preguntas al quitarlo y al cerrar. El reloj de
     /// abajo mira otra cosa, si está contestando.
     fn ocupado(&self, id: u64, cx: &App) -> bool {
-        matches!(self.vivos.get(&id), Some(Vivo::Charla(charla)) if charla.read(cx).ocupada() || charla.read(cx).waits_for_a_reset())
+        matches!(self.vivos.get(&id), Some(Vivo::Charla(charla)) if charla.read(cx).is_under_way())
     }
 
     /// El programa que sigue en marcha en ese hilo, si es una terminal.
@@ -760,8 +761,8 @@ impl Taller {
                 segundos = segundos.wrapping_add(1);
                 let sigue = este.update(cx, |este, cx| {
                     este.late = este.trabajando(cx) > 0;
-                    // Mientras trabajan cambian archivos: se mira cada pocos segundos.
-                    if segundos.is_multiple_of(5) {
+                    // Mientras trabajan cambian archivos: se mira cada pocos segundos. Not with the window out of sight.
+                    if segundos.is_multiple_of(5) && !este.tray.hidden() {
                         este.mira_el_proyecto(cx);
                         este.repasa_lo_comparado(cx);
                     }
@@ -1454,7 +1455,7 @@ impl Taller {
     // La ventana
 
     fn ventana_activa(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.activa = esta_delante(window);
+        self.activa = !self.tray.hidden() && esta_delante(window);
         efectos::in_front(self.activa);
         if !self.activa {
             return;
@@ -1481,34 +1482,6 @@ impl Taller {
         self.memoria.tema = tema;
         self.pon_tema(window, cx);
         self.guarda(cx);
-    }
-
-    fn puede_cerrarse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        // Closing now would leave the files half way back. It is a moment.
-        if Restoring::any(cx) {
-            window.push_notification(Notification::info(t!("handoff.back.closing")), cx);
-            return false;
-        }
-        let Some(detalle) = self.lo_que_se_corta(cx).filter(|_| !self.se_puede_cerrar) else {
-            // Si no se ha podido guardar y aún no lo sabe, se queda abierta para que lo vea.
-            let closes = !self.se_despide(cx);
-            if closes {
-                self.closed_by_the_person(cx);
-            }
-            return closes;
-        };
-        let este = cx.entity().downgrade();
-        pregunta(t!("dialog.close_title").into(), detalle, t!("dialog.close_ok"), window, cx, move |window, cx| {
-            let cierra = este.update(cx, |este, cx| {
-                este.se_puede_cerrar = !este.se_despide(cx);
-                este.se_puede_cerrar
-            });
-            if cierra.unwrap_or(true) && !Restoring::any(cx) {
-                este.update(cx, |este, cx| este.closed_by_the_person(cx)).ok();
-                window.remove_window();
-            }
-        });
-        false
     }
 
     fn lo_que_se_corta(&self, cx: &App) -> Option<String> {

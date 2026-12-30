@@ -579,9 +579,10 @@ impl Conversacion {
         }
     }
 
-    /// The computer does not go to sleep while it works. Waiting for the person does not count: that could be all night.
+    /// The computer does not go to sleep while it works, or its helpers do. Waiting for the person does not count: that
+    /// could be all night.
     fn keeps_awake(&mut self) {
-        let works = self.por_fuera() == Estado::Trabaja;
+        let works = self.por_fuera() == Estado::Trabaja || !self.helpers.is_empty();
         self.awake = works.then(|| self.awake.take().unwrap_or_else(Despierto::nuevo));
     }
 
@@ -625,6 +626,7 @@ impl Conversacion {
         self.de_fondo.clear();
         self.helpers.clear();
         self.agentes.se_acabo();
+        self.keeps_awake();
     }
 
     fn la_abre(&mut self, cx: &mut Context<Self>) -> bool {
@@ -862,6 +864,7 @@ impl Conversacion {
                     self.refresh.something_ended();
                 }
                 self.helpers = at_work;
+                self.keeps_awake();
                 self.watches_the_helpers(cx);
                 cx.emit(AvisoHilo::Cambia);
             }

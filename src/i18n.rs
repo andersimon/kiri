@@ -649,6 +649,10 @@ mod tests {
         "Ctrl S",
         "LUP_DELANTE",
         "LUP_VENTANA",
+        "LUP_TRAY_ICON",
+        "LUP_TOASTS",
+        // What Explorer calls the message it sends when it starts again.
+        "TaskbarCreated",
         // Names of providers, brands, AIs and programs: the same in every language.
         "OpenRouter",
         "Vercel AI Gateway",
