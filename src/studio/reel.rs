@@ -217,7 +217,11 @@ impl Reel {
             None => {
                 let unwritten = self.queue.unwritten().map(|why| t!("studio.not_written", why = why).into_owned().into());
                 let aside = || self.queue.set_aside().map(|path| t!("studio.set_aside", path = path.display()).into_owned().into());
-                unwritten.or_else(aside).or_else(|| self.said.clone())
+                let stills = || {
+                    let path = self.queue.set_aside_stills()?;
+                    Some(t!("studio.stills.broken", path = path.display(), who = Provider::Fal.name()).into_owned().into())
+                };
+                unwritten.or_else(aside).or_else(|| self.said.clone()).or_else(stills)
             }
         }
     }
