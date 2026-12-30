@@ -5,6 +5,7 @@
 
 use crate::kept::Picture;
 use crate::motor::with_images;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::discriminant;
 use std::time::Duration;
@@ -76,6 +77,8 @@ pub struct Acp {
     started: HashSet<String>,
     /// That something ran unasked has been said.
     sounded: bool,
+    /// The number of a call that has been used again while held, and the name the call that has it now goes by here.
+    again: HashMap<String, String>,
 }
 
 /// A command left running. OpenCode says which process it is, and says nothing to Lup when it ends: it only goes on by
@@ -165,6 +168,7 @@ impl Acp {
             let_through: HashSet::new(),
             started: HashSet::new(),
             sounded: false,
+            again: HashMap::new(),
         }
     }
 
@@ -181,6 +185,36 @@ impl Acp {
             }
             Some(_) => (vec![], vec![]),
         }
+    }
+
+    /// OpenCode passes on the number the model gives a call, and some models begin again in each turn. So as a call
+    /// begins, what was noted of its number is dropped; and while `/away` holds it, a number used before stands for a
+    /// name of its own, or the chat would take the call for the step of the one before. The line, with that name.
+    fn tells_apart<'a>(&mut self, linea: &'a Value) -> Cow<'a, Value> {
+        let at = match linea["method"].as_str() {
+            Some("session/request_permission") => "/params/toolCall/toolCallId",
+            Some("session/update" | OF_A_HELPER) => "/params/update/toolCallId",
+            _ => return Cow::Borrowed(linea),
+        };
+        let Some(number) = linea.pointer(at).and_then(Value::as_str) else { return Cow::Borrowed(linea) };
+        if linea["params"]["update"]["sessionUpdate"] == "tool_call" {
+            let used = self.again.contains_key(number) || self.herramientas.contains_key(number);
+            if used && self.away.as_ref().is_some_and(away::Shared::is_set) {
+                self.again.insert(number.into(), format!("{number}~{}", uuid::Uuid::new_v4().simple()));
+            } else {
+                self.again.remove(number);
+            }
+            let name = self.again.get(number).map_or(number, String::as_str);
+            self.started.remove(name);
+            self.let_through.remove(name);
+            self.refused.remove(name);
+        }
+        let Some(name) = self.again.get(number) else { return Cow::Borrowed(linea) };
+        let mut renamed = linea.clone();
+        if let Some(number) = renamed.pointer_mut(at) {
+            *number = json!(name);
+        }
+        Cow::Owned(renamed)
     }
 
     /// What is still running, if any of it has ended.
@@ -644,6 +678,7 @@ impl Lengua for Acp {
     }
 
     fn oye(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        let linea = &*self.tells_apart(linea);
         // Before anything else: at the end of a turn it decides whether the chat can be refreshed.
         let ended = self.some_ended();
         // What a helper does is not this one going on by itself.
@@ -1188,6 +1223,56 @@ mod pruebas {
         acp.oye(&json!({"id":2,"result":{}}));
         let new = [announced("c2", "shell", json!({"command":"ls -a"})), goes("c2", "completed")];
         assert_eq!(sounded(&all_heard(&mut acp, &new)), ["ls -a"]);
+    }
+
+    fn called(command: &str) -> Value {
+        announced("call_0", "shell", json!({"command":command}))
+    }
+
+    /// OpenCode passes on the model's own number for a call, and some models begin again in each turn.
+    #[test]
+    fn a_call_with_the_number_of_one_before_is_a_call_of_its_own() {
+        // One refused before: the next starts, is asked about and ends, and nothing is said of it.
+        let (mut acp, _limits) = held_in_away();
+        let refused = [called("git push --force"), goes("call_0", "in_progress"), wants_to_run(1, "call_0", "git push --force"), goes("call_0", "failed")];
+        assert_eq!(sounded(&all_heard(&mut acp, &refused)), [""; 0]);
+        let starts = [called("git status"), goes("call_0", "in_progress")];
+        assert_eq!(sounded(&all_heard(&mut acp, &starts)), [""; 0], "a false alarm");
+        let_through(&mut acp, wants_to_run(2, "call_0", "git status"));
+        let failed = step_says("call_0", json!({"sessionUpdate":"tool_call_update","status":"failed",
+            "content":[{"type":"content","content":{"type":"text","text":"exit code 1"}}]}));
+        let events = all_heard(&mut acp, &[goes("call_0", "in_progress"), failed]);
+        let says = |event: &Suceso| matches!(event, Suceso::Resultado { texto, .. } if texto == "exit code 1");
+        assert!(events.iter().any(says), "not that it was refused: {events:?}");
+        // One let through before: the next that runs without being asked about is told of.
+        let (mut acp, _limits) = held_in_away();
+        all_heard(&mut acp, &[called("git status"), goes("call_0", "in_progress")]);
+        let_through(&mut acp, wants_to_run(3, "call_0", "git status"));
+        all_heard(&mut acp, &[goes("call_0", "in_progress"), goes("call_0", "completed")]);
+        let unasked = [called("git push --force"), goes("call_0", "in_progress"), goes("call_0", "completed")];
+        assert_eq!(sounded(&all_heard(&mut acp, &unasked)), ["git push --force"]);
+    }
+
+    /// In the chat too each is a step of its own, or the work of one turn would be taken for the one of another.
+    #[test]
+    fn a_call_numbered_as_one_before_is_a_new_step_and_counts_as_work() {
+        fn hears(acp: &mut Acp, chat: &mut crate::charla::Charla, lines: &[Value]) {
+            all_heard(acp, lines).iter().for_each(|event| _ = chat.aplica(event));
+        }
+        let (mut acp, _limits) = held_in_away();
+        let mut chat = crate::charla::Charla::default();
+        let refused = [called("git push --force"), goes("call_0", "in_progress"), wants_to_run(1, "call_0", "git push --force"), goes("call_0", "failed")];
+        hears(&mut acp, &mut chat, &refused);
+        let first = chat.piezas.len();
+        hears(&mut acp, &mut chat, &[called("git status"), goes("call_0", "in_progress")]);
+        let_through(&mut acp, wants_to_run(2, "call_0", "git status"));
+        hears(&mut acp, &mut chat, &[goes("call_0", "completed")]);
+        assert!(crate::handoff::away::of_turn(&chat.piezas[first..]).1, "{:?}", chat.piezas);
+        let steps: Vec<_> = chat.piezas.iter().filter_map(|piece| match piece {
+            crate::charla::Pieza::Paso(step) => Some((step.entrada["command"].as_str()?, step.resultado.as_ref()?.not_in_away())),
+            _ => None,
+        }).collect();
+        assert_eq!(steps, [("git push --force", true), ("git status", false)]);
     }
 
     #[test]
