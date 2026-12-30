@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::Shell::{
     NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    AllowSetForegroundWindow, AppendMenuW, ChangeWindowMessageFilterEx, CopyIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DestroyIcon, DestroyMenu, DispatchMessageW, EnumWindows, FindWindowW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW,
     GetWindowThreadProcessId, HICON, IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindowVisible, LR_DEFAULTCOLOR, LoadIconW,
     LoadImageW, MF_SEPARATOR, MF_STRING, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW, RegisterWindowMessageW,
@@ -380,13 +380,13 @@ fn shows(window: HWND, there: &There) -> bool {
             icon.Anonymous.uVersion = NOTIFYICON_VERSION_4;
             Shell_NotifyIconW(NIM_SETVERSION, &icon);
         }
-        // Explorer keeps a copy. Windows' own one, used if Lup's cannot be read, is not let go of by this.
+        // Explorer keeps a copy of its own.
         DestroyIcon(icon.hIcon);
     }
     false
 }
 
-/// Lup's icon at the size the taskbar draws them on that screen.
+/// Lup's icon at the size the taskbar draws them on that screen, to be destroyed once given.
 fn picture(window: HWND) -> HICON {
     // SAFETY: the program's own icon, number 1 in `recursos/lup.rc`, or one Windows has.
     unsafe {
@@ -394,7 +394,8 @@ fn picture(window: HWND) -> HICON {
         let (wide, high) = (GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi));
         let program = GetModuleHandleW(std::ptr::null());
         let own = LoadImageW(program, 1 as *const u16, IMAGE_ICON, wide, high, LR_DEFAULTCOLOR);
-        if own.is_null() { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) } else { own }
+        // Windows' own one is shared: a copy of it is what may be destroyed.
+        if own.is_null() { CopyIcon(LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)) } else { own }
     }
 }
 
