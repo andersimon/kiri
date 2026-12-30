@@ -1,0 +1,133 @@
+# Lup killed with chats at work, and what each does as it is opened again. Chat 1 has /away on: it goes on by itself,
+# twice, and the third time it gets the button. Chat 2 is on the plan without /away and chat 3 is paid with a key: both
+# get the button and nothing goes until it is pressed. Then: closed by the person, the week's limit, after-restart.json.
+# Run it with TAM=3200x2000 where the Windows screen is at 200%, or the third column is out of sight.
+# The fake Claude, told that Lup was restarted, does what comes after "restarted" in the goal: here it says nothing more,
+# so the turn it goes on with never ends well.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1],[2],[3]],"ias":{"1":"Claude","2":"Claude","3":"Claude"},"keys":{"3":"openrouter"},"nuevos":[1,2,3],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","CLAUDE_CON_PLAN":"1"}
+claude de mentira
+proveedores {"puestos":["openrouter"]}
+pausa 3500
+key secondary-2
+type trabaja 1 80
+key enter
+pausa 600
+key secondary-3
+type trabaja 1 80
+key enter
+pausa 600
+key secondary-1
+type /away
+key enter
+pausa 1200
+type away work hang restarted hang
+key enter
+pausa 9000
+screenshot 01-at-work.png
+sigue cut-off-state.mjs
+ha oído
+crash
+reabre
+pausa 10000
+screenshot 02-goes-on-and-two-buttons.png
+# Only chat 1 is told anything.
+ha oído
+sigue cut-off-state.mjs
+crash
+reabre
+pausa 10000
+screenshot 03-goes-on-a-second-time.png
+ha oído
+sigue cut-off-state.mjs
+crash
+reabre
+pausa 10000
+screenshot 04-the-third-time-the-button.png
+# Nothing is told to anyone.
+ha oído
+sigue cut-off-state.mjs
+# "Carry on" on the chat on the plan, and on the one paid with a key: one message each.
+click label:"Carry on" within=hueco-4
+pausa 4000
+screenshot 05-carried-on-the-plan.png
+ha oído
+click label:"Carry on" within=hueco-6
+pausa 4000
+screenshot 06-carried-on-with-the-key.png
+ha oído
+ha pedido
+sigue cut-off-state.mjs
+# Closed by the person with nothing under way: chat 1 is still offered, and nothing is sent.
+reabre
+pausa 8000
+screenshot 07-still-offered.png
+ha oído
+sigue cut-off-state.mjs
+click label:"Don't carry on"
+pausa 1000
+screenshot 08-put-away.png
+sigue cut-off-state.mjs
+# The plan's limit still in force is waited for after a crash, and nothing is sent.
+key secondary-2
+type /away
+key enter
+pausa 1200
+type away week
+key enter
+pausa 5000
+screenshot 09-waits-for-the-week.png
+ha oído
+crash
+reabre
+pausa 10000
+screenshot 10-waits-again.png
+ha oído
+sigue cut-off-state.mjs
+key secondary-2
+type /away off
+key enter
+pausa 1500
+sigue cut-off-state.mjs
+# Closed by the person with /away at work, saying yes to what that cuts: nothing goes on by itself.
+type /away
+key enter
+pausa 1200
+type away hang
+key enter
+pausa 4000
+ha oído
+cierra
+pausa 1000
+screenshot 11-closing.png
+click label:"Close anyway"
+pausa 2500
+sigue cut-off-state.mjs
+reabre
+pausa 9000
+screenshot 12-closed-by-the-person.png
+ha oído
+sigue cut-off-state.mjs
+# What after-restart.json names is told what that says, once, and gets no button.
+key secondary-3
+type trabaja 1 80
+key enter
+pausa 3000
+ha oído
+crash
+sigue cut-off-asked.mjs
+reabre
+pausa 10000
+screenshot 13-told-by-after-restart.png
+ha oído
+sigue cut-off-state.mjs
+# Writing takes the button away: chat 2 is still offered, and only what is written is sent. It still has in front what
+# was said of the restart when its week's wait was taken up: no turn of it has ended well since.
+key secondary-2
+type hello again
+key enter
+pausa 4000
+screenshot 14-written.png
+ha oído
+sigue cut-off-state.mjs
