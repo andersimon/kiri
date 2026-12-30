@@ -1692,6 +1692,8 @@ away:
   idle: "Away mode is off: 3 turns in a row without doing anything."
   checks: "Away mode is off: after 10 checks it still was not done."
   signed_out: "Away mode is off: you need to sign in again."
+  credits_off: "Away mode is off: it began to spend usage credits twice, and nothing says when your plan resets."
+  silent: "It said nothing for too long. Lup has closed it, to try again."
   credits: "Your plan has run out and it had begun to spend usage credits. Lup has stopped it, and it carries on when your plan resets."
 restart:
   paid: "Lup was restarted. This chat is paid for each use, so it was not told to carry on: write to it when you want it to."

@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -37,7 +38,10 @@ fn only_the_last_line_alone_is_a_mark() {
         assert_eq!(mark(answer), Some(Mark::Done), "{answer}");
     }
     assert_eq!(mark("I cannot.\nLUP: BLOCKED"), Some(Mark::Blocked));
-    let not = ["", "LUP: DONE\nand one thing more", "I will say LUP: DONE", "lup: done", "LUP: DONE.", "LUP:DONE", "> LUP: DONE"];
+    for answer in ["LUP: DONE.", "\"LUP: DONE\"", "_LUP: DONE!_", "Over.\n```\nLUP: DONE\n```", "**\"LUP: DONE\".**\n\n```"] {
+        assert_eq!(mark(answer), Some(Mark::Done), "{answer}");
+    }
+    let not = ["", "LUP: DONE\nand one thing more", "I will say LUP: DONE", "lup: done", "```", "LUP:DONE", "> LUP: DONE"];
     for answer in not {
         assert_eq!(mark(answer), None, "{answer}");
     }
@@ -163,8 +167,83 @@ fn cut_halfway_it_takes_up_what_it_was_on() {
 }
 
 #[test]
-fn signed_out_it_goes_off() {
-    assert_eq!(under_way().turn_ends(Ended::SignedOut, NOW), Some(Off::SignedOut));
+fn blocked_again_and_again_with_work_in_between_ends_it_too() {
+    let mut away = under_way();
+    for ask in 1..=5 {
+        assert_eq!(turn(&mut away, well("LUP: BLOCKED")), Ok(Says::Unblock), "{ask}");
+        assert_eq!(turn(&mut away, well("There was something.")), Ok(Says::CarryOn), "{ask}");
+    }
+    assert_eq!(turn(&mut away, well("LUP: BLOCKED")), Err(Off::Blocked));
+}
+
+#[test]
+fn signed_out_it_tries_once_more_two_minutes_later() {
+    let mut away = under_way();
+    assert_eq!(away.turn_ends(Ended::SignedOut, NOW), None);
+    assert_eq!((away.due(NOW + 119), away.due(NOW + 120)), (None, Some(Says::GoOn)));
+    away.sent(Says::GoOn);
+    assert_eq!(away.turn_ends(Ended::SignedOut, NOW), Some(Off::SignedOut));
+    // With one that went well in between, it is the first time again.
+    let mut away = under_way();
+    away.turn_ends(Ended::SignedOut, NOW);
+    assert_eq!(turn(&mut away, well("Back.")), Ok(Says::CarryOn));
+    assert_eq!(away.turn_ends(Ended::SignedOut, NOW), None);
+}
+
+#[test]
+fn twice_stopped_for_credits_without_knowing_the_reset_ends_it() {
+    let mut away = under_way();
+    assert_eq!(turn(&mut away, Ended::Spent), Ok(Says::GoOn));
+    assert_eq!(turn(&mut away, Ended::Failed), Ok(Says::GoOn), "something else in between does not clear it");
+    assert_eq!(turn(&mut away, Ended::Spent), Err(Off::Credits));
+    for between in [well("On the plan again."), Ended::Cut] {
+        let mut away = under_way();
+        turn(&mut away, Ended::Spent).unwrap();
+        turn(&mut away, between).unwrap();
+        assert_eq!(turn(&mut away, Ended::Spent), Ok(Says::GoOn));
+    }
+    let mut away = under_way();
+    away.turn_ends(Ended::Spent, NOW);
+    assert_eq!((away.due(NOW + 899), away.due(NOW + 900)), (None, Some(Says::GoOn)));
+}
+
+#[test]
+fn every_five_failures_in_a_row_it_asks_for_a_fresh_session() {
+    let mut away = under_way();
+    for failure in 1..=12 {
+        turn(&mut away, Ended::Failed).unwrap();
+        assert_eq!(away.take_fresh(), failure % 5 == 0, "{failure}");
+        assert!(!away.take_fresh(), "once");
+    }
+    // Not after good turns, nor for a limit that does not say when.
+    let mut away = under_way();
+    for _ in 0..4 {
+        turn(&mut away, Ended::Failed).unwrap();
+    }
+    turn(&mut away, well("Back.")).unwrap();
+    for ended in [Ended::Failed, Ended::Blind, Ended::Blind, Ended::Blind, Ended::Blind, Ended::Blind] {
+        turn(&mut away, ended).unwrap();
+        assert!(!away.take_fresh());
+    }
+}
+
+#[test]
+fn a_silent_turn_is_stuck_after_an_hour_or_three_inside_a_tool() {
+    let after = |seconds| Duration::from_secs(seconds);
+    assert!(!is_stuck(after(3_599), false, false) && is_stuck(after(3_600), false, false));
+    assert!(!is_stuck(after(10_799), true, false) && is_stuck(after(10_800), true, false));
+    // Waiting for an answer is not being silent.
+    assert!(!is_stuck(after(90_000), false, true));
+}
+
+#[test]
+fn what_is_left_running_is_waited_for_half_an_hour_and_a_minute_after_it_ends() {
+    let after = |seconds| Duration::from_secs(seconds);
+    assert!(waits_for_behind(true, after(1_799), None));
+    assert!(!waits_for_behind(true, after(1_800), None));
+    assert!(!waits_for_behind(false, after(0), None));
+    assert!(waits_for_behind(false, after(5_000), Some(after(59))));
+    assert!(!waits_for_behind(false, after(5_000), Some(after(60))));
 }
 
 #[test]

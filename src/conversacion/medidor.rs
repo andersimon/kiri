@@ -206,7 +206,10 @@ impl Conversacion {
             este.cierra_el_globo(window, cx);
             match aviso {
                 AvisoGlobo::Refresh => este.refresh_by_hand(cx),
-                AvisoGlobo::DeNuevo => este.empieza_de_nuevo(cx),
+                AvisoGlobo::DeNuevo => {
+                    este.away_stopped_by_person(cx);
+                    este.empieza_de_nuevo(cx);
+                }
                 AvisoGlobo::Resume => este.resume(cx),
                 AvisoGlobo::Cierra => {}
             }
@@ -238,7 +241,6 @@ impl Conversacion {
         if self.no_se_toca(cx) {
             return;
         }
-        self.away_stopped_by_person(cx);
         self.suelta_el_motor();
         self.de_fondo.clear();
         self.a_lo_hablado(cx);

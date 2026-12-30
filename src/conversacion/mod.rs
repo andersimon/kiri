@@ -595,6 +595,9 @@ impl Conversacion {
         self.escucha = Task::ready(());
         self.sin_el_movil();
         self.refresh.session_gone();
+        // What it had running went with it.
+        self.de_fondo.clear();
+        self.agentes.se_acabo();
     }
 
     fn la_abre(&mut self, cx: &mut Context<Self>) -> bool {
@@ -712,6 +715,7 @@ impl Conversacion {
     }
 
     fn pasa(&mut self, suceso: Suceso, cx: &mut Context<Self>) {
+        self.away.heard();
         let suceso = match suceso {
             // Aunque se vaya sin quejarse, lo que se le mandó se queda sin contestar.
             Suceso::Cerrado(None) if self.trabaja() => Suceso::Cerrado(Some(t!("chat.closed_halfway").into_owned())),
@@ -932,10 +936,12 @@ impl Conversacion {
             self.pasa_a(Estado::Quieta, cx);
         } else if self.away.goes_on() {
             // What went wrong is tried again by itself: nobody has to be called.
-            match error.is_none().then(|| self.cola.pop_front()).flatten() {
-                Some(recado) => self.manda(recado, cx),
-                None if !self.permisos.is_empty() => self.pasa_a(Estado::Espera, cx),
-                None => self.pasa_a(Estado::Quieta, cx),
+            if error.is_none() && !self.cola.is_empty() {
+                self.sends_waiting(cx);
+            } else if !self.permisos.is_empty() {
+                self.pasa_a(Estado::Espera, cx);
+            } else {
+                self.pasa_a(Estado::Quieta, cx);
             }
         } else if error.is_some() {
             self.pasa_a(self.como_se_queda(), cx);

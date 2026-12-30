@@ -1691,6 +1691,8 @@ away:
   idle: "Modo ausente desactivado: 3 turnos seguidos sin hacer nada."
   checks: "Modo ausente desactivado: tras 10 comprobaciones seguía sin estar hecho."
   signed_out: "Modo ausente desactivado: tienes que volver a entrar en tu cuenta."
+  credits_off: "Modo ausente desactivado: ha empezado a gastar créditos de uso dos veces y no se sabe cuándo se renueva tu plan."
+  silent: "Llevaba demasiado sin decir nada. Lup la ha cerrado, para volver a intentarlo."
   credits: "Se ha acabado tu plan y había empezado a gastar créditos de uso. Lup lo ha parado, y sigue cuando se renueve tu plan."
 restart:
   paid: "Lup se ha reiniciado. Este chat se paga por uso, así que no se le ha dicho que siga: escríbele cuando quieras que siga."

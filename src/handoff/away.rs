@@ -2,6 +2,7 @@
 //! turn, what its AI is told and when it goes off. `conversacion/away.rs` does it.
 
 use std::path::Path;
+use std::time::Duration;
 
 use crate::charla::Pieza;
 
@@ -12,6 +13,19 @@ const WAITS: [u64; 6] = [30, 60, 120, 300, 600, 900];
 const IDLE: u8 = 3;
 /// The checks it is asked for, at most: one that has not ended in done after all of them is not going to.
 const CHECKS: u8 = 10;
+/// The times it is asked, in all, what does not depend on the person.
+const UNBLOCKS: u8 = 5;
+/// After these failures in a row the session itself may be what is broken: a fresh one is opened.
+const BROKEN: usize = 5;
+/// Not signed in: how long until it is tried once more.
+const ONCE_MORE: u64 = if FAST { 3 } else { 120 };
+/// Commands and helpers left running with nothing said for this long are not waited for any more.
+const LONG_BEHIND: Duration = Duration::from_secs(if FAST { 8 } else { 1_800 });
+/// After the last of them ends: its AI may be about to go on by itself, and its done would pass for a check's.
+const SETTLE: Duration = Duration::from_secs(if FAST { 3 } else { 60 });
+/// A turn with nothing heard for this long is stuck; inside a tool, which may be a long command, for the second.
+const SILENT: Duration = Duration::from_secs(if FAST { 30 } else { 3_600 });
+const SILENT_IN_A_TOOL: Duration = Duration::from_secs(if FAST { 60 } else { 10_800 });
 /// A goal shorter than this is also said again in full to a session that does not have it. It is always kept in a file.
 const GOAL: usize = 6_000;
 
@@ -28,21 +42,20 @@ const RULES: &str = "This comes from Lup, the program the person is using, not f
     commit each on a branch. If a check fails twice, write down why and take a step that does not depend on it. Never push, \
     publish, delete what is not yours or spend money, unless the person's request itself says so. Stop the helpers and \
     background commands you no longer need before ending your turn. The last line of a turn says how it stands, alone on its \
-    line: \"LUP: DONE\" only when everything asked for is done and proven, \"LUP: BLOCKED\" when nothing at all can go on \
-    without the person. Otherwise write neither.";
+    line, with nothing around it: LUP: DONE only when everything asked for is done and proven, LUP: BLOCKED when nothing at \
+    all can go on without the person. Otherwise write neither.";
 
 const SHORT: &str = "This comes from Lup, not from the person, who is still away and cannot answer: go on with what they \
     asked for. Choose the safest option and write it down; never push, publish, delete what is not yours or spend money \
-    unless their request says so; if you do not remember where you were, read your checklist. End with \"LUP: DONE\" alone \
-    on the last line only when everything asked for is done and proven, or \"LUP: BLOCKED\" when nothing at all can go on \
-    without them.";
+    unless their request says so; if you do not remember where you were, read your checklist. End with LUP: DONE alone on the \
+    last line only when everything asked for is done and proven, or LUP: BLOCKED when nothing at all can go on without them.";
 
 const CHECK: &str = "You said it is done. Before that counts, check it: go through what the person asked for point by \
     point against the files, run the checks, have a fresh helper agent review it if you have them, and fix what is missing. \
-    Say \"LUP: DONE\" again only if all of it holds.";
+    Say LUP: DONE again only if all of it holds.";
 
 const UNBLOCK: &str = "You said nothing can go on without the person. Is there anything at all that does not depend on \
-    it? If there is, do it. If there is not, say what you need from them and end with \"LUP: BLOCKED\" again.";
+    it? If there is, do it. If there is not, say what you need from them and end with LUP: BLOCKED again.";
 
 /// What the last line of an answer says of how it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +74,8 @@ pub enum Ended<'a> {
     Failed,
     /// The limit cut it and nothing says when it resets.
     Blind,
+    /// Lup stopped it for spending usage credits, and nothing says when the plan resets.
+    Spent,
     SignedOut,
 }
 
@@ -81,6 +96,7 @@ pub enum Off {
     Blocked,
     Idle,
     Checks,
+    Credits,
     SignedOut,
 }
 
@@ -96,6 +112,12 @@ pub struct Away {
     checks: u8,
     checking: bool,
     unblocking: bool,
+    unblocks: u8,
+    /// Once already not signed in, or stopped for credits with no known reset.
+    signed_out: bool,
+    spent: bool,
+    /// The next message is to go to a fresh session.
+    fresh: bool,
 }
 
 /// What goes with the goal's message: how to work with nobody there.
@@ -103,10 +125,11 @@ pub fn rules() -> &'static str {
     RULES
 }
 
-/// The last line that says anything, when it is one of the two marks and nothing else, bold or as code or neither.
+/// The last line that says anything, when it is one of the two marks and nothing else, whatever it is dressed in.
 pub fn mark(answer: &str) -> Option<Mark> {
-    let line = answer.lines().rev().map(str::trim).find(|line| !line.is_empty())?;
-    match line.trim_matches(['*', '`']).trim() {
+    // A last line of backticks only closes a block of code.
+    let line = answer.lines().rev().map(str::trim).find(|line| !line.trim_matches('`').is_empty())?;
+    match line.trim_matches(['*', '_', '`', '"', '.', '!']).trim() {
         "LUP: DONE" => Some(Mark::Done),
         "LUP: BLOCKED" => Some(Mark::Blocked),
         _ => None,
@@ -122,6 +145,16 @@ pub fn of_turn(pieces: &[Pieza]) -> (&str, bool) {
         _ => None,
     });
     (last.flatten().unwrap_or_default(), tools)
+}
+
+/// Whether what runs behind, or ran until a moment ago, keeps it from being told anything yet.
+pub fn waits_for_behind(running: bool, since_turn: Duration, since_over: Option<Duration>) -> bool {
+    running && since_turn < LONG_BEHIND || since_over.is_some_and(|over| over < SETTLE)
+}
+
+/// Whether the turn that is on is stuck: its engine is there and says nothing. `asking`: it waits for an answer.
+pub fn is_stuck(silent: Duration, tool_open: bool, asking: bool) -> bool {
+    !asking && silent >= if tool_open { SILENT_IN_A_TOOL } else { SILENT }
 }
 
 /// Whether that is something to be done, and not just an order about the session.
@@ -151,18 +184,26 @@ impl Away {
         self.pending = None;
         let wait = |failures: usize| if FAST { 3 } else { WAITS[failures.min(WAITS.len() - 1)] };
         match ended {
-            Ended::SignedOut => return Some(Off::SignedOut),
-            Ended::Failed | Ended::Blind => {
-                let failures = if matches!(ended, Ended::Blind) { usize::MAX } else { self.failures };
+            Ended::SignedOut => {
+                if std::mem::replace(&mut self.signed_out, true) {
+                    return Some(Off::SignedOut);
+                }
+                self.pending = Some((Says::GoOn, now + ONCE_MORE));
+            }
+            Ended::Spent if std::mem::replace(&mut self.spent, true) => return Some(Off::Credits),
+            Ended::Failed | Ended::Blind | Ended::Spent => {
+                let failed = matches!(ended, Ended::Failed);
+                let failures = if failed { self.failures } else { usize::MAX };
                 self.pending = Some((Says::GoOn, now + wait(failures)));
                 self.failures = self.failures.saturating_add(1);
+                self.fresh |= failed && self.failures.is_multiple_of(BROKEN);
             }
             Ended::Cut => {
-                (self.failures, self.idle) = (0, 0);
+                (self.failures, self.idle, self.signed_out, self.spent) = (0, 0, false, false);
                 self.pending = Some((Says::GoOn, now));
             }
             Ended::Well { answer, tools, busy } => {
-                self.failures = 0;
+                (self.failures, self.signed_out, self.spent) = (0, false, false);
                 if tools {
                     self.idle = 0;
                 } else if !busy {
@@ -171,7 +212,7 @@ impl Away {
                 let mark = mark(answer);
                 match mark {
                     Some(Mark::Done) if self.checking => return Some(Off::Done),
-                    Some(Mark::Blocked) if self.unblocking => return Some(Off::Blocked),
+                    Some(Mark::Blocked) if self.unblocking || self.unblocks >= UNBLOCKS => return Some(Off::Blocked),
                     _ => {}
                 }
                 if self.checks >= CHECKS && (mark == Some(Mark::Done) || self.checking && !busy) {
@@ -206,10 +247,18 @@ impl Away {
                 (self.checking, self.unblocking) = (true, false);
                 self.checks = self.checks.saturating_add(1);
             }
-            Says::Unblock => (self.checking, self.unblocking) = (false, true),
+            Says::Unblock => {
+                (self.checking, self.unblocking) = (false, true);
+                self.unblocks = self.unblocks.saturating_add(1);
+            }
             Says::CarryOn => (self.checking, self.unblocking) = (false, false),
             Says::GoOn => {}
         }
+    }
+
+    /// Whether the session is to be dropped before the next message. It says so once.
+    pub fn take_fresh(&mut self) -> bool {
+        std::mem::take(&mut self.fresh)
     }
 
     /// Another message goes to it: that one says what is next.

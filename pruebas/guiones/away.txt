@@ -1,5 +1,6 @@
 # /away: a chat that works until it is done. A turn that ends unfinished, one that fails, one that says done and the check
-# that says it again. Then turned off by hand, stopped with Esc, a permission nobody answers, and the week's limit.
+# that says it again. Then turned off by hand, stopped with Esc, a permission nobody answers, five failures in a row,
+# an engine that goes silent, and the week's limit.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
@@ -55,6 +56,22 @@ pausa 3000
 screenshot 08-asks.png
 pausa 13000
 screenshot 09-answered-no.png
+ha oído
+type /away
+key enter
+pausa 600
+type away fail fail fail fail fail
+key enter
+pausa 48000
+screenshot 09b-fresh-session-after-five.png
+ha oído
+type /away
+key enter
+pausa 600
+type away hang
+key enter
+pausa 50000
+screenshot 09c-silent-engine-closed.png
 ha oído
 type /away
 key enter

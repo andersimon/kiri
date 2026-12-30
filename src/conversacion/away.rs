@@ -19,7 +19,7 @@ use crate::guardado;
 use crate::handoff::after_restart::{Order, RESTARTED};
 use crate::handoff::away::{self, Away, Ended, Off, Says};
 use crate::hilo::Estado;
-use crate::motor::Respuesta;
+use crate::motor::{Respuesta, Suceso};
 use crate::piezas::{ahora, duracion};
 use crate::sistema::Despierto;
 use crate::tema::ConTintes as _;
@@ -30,8 +30,6 @@ const FAST: bool = cfg!(feature = "manejo");
 const LOOKS: Duration = Duration::from_secs(if FAST { 1 } else { 5 });
 /// How long a permission or a question waits for the person before it is answered no.
 const ANSWERS_AFTER: Duration = Duration::from_secs(if FAST { 4 } else { 120 });
-/// Commands left running that have had nothing said about them for this long are not waited for any more.
-const LONG_BACKGROUND: Duration = Duration::from_secs(if FAST { 8 } else { 1_800 });
 
 #[derive(Default)]
 pub(super) struct AwayMode {
@@ -55,6 +53,11 @@ struct On {
     turn_from: usize,
     turn_ended: Instant,
     was_free: bool,
+    /// When anything was last heard from its engine, or said to it.
+    heard: Instant,
+    /// Whether commands or helpers were running when last looked, and when the last of them was seen to have ended.
+    was_running: bool,
+    over_at: Option<Instant>,
     /// The permissions and questions that wait, and since when.
     asked: Vec<(String, Instant)>,
     /// Lup has stopped the turn that is on, for spending usage credits.
@@ -90,6 +93,13 @@ impl AwayMode {
     /// On and with something to do: it says by itself what comes next.
     pub fn goes_on(&self) -> bool {
         self.on.as_ref().is_some_and(|on| on.away.goal().is_some())
+    }
+
+    /// Its engine has said something.
+    pub fn heard(&mut self) {
+        if let Some(on) = &mut self.on {
+            on.heard = Instant::now();
+        }
     }
 
     pub fn spent_credits(&self) -> bool {
@@ -152,6 +162,9 @@ impl Conversacion {
             turn_from,
             turn_ended: Instant::now(),
             was_free: false,
+            heard: Instant::now(),
+            was_running: false,
+            over_at: None,
             asked: vec![],
             spent_credits: false,
             _awake: Despierto::nuevo(),
@@ -203,7 +216,7 @@ impl Conversacion {
         let (ia, said) = (self.hilo.ia, self.charla.piezas.len());
         let Some(on) = &mut self.away.on else { return text };
         on.away.dropped();
-        (on.turn_from, on.was_free, on.spent_credits) = (said, false, false);
+        (on.turn_from, on.was_free, on.spent_credits, on.heard) = (said, false, false, Instant::now());
         match on.note.take_if(|_| !text.starts_with('/')) {
             Some((note, tells)) => {
                 on.telling |= tells;
@@ -211,6 +224,26 @@ impl Conversacion {
             }
             None => text,
         }
+    }
+
+    /// What the person wrote and was waiting goes, if its AI opens; if not, it stays first in line.
+    pub(super) fn sends_waiting(&mut self, cx: &mut Context<Self>) {
+        if self.opens_to_send(cx)
+            && let Some(waiting) = self.cola.pop_front()
+        {
+            self.manda(waiting, cx);
+        }
+    }
+
+    /// Its AI is opened before anything is taken to send it: if it cannot be, nothing is lost on the way.
+    fn opens_to_send(&mut self, cx: &mut Context<Self>) -> bool {
+        self.suelta_si_paga_de_otra_manera(cx);
+        self.drop_if_locked_otherwise();
+        let opens = self.arranca(cx);
+        if !opens {
+            self.away_could_not_send(cx);
+        }
+        opens
     }
 
     /// Its AI could not even be opened: that is a failure as any other, and is tried again.
@@ -230,7 +263,7 @@ impl Conversacion {
             on.told = self.hilo.sesion.clone();
         }
         let from = std::mem::replace(&mut on.turn_from, self.charla.piezas.len());
-        on.turn_ended = Instant::now();
+        (on.turn_ended, on.was_running) = (Instant::now(), busy);
         let spent = std::mem::take(&mut on.spent_credits);
         if on.away.goal().is_none() {
             return;
@@ -238,7 +271,11 @@ impl Conversacion {
         let (answer, tools) = away::of_turn(self.charla.piezas.get(from..).unwrap_or_default());
         let ended = match ending {
             Ending { signed_out: true, .. } => Ended::SignedOut,
-            Ending { refused: true, failed, .. } if failed || spent => if waits { Ended::Cut } else { Ended::Blind },
+            Ending { refused: true, failed, .. } if failed || spent => match (waits, spent) {
+                (true, _) => Ended::Cut,
+                (false, true) => Ended::Spent,
+                (false, false) => Ended::Blind,
+            },
             Ending { failed: true, .. } => Ended::Failed,
             _ if halfway => Ended::Cut,
             _ => Ended::Well { answer, tools, busy },
@@ -252,6 +289,7 @@ impl Conversacion {
             Off::Blocked => t!("away.blocked"),
             Off::Idle => t!("away.idle"),
             Off::Checks => t!("away.checks"),
+            Off::Credits => t!("away.credits_off"),
             Off::SignedOut => t!("away.signed_out"),
         };
         self.away_off(why.into_owned(), cx);
@@ -285,6 +323,21 @@ impl Conversacion {
             return false;
         }
         self.away_answers_what_waits(cx);
+        if self.away_is_stuck() {
+            // Closed, its turn ends: a failure like any other, and the next message opens a new one.
+            self.suelta_el_motor();
+            self.pasa(Suceso::Cerrado(Some(t!("away.silent").into_owned())), cx);
+            return true;
+        }
+        let running = !self.de_fondo.is_empty() || self.agentes.trabajando() > 0;
+        let working = self.trabaja();
+        if let Some(on) = &mut self.away.on
+            && std::mem::replace(&mut on.was_running, running)
+            && !running
+            && !working
+        {
+            on.over_at = Some(Instant::now());
+        }
         let free = self.away_is_free(cx);
         // Where reading a file outside the project may be asked about, and nobody is there to say yes.
         let asks = self.hilo.modo != SIN_PREGUNTAR;
@@ -292,13 +345,25 @@ impl Conversacion {
         if !(std::mem::replace(&mut on.was_free, free) && free) || on.away.goal().is_none() {
             return true;
         }
+        // Also for what waits in line: after a failure, not before its time.
+        if on.away.due(ahora()).is_none() {
+            return true;
+        }
+        if on.away.take_fresh() {
+            // As clearing it: a session that is itself broken would fail until the person is back.
+            self.empieza_de_nuevo(cx);
+        }
+        if !self.opens_to_send(cx) {
+            return true;
+        }
+        let Some(on) = &mut self.away.on else { return false };
         let retell = on.told.is_none() || on.told != self.hilo.sesion;
         // What the person wrote and is still waiting, after something went wrong, goes before anything of Lup's.
-        if let Some(waiting) = self.cola.pop_front() {
+        if !self.cola.is_empty() {
             if retell && on.note.is_none() {
                 on.note = Some((on.away.note(Says::GoOn, true, on.kept.as_deref(), asks), true));
             }
-            self.manda(waiting, cx);
+            self.sends_waiting(cx);
             return true;
         }
         let Some(says) = on.away.due(ahora()) else { return true };
@@ -318,10 +383,19 @@ impl Conversacion {
         true
     }
 
+    /// Whether its engine has said nothing for too long, with a turn under way.
+    fn away_is_stuck(&self) -> bool {
+        let Some(on) = self.away.on.as_ref().filter(|_| self.trabaja()) else { return false };
+        let turn = self.charla.piezas.get(on.turn_from..).unwrap_or_default();
+        let tool_open = turn.iter().any(|piece| matches!(piece, Pieza::Paso(step) if step.resultado.is_none()));
+        away::is_stuck(on.heard.elapsed(), tool_open, !self.permisos.is_empty())
+    }
+
     /// Nothing of the chat's is going, or about to, and nothing stands in the way of telling it something.
     fn away_is_free(&self, cx: &App) -> bool {
         let Some(on) = &self.away.on else { return false };
-        let commands = !self.de_fondo.is_empty() || self.agentes.trabajando() > 0;
+        let running = !self.de_fondo.is_empty() || self.agentes.trabajando() > 0;
+        let since_over = on.over_at.map(|at| at.elapsed());
         let in_the_way = [
             self.trabaja(),
             self.refresh.is_under_way(),
@@ -330,14 +404,14 @@ impl Conversacion {
             !self.de_camino.vacio(),
             self.refresh.works_by_itself(),
             !self.permisos.is_empty(),
-            self.agentes.en_corto().is_some(),
-            commands && on.turn_ended.elapsed() < LONG_BACKGROUND,
+            away::waits_for_behind(running, on.turn_ended.elapsed(), since_over),
             self.de_mudanza,
             // The person is looking at going back.
             !matches!(self.volver, Volver::Nada | Volver::Dice { .. }),
             self.waits_for_files(cx),
             self.la_estan_cambiando(cx),
-            self.is_followed_elsewhere(),
+            // Followed from the phone it is this same engine: only one open in another program is not to be written to.
+            self.abierta_en.is_some(),
         ];
         !in_the_way.contains(&true)
     }

@@ -20,7 +20,7 @@
 //   falla        one step, and the turn fails
 //   away work fail done   what each turn does from this one on, whoever writes: Lup's own messages take the next. "work"
 //                  is a step and no mark, "fail" a failed turn, "done" says LUP: DONE, "permission" asks first, "week"
-//                  is refused by a limit that resets in four days
+//                  is refused by a limit that resets in four days, "hang" says nothing more
 //   /noisy       a skill that runs apart
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
 //   escribe a b  writes those files. Opened with hooks, it asks before each one, as the real one, and obeys the answer
@@ -466,6 +466,7 @@ async function turno(todo) {
 /// One turn of "away …".
 async function planned(step, id) {
   await pausa(1500)
+  if (step === 'hang') return new Promise(() => {})
   if (step === 'week') {
     limitUntil = Math.floor(Date.now() / 1000) + 4 * 86_400
     manda({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: limitUntil, rateLimitType: 'seven_day',
