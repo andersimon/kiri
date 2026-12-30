@@ -23,6 +23,8 @@ const BROKEN: usize = 5;
 const ONCE_MORE: u64 = if FAST { 3 } else { 120 };
 /// Commands and helpers left running with nothing said for this long are not waited for any more.
 const LONG_BEHIND: Duration = Duration::from_secs(if FAST { 8 } else { 1_800 });
+/// A helper left at work of whose AI nothing at all is heard for this long has ended without saying so.
+const LOST: Duration = Duration::from_secs(if FAST { 15 } else { 10_800 });
 /// After the last of them ends: its AI may be about to go on by itself, and its done would pass for a check's.
 const SETTLE: Duration = Duration::from_secs(if FAST { 3 } else { 60 });
 /// A turn with nothing heard for this long is stuck; inside a tool, which may be a long command, for the second.
@@ -35,6 +37,8 @@ const GOAL: usize = 6_000;
 pub const REFUSAL: &str = "The person is away: choose the safest way that does not need this.";
 /// Added when it is told to carry on with commands of its own still going.
 pub const STILL_RUNNING: &str = "Commands you left running in the background are still running.";
+/// And with helpers still at work.
+pub const STILL_HELPING: &str = "Helpers you left at work are still working.";
 
 const RULES: &str = "This comes from Lup, the program the person is using, not from the person. The person has turned on \
     away mode: they are not in front and cannot answer until everything they asked for is done. Work on your own until \
@@ -166,6 +170,11 @@ pub fn of_turn(pieces: &[Pieza]) -> (&str, bool) {
 /// Whether what runs behind, or ran until a moment ago, keeps it from being told anything yet.
 pub fn waits_for_behind(running: bool, since_turn: Duration, since_over: Option<Duration>) -> bool {
     running && since_turn < LONG_BEHIND || since_over.is_some_and(|over| over < SETTLE)
+}
+
+/// Whether the helpers left at work are not to be waited for any more, with nothing heard of their AI for that long.
+pub fn helpers_are_lost(silent: Duration) -> bool {
+    silent >= LOST
 }
 
 /// Whether the turn that is on is stuck: its engine is there and says nothing. `asking`: it waits for an answer.

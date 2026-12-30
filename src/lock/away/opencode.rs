@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::{Judging, Limits};
+use super::{Judging, Limits, bare};
 use crate::claves::Entorno;
 use crate::lock::parts;
 use crate::motor::told::AwayNo;
@@ -29,8 +29,10 @@ use crate::motor::told::AwayNo;
 const GIVEN: &str = "OPENCODE_CONFIG_CONTENT";
 const HELD: &str = include_str!("opencode_held.json");
 /// What OpenCode 2.6.7 never asks about, although it is opened to ask about everything (seen on the real one): what
-/// only says what there is, and making a worktree.
-const NEVER_ASK: [&str; 3] = ["opencode_models", "opencode_worktree_list", "opencode_worktree_create"];
+/// only says what there is, and making a worktree. What the MCP servers offer is asked about by server, so with none
+/// connected nothing is; all it does is list.
+const NEVER_ASK: [&str; 4] =
+    ["opencode_models", "opencode_worktree_list", "opencode_worktree_create", "opencode_list_mcp_resources"];
 
 /// The Bash of the `bin` of Git's folder: of the one a folder of `path` with `git.exe` is in, or else of one of those
 /// Git is usually put in. That one puts Git's tools on the way by itself; the ones further in do not.
@@ -105,6 +107,8 @@ pub(super) fn lifts_the_limits(there: &Path) -> bool {
 fn patched(patch: &str) -> (Vec<&str>, Vec<&str>) {
     let (mut writes, mut takes, mut from) = (vec![], vec![], None);
     for line in patch.lines() {
+        // OpenCode takes a header with room in front of it, a byte order mark too.
+        let line = line.trim_start_matches(|letter: char| letter.is_whitespace() || letter == '\u{feff}');
         let named = |start: &str| line.strip_prefix(start).map(str::trim);
         if let Some(path) = named("*** Add File: ") {
             writes.push(path);
@@ -121,50 +125,12 @@ fn patched(patch: &str) -> (Vec<&str>, Vec<&str>) {
     (writes, takes)
 }
 
-/// Whether that is one variable being given a value, and nothing after it.
-fn sets(statement: &str) -> bool {
-    let Some((name, value)) = statement.split_once('=') else { return false };
-    let mut quoted = None;
-    let one_word = value.chars().all(|letter| {
-        match quoted {
-            Some(quote) if letter == quote => quoted = None,
-            Some(_) => {}
-            None if letter == '\'' || letter == '"' => quoted = Some(letter),
-            None => return !letter.is_whitespace(),
-        }
-        true
-    });
-    one_word && is_name(name.strip_suffix('+').unwrap_or(name))
-}
-
-fn is_name(word: &str) -> bool {
-    let starts = word.starts_with(|letter: char| letter.is_ascii_alphabetic() || letter == '_');
-    starts && word.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '_')
-}
-
-/// Whether a Bash command has no command in it: it only moves, sets, counts or tests, so it can change nothing, and
-/// OpenCode does not ask about it. In doubt, it has one.
-fn has_no_command(command: &str) -> bool {
-    // Writing, or running something from inside a word.
-    if command.contains(['>', '<', '`']) || command.contains("$(") {
-        return false;
-    }
-    command.split([';', '\n', '&', '|']).map(str::trim).all(|statement| {
-        let (first, rest) = statement.split_once(char::is_whitespace).unwrap_or((statement, ""));
-        let between = |open: &str, close: &str| statement.starts_with(open) && statement.ends_with(close);
-        let declares = matches!(first, "export" | "readonly" | "declare" | "typeset" | "local")
-            && rest.split_whitespace().all(|one| one.starts_with('-') || is_name(one) || sets(one));
-        let counts_or_tests = between("((", "))") || between("[[", "]]");
-        statement.is_empty() || first == "cd" || first.starts_with('#') || counts_or_tests || declares || sets(statement)
-    })
-}
-
 /// Whether OpenCode 2.6.7 runs that call without asking although it is opened to ask about everything. `done` is what it
 /// says as the call ends.
 pub(crate) fn runs_without_asking(tool: &str, input: &Value, done: &Value) -> bool {
     let never = |tool: &str| NEVER_ASK.contains(&tool);
     match tool {
-        "shell" | "bash" => input["command"].as_str().is_some_and(has_no_command),
+        "shell" | "bash" => input["command"].as_str().is_some_and(bare::has_no_command),
         // It asks for what its script calls, and says at the end what that was, as `opencode.models`.
         "execute" => done["rawOutput"]["metadata"]["toolCalls"].as_array().is_some_and(|calls| {
             calls.iter().all(|call| call["tool"].as_str().is_some_and(|tool| never(&tool.replace('.', "_"))))

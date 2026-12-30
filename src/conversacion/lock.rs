@@ -111,7 +111,7 @@ impl Conversacion {
     /// not here to open it again.
     pub(super) fn lock_takes_hold(&mut self, cx: &mut Context<Self>) {
         // `/away` too, if closing it cuts nothing it left running.
-        let away = self.lacks_away_limits() && self.de_fondo.is_empty();
+        let away = self.lacks_away_limits() && !self.has_behind();
         if !(self.locked_otherwise() || away) || !self.can_let_go() {
             return;
         }
@@ -207,7 +207,7 @@ impl Conversacion {
             (None, true) => t!("lock.unlocked_now"),
             (None, false) => t!("lock.unlocked_next"),
         };
-        let closes = match !at_once && !self.de_fondo.is_empty() {
+        let closes = match !at_once && self.has_behind() {
             true => format!(" {}", t!("chat.pay.closes_background")),
             false => String::new(),
         };

@@ -1362,6 +1362,11 @@ fn a_patch_is_judged_by_what_it_says_it_does() {
     assert_eq!(says(&whole("*** Update File: .git/HEAD\n*** Move to: head.txt")), Some(AwayNo::NoWayBack));
     assert_eq!(says(&whole("*** Update File: README.md\n*** Move to: ../other/README.md")), Some(AwayNo::Outside));
     assert_eq!(says("nothing that can be read"), Some(AwayNo::Untold));
+    // The real one takes a header with room in front of it.
+    assert_eq!(says(&whole(" *** Delete File: .git/config")), Some(AwayNo::NoWayBack));
+    assert_eq!(says(&whole("\t*** Add File: ../other/new.txt\n+hi")), Some(AwayNo::Outside));
+    assert_eq!(says(&whole("  *** Update File: ../other/x.txt\n@@\n-a\n+b")), Some(AwayNo::Outside));
+    assert_eq!(says(&whole("\u{feff}*** Delete File: .git/config")), Some(AwayNo::NoWayBack));
 }
 
 #[test]
@@ -1455,7 +1460,8 @@ fn what_opencode_is_given_to_ask_first_is_added_to_what_it_already_had() {
 fn what_opencode_runs_without_asking_is_told_apart() {
     let done = json!({});
     let unasked = |tool: &str, input: Value| runs_without_asking(tool, &input, &done);
-    for tool in ["opencode_models", "opencode_worktree_list", "opencode_worktree_create"] {
+    // Listing what MCP servers offer asks nothing with none connected (seen on the real one).
+    for tool in ["opencode_models", "opencode_worktree_list", "opencode_worktree_create", "opencode_list_mcp_resources"] {
         assert!(unasked(tool, json!({})), "{tool}");
     }
     for tool in ["read", "write", "edit", "patch", "grep", "glob", "webfetch", "websearch", "skill", "subagent", "question",
@@ -1479,6 +1485,156 @@ fn what_opencode_runs_without_asking_is_told_apart() {
     let called = |calls: Value| runs_without_asking("execute", &json!({}), &json!({ "rawOutput": { "metadata": { "toolCalls": calls } } }));
     assert!(called(json!([])) && called(json!([{ "tool": "opencode.models" }, { "tool": "opencode.worktree_list" }])));
     assert!(!called(json!([{ "tool": "opencode.models" }, { "tool": "shell" }])) && !called(json!([{}])));
+}
+
+/// Each of these ran unasked on the real OpenCode 2.6.7, held as Lup holds it: the scripts that must not sound the alarm.
+#[test]
+fn a_script_with_no_command_in_it_is_known_as_bash_reads_it() {
+    let shell = |command: &str| runs_without_asking("shell", &json!({ "command": command }), &json!({}));
+    let quiet = [
+        r#"export PATH="$PATH:/c/Program Files/nodejs""#,
+        "export A=1 B='c d'",
+        "[[ -f a && -f b ]]",
+        "[[ -n $x || -z $y ]]",
+        "[[ a > b ]]",
+        "[[ -f a ]] && [[ ( -d b ) ]]",
+        "x=$((1+2))",
+        "x=$((i<<1))",
+        "((i++))",
+        "(( (a + 1) * 2 > 3 ))",
+        "unset X",
+        "unset -v X Y",
+        "# a -> b",
+        "x=1 # > y",
+        "x=1 # $(rm a)\ny=2",
+        "# as `npm test` says\nx=1",
+        "(cd src)",
+        "( cd src && x=1 ) ",
+        "{ x=1; }",
+        "cd src 2>/dev/null",
+        "cd src >/dev/null 2>&1",
+        "cd src &>/dev/null",
+        "cd src 2> /dev/null",
+        r#"cd "a (b); c""#,
+        "arr=(a b)",
+        "arr=(\n  'a b'\n  c # d\n)",
+        "declare -a arr=(1 2)",
+        "local x",
+        "a=1 b=2",
+        r"x=a\ b",
+        r"x=a\;rm",
+        "x=${y:-a b}",
+        "x=${#y}",
+        "x=$#",
+        "x=a#b",
+        "IFS=$'\\n'",
+        "for i in 1 2; do x=$i; done",
+        "for i in \"a b\" *.txt\ndo\n  x=$i\ndone",
+        "for ((i=0; i<3; i++)); do x=$i; done",
+        "while [[ -f zz ]]; do x=1; done",
+        "until (( x > 3 )); do ((x++)); done",
+        "if [[ -f a ]]; then cd src; fi",
+        "if [[ $a -eq 1 ]]; then x=1; elif (( y )); then x=2; else x=3; fi",
+        "! [[ -f a ]]",
+        "x=${v:0:7}",
+        "x=${v: -3}",
+        "x=${a[0]}",
+        "x=\"${a[@]}\"",
+        "x=${#a[@]}",
+        "for f in \"${a[@]}\"; do x=$f; done",
+    ];
+    for command in quiet {
+        assert!(shell(command), "{command:?}");
+    }
+    let commands = [
+        // Something that runs.
+        "x=$((ls) | cat)",
+        "x=$((touch a); echo)",
+        "((ls) | (rm a))",
+        "((ls); rm a)",
+        "x=$(rm a)",
+        "x=`rm a`",
+        "x='$(rm a)'",
+        "cat <(rm a)",
+        "[[ -f <(rm a) ]]",
+        "x=$\\\n(rm a)",
+        "(cd src; rm a)",
+        "{ rm a; }",
+        "for i in 1; do rm a; done",
+        "for i in $(ls); do x=1; done",
+        "while rm a; do x=1; done",
+        "if true; then x=1; fi",
+        "if [[ -f a ]]; then rm a; fi",
+        "[[ -f a ]] && rm a",
+        "[[ -f a ]]; rm a",
+        "cd [[ && rm a ]]",
+        "x=1 [[ a ]]",
+        "x=1 rm a",
+        "arr=(a b) rm",
+        "# a\nrm a",
+        "x=1;#\nrm a",
+        "cd a\\\n&& rm a",
+        "'x'=1",
+        "x\"y\"=1",
+        "true",
+        "exit 3",
+        "case $x in a) x=1;; esac",
+        "f() { x=1; }",
+        "cd src & rm a",
+        "x=1 || rm a",
+        // Writing to a file.
+        "cd src > f",
+        "cd src >nul",
+        "cd src >NUL",
+        "cd src 2>/dev/nullx",
+        "cd src >/dev/null/../f",
+        "cd src >/dev/null>f",
+        "cd a 2>&1 >f",
+        "cd a >&f",
+        "[[ -f a ]] &>f",
+        "[[ -f a ]] && >f",
+        "x=1 >| f",
+        "x=1 <> f",
+        "x=1 >>f",
+        "{ cd src; } > f",
+        "(cd src) > f",
+        "for i in 1; do x=1; done > f",
+        "x=a#b > f",
+        "x=\"a\\\" # \" > f",
+        "x=$'a\\' # ' > f",
+        r"\# ; > f",
+        // A variable read as arithmetic may run what it holds.
+        "x='a[$'; y='(rm a)]'; z=$x$y; ((z))",
+        "x='a[$'; y='(rm a)]'; z=$x$y; [[ $z -eq 0 ]]",
+        "x='a[$'; y='(rm a)]'; unset \"a[$x$y]\"",
+        "x=$'a[\\x24(rm a)]'; ((x))",
+        "x='a['; declare -i n=$x",
+        "b=${!z}",
+        "b=${z@P}",
+        "b=${z:k}",
+        "b=${arr[z]}",
+        "b=${v:0:k}",
+        "b=$[z]",
+        "arr=([z]=1)",
+        "a[z]=1",
+        // Not read: taken for a command.
+        "x='a",
+        "x=\"a",
+        "((x)",
+        "[[ a",
+        "(x=1",
+        "x=1)",
+        "do x=1; done",
+        "x=1; fi",
+        "for i in 1; do x=1",
+    ];
+    for command in commands {
+        assert!(!shell(command), "{command:?}");
+    }
+    // Nesting without end does not take Lup down with it: one that long is not read, and is taken to have a command.
+    for (open, close) in [("( ", " )"), ("${a:-", "}")] {
+        assert!(!shell(&format!("{}x=1{}", open.repeat(100_000), close.repeat(100_000))), "{open}");
+    }
 }
 
 #[test]

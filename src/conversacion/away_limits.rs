@@ -104,7 +104,7 @@ impl Conversacion {
         }
         let wanted = self.asks_about_all();
         // What it runs behind is not closed only to stop it asking: until that ends, it is answered as any other.
-        motor.away_held != wanted && (wanted || self.de_fondo.is_empty())
+        motor.away_held != wanted && (wanted || !self.has_behind())
     }
 
     /// `/away` has just been turned on: the limits are put, and the chat says what they are.
@@ -131,10 +131,10 @@ impl Conversacion {
         .into_owned();
         // What is working now was opened without them.
         if self.lacks_away_limits() {
-            if self.trabaja() || self.agentes.en_corto().is_some() {
+            if self.trabaja() || self.agentes.en_corto().is_some() || !self.helpers.is_empty() {
                 said = format!("{said} {}", t!("away.limits_next"));
             }
-            if !self.de_fondo.is_empty() {
+            if self.has_behind() {
                 said = format!("{said} {}", t!("chat.pay.closes_background"));
             }
         }
@@ -166,6 +166,9 @@ impl Conversacion {
         }
         self.limit.no_longer();
         self.no_carrying_on();
+        self.line_waits = true;
+        // They are closed with it, below: nothing is to be said of their going on.
+        self.helpers.clear();
         self.away_off(t!("away.unasked", ai = self.hilo.ia.nombre(), what = what).into_owned(), cx);
         if let Some(motor) = &self.motor {
             motor.dice(Orden::Interrumpir);

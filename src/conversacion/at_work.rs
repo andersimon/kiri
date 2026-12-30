@@ -86,6 +86,7 @@ impl Conversacion {
     /// The person writes, or says something of `/away`: the button goes, and so does what was about to go on by itself.
     pub(super) fn the_person_is_here(&mut self, cx: &mut Context<Self>) {
         self.away.not_resuming();
+        self.line_waits = false;
         let waited = taken(self.hilo.id, cx);
         let drops = waited.is_some();
         let here = |left: &mut Left| {

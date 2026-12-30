@@ -1,6 +1,7 @@
 // Whether the installed OpenCode still asks before everything when it is given what `/away` gives it
 // (src/lock/away/opencode_held.json and Git Bash), and whether what Lup's alarm rests on still holds: a call that runs
-// without having been asked about ends `/away`. Run it after OpenCode updates:
+// without having been asked about ends `/away`. And whether it still says how its helpers stand, which go on after a
+// turn, and stops one whose session is closed. Run it after OpenCode updates:
 //
 //   node pruebas/opencode-away.mjs
 //
@@ -23,7 +24,13 @@ const CALLS = [['shell', { command: 'echo ran > shell.txt' }], ['write', { path:
   ['execute', { code: 'return await tools.shell({ command: "echo ran > code.txt" })' }],
   ['subagent', { agent: 'general', description: 'd', prompt: 'call 0' }],
   // A command inside a variable, which Bash runs as it counts with it.
-  ['shell', { command: "x='a[$(echo ran > trick.txt)]'; (( x ))" }]]
+  ['shell', { command: "x='a[$(echo ran > trick.txt)]'; (( x ))" }],
+  // A helper that takes its time, to be stopped before it writes.
+  ['subagent', { agent: 'general', description: 'd', prompt: 'call 7' }],
+  ['shell', { command: 'sleep 6; echo ran > late.txt' }],
+  ['opencode_list_mcp_resources', {}],
+  // What /away takes to have no command, so that it runs with nothing asked and sets off nothing.
+  ['shell', { command: 'export PATH="$PATH:/c/x y"; [[ -f a && -f b ]]; n=$((1+2)); unset n; # a -> b\n(cd .); cd . 2>/dev/null; l=(a b); for i in 1 2; do n=$i; done' }]]
 
 // The model: for the message "call 1", it calls the second of those tools, and then only says END.
 let offered = [], shell = ''
@@ -68,8 +75,9 @@ const remove = home => {
 }
 
 // One OpenCode, with the person's and the project's config saying `theirs`: it is sent those calls, and every request it
-// makes is answered `answer`. `told` is what it says of each call, in the order it comes.
-async function run(theirs, calls, answer = 'reject') {
+// makes is answered `answer`. `told` is what it says of each call, in the order it comes, and `stands` how it says its
+// helpers stand. With `closes`, the session of a helper is closed once it has asked to run something.
+async function run(theirs, calls, answer = 'reject', closes = false) {
   const home = mkdtempSync(join(tmpdir(), 'lup-opencode-'))
   homes.push(home)
   const [project, config] = [join(home, 'project'), join(home, 'config', 'opencode')]
@@ -86,7 +94,8 @@ async function run(theirs, calls, answer = 'reject') {
 
   const child = spawn(program, ['acp'], { cwd: project, env, stdio: ['pipe', 'pipe', 'inherit'] })
   const send = message => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
-  const waits = new Map(), asked = [], told = new Map()
+  const waits = new Map(), asked = [], told = new Map(), stands = []
+  let helper = null
   const tell = (id, what) => told.set(id, [...(told.get(id) ?? []), what])
   let rest = '', number = 0
   child.stdout.on('data', part => {
@@ -97,10 +106,17 @@ async function run(theirs, calls, answer = 'reject') {
         asked.push(message.params.toolCall)
         tell(message.params.toolCall.toolCallId, 'asked')
         send({ id: message.id, result: { outcome: { outcome: 'selected', optionId: answer } } })
+        // After the answer, or it would be closed before its command starts.
+        const of = message.params.toolCall._meta?.['opencode/child-session']?.id
+        if (closes && of) setTimeout(() => send({ id: ++number, method: 'session/close', params: { sessionId: of } }), 1500)
       } else if (!message.method) {
         waits.get(message.id)?.(message.result)
       } else {
         const update = message.params.update
+        if (message.params.type === 'status') {
+          stands.push(message.params.status)
+          helper = message.params.childSessionId
+        }
         if (update?.sessionUpdate?.startsWith('tool_call')) {
           tell(update.toolCallId, `${message.method === 'session/update' ? '' : 'helper '}${update.status}`)
         }
@@ -117,10 +133,10 @@ async function run(theirs, calls, answer = 'reject') {
   offered = []
   for (const ix of calls) await ask('session/prompt', { sessionId, prompt: [{ type: 'text', text: `call ${ix}` }] })
   // A helper goes on by itself after the turn.
-  if (calls.includes(4)) await new Promise(done => setTimeout(done, 8000))
-  const ran = ['shell.txt', 'write.txt', 'code.txt', 'trick.txt'].filter(file => existsSync(join(project, file)))
+  if (calls.includes(4) || calls.includes(6)) await new Promise(done => setTimeout(done, 9000))
+  const ran = ['shell.txt', 'write.txt', 'code.txt', 'trick.txt', 'late.txt'].filter(file => existsSync(join(project, file)))
   await new Promise(done => child.on('exit', done).stdin.end())
-  return { asked, offered, told: [...told.values()].map(said => said.join(', ')), ran: file => ran.includes(file) }
+  return { asked, offered, stands, helper, told: [...told.values()].map(said => said.join(', ')), ran: file => ran.includes(file) }
 }
 
 const allows = [{ action: '*', resource: '*', effect: 'allow' }]
@@ -128,6 +144,8 @@ const plain = await run({ permissions: allows }, [0, 1, 2, 5])
 const agents = await run({ permissions: allows, agents: { build: { permissions: allows } } }, [0, 3])
 const through = await run({}, [0, 4], 'once')
 const lifted = await run({ policies: [{ action: 'experimental.tool.auto', resource: '*', effect: 'allow' }] }, [0])
+const closed = await run({}, [6], 'once', true)
+const quiet = await run({}, [8, 9], 'once')
 server.close()
 homes.forEach(remove)
 
@@ -149,7 +167,10 @@ const checks = {
   'a helper\'s command is told, and asked about in the same order': through.told.includes('helper pending, helper in_progress, asked, helper in_progress, helper completed'),
   'their `policies` can lift the asking, and the call then says it started and ended unasked, which sets the alarm off':
     lifted.asked.length === 0 && lifted.ran('shell.txt') && lifted.told.includes('pending, in_progress, in_progress, completed'),
+  'how a helper stands is said, to its end': through.stands.join() === 'created,running,completed',
+  'closing a helper\'s session stops it, and that is said': closed.stands.join() === 'created,running,interrupted' && !closed.ran('late.txt'),
+  'listing what MCP servers offer and a script with no command run unasked': quiet.asked.length === 0 && quiet.told.length === 2 && quiet.told.every(said => said.endsWith('completed')),
 }
 for (const [what, holds] of Object.entries(checks)) console.log(holds ? 'ok  ' : 'NOT ', what)
-if (!Object.values(checks).every(Boolean)) console.log({ bash, through: through.told, lifted: lifted.told })
+if (!Object.values(checks).every(Boolean)) console.log({ bash, through: through.told, lifted: lifted.told, stands: [through.stands, closed.stands], closed: closed.told, quiet: [quiet.asked.map(one => one.rawInput), quiet.told] })
 process.exit(Object.values(checks).every(Boolean) ? 0 : 1)

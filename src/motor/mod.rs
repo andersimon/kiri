@@ -104,6 +104,8 @@ pub enum Suceso {
     ByItself(bool),
     /// Lo que tiene en marcha por detrás, cada cosa con su frase. Vacío cuando ya no queda nada.
     DeFondo(Vec<String>),
+    /// The helpers it has at work, each by what it does. They go on when the turn ends. Empty when there are none left.
+    Helpers(Vec<String>),
     /// Ha leído lo que se le escribió mientras trabajaba.
     Leido(String),
     /// Eso no lo ha leído, ni lo va a leer.

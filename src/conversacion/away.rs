@@ -304,7 +304,8 @@ impl Conversacion {
 
     /// Whether what it was asked for is under way. A command left running, as a server, is no turn under way.
     fn is_halfway(&self) -> bool {
-        self.trabaja() || self.limit.waits() || self.refresh.midway.stopped() || self.agentes.en_corto().is_some()
+        let helped = self.agentes.en_corto().is_some() || !self.helpers.is_empty();
+        self.trabaja() || self.limit.waits() || self.refresh.midway.stopped() || helped
     }
 
     /// Goes off, and says why. What only `/away` would have waited for goes with it.
@@ -317,6 +318,11 @@ impl Conversacion {
         self.away.limits.end();
         self.limit.away_off(ahora());
         self.say_of_away(why, cx);
+        // Said, or what is refused from now on would not be understood.
+        if !self.helpers.is_empty() && self.motor.as_ref().is_some_and(|motor| motor.away_held) {
+            let said = t!("away.helper_held", ai = self.hilo.ia.nombre()).into_owned();
+            self.say_of_away(said, cx);
+        }
         // Turned off while the files were being taken: what waited for that does not go by itself.
         self.away_gives_back(on.copy.unmade(), cx);
         // A turn that ended meanwhile left it shown as at work, for what waited was to go next.
@@ -400,7 +406,7 @@ impl Conversacion {
     /// A turn has ended, whole: what comes next is decided.
     pub(super) fn away_turn_ended(&mut self, ending: Ending, cx: &mut Context<Self>) {
         let (waits, halfway) = (self.limit.waits(), self.refresh.midway.stopped());
-        let busy = !self.de_fondo.is_empty() || self.agentes.trabajando() > 0;
+        let busy = self.has_behind() || self.agentes.trabajando() > 0;
         let Some(on) = &mut self.away.on else { return };
         if std::mem::take(&mut on.telling) && !ending.failed {
             on.told = self.hilo.sesion.clone();
@@ -472,7 +478,7 @@ impl Conversacion {
             self.pasa(Suceso::Cerrado(Some(t!("away.silent").into_owned())), cx);
             return true;
         }
-        let running = !self.de_fondo.is_empty() || self.agentes.trabajando() > 0;
+        let running = self.has_behind() || self.agentes.trabajando() > 0;
         let working = self.trabaja();
         if let Some(on) = &mut self.away.on
             && std::mem::replace(&mut on.was_running, running)
@@ -524,8 +530,9 @@ impl Conversacion {
         }
         let Some(says) = on.away.due(ahora()) else { return true };
         let mut note = on.away.note(says, retell, on.kept.as_deref(), asks);
-        if !self.de_fondo.is_empty() {
-            note = format!("{note}\n\n{}", away::STILL_RUNNING);
+        let left = [(&self.de_fondo, away::STILL_RUNNING), (&self.helpers, away::STILL_HELPING)];
+        for (_, still) in left.into_iter().filter(|(left, _)| !left.is_empty()) {
+            note = format!("{note}\n\n{still}");
         }
         on.note = Some((note, retell));
         on.away.sent(says);
@@ -550,7 +557,7 @@ impl Conversacion {
     /// Nothing of the chat's is going, or about to, and nothing stands in the way of telling it something.
     fn away_is_free(&self, cx: &App) -> bool {
         let Some(on) = &self.away.on else { return false };
-        let running = !self.de_fondo.is_empty() || self.agentes.trabajando() > 0;
+        let running = self.has_behind() || self.agentes.trabajando() > 0;
         let since_over = on.over_at.map(|at| at.elapsed());
         let in_the_way = [
             on.copy.is_taking(),

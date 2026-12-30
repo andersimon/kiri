@@ -5,6 +5,7 @@
 
 use crate::kept::Picture;
 use crate::motor::with_images;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::discriminant;
 use std::time::Duration;
@@ -33,6 +34,8 @@ enum Espera {
     Saludo,
     Sesion,
     Turno,
+    /// The session of that helper is being closed.
+    Closes(String),
     /// Un cambio, y cómo queda si contesta sin decirlo.
     Cambio(Suceso),
 }
@@ -76,6 +79,12 @@ pub struct Acp {
     started: HashSet<String>,
     /// That something ran unasked has been said.
     sounded: bool,
+    /// The number of a call that has been used again while held, and the name the call that has it now goes by here.
+    again: HashMap<String, String>,
+    /// The helpers at work, by their session, each with what it does. They go on when the turn ends.
+    helpers: Vec<(String, String)>,
+    /// Those set going in the turn that is on, or in the last one.
+    of_this_turn: HashSet<String>,
 }
 
 /// A command left running. OpenCode says which process it is, and says nothing to Lup when it ends: it only goes on by
@@ -165,6 +174,9 @@ impl Acp {
             let_through: HashSet::new(),
             started: HashSet::new(),
             sounded: false,
+            again: HashMap::new(),
+            helpers: vec![],
+            of_this_turn: HashSet::new(),
         }
     }
 
@@ -181,6 +193,36 @@ impl Acp {
             }
             Some(_) => (vec![], vec![]),
         }
+    }
+
+    /// OpenCode passes on the number the model gives a call, and some models begin again in each turn. So as a call
+    /// begins, what was noted of its number is dropped; and while `/away` holds it, a number used before stands for a
+    /// name of its own, or the chat would take the call for the step of the one before. The line, with that name.
+    fn tells_apart<'a>(&mut self, linea: &'a Value) -> Cow<'a, Value> {
+        let at = match linea["method"].as_str() {
+            Some("session/request_permission") => "/params/toolCall/toolCallId",
+            Some("session/update" | OF_A_HELPER) => "/params/update/toolCallId",
+            _ => return Cow::Borrowed(linea),
+        };
+        let Some(number) = linea.pointer(at).and_then(Value::as_str) else { return Cow::Borrowed(linea) };
+        if linea["params"]["update"]["sessionUpdate"] == "tool_call" {
+            let used = self.again.contains_key(number) || self.herramientas.contains_key(number);
+            if used && self.holds() {
+                self.again.insert(number.into(), format!("{number}~{}", uuid::Uuid::new_v4().simple()));
+            } else {
+                self.again.remove(number);
+            }
+            let name = self.again.get(number).map_or(number, String::as_str);
+            self.started.remove(name);
+            self.let_through.remove(name);
+            self.refused.remove(name);
+        }
+        let Some(name) = self.again.get(number) else { return Cow::Borrowed(linea) };
+        let mut renamed = linea.clone();
+        if let Some(number) = renamed.pointer_mut(at) {
+            *number = json!(name);
+        }
+        Cow::Owned(renamed)
     }
 
     /// What is still running, if any of it has ended.
@@ -228,20 +270,66 @@ impl Acp {
         Self { away: Some(limits), asks_all, ..self }
     }
 
-    /// What a helper does. With the turn on it is shown, as when this was not asked for; after it, it is only watched.
+    /// How a helper stands, and what it does.
     fn helper(&mut self, said: &Value) -> Vec<Suceso> {
-        if texto(said, "type") != "update" {
-            return vec![];
+        let child = texto(said, "childSessionId");
+        match texto(said, "type") {
+            "status" => self.stands(child, said),
+            "update" => self.does(child, &said["update"]),
+            _ => vec![],
         }
-        let update = &said["update"];
-        if self.esperas.values().any(|waits| *waits == Espera::Turno) {
+    }
+
+    /// `created` or `running`, a helper is at work, until it has `completed`, been `interrupted` or `failed`.
+    fn stands(&mut self, child: &str, said: &Value) -> Vec<Suceso> {
+        let (status, parent) = (texto(said, "status"), texto(said, "parentSessionId"));
+        let now = self.sesion.as_deref() == Some(parent) || self.of_this_turn.contains(parent);
+        if status == "created" && now && self.in_a_turn() {
+            self.of_this_turn.insert(child.into());
+        }
+        let at = self.helpers.iter().position(|(one, _)| one == child);
+        match (status, at) {
+            ("created" | "running", None) => {
+                let does = Some(texto(said, "title")).filter(|does| !does.is_empty()).map(String::from);
+                self.helpers.push((child.into(), does.unwrap_or_else(|| t!("chat.a_helper").into_owned())));
+                // What it does once this one ends, it does by itself.
+                self.left_some = true;
+            }
+            ("completed" | "interrupted" | "failed", Some(at)) => _ = self.helpers.remove(at),
+            _ => return vec![],
+        }
+        vec![self.at_work()]
+    }
+
+    /// With the turn on what a helper does is shown; after it, it is only watched. Not held, only what would be sent
+    /// without asking how helpers stand is taken: what those of the turn that is on do.
+    fn does(&mut self, child: &str, update: &Value) -> Vec<Suceso> {
+        if self.in_a_turn() && (self.asks_all || self.of_this_turn.contains(child)) {
             return self.novedad(update);
         }
-        if !matches!(texto(update, "sessionUpdate"), "tool_call" | "tool_call_update") {
+        if !self.asks_all || !matches!(texto(update, "sessionUpdate"), "tool_call" | "tool_call_update") {
             return vec![];
         }
         self.junta(update);
         self.ran_unasked(update).into_iter().collect()
+    }
+
+    fn in_a_turn(&self) -> bool {
+        self.esperas.values().any(|waits| *waits == Espera::Turno)
+    }
+
+    fn at_work(&self) -> Suceso {
+        Suceso::Helpers(self.helpers.iter().map(|(_, does)| does.clone()).collect())
+    }
+
+    /// The limits of an engine are not lifted while a helper of its is still at work under them.
+    fn holds_a_helper(&self) -> bool {
+        self.asks_all && !self.helpers.is_empty()
+    }
+
+    /// Whether what it asks is judged.
+    fn holds(&self) -> bool {
+        self.holds_a_helper() || self.away.as_ref().is_some_and(away::Shared::is_set)
     }
 
     /// Opened to ask about everything, a tool that runs without Lup's yes cannot be held: said once, with what it ran.
@@ -269,7 +357,10 @@ impl Acp {
     /// A request to run something. One `/away` does not let through is answered here, and nobody is asked.
     fn asks(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
         let call = &linea["params"]["toolCall"];
-        let why = self.away.as_ref().and_then(|limits| limits.refuses_request(call, &self.carpeta));
+        let why = self.away.as_ref().and_then(|limits| match self.holds_a_helper() {
+            true => limits.still_refuses_request(call, &self.carpeta),
+            false => limits.refuses_request(call, &self.carpeta),
+        });
         let mut events = self.permiso(linea);
         let Some(why) = why else { return (events, vec![]) };
         let Some(Suceso::Permiso(permit)) = events.pop() else { return (events, vec![]) };
@@ -383,6 +474,12 @@ impl Acp {
                 };
                 (vec![Suceso::FinTexto, Suceso::FinTurno { error }], vec![])
             }
+            Some(Espera::Closes(child)) => {
+                // Closed, it is not at work, whether or not how it stands is ever said.
+                let before = self.helpers.len();
+                self.helpers.retain(|(one, _)| *one != child);
+                ((self.helpers.len() < before).then(|| self.at_work()).into_iter().collect(), vec![])
+            }
             Some(Espera::Cambio(queda)) => {
                 let mut sucesos = self.como_ha_quedado(resultado);
                 if sucesos.is_empty() {
@@ -409,7 +506,7 @@ impl Acp {
                 sucesos.extend(self.puesto.clone());
                 (sucesos, self.suelta())
             }
-            None => (vec![Suceso::Aviso(dicho)], vec![]),
+            Some(Espera::Closes(_)) | None => (vec![Suceso::Aviso(dicho)], vec![]),
         }
     }
 
@@ -637,13 +734,15 @@ impl Lengua for Acp {
             "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
             "clientInfo": {"name": "lup", "title": "Lup", "version": env!("CARGO_PKG_VERSION")},
         });
-        if self.asks_all {
+        // Only OpenCode is given limits, and only so does it say how its helpers stand, which go on after a turn.
+        if self.away.is_some() {
             datos["clientCapabilities"]["_meta"] = json!({ASKS_FOR_HELPERS: true});
         }
         vec![self.pide("initialize", datos, Espera::Saludo)]
     }
 
     fn oye(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        let linea = &*self.tells_apart(linea);
         // Before anything else: at the end of a turn it decides whether the chat can be refreshed.
         let ended = self.some_ended();
         // What a helper does is not this one going on by itself.
@@ -694,6 +793,7 @@ impl Acp {
                     partes.push(json!({"type": "text", "text": texto}));
                 }
                 let datos = json!({"sessionId": sesion, "prompt": partes});
+                self.of_this_turn.clear();
                 vec![self.pide("session/prompt", datos, Espera::Turno)]
             }
             Orden::Responder { permiso, respuesta } => {
@@ -726,10 +826,13 @@ impl Acp {
                 salen
             }
             // El protocolo no cuenta si algo se queda de fondo, ni deja escribir a mitad de un turno.
-            // It has no way to be asked, so they are closed: OpenCode sees that they have ended.
+            // It has no way to be asked, so they are closed: OpenCode sees that they have ended. A helper is stopped by
+            // closing its session, as stopping the turn does not reach it.
             Orden::PararFondo => {
                 self.behind.iter().filter(|one| one.runs()).for_each(|one| sistema::closes_with_its_own(one.pid, one.born));
-                vec![]
+                let helpers: Vec<String> = self.helpers.iter().map(|(child, _)| child.clone()).collect();
+                let closes = |child: String| self.pide("session/close", json!({"sessionId": child}), Espera::Closes(child));
+                helpers.into_iter().map(closes).collect()
             }
             Orden::ParaUno(_) | Orden::Movil(_) | Orden::Conexiones(_) | Orden::AMitad { .. } | Orden::Retira(_) => vec![],
             Orden::Resume => self.en_su_lengua(Orden::Mensaje { texto: RESUME.into(), imagenes: vec![] }),
@@ -1190,12 +1293,163 @@ mod pruebas {
         assert_eq!(sounded(&all_heard(&mut acp, &new)), ["ls -a"]);
     }
 
+    fn called(command: &str) -> Value {
+        announced("call_0", "shell", json!({"command":command}))
+    }
+
+    /// OpenCode passes on the model's own number for a call, and some models begin again in each turn.
+    #[test]
+    fn a_call_with_the_number_of_one_before_is_a_call_of_its_own() {
+        // One refused before: the next starts, is asked about and ends, and nothing is said of it.
+        let (mut acp, _limits) = held_in_away();
+        let refused = [called("git push --force"), goes("call_0", "in_progress"), wants_to_run(1, "call_0", "git push --force"), goes("call_0", "failed")];
+        assert_eq!(sounded(&all_heard(&mut acp, &refused)), [""; 0]);
+        let starts = [called("git status"), goes("call_0", "in_progress")];
+        assert_eq!(sounded(&all_heard(&mut acp, &starts)), [""; 0], "a false alarm");
+        let_through(&mut acp, wants_to_run(2, "call_0", "git status"));
+        let failed = step_says("call_0", json!({"sessionUpdate":"tool_call_update","status":"failed",
+            "content":[{"type":"content","content":{"type":"text","text":"exit code 1"}}]}));
+        let events = all_heard(&mut acp, &[goes("call_0", "in_progress"), failed]);
+        let says = |event: &Suceso| matches!(event, Suceso::Resultado { texto, .. } if texto == "exit code 1");
+        assert!(events.iter().any(says), "not that it was refused: {events:?}");
+        // One let through before: the next that runs without being asked about is told of.
+        let (mut acp, _limits) = held_in_away();
+        all_heard(&mut acp, &[called("git status"), goes("call_0", "in_progress")]);
+        let_through(&mut acp, wants_to_run(3, "call_0", "git status"));
+        all_heard(&mut acp, &[goes("call_0", "in_progress"), goes("call_0", "completed")]);
+        let unasked = [called("git push --force"), goes("call_0", "in_progress"), goes("call_0", "completed")];
+        assert_eq!(sounded(&all_heard(&mut acp, &unasked)), ["git push --force"]);
+    }
+
+    /// In the chat too each is a step of its own, or the work of one turn would be taken for the one of another.
+    #[test]
+    fn a_call_numbered_as_one_before_is_a_new_step_and_counts_as_work() {
+        fn hears(acp: &mut Acp, chat: &mut crate::charla::Charla, lines: &[Value]) {
+            all_heard(acp, lines).iter().for_each(|event| _ = chat.aplica(event));
+        }
+        let (mut acp, _limits) = held_in_away();
+        let mut chat = crate::charla::Charla::default();
+        let refused = [called("git push --force"), goes("call_0", "in_progress"), wants_to_run(1, "call_0", "git push --force"), goes("call_0", "failed")];
+        hears(&mut acp, &mut chat, &refused);
+        let first = chat.piezas.len();
+        hears(&mut acp, &mut chat, &[called("git status"), goes("call_0", "in_progress")]);
+        let_through(&mut acp, wants_to_run(2, "call_0", "git status"));
+        hears(&mut acp, &mut chat, &[goes("call_0", "completed")]);
+        assert!(crate::handoff::away::of_turn(&chat.piezas[first..]).1, "{:?}", chat.piezas);
+        let steps: Vec<_> = chat.piezas.iter().filter_map(|piece| match piece {
+            crate::charla::Pieza::Paso(step) => Some((step.entrada["command"].as_str()?, step.resultado.as_ref()?.not_in_away())),
+            _ => None,
+        }).collect();
+        assert_eq!(steps, [("git push --force", true), ("git status", false)]);
+    }
+
+    /// How a helper stands, as OpenCode 2.6.7 says it once asked to.
+    fn stands(child: &str, status: &str) -> Value {
+        json!({"method":"opencode/session/child_update","params":{"rootSessionId":"s1","childSessionId":child,
+            "parentSessionId":"s1","depth":1,"title":format!("helps {child}"),"type":"status","status":status}})
+    }
+
+    /// Something a helper does.
+    fn of_child(child: &str, line: Value) -> Value {
+        json!({"method":"opencode/session/child_update","params":{"rootSessionId":"s1","childSessionId":child,
+            "type":"update","update":line["params"]["update"]}})
+    }
+
+    fn told_at_work(events: &[Suceso]) -> Option<Vec<String>> {
+        events.iter().rev().find_map(|event| if let Suceso::Helpers(all) = event { Some(all.clone()) } else { None })
+    }
+
+    /// An OpenCode that `/away` does not hold, and the limits it would be held to.
+    fn not_held() -> (Acp, crate::lock::away::Shared) {
+        let limits = crate::lock::away::Shared::default();
+        let mut acp = Acp::nueva("C:\\x", None).held_to(limits.clone(), false);
+        acp.saludo();
+        acp.oye(&json!({"id":1,"result":{"protocolVersion":1}}));
+        acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
+        (acp, limits)
+    }
+
+    #[test]
+    fn helpers_at_work_are_told_until_they_end() {
+        for (mut acp, _limits) in [held_in_away(), not_held()] {
+            let two = Some(vec!["helps a".to_string(), "helps b".into()]);
+            assert_eq!(told_at_work(&acp.oye(&stands("a", "created")).0), Some(vec!["helps a".into()]));
+            assert_eq!(told_at_work(&acp.oye(&stands("a", "running")).0), None, "already known");
+            assert_eq!(told_at_work(&acp.oye(&stands("b", "running")).0), two);
+            // What it does outside a turn from then on is work of its own: a helper ended, and it goes on.
+            let says = json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"It ended."}}}});
+            assert!(acp.oye(&says).0.contains(&Suceso::ByItself(false)));
+            assert_eq!(told_at_work(&acp.oye(&stands("a", "completed")).0), Some(vec!["helps b".into()]));
+            assert_eq!(told_at_work(&acp.oye(&stands("b", "interrupted")).0), Some(vec![]));
+            // Set going again, it is at work again; and one that fails is not.
+            assert_eq!(told_at_work(&acp.oye(&stands("a", "running")).0), Some(vec!["helps a".into()]));
+            assert_eq!(told_at_work(&acp.oye(&stands("a", "failed")).0), Some(vec![]));
+            assert_eq!(told_at_work(&acp.oye(&stands("a", "completed")).0), None);
+        }
+    }
+
+    #[test]
+    fn stopping_what_runs_behind_closes_each_helpers_session() {
+        let (mut acp, _limits) = not_held();
+        all_heard(&mut acp, &[stands("a", "running"), stands("b", "running")]);
+        let sent = acp.dice(Orden::PararFondo);
+        let closes: Vec<_> = sent.iter().map(|line| (texto(line, "method"), texto(&line["params"], "sessionId"))).collect();
+        assert_eq!(closes, [("session/close", "a"), ("session/close", "b")]);
+        // One whose end is never said goes with the answer; one that could not be closed stays.
+        assert_eq!(told_at_work(&acp.oye(&json!({"id":sent[0]["id"],"result":{}})).0), Some(vec!["helps b".into()]));
+        assert_eq!(told_at_work(&acp.oye(&json!({"id":sent[1]["id"],"error":{"code":-32602,"message":"no"}})).0), None);
+    }
+
+    /// Off is off, but not for a helper that was set going with the limits on and is still at it.
+    #[test]
+    fn the_limits_of_an_engine_are_not_lifted_while_a_helper_is_at_work_under_them() {
+        let push = |acp: &mut Acp, id: u64, step: &str| acp.oye(&wants_to_run(id, step, "git push --force")).1;
+        let no = |id: u64| [json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"selected","optionId":"reject"}}})];
+        let (mut acp, limits) = held_in_away();
+        all_heard(&mut acp, &[stands("a", "created"), stands("a", "running")]);
+        limits.set(None);
+        assert_eq!(push(&mut acp, 7, "a:call_0"), no(7));
+        assert_eq!(push(&mut acp, 8, "call_1"), no(8), "also the one that set it going: it is one engine");
+        all_heard(&mut acp, &[stands("a", "completed")]);
+        assert_eq!(push(&mut acp, 9, "call_2"), Vec::<Value>::new(), "it has ended");
+        // Never held, never refused.
+        let (mut acp, limits) = not_held();
+        limits.set(Some(crate::lock::away::Limits::new(std::path::Path::new("C:\\x"), None).for_opencode()));
+        all_heard(&mut acp, &[stands("a", "running")]);
+        limits.set(None);
+        assert_eq!(push(&mut acp, 9, "a:call_0"), Vec::<Value>::new());
+    }
+
+    /// Asking for how helpers stand also brings what every one of them does, each turn. Not held, only what was shown
+    /// without asking is shown: what those of this turn do.
+    #[test]
+    fn not_held_only_the_helpers_of_the_turn_that_is_on_are_shown() {
+        let step = |events: &[Suceso]| events.iter().any(|event| matches!(event, Suceso::Herramienta { .. }));
+        let runs = |child: &str| of_child(child, announced(&format!("{child}:c1"), "shell", json!({"command":"ls"})));
+        let (mut acp, _limits) = not_held();
+        acp.dice(di("go on"));
+        acp.oye(&stands("a", "created"));
+        assert!(step(&acp.oye(&runs("a")).0));
+        acp.oye(&json!({"id":3,"result":{"stopReason":"end_turn"}}));
+        assert!(acp.oye(&of_child("a", announced("a:c2", "shell", json!({"command":"ls"})))).0.is_empty());
+        acp.dice(di("and this"));
+        acp.oye(&stands("b", "created"));
+        assert!(!step(&acp.oye(&of_child("a", announced("a:c3", "shell", json!({"command":"ls"})))).0), "of the turn before");
+        assert!(step(&acp.oye(&runs("b")).0));
+        // What it asks is asked as ever, with nothing shown apart for it.
+        let (events, answers) = acp.oye(&wants_to_run(4, "a:c3", "ls"));
+        assert!(answers.is_empty() && matches!(&events[..], [Suceso::Permiso(_)]), "{events:?}");
+    }
+
     #[test]
     fn held_it_asks_for_what_its_helpers_do_and_watches_that_too() {
         let meta = |mut acp: Acp| acp.saludo()[0]["params"]["clientCapabilities"]["_meta"].clone();
-        let held = Acp::nueva("C:\\x", None).held_to(Default::default(), true);
-        assert_eq!(meta(held), json!({"opencode/child-session-updates": true}));
-        assert_eq!(meta(Acp::nueva("C:\\x", None).held_to(Default::default(), false)), Value::Null);
+        // OpenCode always, held or not, or its helpers would not be seen; the others, never.
+        for asks_all in [true, false] {
+            let opencode = Acp::nueva("C:\\x", None).held_to(Default::default(), asks_all);
+            assert_eq!(meta(opencode), json!({"opencode/child-session-updates": true}));
+        }
+        assert_eq!(meta(Acp::nueva("C:\\x", None)), Value::Null);
         // As OpenCode 2.6.7 sends them once asked to.
         let childs = |line: Value| json!({"method":"opencode/session/child_update","params":{"rootSessionId":"s1",
             "childSessionId":"ses_a","type":"update","update":line["params"]["update"]}});
@@ -1214,8 +1468,7 @@ mod pruebas {
         assert_eq!(sounded(&events), ["rm a"]);
         assert!(!events.iter().any(|event| matches!(event, Suceso::ByItself(_))), "{events:?}");
         // What says how a helper stands is no step.
-        let stands = json!({"method":"opencode/session/child_update","params":{"type":"status","status":"completed"}});
-        assert!(acp.oye(&stands).0.is_empty());
+        assert!(!step(&acp.oye(&stands("ses_a", "completed")).0));
     }
 
     #[test]

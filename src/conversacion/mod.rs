@@ -211,6 +211,9 @@ pub struct Conversacion {
     /// Lo que se le ha escrito mientras trabaja y aún no ha leído, y lo que sale cuando acabe.
     de_camino: a_mitad::DeCamino,
     cola: VecDeque<Recado>,
+    /// The alarm of `/away` has just closed its AI: what is in line does not go by itself to one with no limits, but with
+    /// what the person writes next.
+    line_waits: bool,
     /// Lo último que se mandó, para devolverlo si no llegó a nada.
     enviado: Recado,
     nota: Nota,
@@ -247,6 +250,11 @@ pub struct Conversacion {
     borrador: Borrador,
     /// Lo que la IA tiene en marcha por detrás, cada cosa con su frase.
     de_fondo: Vec<String>,
+    /// The helpers OpenCode has at work, which go on when the turn ends, each by what it does.
+    helpers: Vec<String>,
+    /// When anything was last heard of its AI, and what looks at that while there are helpers.
+    engine_heard: Instant,
+    helpers_watch: Option<Task<()>>,
     /// Lo mismo, y sus agentes, con todo lo que se sabe de cada uno.
     agentes: Agentes,
     en_marcha: en_marcha::EnMarcha,
@@ -375,6 +383,7 @@ impl Conversacion {
             adjuntos: vec![],
             de_camino: a_mitad::DeCamino::default(),
             cola: VecDeque::new(),
+            line_waits: false,
             enviado: Recado::default(),
             nota: Nota::default(),
             refresh: Refresh::default(),
@@ -396,6 +405,9 @@ impl Conversacion {
             permisos: VecDeque::new(),
             borrador: Borrador::default(),
             de_fondo: vec![],
+            helpers: vec![],
+            engine_heard: Instant::now(),
+            helpers_watch: None,
             agentes: Agentes::default(),
             en_marcha: en_marcha::EnMarcha::default(),
             tecla: Tecla::default(),
@@ -486,7 +498,12 @@ impl Conversacion {
 
     /// Si cerrarla ahora cortaría algo: está en ello, espera una respuesta o tiene cosas de fondo.
     pub fn ocupada(&self) -> bool {
-        self.trabaja() || !self.permisos.is_empty() || !self.de_fondo.is_empty() || self.restoring
+        self.trabaja() || !self.permisos.is_empty() || self.has_behind() || self.restoring
+    }
+
+    /// Commands it has left running, or helpers at work: they go on after a turn, and closing it ends them.
+    fn has_behind(&self) -> bool {
+        !self.de_fondo.is_empty() || !self.helpers.is_empty()
     }
 
     /// Whether files this chat works with are going back: nothing is sent to its AI meanwhile.
@@ -547,11 +564,12 @@ impl Conversacion {
 
     /// «Sigue de fondo: npm run dev».
     fn dicho_de_fondo(&self) -> Option<String> {
-        match self.de_fondo.as_slice() {
-            [] => None,
-            [una] => Some(t!("chat.background_one", what = recorta(&primera_linea(una), 80)).into_owned()),
-            varias => Some(t!("chat.background_many", count = varias.len()).into_owned()),
-        }
+        let mut behind = self.de_fondo.iter().chain(&self.helpers);
+        let una = behind.next()?;
+        Some(match behind.count() {
+            0 => t!("chat.background_one", what = recorta(&primera_linea(una), 80)).into_owned(),
+            more => t!("chat.background_many", count = more + 1).into_owned(),
+        })
     }
 
     /// Quien mira ya lo ha visto: deja de llamar.
@@ -605,6 +623,7 @@ impl Conversacion {
         self.refresh.session_gone();
         // What it had running went with it.
         self.de_fondo.clear();
+        self.helpers.clear();
         self.agentes.se_acabo();
     }
 
@@ -737,6 +756,7 @@ impl Conversacion {
 
     fn pasa(&mut self, suceso: Suceso, cx: &mut Context<Self>) {
         self.away.heard();
+        self.engine_heard = Instant::now();
         let suceso = match suceso {
             // Aunque se vaya sin quejarse, lo que se le mandó se queda sin contestar.
             Suceso::Cerrado(None) if self.trabaja() => Suceso::Cerrado(Some(t!("chat.closed_halfway").into_owned())),
@@ -836,6 +856,15 @@ impl Conversacion {
                 self.de_fondo = cosas;
                 cx.emit(AvisoHilo::Cambia);
             }
+            Suceso::Helpers(at_work) => {
+                // As with a command: the one that set it going may go on after the turn, without a word.
+                if at_work.len() < self.helpers.len() && self.trabaja() {
+                    self.refresh.something_ended();
+                }
+                self.helpers = at_work;
+                self.watches_the_helpers(cx);
+                cx.emit(AvisoHilo::Cambia);
+            }
             Suceso::FinTurno { error } => {
                 self.cache.turn_ends();
                 self.acaba(error, false, cx);
@@ -932,6 +961,7 @@ impl Conversacion {
         }
         if cerrado {
             self.de_fondo.clear();
+            self.helpers.clear();
             // Lo que no ha llegado a leer no se pierde: sale cuando se vuelva a abrir.
             for recado in self.de_camino.vuelven_todos().into_iter().rev() {
                 self.cola.push_front(recado);
@@ -972,7 +1002,7 @@ impl Conversacion {
             self.pasa_a(self.como_se_queda(), cx);
         } else if self.limit.takes_hold() {
             self.pasa_a(Estado::Lista, cx);
-        } else if let Some(recado) = self.cola.pop_front() {
+        } else if let Some(recado) = self.cola.pop_front_if(|_| !self.line_waits) {
             self.manda(recado, cx);
         } else if !self.permisos.is_empty() {
             self.pasa_a(Estado::Espera, cx);
@@ -1279,6 +1309,37 @@ impl Conversacion {
             self.acaba(None, true, cx);
         }
         cx.notify();
+    }
+
+    /// A helper whose end is never said is not waited for without end: with nothing at all heard from its AI for long, it
+    /// is no longer counted. It stays held, and closing the AI ends it.
+    fn watches_the_helpers(&mut self, cx: &mut Context<Self>) {
+        if self.helpers.is_empty() || self.helpers_watch.is_some() {
+            return;
+        }
+        self.helpers_watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                if !matches!(this.update(cx, |this, cx| this.still_has_helpers(cx)), Ok(true)) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Whether to go on looking.
+    fn still_has_helpers(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.helpers.is_empty() && !crate::handoff::away::helpers_are_lost(self.engine_heard.elapsed()) {
+            return true;
+        }
+        if !self.helpers.is_empty() {
+            self.helpers.clear();
+            let said = t!("chat.helper_lost", ai = self.hilo.ia.nombre()).into_owned();
+            self.nueva_pieza(Pieza::Aviso(said), cx);
+            cx.emit(AvisoHilo::Cambia);
+        }
+        self.helpers_watch = None;
+        false
     }
 
     fn para_lo_de_fondo(&mut self, cx: &mut Context<Self>) {
