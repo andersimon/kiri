@@ -61,10 +61,17 @@ const given = {
   enabled_providers: ['pretend'],
 }
 
+const homes = []
+// Windows lets go of a folder a while after what ran in it has ended.
+const remove = home => {
+  try { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch {}
+}
+
 // One OpenCode, with the person's and the project's config saying `theirs`: it is sent those calls, and every request it
 // makes is answered `answer`. `told` is what it says of each call, in the order it comes.
 async function run(theirs, calls, answer = 'reject') {
   const home = mkdtempSync(join(tmpdir(), 'lup-opencode-'))
+  homes.push(home)
   const [project, config] = [join(home, 'project'), join(home, 'config', 'opencode')]
   for (const folder of [project, config]) {
     mkdirSync(folder, { recursive: true })
@@ -113,8 +120,6 @@ async function run(theirs, calls, answer = 'reject') {
   if (calls.includes(4)) await new Promise(done => setTimeout(done, 8000))
   const ran = ['shell.txt', 'write.txt', 'code.txt', 'trick.txt'].filter(file => existsSync(join(project, file)))
   await new Promise(done => child.on('exit', done).stdin.end())
-  // Windows lets go of it a moment later.
-  try { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch {}
   return { asked, offered, told: [...told.values()].map(said => said.join(', ')), ran: file => ran.includes(file) }
 }
 
@@ -124,6 +129,7 @@ const agents = await run({ permissions: allows, agents: { build: { permissions: 
 const through = await run({}, [0, 4], 'once')
 const lifted = await run({ policies: [{ action: 'experimental.tool.auto', resource: '*', effect: 'allow' }] }, [0])
 server.close()
+homes.forEach(remove)
 
 const off = ['execute', 'automation_', 'opencode_session_']
 const command = asked => asked.some(one => one.name === 'shell' && one.rawInput?.command === CALLS[0][1].command)
