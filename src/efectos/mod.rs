@@ -26,7 +26,7 @@ pub use codigo::Codigo;
 pub use hebras::Hebras;
 pub use letras::se_enciende;
 pub use mantener::Mantener;
-pub use reloj::{SeMueve, pon};
+pub use reloj::{SeMueve, in_front, pon};
 pub use tendida::tendida;
 pub use viva::{FRANJA, FRANJA_BAJA, Viva};
 
@@ -36,6 +36,10 @@ pub use fibra::{Curva, Fibra, Trazo};
 
 /// Cada cuánto se pinta lo que se mueve en calma: más seguido no se nota y gasta.
 pub(crate) const EN_CALMA: Duration = Duration::from_millis(83);
+
+/// And while an AI works, which is also how often what it writes is shown: both at once, so that the window is painted
+/// once for the two.
+pub(crate) const WORKING: Duration = Duration::from_millis(66);
 
 /// De 0 a 1 sin tirones: arranca y llega despacio.
 pub(crate) fn suave(parte: f32) -> f32 {

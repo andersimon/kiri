@@ -1007,7 +1007,7 @@ impl Render for Lanzador {
         let algo = !self.entrada.read(cx).value().trim().is_empty() || !self.adjuntos.is_empty();
         let elegidas: Vec<bool> = Instaladas::cuales(cx).iter().map(|ia| self.elegidas.contains(ia)).collect();
         self.hebras.update(cx, |hebras, cx| {
-            hebras.hay_algo(algo);
+            hebras.hay_algo(algo, cx);
             hebras.elige(elegidas, cx);
         });
         if std::mem::take(&mut self.estreno) {

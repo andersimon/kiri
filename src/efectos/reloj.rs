@@ -5,6 +5,7 @@
 //! minimizada, se borra sola; cuando se vuelve a ver, se apunta otra vez.
 
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
@@ -13,6 +14,19 @@ use crate::capas;
 
 /// Si en este rato nadie la ha pintado, es que no se ve.
 const SIN_VERSE: Duration = Duration::from_millis(400);
+/// How often things move while the person is in another window: what is seen out of the corner of the eye needs no more.
+const BEHIND: Duration = Duration::from_millis(100);
+
+static IN_FRONT: AtomicBool = AtomicBool::new(true);
+
+/// Whether the person has this window in front.
+pub fn in_front(is: bool) {
+    IN_FRONT.store(is, Ordering::Relaxed);
+}
+
+fn pace(wait: Duration) -> Duration {
+    if IN_FRONT.load(Ordering::Relaxed) { wait } else { wait.max(BEHIND) }
+}
 
 pub trait SeMueve: Sized + 'static {
     /// Se mueve lo que dan de sí esos segundos y dice cuánto se puede esperar hasta la próxima. De avisar a la
@@ -67,11 +81,12 @@ impl Turno {
         if self.cuando() > ahora + self.espera / 2 {
             return Toca::AunNo;
         }
-        if ahora.duration_since(self.pintada) > SIN_VERSE {
+        // One that waits for long is not painted meanwhile.
+        if ahora.duration_since(self.pintada) > SIN_VERSE + self.espera {
             return Toca::NoSeVe;
         }
         // Si la ventana se atasca, sigue por donde iba: no da un salto.
-        let segundos = ahora.duration_since(self.antes).as_secs_f32().min(0.1);
+        let segundos = ahora.duration_since(self.antes).as_secs_f32().min(self.espera.as_secs_f32().max(0.1));
         self.antes = ahora;
         Toca::Ya(segundos)
     }
@@ -104,7 +119,8 @@ fn apunta<T: SeMueve>(cosa: &Entity<T>, cx: &mut App) {
         turno.pintada = ahora;
         if let Toca::Ya(segundos) = turno.le_toca(ahora) {
             let espera = cosa.update(cx, |cosa, _| cosa.pasa(segundos));
-            cx.default_global::<Reloj>().apuntadas[ix].turno.espera = espera;
+            cx.default_global::<Reloj>().apuntadas[ix].turno.espera = pace(espera);
+            pon_la_alarma(cx);
         }
         return;
     }
@@ -156,7 +172,7 @@ fn suena(cx: &mut App) {
         Toca::NoSeVe => false,
         Toca::Ya(segundos) => match (apuntada.pasa)(segundos, cx) {
             Some(espera) => {
-                apuntada.turno.espera = espera;
+                apuntada.turno.espera = pace(espera);
                 true
             }
             None => false,
@@ -230,6 +246,14 @@ mod pruebas {
         assert!(matches!(turno.le_toca(inicio + ms(25)), Toca::Ya(_)));
         // Y al sonar la alarma que ya estaba puesta no hay que pintar otra vez.
         assert_eq!(turno.le_toca(inicio + ms(33)), Toca::AunNo);
+    }
+
+    #[test]
+    fn one_that_waits_for_long_is_still_there_and_is_told_how_long_it_was() {
+        let start = Instant::now();
+        let mut turn = Turno { espera: ms(90_000), ..Turno::nuevo(start) };
+        assert_eq!(turn.le_toca(start + ms(20_000)), Toca::AunNo);
+        assert_eq!(turn.le_toca(start + ms(90_000)), Toca::Ya(90.));
     }
 
     #[test]
