@@ -421,6 +421,11 @@ dialog:
     images: "Hay %{count} imágenes sin mandar: se pierden."
     one_terminal: "En la terminal sigue «%{name}»: se corta."
     terminals: "En %{count} terminales sigue algo en marcha (%{names}): se corta."
+    installing: "Se está instalando %{ai}: se corta."
+    updating: "%{ai} se está poniendo al día: se corta."
+    pushing: "Se está subiendo a git: se corta."
+    replacing: "El buscador aún está cambiando tus archivos: se queda a medias."
+    saving: "«%{name}» aún se está guardando: puede quedar a medias."
 palette:
   threads: "Hilos"
   copies: "Copias"

@@ -1,0 +1,29 @@
+# The close button while an AI is being updated: it goes on, and "Quit" names it. And the question of "Quit" goes with the
+# window: left unanswered, it is not there later, saying what has finished. The fake winget takes half a minute.
+cuentas {"puestas":["agy"],"dentro":["agy"],"viejas":["agy"],"nuevas":["Google.AntigravityCLI"]}
+memoria {"mesa":[[1]],"nuevos":[1],"ias":{"1":"Antigravity"}}
+entorno {"LUP_TARDA":"40000"}
+pausa 1500
+type di Ya soy la nueva
+key enter
+hasta label:"Update it"
+click label:"Update it"
+pausa 2000
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs log icon: Lup: 1 working
+sigue tray.mjs quit
+sigue tray.mjs visible
+screenshot 01-quit-names-the-update.png
+# The close button instead of an answer.
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs open
+sigue tray.mjs visible
+sigue tray.mjs none Keep working
+screenshot 02-no-question-left.png
+sigue tray.mjs tree
+sigue tray.mjs quit
+pausa 800
+click label:"Quit"
+sigue tray.mjs gone

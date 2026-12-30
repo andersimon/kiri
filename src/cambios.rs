@@ -23,6 +23,8 @@ mod subir;
 mod tocar;
 mod turno;
 
+pub use subir::{cuts_pushes, pushing};
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;

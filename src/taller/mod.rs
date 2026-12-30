@@ -249,7 +249,6 @@ pub struct Taller {
     mirar_luego: bool,
     hay_que_guardar: bool,
     activa: bool,
-    se_puede_cerrar: bool,
     foco: FocusHandle,
     suscripciones: Vec<Subscription>,
     /// The window out of sight, with everything going on.
@@ -336,7 +335,6 @@ impl Taller {
             mirar_luego: false,
             hay_que_guardar: false,
             activa: esta_delante(window),
-            se_puede_cerrar: false,
             foco: cx.focus_handle(),
             suscripciones: vec![],
             tray: Default::default(),
@@ -1455,6 +1453,7 @@ impl Taller {
         if !self.activa {
             return;
         }
+        self.is_back_in_front(cx);
         for alive in self.vivos.values() {
             if let Vivo::Charla(charla) = alive {
                 charla.update(cx, |charla, cx| charla.wakes(cx));
@@ -1489,7 +1488,7 @@ impl Taller {
         let al_empezar = self.lanzador.as_ref().map_or(0, |lanzador| lanzador.read(cx).imagenes());
         let lo_demas = que_se_corta(&hilos, &archivos, en_los_hilos.sum::<usize>() + al_empezar, &terminales);
         let las_copias = self.moviendo.as_ref().map(|algo| algo.si_se_cierra.clone());
-        las_copias.into_iter().chain(lo_demas).reduce(|una, otra| format!("{una}\n{otra}"))
+        las_copias.into_iter().chain(lo_demas).chain(self.other_work(cx)).reduce(|una, otra| format!("{una}\n{otra}"))
     }
 
     /// Los hilos con algo a medias y los programas que siguen en las terminales.

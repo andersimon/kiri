@@ -422,6 +422,11 @@ dialog:
     images: "There are %{count} images you haven't sent: they get lost."
     one_terminal: "\"%{name}\" is still running in the terminal: it gets cut off."
     terminals: "Something is still running in %{count} terminals (%{names}): it gets cut off."
+    installing: "%{ai} is being installed: it gets cut off."
+    updating: "%{ai} is being updated: it gets cut off."
+    pushing: "A push is under way: it gets cut off."
+    replacing: "The search is still replacing in your files: it stops halfway."
+    saving: "\"%{name}\" is still being saved: it may be left half written."
 palette:
   threads: "Threads"
   copies: "Copies"
