@@ -1,8 +1,11 @@
 //! The folders and files a goal names by their full path: what `/away` may change besides the project. Some are never
 //! taken, however they are named: a whole drive, the person's own folder, those of Windows and of keys, and any folder
-//! that has one of those in it.
+//! that has one of those in it. Nor one the goal says is not to be touched (`forbidden`).
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+
+mod forbidden;
 
 use super::folded;
 use crate::lock::away::Secrets;
@@ -113,7 +116,8 @@ fn without_punctuation(mut path: &str) -> &str {
 
 pub(crate) fn named_with(goal: &str, never: &Never) -> Vec<PathBuf> {
     let text: Vec<char> = goal.chars().collect();
-    let mut found: Vec<PathBuf> = vec![];
+    // Each mention of a path, and where it is in the goal.
+    let mut mentions: Vec<(PathBuf, Range<usize>)> = vec![];
     let mut at = 0;
     while at < text.len() {
         // In the middle of a word it is part of something else, as the address of a page.
@@ -156,8 +160,21 @@ pub(crate) fn named_with(goal: &str, never: &Never) -> Vec<PathBuf> {
             continue;
         }
         let Some((drive, names)) = parts(path, "") else { continue };
-        let path = PathBuf::from(format!("{drive}:\\{}", names.join("\\")));
-        if !never.forbids(&path) && !found.iter().any(|one| key(one) == key(&path)) {
+        // With its quotes, if it has them: what is left of the goal is what is said of it.
+        let span = match quoted {
+            Some(end) => at_start - 1..end + 1,
+            None => at_start..at_start + path.chars().count(),
+        };
+        mentions.push((PathBuf::from(format!("{drive}:\\{}", names.join("\\"))), span));
+    }
+    let spans: Vec<Range<usize>> = mentions.iter().map(|(_, span)| span.clone()).collect();
+    let out = forbidden::left_out(&text, &spans);
+    // Named both ways it does not count.
+    let left: Vec<String> = mentions.iter().zip(&out).filter(|(_, out)| **out).map(|((path, _), _)| key(path)).collect();
+    let mut found: Vec<PathBuf> = vec![];
+    for (path, _) in mentions {
+        let key_of_it = key(&path);
+        if !left.contains(&key_of_it) && !never.forbids(&path) && !found.iter().any(|one| key(one) == key_of_it) {
             found.push(path);
         }
     }
@@ -271,6 +288,82 @@ mod tests {
         ] {
             assert_eq!(named(&format!("Change {path} now")), Vec::<String>::new(), "{path}");
         }
+    }
+
+    #[test]
+    fn a_path_it_is_told_not_to_touch_is_not_opened() {
+        for goal in [
+            r"Do not touch `C:\work\legacy`.",
+            r"Don't touch C:\work\legacy",
+            "Don\u{2019}t touch C:\\work\\legacy",
+            r"dont modify C:\work\legacy",
+            r"Never change C:\work\legacy!",
+            r"Change everything except C:\work\legacy",
+            r"Port the shop without touching C:\work\legacy",
+            r"C:\work\legacy is read-only.",
+            r"C:\work\legacy is not to be changed.",
+            r"C:\work\legacy must never be modified",
+            r"C:\work\legacy (read only)",
+            r"C:\work\legacy, which is read-only, has the old code",
+            r"C:\work\legacy - leave it alone",
+            r"C:\work\legacy: do not modify",
+            r"Only read C:\work\legacy",
+            r"Leave C:\work\legacy alone",
+            r"Leave C:\work\legacy as is",
+            r"Keep C:\work\legacy untouched",
+            r"C:\work\legacy must stay untouched",
+            r"Avoid C:\work\legacy",
+            r"No toques C:\work\legacy",
+            r"Hazlo sin tocar C:\work\legacy",
+            r"Nunca cambies C:\work\legacy.",
+            r"Todo excepto C:\work\legacy",
+            r"Todo salvo C:\work\legacy",
+            r"C:\work\legacy es de solo lectura",
+            r"No modifiques C:\work\legacy",
+            r"C:\work\legacy no se toca",
+            "Do not touch\nC:\\work\\legacy",
+            "please do not\ntouch C:\\work\\legacy",
+        ] {
+            assert_eq!(named(goal), Vec::<String>::new(), "{goal}");
+        }
+        for goal in [
+            r"Do not touch C:\a or C:\b.",
+            "Do not touch:\n- C:\\a\n- C:\\b",
+            "Folders you must not change\n\n1. C:\\a\n2. C:\\b",
+            "## Never edit\nC:\\a",
+        ] {
+            assert_eq!(named(goal), Vec::<String>::new(), "{goal}");
+        }
+        // Named both ways it does not count, in whichever order.
+        for goal in [
+            r"Copy from C:\a into C:\b. Never write to C:\a.",
+            r"Never write to c:/A. Copy from C:\a into C:\b.",
+        ] {
+            assert_eq!(named(goal), [r"C:\b"], "{goal}");
+        }
+    }
+
+    #[test]
+    fn a_no_about_something_else_takes_no_folder_away() {
+        for goal in [
+            r"Work in C:\a and don't stop until it is done.",
+            r"Fix C:\a so that it does not crash.",
+            r"Work in C:\a and never push.",
+            r"Don't stop until the tests in C:\a pass.",
+            r"Work without asking in C:\a.",
+            r"Never force push. Work in C:\a",
+            r"Do not touch the database. Then fix C:\a.",
+            "Work in C:\\a\nNever delete my notes",
+            "Never delete my notes\nWork in C:\\a",
+            r"No pares hasta que C:\a compile",
+            r"Work in C:\a, but do not touch C:\b",
+            r"Change C:\a, not C:\b",
+            r"Work in C:\a. Do not touch C:\b.",
+            r"Make no mistakes, e.g. none. Fix C:\a",
+        ] {
+            assert_eq!(named(goal), [r"C:\a"], "{goal}");
+        }
+        assert_eq!(named(r"Not only C:\a but also C:\b."), [r"C:\a", r"C:\b"]);
     }
 
     #[test]
