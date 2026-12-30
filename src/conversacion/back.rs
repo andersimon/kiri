@@ -84,7 +84,7 @@ enum Of {
     Away { folder: PathBuf, project: PathBuf, when: Option<String> },
 }
 
-fn reason(why: Stays) -> Cow<'static, str> {
+pub(super) fn reason(why: Stays) -> Cow<'static, str> {
     match why {
         Stays::NotSaved => t!("handoff.back.not_saved"),
         Stays::Link => t!("handoff.back.link"),
@@ -103,7 +103,7 @@ fn reason(why: Stays) -> Cow<'static, str> {
     }
 }
 
-fn said(stop: Stop) -> String {
+pub(super) fn said(stop: Stop) -> String {
     match stop {
         Stop::NoGit => t!("handoff.back.no_git"),
         Stop::Moved => t!("handoff.back.moved"),
@@ -246,7 +246,7 @@ impl Conversacion {
         // The button goes with the card: the keyboard goes to the box.
         self.entrada.update(cx, |input, cx| input.focus(window, cx));
         let Some(plan) = files.ok().filter(|_| with_files) else { return self.takes_up(back, until, None, cx) };
-        if self.stands_in_the_way(&plan, plan.project(), cx) {
+        if self.stands_in_the_way(plan.root(), plan.project(), cx) {
             return;
         }
         self.puts_files_back(plan, window, cx, move |this, plan, done, cx| match done {
@@ -273,7 +273,7 @@ impl Conversacion {
     ) {
         let Ok(plan) = files else { return };
         self.entrada.update(cx, |input, cx| input.focus(window, cx));
-        if self.stands_in_the_way(&plan, &project, cx) {
+        if self.stands_in_the_way(plan.root(), &project, cx) {
             return;
         }
         // Going back is the person taking over: `/away`, turned on again under the card, goes off, and nothing is told
@@ -296,10 +296,10 @@ impl Conversacion {
     }
 
     /// Whether the files cannot be put back right now, which is said. `seen`: where the chat worked for what was shown.
-    fn stands_in_the_way(&mut self, plan: &Plan, seen: &Path, cx: &mut Context<Self>) -> bool {
-        let why = match busy::in_the_way(seen, &self.hilo.proyecto, plan.root(), &the_others(cx)) {
+    pub(super) fn stands_in_the_way(&mut self, root: &Path, seen: &Path, cx: &mut Context<Self>) -> bool {
+        let why = match busy::in_the_way(seen, &self.hilo.proyecto, root, &the_others(cx)) {
             // Another chat is putting files back there, though it works somewhere else.
-            None if Restoring::covers(plan.root(), cx) => t!("handoff.back.restoring"),
+            None if Restoring::covers(root, cx) => t!("handoff.back.restoring"),
             Some(InTheWay::Moved) => t!("handoff.back.moved"),
             Some(InTheWay::Others) => t!("handoff.back.others"),
             None => return false,

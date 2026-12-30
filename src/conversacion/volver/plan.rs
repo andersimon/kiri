@@ -10,6 +10,7 @@ use rust_i18n::t;
 
 use super::super::Adjunto;
 use super::Que;
+use super::commands::ByCommand;
 use crate::charla::{Paso, Pieza};
 use crate::guardado::HiloGuardado;
 use crate::historial;
@@ -66,6 +67,8 @@ pub struct Plan {
     pub learned: Option<String>,
     /// A line on the card about that note, and whether it says something failed.
     pub says: Option<(String, bool)>,
+    /// What changed besides the AI's own edits, and what of it the person has ticked.
+    pub commands: ByCommand,
 }
 
 impl Plan {
@@ -92,12 +95,13 @@ impl Plan {
             desde: None,
             learned: None,
             says: None,
+            commands: ByCommand::Looking,
         }
     }
 
     /// What the main button of the card puts back.
     pub fn primary(&self) -> Que {
-        if self.cuantos_vuelven() > 0 { Que::Todo } else { Que::Hablado }
+        if self.brings_files_back() { Que::Todo } else { Que::Hablado }
     }
 
     /// Whether `now`, looked at again, would still do what the card showed.
@@ -151,6 +155,11 @@ impl Plan {
         self.archivos.len() - self.se_quedan().len()
     }
 
+    /// Whether going back would write any file: one of the AI's, or one the person has ticked.
+    pub fn brings_files_back(&self) -> bool {
+        self.cuantos_vuelven() > 0 || !self.commands.files().is_empty()
+    }
+
     /// Lo que la IA tiene que saber antes del mensaje siguiente. Nada, si lo que recuerda cuadra con lo que hay.
     pub fn nota(&self, que: Que, vuelto: &Vuelto, proyecto: &Path) -> Option<String> {
         const MIRA: &str = "Check how each file looks before changing it.";
@@ -171,6 +180,12 @@ impl Plan {
         let suyos = self.archivos.iter().map(|archivo| &archivo.ruta).chain(&self.hecho.archivos).chain(&self.hecho.linked);
         let no_han_vuelto: Vec<PathBuf> = suyos.filter(|ruta| !vuelto.archivos.contains(ruta)).cloned().collect();
         let mut dice = vec![];
+        // Those the person ticked, which were not among the AI's own.
+        let ticked: Vec<PathBuf> = vuelto.archivos.iter().filter(|ruta| !self.archivos.iter().any(|one| one.ruta == **ruta)).cloned().collect();
+        if !ticked.is_empty() {
+            let which = enumera(&ticked, proyecto, 20);
+            dice.push(format!("The person also put these back to how they were then: {which}."));
+        }
         if !no_han_vuelto.is_empty() {
             dice.push(format!("These stay as they ended up afterwards: {}.", enumera(&no_han_vuelto, proyecto, 20)));
         } else if self.quien.is_none() {
@@ -178,7 +193,10 @@ impl Plan {
             dice.push("The files did not go back: they stay as they ended up afterwards.".into());
         }
         if !self.hecho.solo_archivos() {
-            dice.push("What was done with console commands, with agents or in other programs stays done.".into());
+            dice.push(match ticked.is_empty() {
+                true => "What was done with console commands, with agents or in other programs stays done.".into(),
+                false => "Anything else done with console commands, with agents or in other programs stays done.".into(),
+            });
         }
         (!dice.is_empty()).then(|| {
             format!("The person has gone back to this point of the conversation and you no longer see what came after it. {} {MIRA}", dice.join(" "))
@@ -343,6 +361,9 @@ mod pruebas {
         let nota = plan.nota(Que::Archivos, &vuelto(&["a.md"]), proyecto).unwrap();
         assert!(nota.contains("before their message \"Haz pan\": a.md."), "{nota}");
         assert_eq!(plan.nota(Que::Archivos, &vuelto(&[]), proyecto), None);
+        // One the person ticked among those a command changed: it is told too.
+        let ticked = plan.nota(Que::Todo, &vuelto(&["a.md", "b.md", "made.lock"]), proyecto).unwrap();
+        assert!(ticked.contains("also put these back to how they were then: made.lock."), "{ticked}");
         plan.hecho.ordenes.push("npm i".into());
         assert!(plan.nota(Que::Todo, &vuelto(&["a.md", "b.md"]), proyecto).unwrap().contains("console commands"));
         // Sin saber cuáles eran, se dice que ninguno ha vuelto.

@@ -3,16 +3,21 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
 use super::super::Conversacion;
+use super::super::back::reason;
 use super::super::copiar::TARJETA;
 use super::super::piezas::ANCHO;
+use super::commands::ByCommand;
 use super::plan::Plan;
 use super::{Que, Volver, en_corto};
+use crate::handoff::back::Stays;
+use crate::handoff::turns::What;
 use crate::marcar::Zona;
 use crate::motor::herramienta::Como;
 use crate::piezas::{Pulsable as _, boton, cuenta, lineas, ruta_corta};
@@ -216,6 +221,7 @@ impl Conversacion {
                 div().text_color(t.lana_media()).child(self.marcado.llano(dicho, cx))
             }))
             .child(self.los_archivos(plan, cx))
+            .child(self.by_command(plan, cx))
             .children((!plan.hecho.nada()).then(|| self.lo_ya_hecho(plan, cx)));
         let says = plan.says.as_ref().map(|(said, wrong)| {
             let color = if *wrong { t.grana() } else { t.lana_media() };
@@ -337,11 +343,129 @@ impl Conversacion {
             .into_any_element()
     }
 
+    /// What changed besides the AI's own edits, and what no checkpoint covers. Nothing of it goes back unless ticked.
+    fn by_command(&self, plan: &Plan, cx: &mut Context<Self>) -> Div {
+        /// The most rows that are listed, and that can be ticked.
+        const ROWS: usize = 200;
+        /// The most files left out that are named.
+        const NAMED: usize = 8;
+        let t = cx.t();
+        let (found, ticked) = match &plan.commands {
+            ByCommand::Looking => return div().text_color(t.lana_tenue()).child(t!("back.commands_looking")),
+            ByCommand::NotListed(why) => return div().text_color(t.lana_tenue()).child(why.clone()),
+            ByCommand::Found(found, ticked) => (found, ticked),
+        };
+        let line = |text: String| div().text_color(t.lana_tenue()).child(self.marcado.llano(text, cx));
+        let mut list = div().v_flex().gap_1();
+        if found.rows.is_empty() {
+            list = list.child(line(t!("back.commands_none").into_owned()));
+        } else {
+            let shown = found.rows.len().min(ROWS);
+            let all = ticked.len() == shown;
+            let toggle = if all { t!("back.commands_untick_all") } else { t!("back.commands_tick_all") };
+            let toggle = Button::new("by-command-all").xsmall().ghost().label(toggle).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    if let Volver::Ensena(plan) = &mut this.volver
+                        && let ByCommand::Found(_, ticked) = &mut plan.commands
+                    {
+                        *ticked = if all { Default::default() } else { (0..shown).collect() };
+                        cx.notify();
+                    }
+                },
+            ));
+            list = list.child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap_x_2()
+                    .child(div().font_weight(FontWeight::MEDIUM).child(match plan.quien {
+                        Some(_) => t!("back.commands_head"),
+                        // Not knowing which the AI edited, its own are here too.
+                        None => t!("back.commands_head_unknown"),
+                    }))
+                    .child(toggle),
+            );
+            if found.head_moved {
+                list = list.child(line(t!("handoff.back.head_moved").into_owned()));
+            }
+            let rows: Vec<Div> = found
+                .rows
+                .iter()
+                .take(shown)
+                .enumerate()
+                .map(|(ix, row)| {
+                    let what = match &row.what {
+                        What::Changed => t!("back.commands_changed"),
+                        What::Deleted => t!("back.commands_deleted"),
+                        What::New => t!("back.commands_new"),
+                        What::Renamed(old) => t!("back.commands_renamed", name = old),
+                        What::Swapped => t!("back.commands_swapped"),
+                    };
+                    let since = row.since_the_turn.then(|| t!("back.commands_since"));
+                    let what = [Some(what), since].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                    let tick = Checkbox::new(("by-command", ix))
+                        .label(row.path.clone())
+                        .checked(ticked.contains(&ix))
+                        .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                            if let Volver::Ensena(plan) = &mut this.volver
+                                && let ByCommand::Found(_, ticked) = &mut plan.commands
+                            {
+                                if *on {
+                                    ticked.insert(ix);
+                                } else {
+                                    ticked.remove(&ix);
+                                }
+                                cx.notify();
+                            }
+                        }));
+                    div()
+                        .h_flex()
+                        .flex_wrap()
+                        .justify_between()
+                        .gap_x(px(12.))
+                        .child(tick)
+                        .child(div().text_color(t.lana_tenue()).child(what))
+                })
+                .collect();
+            list = list.children(rows);
+            if found.rows.len() > shown {
+                list = list.child(line(t!("back.commands_more", count = found.rows.len() - shown).into_owned()));
+            }
+        }
+        if !found.stays.is_empty() {
+            list = list.child(line(t!("back.commands_stays").into_owned()));
+            list = list.children(found.stays.iter().take(ROWS).map(|(path, why)| line(format!("{path}: {}", reason(*why)))));
+        }
+        list = list.child(line(t!("back.commands_not_covered").into_owned()));
+        if !found.left.is_empty() {
+            let named = found.left.iter().take(NAMED);
+            let mut names: Vec<String> =
+                named.map(|(path, why)| format!("{path} ({})", reason(Stays::NotInIt(*why)))).collect();
+            if found.left.len() > NAMED {
+                names.push(t!("list.more", count = found.left.len() - NAMED).into_owned());
+            }
+            list = list.child(line(t!("back.commands_left", files = names.join(", ")).into_owned()));
+        }
+        match found.ignored {
+            0 => {}
+            1 => list = list.child(line(t!("back.commands_ignored_one").into_owned())),
+            count => list = list.child(line(t!("back.commands_ignored", count = count).into_owned())),
+        }
+        list
+    }
+
     /// Lo que se hizo por otro lado. Plegado, dice cuánto; abierto, qué.
     fn lo_ya_hecho(&self, plan: &Plan, cx: &mut Context<Self>) -> Div {
         let t = cx.t();
         let abierto = plan.ve_lo_hecho;
-        let dicho = t!("back.not_undone", what = lo_que_no_se_deshace(&plan.hecho)).into_owned();
+        let what = lo_que_no_se_deshace(&plan.hecho);
+        // With files listed above that can be ticked, it is only what is besides them that cannot be undone.
+        let listed = matches!(&plan.commands, ByCommand::Found(found, _) if !found.rows.is_empty());
+        let dicho = match listed {
+            true => t!("back.not_undone_besides", what = what),
+            false => t!("back.not_undone", what = what),
+        }
+        .into_owned();
         let renglon = div()
             .id("lo-ya-hecho")
             .pulsable(dicho.clone())
@@ -386,7 +510,7 @@ impl Conversacion {
     }
 
     fn entre_que_se_elige(&self, plan: &Plan, cx: &mut Context<Self>) -> Div {
-        let con_archivos = plan.cuantos_vuelven() > 0;
+        let con_archivos = plan.brings_files_back();
         let ocupada = self.ocupada();
         let opcion = |boton: Button, que: Que, cx: &mut Context<Self>| {
             boton.small().disabled(ocupada).on_click(cx.listener(move |este, clic: &ClickEvent, window, cx| {

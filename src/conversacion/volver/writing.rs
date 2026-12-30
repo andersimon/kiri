@@ -24,6 +24,12 @@ pub struct Writing {
     task: Task<()>,
 }
 
+impl Writing {
+    pub(super) fn plan_mut(&mut self) -> &mut Plan {
+        &mut self.plan
+    }
+}
+
 impl Conversacion {
     /// "Go back with a note". Written once, it is not asked for again: it goes on with the one there is.
     pub(super) fn goes_back_with_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -109,7 +115,8 @@ impl Conversacion {
         let Some(plan) = self.drops_the_writing() else { return };
         if !plan.still_as_shown(&now) {
             let now = Plan { learned: plan.learned, foco: plan.foco, ..now };
-            return self.shows_again(now, t!("back.files_moved").into_owned(), false, cx);
+            self.shows_again(now, t!("back.files_moved").into_owned(), false, cx);
+            return self.looks_for_commands(cx);
         }
         if self.ocupada() || self.de_mudanza || self.waits_for_files(cx) || self.la_tiene_otro(cx) {
             return self.shows_again(plan, t!("back.busy").into_owned(), false, cx);

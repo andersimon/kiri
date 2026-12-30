@@ -2,6 +2,7 @@
 //! después se puede deshacer mientras no se mande nada. Lo que lo hace, sin la pantalla, está en `crate::volver`.
 
 mod apuntador;
+mod commands;
 mod plan;
 pub(super) mod tarjeta;
 mod writing;
@@ -21,18 +22,21 @@ use super::{Adjunto, AvisoHilo, Conversacion, Recado, nota, recupera};
 use crate::charla::{Charla, Pieza};
 use crate::copias::Copias;
 use crate::guardado::{self, HiloGuardado};
+use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
 use crate::ias::{Habla, Ia, Instaladas};
 use crate::memory::{self, capture};
 use crate::motor::herramienta::{primera_linea, recorta};
 use crate::piezas::ahora;
 use crate::tema::ConTintes as _;
+use crate::{papelera, sistema};
 use crate::volver::copia::{self, Copia, Deshecho, HABLADO};
 use crate::volver::punto;
-use crate::volver::vuelve::{Vuelto, vuelve};
+use crate::volver::vuelve::Vuelto;
 use crate::volver::{Corte, TurnoDeAntes, turno_de_antes};
 
 pub(super) use apuntador::Apuntador;
+pub(super) use commands::TurnFiles;
 use plan::{Plan, piensa};
 
 /// Un clic o una tecla que llegan antes de esto no han podido leer la tarjeta.
@@ -307,6 +311,7 @@ impl Conversacion {
             foco.focus(window, cx);
         }
         self.volver = Volver::Ensena(Box::new(Plan { foco: Some(foco), desde: Some(Instant::now()), ..plan }));
+        self.looks_for_commands(cx);
         cx.notify();
     }
 
@@ -365,33 +370,59 @@ impl Conversacion {
     }
 
     fn goes(&mut self, plan: Plan, que: Que, window: &mut Window, cx: &mut Context<Self>) {
+        // Ticked files are written over: not with another chat at work in that folder.
+        let ticked = plan.commands.folders().filter(|_| que != Que::Hablado);
+        if let Some((root, project)) = &ticked
+            && self.stands_in_the_way(root, project, cx)
+        {
+            return;
+        }
         // Going back is the person taking over.
         self.away_stopped_by_person(cx);
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();
-        if que == Que::Hablado || plan.archivos.is_empty() {
+        if que == Que::Hablado || (plan.archivos.is_empty() && ticked.is_none()) {
             return self.ha_vuelto(plan, que, Vuelto::default(), window, cx);
         }
-        let Some(quien) = plan.quien.clone() else { return };
+        if !plan.archivos.is_empty() && plan.quien.is_none() {
+            return;
+        }
+        let root = ticked.map(|(root, _)| root);
+        if let Some(root) = &root {
+            self.restoring = true;
+            Restoring::starts(root, cx);
+        }
         self.volver = Volver::EnEllo(t!("back.returning").into_owned());
         self.de_mudanza = true;
         cx.notify();
-        let (id, se_quedan) = (self.hilo.id, plan.se_quedan());
+        let (id, handle) = (self.hilo.id, sistema::asa(window));
         let hace = cx.background_spawn(async move {
             let sitio = copia::sitio_para(&guardado::sitio(), id);
-            let vuelto = vuelve(&quien, &plan.archivos, &se_quedan, sitio);
+            let vuelto = commands::files_back(&plan, sitio, &|path, size| papelera::manda(path, size, handle));
             (plan, vuelto)
         });
         cx.spawn_in(window, async move |este, cx| {
             let (plan, vuelto) = hace.await;
-            este.update_in(cx, |este, window, cx| {
+            let told = este.update_in(cx, |este, window, cx| {
                 este.de_mudanza = false;
                 match vuelto {
-                    Ok(vuelto) => este.ha_vuelto(plan, que, vuelto, window, cx),
+                    Ok((vuelto, failed)) => {
+                        este.ha_vuelto(plan, que, vuelto, window, cx);
+                        if let Some(why) = failed {
+                            este.falla_al_volver(why, cx);
+                        }
+                    }
                     Err(porque) => este.falla_al_volver(porque, cx),
                 }
-            })
-            .ok();
+                if let Some(root) = &root {
+                    este.restoring = false;
+                    Restoring::ends(root, cx);
+                }
+            });
+            // The chat was taken away meanwhile.
+            if let (Err(_), Some(root)) = (told, &root) {
+                cx.update(|_, cx| Restoring::ends(root, cx)).ok();
+            }
         })
         .detach();
     }
@@ -425,9 +456,11 @@ impl Conversacion {
         self.hilo.vueltas.push(vuelta);
         if self.lleva_diario() && !vuelto.archivos.is_empty() {
             let copia = vuelto.copia.clone();
+            // Only the AI's go into its journal: a ticked one is not an edit of its own.
+            let theirs: Vec<_> = plan.archivos.iter().map(|file| file.ruta.clone()).collect();
             self.apuntador(cx).haz(move |diario| {
                 if let Some(copia) = Copia::abre(&copia) {
-                    diario.han_vuelto(copia.lo_vuelto());
+                    diario.han_vuelto(copia.lo_vuelto().into_iter().filter(|one| theirs.contains(&one.0)).collect());
                 }
             });
         }

@@ -109,6 +109,15 @@ pub struct Commands {
 }
 
 impl Commands {
+    /// The top folder of the repository it is about, and the folder of the project.
+    pub fn root(&self) -> &Path {
+        self.plan.root()
+    }
+
+    pub fn project(&self) -> &Path {
+        self.plan.project()
+    }
+
     /// The files that ticking those rows would touch.
     pub fn files(&self, ticked: &BTreeSet<usize>) -> Vec<PathBuf> {
         self.chosen(ticked).iter().map(|path| back::at(self.plan.root(), path)).collect()

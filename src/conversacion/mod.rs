@@ -307,6 +307,8 @@ pub struct Conversacion {
     volver: Volver,
     /// Quien apunta cómo estaban los archivos. Se pone la primera vez que hace falta.
     apuntador: Option<volver::Apuntador>,
+    /// The checkpoints around each turn, to see what commands changed.
+    turn_files: volver::TurnFiles,
     /// The shot that is being written or made from here.
     shot_card: shot::OpenCard,
     _oyen: [Subscription; 10],
@@ -441,6 +443,7 @@ impl Conversacion {
             held: false,
             volver: Volver::default(),
             apuntador: None,
+            turn_files: Default::default(),
             shot_card: None,
             _oyen: [
                 oye_entrada, mira_listas, mira_cuentas, mira_claves, oye_sugerencias, oye_preparador, mira_preparador,
