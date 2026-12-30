@@ -11,6 +11,7 @@ use rust_i18n::t;
 use super::globo::{AvisoGlobo, Datos, Globo, Momento};
 use super::{AvisoHilo, Conversacion, Recado};
 use crate::charla::Pieza;
+use crate::claves::CAP;
 use crate::efectos::arco;
 use crate::handoff::when::{Mode, Setting};
 use crate::hilo::Estado;
@@ -188,7 +189,10 @@ impl Conversacion {
         let ordenes = &self.sabe(cx).ordenes;
         let resume = self.hilo.ia == Ia::Codex || ordenes.iter().any(|orden| orden.nombre == "compact");
         let (lleno, de_fondo) = (self.hilo.lleno?, !self.de_fondo.is_empty());
-        Some(Datos { lleno, momento, resume, de_fondo, refreshes: self.refreshes() })
+        // One that has less room than that is not cut, and one that has more is because it was asked for.
+        let claude = self.hilo.modelo.as_deref().is_some_and(|model| model.contains("claude"));
+        let cut = self.hilo.ia == Ia::OpenCode && claude && lleno.room() >= CAP;
+        Some(Datos { lleno, momento, resume, de_fondo, refreshes: self.refreshes(), cut })
     }
 
     fn abre_o_cierra_el_globo(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -1326,7 +1326,10 @@ handoff:
   by_itself: "By itself"
   ask_me: "Ask me"
   never: "Never"
-  from: "From"
+  from: "From (%{tokens} tokens here)"
+  room: "Claude's room in OpenCode"
+  whole_room: "All of it"
+  room_explained: "OpenCode holds Claude back so that each step costs less. With all of it the context refreshes later, and with a paid key each step costs more. It takes effect at the next refresh, or when Lup is opened again."
 cache:
   rate: "Cache %{percent}"
   tokens: "Read from the cache: %{cached} · Not from the cache: %{fresh}"

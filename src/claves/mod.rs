@@ -18,7 +18,7 @@ mod prueba;
 pub(crate) mod red;
 mod surtido;
 
-pub use entorno::Entorno;
+pub use entorno::{CAP, Entorno};
 pub use lista::{Suyo, dollars, precio_corto};
 /// Lo de dentro, sin título ni velo, para meterlo en otra ventana.
 #[allow(unused_imports)]
@@ -37,6 +37,7 @@ use gpui_kit::{App, AppContext as _, BorrowAppContext as _, Global, TaskExt as _
 use rust_i18n::t;
 
 use crate::guardado::{self, Lectura};
+use crate::handoff::when::Setting;
 use crate::ias::Ia;
 use crate::listas::Listas;
 use crate::motor::Capacidades;
@@ -272,9 +273,14 @@ impl Claves {
             return Ok(match ia {
                 Ia::Claude => con(Self::solo_con_la_cuenta()),
                 Ia::OpenCode => {
-                    let listos = Self::puestos(cx).iter().filter(|puesto| puesto.listo());
-                    let suyas = listos.map(|puesto| (puesto, almacen::lee(&puesto.proveedor.id))).collect();
-                    con(opencode_con(suyas, std::env::var("OPENCODE_CONFIG_CONTENT").ok()))
+                    let listos: Vec<_> = Self::puestos(cx).iter().filter(|puesto| puesto.listo()).collect();
+                    let of_the_model = modelo.as_deref().and_then(|model| model.split_once('/')).map(|(provider, _)| provider);
+                    let ids = listos.iter().map(|puesto| puesto.proveedor.id.as_str()).chain(of_the_model);
+                    let room = entorno::catalogue()
+                        .filter(|_| Setting::get(cx).whole_room)
+                        .map(|catalogue| entorno::whole_room(&catalogue, &ids.collect::<Vec<_>>()));
+                    let suyas = listos.into_iter().map(|puesto| (puesto, almacen::lee(&puesto.proveedor.id))).collect();
+                    con(opencode_con(suyas, std::env::var("OPENCODE_CONFIG_CONTENT").ok(), room.unwrap_or_default()))
                 }
                 _ => con(Entorno::default()),
             });

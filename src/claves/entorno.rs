@@ -4,9 +4,11 @@
 //! cobra por uso sin decirlo. Una clave se le da solo al programa que la usa, y no va en sus argumentos: esos los ve
 //! cualquiera en el Administrador de tareas.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::Puesto;
@@ -29,6 +31,8 @@ const A_OTRO_SITIO: [&str; 8] = [
 ];
 /// Donde Codex busca la clave. Se la inventa Lup, para no pisar ninguna de la persona.
 const LA_DE_CODEX: &str = "LUP_CLAVE";
+/// The room OpenCode leaves every Claude that has more (2.6.7), so that it spends less.
+pub const CAP: u64 = 432_000;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entorno {
@@ -125,7 +129,9 @@ fn variable_de_uno_a_mano(id: &str) -> String {
 /// OpenCode con todos los que haya puestos: el modelo de cualquiera se puede elegir a mitad de un hilo. A los de su
 /// catálogo los conecta con encontrar su variable; los demás hay que contárselos. `ya_tiene` es lo que la persona le
 /// diga por la misma puerta, para no pisárselo.
-pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<String>) -> Entorno {
+///
+/// `room` is the real room of the models that are to have it whole.
+pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<String>, room: Room) -> Entorno {
     let mut este = Entorno::default();
     let mut suyos = BTreeMap::new();
     for (puesto, clave) in puestos {
@@ -153,8 +159,8 @@ pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<Str
         }
         suyos.insert(proveedor.id.clone(), uno);
     }
-    if !suyos.is_empty()
-        && let Some(entero) = junta(ya_tiene, suyos.into_iter().collect())
+    if !(suyos.is_empty() && room.is_empty())
+        && let Some(entero) = junta(ya_tiene, suyos.into_iter().collect(), room)
     {
         este.pon.push(("OPENCODE_CONFIG_CONTENT".into(), entero));
     }
@@ -162,14 +168,62 @@ pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<Str
 }
 
 /// `None` si lo que ya había no se entiende: mejor quedarse sin los de Lup que tirar lo de la persona.
-fn junta(ya_tiene: Option<String>, suyos: Map<String, Value>) -> Option<String> {
+fn junta(ya_tiene: Option<String>, suyos: Map<String, Value>, room: Room) -> Option<String> {
     let mut entero: Value = match ya_tiene.filter(|dice| !dice.trim().is_empty()) {
         Some(dice) => serde_json::from_str(&dice).ok()?,
         None => json!({}),
     };
     let sitio = entero.as_object_mut()?.entry("provider").or_insert_with(|| json!({}));
-    sitio.as_object_mut()?.extend(suyos);
+    let sitio = sitio.as_object_mut()?;
+    sitio.extend(suyos);
+    // Only that is added to what there is of each model, and a limit of the person's stays.
+    for ((provider, model), limit) in room {
+        let mut place = Some(&mut *sitio);
+        for step in [provider.as_str(), "models", model.as_str()] {
+            place = place.and_then(|place| place.entry(step).or_insert_with(|| json!({})).as_object_mut());
+        }
+        if let Some(place) = place {
+            place.entry("limit").or_insert(limit);
+        }
+    }
     Some(entero.to_string())
+}
+
+/// By provider and model, what OpenCode's catalogue says it holds.
+pub type Room = BTreeMap<(String, String), Value>;
+
+/// Where OpenCode keeps the catalogue it has downloaded.
+pub fn catalogue() -> Option<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let cache = set("XDG_CACHE_HOME").or_else(|| Some(set("USERPROFILE")?.join(".cache")))?;
+    Some(cache.join("opencode").join("models.json"))
+}
+
+/// The real room of every Claude of those providers that OpenCode cuts. Without a catalogue, or with one that is not
+/// understood, none: it stays as OpenCode has it.
+pub fn whole_room(catalogue: &Path, providers: &[&str]) -> Room {
+    #[derive(Deserialize)]
+    struct Provider {
+        #[serde(default)]
+        models: HashMap<String, Model>,
+    }
+    #[derive(Deserialize)]
+    struct Model {
+        family: Option<String>,
+        #[serde(default)]
+        limit: Value,
+    }
+    let read = std::fs::read(catalogue).ok();
+    let Some(mut all) = read.and_then(|read| serde_json::from_slice::<HashMap<String, Provider>>(&read).ok()) else {
+        return Room::new();
+    };
+    let cut = |model: &Model| {
+        let claude = model.family.as_deref().is_some_and(|family| family.starts_with("claude"));
+        claude && model.limit["context"].as_u64().is_some_and(|room| room > CAP)
+    };
+    let theirs = providers.iter().filter_map(|id| Some((*id, all.remove(*id)?.models)));
+    let models = theirs.flat_map(|(id, models)| models.into_iter().map(move |(model, about)| ((id.to_string(), model), about)));
+    models.filter(|(_, about)| cut(about)).map(|(which, about)| (which, about.limit)).collect()
 }
 
 #[cfg(test)]
@@ -253,7 +307,7 @@ mod pruebas {
         };
         let (a, b) = (one("ollama", &["one", "two"]), one("Mine", &["three"]));
         let (a_again, b_again) = (one("ollama", &["two", "one"]), one("Mine", &["three"]));
-        let told = |list| opencode_con(list, None).pon;
+        let told = |list| opencode_con(list, None, Room::new()).pon;
         assert_eq!(told(vec![(&a, None), (&b, None)]), told(vec![(&b_again, None), (&a_again, None)]));
         let suya = conocido("deepseek").unwrap().claude.unwrap();
         assert_eq!(claude_con(&suya, clave(), None), claude_con(&suya, clave(), None));
@@ -275,7 +329,7 @@ mod pruebas {
     fn a_opencode_le_llegan_todos_y_los_de_a_mano_explicados() {
         let a_mano = Proveedor::a_mano("Mi casa", &Direccion::de("http://127.0.0.1:9000/v1").unwrap(), vec!["pan".into()]);
         let ollama = Puesto { proveedor: conocido("ollama").unwrap().into(), tapada: None, modelos: Arc::new(vec![Suyo::llamado("gemma")]) };
-        let dice = opencode_con(vec![(&ollama, None)], None);
+        let dice = opencode_con(vec![(&ollama, None)], None, Room::new());
         let dice: Value = serde_json::from_str(pone(&dice, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
         // Lo de casa no lleva variable, y su catálogo no lo conoce.
         assert_eq!(dice["provider"]["ollama"]["options"]["baseURL"], "http://127.0.0.1:11434/v1");
@@ -284,7 +338,7 @@ mod pruebas {
         let puesto = |proveedor| Puesto { proveedor, tapada: None, modelos: Arc::new(vec![Suyo::llamado("hogaza")]) };
         let (uno, otro) = (puesto(conocido("groq").unwrap().into()), puesto(a_mano));
         let ya_tenia = Some(r#"{"model":"groq/x","provider":{"suyo":{}}}"#.to_string());
-        let este = opencode_con(vec![(&uno, clave()), (&otro, clave())], ya_tenia);
+        let este = opencode_con(vec![(&uno, clave()), (&otro, clave())], ya_tenia, Room::new());
         assert_eq!((pone(&este, "GROQ_API_KEY"), pone(&este, "LUP_CLAVE_MIO_MI_CASA")), (Some("inventada-0000"), Some("inventada-0000")));
         let dice = pone(&este, "OPENCODE_CONFIG_CONTENT").unwrap();
         assert!(!dice.contains("inventada"), "la clave no va ahí escrita: {dice}");
@@ -295,8 +349,37 @@ mod pruebas {
         assert_eq!(suyo["models"], json!({"hogaza": {"name": "hogaza"}, "pan": {"name": "pan"}}));
         assert_eq!(suyo["env"], json!(["LUP_CLAVE_MIO_MI_CASA"]));
         // Si lo que tenía no se entiende, no se toca.
-        assert!(opencode_con(vec![(&otro, None)], Some("{no".into())).pon.is_empty());
-        assert_eq!(opencode_con(vec![(&uno, clave())], None).pon, []);
+        assert!(opencode_con(vec![(&otro, None)], Some("{no".into()), Room::new()).pon.is_empty());
+        assert_eq!(opencode_con(vec![(&uno, clave())], None, Room::new()).pon, []);
+    }
+
+    #[test]
+    fn claude_gets_its_whole_room_in_opencode_without_losing_what_the_person_has_set() {
+        let folder = crate::repo::pruebas::Carpeta::nueva("whole-room");
+        let file = folder.join("models.json");
+        let claude = |room: u64| json!({"family": "claude-opus", "limit": {"context": room, "output": 128_000}});
+        let catalogue = json!({
+            "anthropic": {"models": {"big": claude(1_000_000), "set": claude(1_000_000), "small": claude(200_000)}},
+            "openai": {"models": {"other": {"family": "gpt", "limit": {"context": 1_000_000}}, "bare": {}}},
+            "elsewhere": {"models": {"big": claude(1_000_000)}},
+        });
+        std::fs::write(&file, catalogue.to_string()).unwrap();
+        // Only the providers there are, only Claude, and only what OpenCode cuts.
+        let room = whole_room(&file, &["anthropic", "openai", "unknown"]);
+        assert_eq!(room.keys().map(|(_, model)| model.as_str()).collect::<Vec<_>>(), ["big", "set"]);
+        let mine = r#"{"provider":{"anthropic":{"options":{"timeout":9},"models":{"set":{"name":"Mine","limit":{"context":600000}}}}}}"#;
+        let told = opencode_con(vec![], Some(mine.into()), room.clone());
+        let told: Value = serde_json::from_str(pone(&told, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
+        let anthropic = &told["provider"]["anthropic"];
+        assert_eq!(anthropic["models"]["big"], json!({"limit": {"context": 1_000_000, "output": 128_000}}));
+        assert_eq!(anthropic["models"]["set"], json!({"name": "Mine", "limit": {"context": 600_000}}));
+        assert_eq!(anthropic["options"]["timeout"], 9);
+        // What is not understood is left alone, and without a catalogue nothing is said.
+        let odd = opencode_con(vec![], Some(r#"{"provider":{"anthropic":7}}"#.into()), room);
+        assert_eq!(pone(&odd, "OPENCODE_CONFIG_CONTENT"), Some(r#"{"provider":{"anthropic":7}}"#));
+        std::fs::write(&file, "not json").unwrap();
+        assert!(whole_room(&file, &["anthropic"]).is_empty() && whole_room(&folder.join("none"), &["anthropic"]).is_empty());
+        assert_eq!(opencode_con(vec![], None, Room::new()).pon, []);
     }
 
     #[test]

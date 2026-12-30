@@ -1325,7 +1325,10 @@ handoff:
   by_itself: "Solo"
   ask_me: "Pregúntame"
   never: "Nunca"
-  from: "Desde"
+  from: "Desde (aquí, %{tokens} fichas)"
+  room: "Lo que le cabe a Claude en OpenCode"
+  whole_room: "Todo"
+  room_explained: "OpenCode le recorta sitio a Claude para que cada paso cueste menos. Con todo, el contexto se renueva más tarde y, con una clave de pago, cada paso cuesta más. Se nota la próxima vez que se renueve o al volver a abrir Lup."
 cache:
   rate: "Caché %{percent}"
   tokens: "Leído de la caché: %{cached} · No de la caché: %{fresh}"

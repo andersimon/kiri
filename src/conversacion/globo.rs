@@ -14,7 +14,8 @@ use crate::efectos::tendida;
 use super::medidor::level;
 use crate::flotante::{Junto, Renglon, hoja};
 use crate::handoff::when::{LIMITS, Mode, Setting};
-use crate::lleno::{Lleno, Nivel, Tope};
+use crate::claves::CAP;
+use crate::lleno::{Lleno, Nivel, Tope, en_miles};
 use crate::piezas::{Pulsable as _, nota};
 use crate::selector::Percha;
 use crate::tema::ConTintes as _;
@@ -30,6 +31,8 @@ pub struct Datos {
     pub de_fondo: bool,
     /// Whether this AI can be given a fresh session behind the same chat.
     pub refreshes: bool,
+    /// Whether it is a Claude in OpenCode, that leaves it less room than it has.
+    pub cut: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,11 +94,16 @@ fn que_se_puede(datos: &Datos) -> Vec<(Renglon, AvisoGlobo)> {
 enum Choice {
     Refresh,
     From,
+    Room,
     Warns,
 }
 
 fn choices(datos: &Datos) -> &'static [Choice] {
-    if datos.refreshes { &[Choice::Refresh, Choice::From, Choice::Warns] } else { &[Choice::Warns] }
+    match (datos.refreshes, datos.cut) {
+        (true, true) => &[Choice::Refresh, Choice::From, Choice::Room, Choice::Warns],
+        (true, false) => &[Choice::Refresh, Choice::From, Choice::Warns],
+        (false, _) => &[Choice::Warns],
+    }
 }
 
 pub struct Globo {
@@ -156,6 +164,7 @@ impl Globo {
         match self.on() {
             Some(Choice::Refresh) => chooses(Setting { mode: beside(&Mode::ALL, setting.mode, back), ..setting }, cx),
             Some(Choice::From) => chooses(Setting { limit: beside(&LIMITS, setting.limit, back), ..setting }, cx),
+            Some(Choice::Room) => chooses(Setting { whole_room: !back, ..setting }, cx),
             _ => mueve_el_tope(back, cx),
         }
         cx.notify();
@@ -320,7 +329,17 @@ impl Render for Globo {
         };
         let refresh = self.datos.refreshes.then(|| {
             let mode = row(Choice::Refresh, t!("handoff.setting"), modes);
-            div().v_flex().child(mode).child(row(Choice::From, t!("handoff.from"), limits))
+            let from = row(Choice::From, t!("handoff.from", tokens = lleno.at(setting.limit)), limits);
+            let room = self.datos.cut.then(|| {
+                let names = [(false, en_miles(CAP)), (true, t!("handoff.whole_room").into_owned())];
+                let rooms = names.into_iter().enumerate().map(|(en, (whole_room, name))| {
+                    let one = choice(("room", en), name.into(), whole_room == setting.whole_room, cx);
+                    one.on_click(move |_, _, cx| chooses(Setting { whole_room, ..Setting::get(cx) }, cx)).into_any_element()
+                });
+                let explained = nota(t!("handoff.room_explained"), cx).px(px(3.)).line_height(rems(1.3));
+                div().v_flex().child(row(Choice::Room, t!("handoff.room"), rooms.collect())).child(explained)
+            });
+            div().v_flex().child(mode).child(from).children(room)
         });
         let pie = div()
             .v_flex()
@@ -365,12 +384,12 @@ impl Render for Globo {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{AvisoGlobo, Datos, Momento, explica, que_se_puede};
+    use super::{AvisoGlobo, Choice, Datos, Momento, choices, explica, que_se_puede};
     use crate::lleno::Lleno;
 
     fn datos(momento: Momento) -> Datos {
         let lleno = Lleno::nuevo(76_000, 200_000, true).unwrap();
-        Datos { lleno, momento, resume: true, de_fondo: false, refreshes: true }
+        Datos { lleno, momento, resume: true, de_fondo: false, refreshes: true, cut: false }
     }
 
     fn se_puede(datos: Datos) -> Vec<AvisoGlobo> {
@@ -388,6 +407,15 @@ mod pruebas {
         assert_eq!(que_se_puede(&cannot)[0].0.nombre.as_ref(), "Start fresh here");
         assert_eq!(que_se_puede(&quiet)[2].0.nombre.as_ref(), "Start from nothing");
         assert_eq!(que_se_puede(&quiet)[0].0.nombre.as_ref(), "Refresh and carry on");
+    }
+
+    #[test]
+    fn the_room_is_only_asked_about_where_opencode_cuts_it() {
+        let quiet = datos(Momento::Quieta);
+        assert!(!choices(&quiet).contains(&Choice::Room));
+        assert!(choices(&Datos { cut: true, ..quiet }).contains(&Choice::Room));
+        assert_eq!(choices(&Datos { cut: true, refreshes: false, ..quiet }), [Choice::Warns]);
+        assert_eq!(quiet.lleno.at(50), "100,000");
     }
 
     #[test]

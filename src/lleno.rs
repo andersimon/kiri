@@ -62,6 +62,15 @@ impl Lleno {
         }
     }
 
+    /// How many tokens that percentage is here.
+    pub fn at(&self, percent: u8) -> String {
+        en_miles(self.cabe.get() / 100 * u64::from(percent))
+    }
+
+    pub fn room(&self) -> u64 {
+        self.cabe.get()
+    }
+
     pub fn en_fichas(&self) -> String {
         t!("fill.tokens", used = en_miles(self.lleva), room = en_miles(self.cabe.get())).into_owned()
     }
@@ -126,7 +135,7 @@ impl Enterada {
 }
 
 /// A la centena, que más no dice nada, y con la marca de los miles.
-fn en_miles(fichas: u64) -> String {
+pub fn en_miles(fichas: u64) -> String {
     con_miles(fichas.saturating_add(50).div_euclid(100).saturating_mul(100), &crate::i18n::current())
 }
 
