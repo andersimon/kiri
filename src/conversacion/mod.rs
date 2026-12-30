@@ -35,6 +35,7 @@ mod piezas;
 mod redactar;
 mod refresh;
 mod retrato;
+#[cfg_attr(not(feature = "studio"), path = "no_shot.rs")]
 mod shot;
 mod suggestion;
 mod titulo;
@@ -100,7 +101,9 @@ pub use volver::Aparte;
 use permiso::Borrador;
 pub use desde_fuera::nombre_del_estado;
 pub use hojas::Hoja;
-pub use pasos::{DeDonde, open_picture, sitio_de};
+#[cfg(feature = "studio")]
+pub use pasos::{DeDonde, open_picture};
+pub use pasos::sitio_de;
 pub use permiso::Tecla;
 pub use pasos::turns::FocusView;
 
@@ -162,6 +165,7 @@ pub enum AvisoHilo {
     /// Abrir al lado otro hilo que sigue desde un mensaje de este.
     Aparte(Box<Aparte>),
     /// The project's shots, on this one if it says which.
+    #[cfg_attr(not(feature = "studio"), allow(dead_code))]
     Studio(Option<String>),
 }
 

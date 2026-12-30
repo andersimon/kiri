@@ -22,6 +22,7 @@ mod principio;
 mod rastreo;
 mod repetidas;
 mod revisar;
+#[cfg_attr(not(feature = "studio"), path = "no_studio.rs")]
 mod studio;
 mod text_size;
 mod tu_sistema;
@@ -130,6 +131,7 @@ pub fn teclas() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-shift-b", MuestraLateral, None),
         KeyBinding::new("ctrl-shift-g", VeCambios, None),
         KeyBinding::new("ctrl-shift-e", VeEsquema, None),
+        #[cfg(feature = "studio")]
         KeyBinding::new("ctrl-shift-m", SeeStudio, None),
         KeyBinding::new("ctrl-tab", Siguiente, None),
         KeyBinding::new("ctrl-shift-tab", Anterior, None),
@@ -167,6 +169,7 @@ enum Puesto {
     Archivos(Pestanas<Entity<Archivo>>, Tira),
     Cambios(PathBuf, Entity<Cambios>),
     /// The shots of that project.
+    #[cfg_attr(not(feature = "studio"), allow(dead_code))]
     Studio(PathBuf, Entity<Studio>),
     /// Los agentes de ese hilo.
     Esquema(u64, Entity<Esquema>),
@@ -433,8 +436,8 @@ impl Taller {
                         Puesto::Cambios(proyecto.clone(), self.nuevos_cambios(proyecto, window, cx))
                     }
                     HuecoGuardado::Studio(proyecto) if proyecto.is_dir() => {
-                        let studio = self.new_studio(&proyecto, window, cx);
-                        Puesto::Studio(proyecto, studio)
+                        let Some(puesto) = self.saved_studio(proyecto, window, cx) else { continue };
+                        puesto
                     }
                     _ => continue,
                 };
@@ -486,6 +489,7 @@ impl Taller {
             .map(|columna| columna.huecos.iter().filter_map(|hueco| para_guardar(&hueco.cosa, cx)).collect::<Vec<_>>())
             .filter(|columna| !columna.is_empty())
             .collect();
+        self.keeps_unshown_studios(cx);
         let pestanas = self.los_archivos().map(|(_, pestanas)| pestanas);
         self.memoria.pestanas =
             pestanas.filter_map(|suyas| Juntos::de(suyas, |archivo| archivo.read(cx).ruta.clone())).collect();

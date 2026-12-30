@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # A machine of Lup's that is on at RunPod and was not written down: it is shown with its way out and with RunPod's console, and a wish to turn it off
 # that RunPod does not take stays said. RunPod is the fake of studio.mjs.
 # TAM=2800x1700 node pruebas/maneja.mjs pruebas/guiones/studio-rig-found.txt <throwaway folder>

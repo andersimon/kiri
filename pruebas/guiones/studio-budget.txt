@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # A video with a limit for two drafts: the third is not sent until the person raises it. The loose shots stay apart.
 # TAM=1600x1700 node pruebas/maneja.mjs pruebas/guiones/studio-budget.txt <throwaway folder>
 memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}

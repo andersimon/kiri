@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # Going to other shots while one is being sent: it is made in its own video, and its words are not left ready to be paid again.
 # TAM=1600x1700 node pruebas/maneja.mjs pruebas/guiones/studio-budget-leaves.txt <throwaway folder>
 memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}

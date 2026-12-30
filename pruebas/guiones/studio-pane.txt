@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # The studio beside a chat, with several shots: chain from the last frame, keep two and put the film together.
 memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
 studio {"looks":0}

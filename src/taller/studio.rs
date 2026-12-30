@@ -18,9 +18,18 @@ impl Taller {
         })
     }
 
-    pub(super) fn new_studio(&self, project: &Path, window: &mut Window, cx: &mut Context<Self>) -> Entity<Studio> {
+    fn new_studio(&self, project: &Path, window: &mut Window, cx: &mut Context<Self>) -> Entity<Studio> {
         cx.new(|cx| Studio::new(project, window, cx))
     }
+
+    /// The pane that a saved layout had.
+    pub(super) fn saved_studio(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Option<Puesto> {
+        let studio = self.new_studio(&project, window, cx);
+        Some(Puesto::Studio(project, studio))
+    }
+
+    /// Only a build without the studio has panes to keep that are not on the table (`no_studio.rs`).
+    pub(super) fn keeps_unshown_studios(&mut self, _: &App) {}
 
     /// The studio of that project, in front.
     fn opens_studio(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Entity<Studio> {

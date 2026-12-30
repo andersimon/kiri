@@ -661,6 +661,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::Eye, "focus_view", none(), Mando::FocusView),
     ];
     mandos.retain(|cosa| !en_el_principio || cosa.eleccion != Eleccion::Mando(Mando::CierraHueco));
+    mandos.retain(|cosa| cfg!(feature = "studio") || cosa.eleccion != Eleccion::Mando(Mando::Studio));
     mandos
 }
 
@@ -705,6 +706,12 @@ mod pruebas {
             assert!(found(asked).contains(&Eleccion::Mando(Mando::Ayuda)), "{asked}");
         }
         assert!(!found("wolf").contains(&Eleccion::Mando(Mando::Principio)));
+    }
+
+    #[test]
+    fn the_studio_is_offered_only_in_a_build_with_it() {
+        let offers = mandos(false).iter().any(|cosa| cosa.eleccion == Eleccion::Mando(Mando::Studio));
+        assert_eq!(offers, cfg!(feature = "studio"));
     }
 
     #[test]

@@ -146,6 +146,7 @@ pub fn asks(verb: &str, peticion: &Peticion) -> Result<Respuesta, Unanswered> {
 /// Brings a file piece by piece, without having it whole in memory. `to` is only written when the answer is a 200, and
 /// `progress` hears how much has come and how much there is, if they say. A big file can take long, but not go so long in
 /// `silence`. Returns the status and what was written.
+#[cfg_attr(not(feature = "studio"), allow(dead_code))]
 pub fn downloads(
     peticion: &Peticion,
     silence: Duration,
@@ -157,6 +158,7 @@ pub fn downloads(
     Ok((estado, counted.written))
 }
 
+#[cfg_attr(not(feature = "studio"), allow(dead_code))]
 struct Counted<'a, W> {
     to: &'a mut W,
     written: u64,

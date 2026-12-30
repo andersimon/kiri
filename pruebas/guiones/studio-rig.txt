@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # The rented machine: what is chosen and what it adds up to, without a key and with one. Nothing is rented: the last button
 # is never pressed, and whatever Lup asks goes to the fake of studio.mjs. Wide, and again narrow with TAM=1600x1700.
 # TAM=2800x1700 node pruebas/maneja.mjs pruebas/guiones/studio-rig.txt <an empty folder: what is chosen is kept in it>

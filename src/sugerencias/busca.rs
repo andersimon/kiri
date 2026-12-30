@@ -355,6 +355,7 @@ impl<'a> Hay<'a> {
                 DeLup::Modo => !modos.is_empty(),
                 // Al empezar ya se está en un hilo nuevo.
                 DeLup::Manda(Mando::Hilo) => otras.is_some(),
+                DeLup::Manda(Mando::Video) => cfg!(feature = "studio"),
                 DeLup::Manda(_) => true,
                 // Only in a chat: there is nothing for them to act on before one.
                 DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze | DeLup::Away => otras.is_some() && una.listed(),
@@ -865,9 +866,10 @@ mod pruebas {
         let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away",
             "This project:", "hornea",
             "From Claude:", "compact", "clear", "code-review", "Yours:", "docx"];
-        assert_eq!(Todo::en_un_hilo().nombres("/"), hilo);
+        assert_eq!(Todo::en_un_hilo().nombres("/"), listed_here(&hilo));
         // Al empezar ya se está en un hilo nuevo.
-        assert_eq!(Todo::al_empezar().nombres("/")[..7], ["From Lup:", "ai", "model", "mode", "terminal", "changes", "video"]);
+        let before = listed_here(&["From Lup:", "ai", "model", "mode", "terminal", "changes", "video"]);
+        assert_eq!(Todo::al_empezar().nombres("/")[..before.len()], before);
     }
 
     #[test]
@@ -875,7 +877,7 @@ mod pruebas {
         let mut todo = Todo::en_un_hilo();
         (todo.ordenes, todo.contexto.modelo, todo.contexto.modos) = (vec![], None, &[]);
         todo.contexto.otras = Some(vec![]);
-        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away"]);
+        assert_eq!(todo.nombres("/"), listed_here(&["From Lup:", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away"]));
     }
 
     #[test]
@@ -1072,6 +1074,15 @@ mod pruebas {
         ("video", &["shot", "clip", "studio", "plano"]),
     ];
 
+    fn other_names() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
+        OTHER_NAMES.into_iter().filter(|(name, _)| !listed_here(&[name]).is_empty())
+    }
+
+    /// Without the studio there is no `/video`.
+    fn listed_here<'a>(names: &[&'a str]) -> Vec<&'a str> {
+        names.iter().copied().filter(|name| cfg!(feature = "studio") || *name != "video").collect()
+    }
+
     /// The names in the group of Lup's when only "/" is typed.
     fn lups(todo: &Todo) -> Vec<String> {
         todo.sale("/", None).swap_remove(0).cosas.iter().map(visto).collect()
@@ -1088,7 +1099,7 @@ mod pruebas {
             let cosa = todo.primera(typed);
             (visto(&cosa), cosa.ve.valor.to_string(), cosa.hace)
         };
-        for (name, others) in OTHER_NAMES {
+        for (name, others) in other_names() {
             for other in others {
                 let typed = format!("/{other}");
                 assert_eq!(does(&todo, &typed), does(&todo, &format!("/{name}")), "{typed}");
@@ -1128,7 +1139,7 @@ mod pruebas {
 
     #[test]
     fn a_command_of_the_ai_or_the_person_wins_over_the_one_of_lup_with_that_name() {
-        for (name, others) in OTHER_NAMES {
+        for (name, others) in other_names() {
             for whose in [DeQuien::Ia, DeQuien::Proyecto, DeQuien::Tuya] {
                 let mut todo = Todo::en_un_hilo();
                 todo.ordenes.push(orden(name, "theirs", &[], whose));
@@ -1146,7 +1157,7 @@ mod pruebas {
 
     #[test]
     fn a_command_of_theirs_with_another_name_of_lups_does_not_hide_it() {
-        for (name, others) in OTHER_NAMES {
+        for (name, others) in other_names() {
             for other in others {
                 for whose in [DeQuien::Ia, DeQuien::Tuya] {
                     let mut todo = Todo::en_un_hilo();

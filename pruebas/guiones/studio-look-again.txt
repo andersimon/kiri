@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # The provider says over and over that it knows of no such shot, which was paid. It is told, and looking for it again brings it.
 memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
 studio {"lost":8,"looks":1}

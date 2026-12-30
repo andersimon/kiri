@@ -51,6 +51,7 @@ mod repo;
 mod selector;
 mod sistema;
 mod startup;
+#[cfg_attr(not(feature = "studio"), path = "no_studio.rs")]
 mod studio;
 mod sugerencias;
 mod taller;

@@ -9,6 +9,7 @@ You need Windows 11, Visual Studio's C++ tools and **Rust 1.101 or newer**: with
 ./compilar.sh check                # see if it compiles
 ./compilar.sh test                 # all the tests
 ./compilar.sh test claves::        # only one part's
+./compilar.sh test --features studio   # with `/video` and the studio, off unless asked for
 ./compilar.sh run                  # open it
 ```
 
@@ -20,6 +21,8 @@ To see the window without touching the real threads or settings:
 ./compilar.sh build --features manejo
 node pruebas/maneja.mjs pruebas/guiones/under-way.txt <a throwaway folder>    # the photos, in pruebas/fotos/
 ```
+
+The `studio-*` scripts need `build --features manejo,studio`.
 
 ## Where things are
 Every file in `src/` starts by saying what it is about: read that before changing it.
@@ -34,7 +37,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/conversacion/`, `src/lanzador.rs`: the chat and the start of a thread
 - `src/memory/`: what the AIs of a project have found out, shared by its chats and its isolated copies
 - `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
-- `src/studio/`: `/video`, the shots of a project and their film. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
+- `src/studio/`: `/video`, the shots of a project and their film. Only built with `--features studio`: without it, the `no_studio.rs` and `no_shot.rs` files stand in. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
 - `src/terminal.rs`: the terminal, on Alacritty's engine
 - `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
 - `src/tema.rs`: the only place with colors

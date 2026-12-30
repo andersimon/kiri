@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # Without a key: it is asked for in the card, it is hidden, and a bad one is told.
 memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
 studio {"key":false}

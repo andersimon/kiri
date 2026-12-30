@@ -7,6 +7,8 @@ publish = false
 license = "Apache-2.0"
 
 [features]
+# The studio: `/video`, its pane and its film. Off in what is given out: `--features studio` builds it in.
+studio = []
 # Solo para las pruebas: deja manejar la ventana desde un programa y sacarle fotos.
 manejo = ["gpui-kit/driver"]
 # The same in a release build, to measure what the window spends (`pruebas/weighs.py`).

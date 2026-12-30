@@ -1,3 +1,4 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
 # /video in a chat, from the words to the clip, its master ready to go and the next shot, with a fake fal. The AIs are fake too.
 # node pruebas/maneja.mjs pruebas/guiones/studio.txt <throwaway folder>
 memoria {"english":true,"mesa":[[1]],"piezas":5,"lateral":false}

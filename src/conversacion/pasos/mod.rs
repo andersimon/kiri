@@ -31,7 +31,9 @@ use crate::motor::texto;
 use crate::piezas::{Pulsable as _, boton, ruta_corta};
 use crate::tema::ConTintes as _;
 pub(super) use clock::Clock;
-pub use imagen::{DeDonde, abre as open_picture};
+pub use imagen::DeDonde;
+#[cfg(feature = "studio")]
+pub use imagen::abre as open_picture;
 use crate::viewer::openable;
 pub(super) use imagen::Miniaturas;
 pub(super) use juntos::Tandas;
