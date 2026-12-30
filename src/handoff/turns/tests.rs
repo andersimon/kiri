@@ -45,7 +45,7 @@ impl Bin {
             self.0.borrow_mut().push(path.file_name().unwrap().to_string_lossy().into_owned());
             fs::remove_file(path).map_err(|error| error.to_string())
         };
-        put_back(found, &ticked, &recycle, PLENTY)
+        put_back(found, &ticked, &recycle, PLENTY).map(drop)
     }
 }
 

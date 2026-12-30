@@ -186,13 +186,22 @@ pub fn changed(
     Ok(Some(Commands { plan, rows, stays, left, ignored, outside, head_moved }))
 }
 
+/// Each file that was put back, and what was written there: nothing, for one that went.
+pub type PutBack = Vec<(PathBuf, Option<Vec<u8>>)>;
+
 /// Puts the ticked ones back as they were before the turn.
-pub fn put_back(found: &Commands, ticked: &BTreeSet<usize>, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
+pub fn put_back(
+    found: &Commands,
+    ticked: &BTreeSet<usize>,
+    recycle: Recycle,
+    budget: Duration,
+) -> Result<PutBack, Stop> {
     let chosen = found.chosen(ticked);
     if chosen.is_empty() {
-        return Ok(());
+        return Ok(vec![]);
     }
-    back::apply_only(&found.plan, &chosen, recycle, budget)
+    let written = back::apply_only(&found.plan, &chosen, recycle, budget)?;
+    Ok(written.into_iter().map(|(path, says)| (back::at(found.plan.root(), &path), says)).collect())
 }
 
 #[cfg(test)]

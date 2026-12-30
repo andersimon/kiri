@@ -211,17 +211,16 @@ pub(super) fn files_back(
         Ok(()) => turns::put_back(found, ticked, recycle, DOES).map_err(said),
         Err(error) => Err(t!("undo.no_backup", error = error).into_owned()),
     };
-    let failed = match done {
-        Ok(()) => {
-            back.archivos.extend(files);
-            None
-        }
+    let (written, failed) = match done {
+        Ok(written) => (written, None),
         // With nothing of the AI's gone back, nothing has: the chat stays as it was.
         Err(why) if back.archivos.is_empty() => return Err(why),
-        Err(why) => Some(t!("back.commands_failed", why = why).into_owned()),
+        Err(why) => (vec![], Some(t!("back.commands_failed", why = why).into_owned())),
     };
-    copy.han_vuelto(&back.archivos)
+    // The disk is not looked at again: this has taken a while, and what was saved meanwhile is not Lup's to undo.
+    copy.wrote(&back.archivos, &written)
         .map_err(|error| t!("undo.no_undo", saved = copy.carpeta().display(), error = error).into_owned())?;
+    back.archivos.extend(written.into_iter().map(|(path, _)| path));
     Ok((back, failed))
 }
 
@@ -262,9 +261,86 @@ mod tests {
     use super::{ByCommand, LOOKS, TAKES, files_back};
     use super::super::plan::Plan;
     use crate::handoff::turns;
-    use crate::volver::copia::Copia;
+    use crate::volver::copia::{Copia, Deshecho};
     use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
     use crate::volver::Corte;
+    use crate::volver::punto::Tocado;
+    use crate::volver::vuelve::{Quien, los_de_lup};
+
+    /// The card for going back to "m1" in that repository, with every row ticked. `edited` are the AI's own files, with
+    /// what each said before it (nothing, if it was not there) and what it left in it.
+    fn card(base: &Path, data: &Path, edited: &[(&str, Option<&str>, &str)]) -> Plan {
+        let touched: Vec<Tocado> = edited
+            .iter()
+            .enumerate()
+            .map(|(ix, (name, was, left))| {
+                let copy = was.map(|was| {
+                    pon(data, &format!("{ix}@v1"), was);
+                    format!("{ix}@v1")
+                });
+                let (dejo, exacto, con, parecidos) = (Some(left.to_string()), None, vec![], vec![]);
+                Tocado { ruta: base.join(name), copia: copy, dejo, exacto, borro: false, cuando: None, otra_mano: false, con, parecidos }
+            })
+            .collect();
+        let (files, unknown) = los_de_lup(&touched, &[], data, base);
+        assert!(unknown.is_empty() && files.len() == edited.len(), "{unknown:?}");
+        let known: Vec<_> = touched.iter().map(|one| one.ruta.clone()).collect();
+        let found = turns::changed(base, 7, data, "m1", &known, LOOKS).unwrap().unwrap();
+        let ticked = (0..found.rows.len()).collect();
+        let chat = serde_json::json!({"id": 7, "ia": "Claude", "proyecto": base, "titulo": "", "modo": "", "cuando": 0});
+        let chat = serde_json::from_value(chat).unwrap();
+        let mut plan = Plan::sin_archivos("m1".into(), "go".into(), 1, Corte::default(), &chat);
+        (plan.archivos, plan.quien) = (files, Some(Quien::Lup));
+        plan.commands = ByCommand::Found(Box::new(found), ticked);
+        plan
+    }
+
+    /// The AI edits `a.md`, and a command changes `menu.md` and makes `made.md`.
+    fn a_turn(name: &str) -> (Carpeta, Carpeta, Plan) {
+        let base = repo_de_usar_y_tirar(name);
+        pon(&base, "a.md", "before\n");
+        pon(&base, "menu.md", "bread\n");
+        guarda_todo(&base, "first");
+        let data = Carpeta::nueva(&format!("{name}-data"));
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        pon(&base, "a.md", "after\n");
+        pon(&base, "menu.md", "rye\n");
+        pon(&base, "made.md", "by a command\n");
+        let plan = card(&base, &data, &[("a.md", Some("before\n"), "after\n")]);
+        (base, data, plan)
+    }
+
+    #[test]
+    fn what_is_saved_while_the_files_go_back_is_not_written_over_by_undo() {
+        let (base, data, plan) = a_turn("turn-undo-meanwhile");
+        // The person saves while the ticked ones are going back: the AI's, written by then, and the one just recycled.
+        let recycle = |path: &Path, _| {
+            fs::remove_file(path).unwrap();
+            pon(&base, "a.md", "mine\n");
+            pon(&base, "made.md", "mine too\n");
+            Ok(())
+        };
+        let (back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        assert_eq!((failed, back.archivos.len()), (None, 3));
+        let undone = Copia::abre(&back.copia).unwrap().deshace();
+        let says = |name: &str| fs::read_to_string(base.join(name)).unwrap();
+        assert_eq!(["a.md", "made.md", "menu.md"].map(says), ["mine\n", "mine too\n", "rye\n"]);
+        assert_eq!(undone, Deshecho { archivos: 1, tocados: vec![base.join("a.md"), base.join("made.md")], no: vec![] });
+    }
+
+    #[test]
+    fn what_is_saved_while_ticked_files_fail_to_go_back_is_not_written_over_either() {
+        let (base, data, plan) = a_turn("turn-undo-meanwhile-failed");
+        let recycle = |_: &Path, _| {
+            pon(&base, "a.md", "mine\n");
+            Err("the Recycle Bin is off".to_string())
+        };
+        let (back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        assert!(failed.is_some() && back.archivos == [base.join("a.md")], "{failed:?}");
+        let undone = Copia::abre(&back.copia).unwrap().deshace();
+        assert_eq!(fs::read_to_string(base.join("a.md")).unwrap(), "mine\n");
+        assert_eq!(undone, Deshecho { tocados: vec![base.join("a.md")], ..Deshecho::default() });
+    }
 
     #[test]
     fn the_ticked_files_go_back_and_undo_leaves_them_as_they_were() {

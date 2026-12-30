@@ -148,6 +148,26 @@ impl Copia {
         self.apunta()
     }
 
+    /// As `han_vuelto`, for those added with `also`: each is noted as what was written there, not as the disk has it by
+    /// now, so that what has been saved there since is the person's and stays. Those noted `before` are left as they
+    /// were noted, and of those added only the ones written stay.
+    pub fn wrote(&mut self, before: &[PathBuf], written: &[(PathBuf, Option<Vec<u8>>)]) -> anyhow::Result<()> {
+        let of = |ruta: &PathBuf| written.iter().find(|(path, _)| path == ruta);
+        self.archivos.retain(|uno| before.contains(&uno.ruta) || of(&uno.ruta).is_some());
+        for (ix, uno) in self.archivos.iter_mut().enumerate() {
+            let Some((_, says)) = of(&uno.ruta) else { continue };
+            uno.despues = match says {
+                Some(says) => {
+                    let nombre = format!("{ix}-wrote");
+                    fs::write(self.carpeta.join(&nombre), says)?;
+                    Some(nombre)
+                }
+                None => None,
+            };
+        }
+        self.apunta()
+    }
+
     /// Lo que cambió al volver: cómo estaba cada uno y cómo quedó.
     pub fn lo_vuelto(&self) -> Vec<Cambiado> {
         let suyos = self.archivos.iter().filter_map(|uno| {
@@ -334,6 +354,32 @@ mod pruebas {
         assert_eq!([&ais, &gone, &renamed, &was, &inside].map(|one| dice(one)), [
             Some("after".to_string()), None, Some("the recipe".into()), None, Some("a folder now".into()),
         ]);
+    }
+
+    #[test]
+    fn what_went_back_another_way_is_noted_as_written_not_as_the_disk_has_it() {
+        let casa = Casa::nueva("copia-wrote");
+        let [ais, written, recycled, left] = ["ai.md", "written.md", "made.md", "left.md"].map(|one| casa.sitio().join(one));
+        let pon = |ruta: &Path, dice: &str| deja(ruta, Some(dice.as_bytes())).unwrap();
+        let dice = |ruta: &Path| fs::read_to_string(ruta).ok();
+        for one in [&ais, &written, &recycled, &left] {
+            pon(one, "after");
+        }
+        let mut copia = Copia::haz(sitio_para(casa.sitio(), 7), std::slice::from_ref(&ais)).unwrap();
+        pon(&ais, "before");
+        copia.han_vuelto(std::slice::from_ref(&ais)).unwrap();
+        copia.also(&[written.clone(), recycled.clone(), left.clone()]).unwrap();
+        // The person saves all of them after they were written and before that is noted.
+        for one in [&ais, &written, &recycled, &left] {
+            pon(one, "mine");
+        }
+        let wrote = [(written.clone(), Some(b"before".to_vec())), (recycled.clone(), None)];
+        copia.wrote(std::slice::from_ref(&ais), &wrote).unwrap();
+        let abierta = Copia::abre(copia.carpeta()).unwrap();
+        assert_eq!(abierta.sigue_igual(&left), None);
+        let undone = abierta.deshace();
+        assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (0, 3, 0));
+        assert_eq!([&ais, &written, &recycled].map(|one| dice(one)), [(); 3].map(|()| Some("mine".to_string())));
     }
 
     #[test]
