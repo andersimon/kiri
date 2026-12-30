@@ -1,0 +1,20 @@
+# The plan's limit cuts some work: Lup waits until it resets and tells it to carry on. The second time, the person says no.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+type limite 9
+key enter
+pausa 6000
+screenshot 01-waits.png
+pausa 11000
+screenshot 02-carried-on.png
+type limite 6
+key enter
+pausa 5000
+click label:"Stop"
+pausa 11000
+screenshot 03-told-not-to.png
+ha oído
+cierra

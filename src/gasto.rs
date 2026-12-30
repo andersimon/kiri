@@ -16,7 +16,8 @@ use crate::piezas::ahora;
 use crate::sistema;
 use crate::selector::Percha;
 use crate::tema::{ConTintes as _, Tintes};
-use ritmo::{Llega, llega, momento, rato};
+pub use ritmo::momento;
+use ritmo::{Llega, llega, rato};
 
 /// De una IA, lo gastado de cada una de las ventanas de su plan.
 pub type Gasto = (Ia, Vec<Limite>);

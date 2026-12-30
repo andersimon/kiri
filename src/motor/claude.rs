@@ -93,6 +93,8 @@ pub struct Claude {
     /// Mensajes que ya han llegado trozo a trozo: su copia entera no se repite.
     a_trozos: HashSet<String>,
     interrumpido: bool,
+    /// When the limit that refuses it resets, as it said last.
+    refused_until: Option<i64>,
     /// Lo que tiene en marcha por detrás: su número y su frase.
     de_fondo: Vec<DeFondo>,
     elegido: bool,
@@ -424,6 +426,9 @@ impl Claude {
             return de_un_agente(suyo, mensaje);
         }
         let mut sucesos = Vec::new();
+        if linea["error"] == "rate_limit" {
+            sucesos.push(Suceso::Refused(self.refused_until));
+        }
         for bloque in mensaje["content"].as_array().into_iter().flatten() {
             match texto(bloque, "type") {
                 "tool_use" => sucesos.push(Suceso::Herramienta {
@@ -794,8 +799,11 @@ impl Lengua for Claude {
                 resultados(linea)
             }
             ("rate_limit_event", _) => {
-                let limites = limites(&linea["rate_limit_info"]);
-                if limites.is_empty() { vec![] } else { vec![Suceso::Limites(limites)] }
+                let info = &linea["rate_limit_info"];
+                self.refused_until = info["resetsAt"].as_i64().filter(|_| info["status"] == "rejected");
+                let limites = limites(info);
+                let credits = (info["isUsingOverage"] == true || info["overageInUse"] == true).then_some(Suceso::Credits);
+                (!limites.is_empty()).then_some(Suceso::Limites(limites)).into_iter().chain(credits).collect()
             }
             ("result", subtipo) => {
                 self.a_trozos.clear();
@@ -1573,6 +1581,19 @@ mod pruebas {
 
     #[test]
     fn el_plan_del_mes_sale_en_sus_dos_ventanas() {
+        let refused = |c: &mut Claude, error: &str| {
+            oye(c, json!({"type":"assistant","parent_tool_use_id":null,"error":error,"is_api_error_message":true,
+                "message":{"id":"m9","model":"<synthetic>","content":[{"type":"text","text":"You've hit your 5-hour limit · resets 9:50pm"}]}}))
+        };
+        let mut c = Claude::default();
+        oye(&mut c, json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1_798_311_000,"rateLimitType":"five_hour"}}));
+        assert_eq!(refused(&mut c, "rate_limit"), [Suceso::Refused(Some(1_798_311_000))]);
+        assert_eq!(refused(&mut c, "authentication_failed"), []);
+        let paid = json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed","isUsingOverage":true}});
+        assert_eq!(oye(&mut Claude::default(), paid), [Suceso::Credits]);
+        // Of one that was let through, the hour is not when it can go on.
+        oye(&mut c, json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1_798_311_000}}));
+        assert_eq!(refused(&mut c, "rate_limit"), [Suceso::Refused(None)]);
         let s = oye(&mut Claude::default(), json!({"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.17,"resetsAt":1798311000},"seven_day":{"utilization":0.55,"resetsAt":1798524000}}}}));
         let [Suceso::Limites(l)] = &s[..] else { panic!() };
         assert_eq!((l[0].nombre, l[1].nombre), ("5 horas", "Semana"));

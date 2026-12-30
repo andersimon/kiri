@@ -23,6 +23,10 @@ pub fn request(fill: u8) -> String {
     )
 }
 
+/// Said in front of a message that was waiting when the plan's limit cut the work, and that goes first.
+pub const CUT_BY_THE_LIMIT: &str = "The limit of the person's plan cut what you were doing, and it has reset now. Do what this \
+    message says first, and then carry on with what was left, unless the message says otherwise.";
+
 #[derive(Debug, Default, PartialEq)]
 enum Stands {
     #[default]

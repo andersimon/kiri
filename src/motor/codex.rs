@@ -477,6 +477,9 @@ impl Lengua for Codex {
                 let error = (texto(turno, "status") == "failed")
                     .then(|| texto(&turno["error"], "message").to_string());
                 let mut sucesos = self.se_queda_sin_leer(texto(turno, "status"));
+                if turno["error"]["codexErrorInfo"] == "usageLimitExceeded" {
+                    sucesos.push(Suceso::Refused(None));
+                }
                 sucesos.push(Suceso::FinTurno { error });
                 sucesos
             }
@@ -649,7 +652,10 @@ fn limites(datos: &Value) -> Vec<Suceso> {
             })
         })
         .collect();
-    if limites.is_empty() { vec![] } else { vec![Suceso::Limites(limites)] }
+    // With a window used up it only goes on if there are credits to pay for it.
+    let used_up = limites.iter().any(|limite| limite.usado >= 1.);
+    let credits = (used_up && datos["credits"]["hasCredits"] == true).then_some(Suceso::Credits);
+    (!limites.is_empty()).then_some(Suceso::Limites(limites)).into_iter().chain(credits).collect()
 }
 
 #[cfg(test)]
@@ -898,6 +904,9 @@ mod pruebas {
         assert!(c.oye(&json!({"method":"error","params":{"error":{"message":"Reconnecting... 2/5"},"willRetry":true}})).0.is_empty());
         let (s, _) = c.oye(&json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed","error":{"message":"sin red"}}}}));
         assert_eq!(s, [Suceso::FinTurno { error: Some("sin red".into()) }]);
+        let cut = json!({"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"});
+        let (s, _) = c.oye(&json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed","error":cut}}}));
+        assert_eq!(s, [Suceso::Refused(None), Suceso::FinTurno { error: Some("You've hit your usage limit.".into()) }]);
     }
 
     #[test]
