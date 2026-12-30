@@ -1,6 +1,7 @@
 //! El taller: la ventana entera. Sabe qué hilos hay, dónde está cada cosa en la mesa y qué se
 //! guarda de una vez para otra.
 
+mod after_restart;
 mod archivos;
 mod ayuda;
 mod claves;
@@ -405,6 +406,8 @@ impl Taller {
         if let Some(aviso) = cx.default_global::<Revision>().aviso() {
             este.avisa(Notification::error(aviso).autohide(false), cx);
         }
+        // With the chats on the table back.
+        este.picks_up_after_restart(window, cx);
         este
     }
 

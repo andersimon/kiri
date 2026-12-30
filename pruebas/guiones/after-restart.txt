@@ -1,0 +1,18 @@
+# Lup closed and opened again with nobody in front: it puts after-restart.json away, starts one chat on its goal with
+# /away on, carries on another, and leaves alone the one paid with a key. Opened once more, it does nothing.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[2]],"guardados":2,"ias":{"2":"Claude","3":"Claude","4":"Claude"},"keys":{"3":"openrouter"},"modos":{"4":"bypassPermissions"},"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+sigue after-restart.mjs
+reabre
+pausa 5000
+screenshot 01-taken-up.png
+pausa 14000
+screenshot 02-done.png
+ha oído
+reabre
+pausa 7000
+screenshot 03-nothing-the-second-time.png
+ha oído

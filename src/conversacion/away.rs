@@ -2,6 +2,7 @@
 //! box. What is decided is in `handoff/away.rs`. With it on, only the clock here sends anything by itself: what would
 //! otherwise carry the work on (`midway`, `limit`) leaves it to it, so that one message goes for each turn that ends.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::StyledExt as _;
@@ -11,9 +12,11 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::piezas::ANCHO;
-use super::volver::Volver;
+use super::volver::{Volver, juntas};
 use super::{AvisoHilo, Conversacion, Recado, SIN_PREGUNTAR, nota};
 use crate::charla::Pieza;
+use crate::guardado;
+use crate::handoff::after_restart::{Order, RESTARTED};
 use crate::handoff::away::{self, Away, Ended, Off, Says};
 use crate::hilo::Estado;
 use crate::motor::Respuesta;
@@ -40,6 +43,8 @@ pub(super) struct AwayMode {
 
 struct On {
     away: Away,
+    /// The file in Lup's own folder where the goal is, whole.
+    kept: Option<PathBuf>,
     began: Instant,
     /// What goes in front of the next message, for the AI alone, and whether it gives the goal.
     note: Option<(String, bool)>,
@@ -66,6 +71,17 @@ pub(super) struct Ending {
     pub refused: bool,
 }
 
+impl On {
+    /// The goal is put in Lup's own folder, for a session that does not have it: its own file may be gone by then.
+    fn keep(&mut self, thread: u64) {
+        let Some(goal) = self.away.goal() else { return };
+        let folder = guardado::sitio().join("away");
+        let file = folder.join(format!("{thread}.md"));
+        let written = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&file, goal));
+        self.kept = written.is_ok().then_some(file);
+    }
+}
+
 impl AwayMode {
     pub fn is_on(&self) -> bool {
         self.on.is_some()
@@ -73,7 +89,7 @@ impl AwayMode {
 
     /// On and with something to do: it says by itself what comes next.
     pub fn goes_on(&self) -> bool {
-        self.on.as_ref().is_some_and(|on| on.away.has_goal())
+        self.on.as_ref().is_some_and(|on| on.away.goal().is_some())
     }
 
     pub fn spent_credits(&self) -> bool {
@@ -125,9 +141,10 @@ impl Conversacion {
                 }
             }
         });
-        let said = if away.has_goal() { t!("away.on_halfway") } else { t!("away.on") };
-        self.away.on = Some(On {
+        let said = if away.goal().is_some() { t!("away.on_halfway") } else { t!("away.on") };
+        let mut on = On {
             away,
+            kept: None,
             began: Instant::now(),
             note: None,
             told: None,
@@ -139,7 +156,9 @@ impl Conversacion {
             spent_credits: false,
             _awake: Despierto::nuevo(),
             _looks: looks,
-        });
+        };
+        on.keep(self.hilo.id);
+        self.away.on = Some(on);
         self.say_of_away(said.into_owned(), cx);
         if self.hilo.modo != SIN_PREGUNTAR {
             self.say_of_away(t!("away.asks").into_owned(), cx);
@@ -174,6 +193,7 @@ impl Conversacion {
         if let Some(on) = &mut self.away.on
             && on.away.person_writes(text, images)
         {
+            on.keep(self.hilo.id);
             (on.note, on.told) = (Some((away::rules().into(), true)), None);
         }
     }
@@ -212,7 +232,7 @@ impl Conversacion {
         let from = std::mem::replace(&mut on.turn_from, self.charla.piezas.len());
         on.turn_ended = Instant::now();
         let spent = std::mem::take(&mut on.spent_credits);
-        if !on.away.has_goal() {
+        if on.away.goal().is_none() {
             return;
         }
         let (answer, tools) = away::of_turn(self.charla.piezas.get(from..).unwrap_or_default());
@@ -266,21 +286,23 @@ impl Conversacion {
         }
         self.away_answers_what_waits(cx);
         let free = self.away_is_free(cx);
+        // Where reading a file outside the project may be asked about, and nobody is there to say yes.
+        let asks = self.hilo.modo != SIN_PREGUNTAR;
         let Some(on) = &mut self.away.on else { return false };
-        if !(std::mem::replace(&mut on.was_free, free) && free) || !on.away.has_goal() {
+        if !(std::mem::replace(&mut on.was_free, free) && free) || on.away.goal().is_none() {
             return true;
         }
         let retell = on.told.is_none() || on.told != self.hilo.sesion;
         // What the person wrote and is still waiting, after something went wrong, goes before anything of Lup's.
         if let Some(waiting) = self.cola.pop_front() {
             if retell && on.note.is_none() {
-                on.note = Some((on.away.note(Says::GoOn, true), true));
+                on.note = Some((on.away.note(Says::GoOn, true, on.kept.as_deref(), asks), true));
             }
             self.manda(waiting, cx);
             return true;
         }
         let Some(says) = on.away.due(ahora()) else { return true };
-        let mut note = on.away.note(says, retell);
+        let mut note = on.away.note(says, retell, on.kept.as_deref(), asks);
         if !self.de_fondo.is_empty() {
             note = format!("{note}\n\n{}", away::STILL_RUNNING);
         }
@@ -343,10 +365,45 @@ impl Conversacion {
         self.siguiente_permiso(cx);
     }
 
+    /// Whether what was said before is all there, and nobody else has it open: after a restart, both take a moment.
+    pub fn is_ready_after_restart(&mut self, cx: &mut Context<Self>) -> bool {
+        !self.cargando && !self.la_tiene_otro(cx)
+    }
+
+    /// Lup has been opened again with nobody in front, and was asked to take this up. Never where it is paid for each use.
+    pub fn picks_up(&mut self, order: Order, cx: &mut Context<Self>) {
+        if matches!(order, Order::Paid) || self.is_paid_per_use(cx) {
+            return self.say_of_away(t!("restart.paid").into_owned(), cx);
+        }
+        if matches!(order, Order::NoGoal) {
+            return self.say_of_away(t!("restart.no_goal").into_owned(), cx);
+        }
+        // One that carries on does it in its session, so nobody else may have that open.
+        if self.cargando || self.no_se_toca(cx) || matches!(order, Order::CarryOn) && self.la_tiene_otro(cx) {
+            return self.say_of_away(t!("restart.busy").into_owned(), cx);
+        }
+        match order {
+            Order::Goal(goal) => {
+                // As clearing it: a fresh session, with nothing of the one before but what is on screen.
+                self.empieza_de_nuevo(cx);
+                self.abierta_en = None;
+                self.away_on(cx);
+                if self.away.is_on() {
+                    self.entrega(Recado { texto: goal, adjuntos: vec![] }, false, cx);
+                }
+            }
+            Order::CarryOn => {
+                self.hilo.mudado = juntas([self.hilo.mudado.take(), Some(RESTARTED.into())]);
+                self.manda(Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] }, cx);
+            }
+            Order::NoGoal | Order::Paid | Order::Unknown => {}
+        }
+    }
+
     /// Above the box, while it is on.
     pub(super) fn away_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let on = self.away.on.as_ref()?;
-        let said = match (on.away.has_goal(), on.away.rounds) {
+        let said = match (on.away.goal().is_some(), on.away.rounds) {
             (false, _) => t!("away.line_waits"),
             (true, 0) => t!("away.line_start"),
             (true, 1) => t!("away.line_one"),

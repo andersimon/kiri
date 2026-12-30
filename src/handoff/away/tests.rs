@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use serde_json::json;
 
 use super::*;
@@ -51,7 +53,7 @@ fn nothing_is_sent_until_there_is_a_goal_and_a_command_is_not_one() {
     }
     assert!(away.person_writes("", true), "an image can be the whole request");
     assert!(!away.person_writes("and this too", false), "the goal is the first one");
-    assert!(under_way().note(Says::CarryOn, true).contains("Build the shop"));
+    assert!(under_way().note(Says::CarryOn, true, None, false).contains("Build the shop"));
 }
 
 #[test]
@@ -155,7 +157,7 @@ fn cut_halfway_it_takes_up_what_it_was_on() {
     let mut away = under_way();
     assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check));
     assert_eq!(turn(&mut away, Ended::Cut), Ok(Says::GoOn));
-    let note = away.note(Says::GoOn, false);
+    let note = away.note(Says::GoOn, false, None, false);
     assert!(note.contains("You said it is done"), "{note}");
     assert_eq!(turn(&mut away, well("LUP: DONE")), Err(Off::Done));
 }
@@ -177,14 +179,21 @@ fn what_the_person_writes_drops_what_was_pending() {
 }
 
 #[test]
-fn a_fresh_session_is_told_the_goal_again_and_not_more_than_fits() {
+fn a_fresh_session_is_told_where_the_goal_is_and_in_full_if_it_is_short() {
+    let file = Path::new("C:/Lup/away/7.md");
+    let long = format!("{}END", "é".repeat(7_000));
     let mut away = Away::default();
-    away.person_writes(&format!("{}END", "é".repeat(7_000)), false);
-    let note = away.note(Says::CarryOn, true);
-    assert!(note.starts_with(rules()) && !note.contains("END"), "{}", note.len());
-    assert_eq!(note.matches('é').count(), 6_000);
-    let short = away.note(Says::CarryOn, false);
+    away.person_writes(&long, false);
+    let note = away.note(Says::CarryOn, true, Some(file), false);
+    assert!(note.starts_with(rules()) && note.contains("C:/Lup/away/7.md") && !note.contains('é'), "{}", note.len());
+    // Where reading it may be refused, or where it could not be kept, it goes in full.
+    for note in [away.note(Says::CarryOn, true, Some(file), true), away.note(Says::CarryOn, true, None, false)] {
+        assert!(note.contains(&long), "{}", note.len());
+    }
+    let short = away.note(Says::CarryOn, false, Some(file), false);
     assert!(!short.contains('é') && short.contains("LUP: DONE") && short.len() < rules().len());
+    let note = under_way().note(Says::CarryOn, true, Some(file), false);
+    assert!(note.contains("C:/Lup/away/7.md") && note.contains("Build the shop"), "{note}");
 }
 
 #[test]

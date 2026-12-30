@@ -1,6 +1,8 @@
 //! A chat left working until it is done, with nobody in front (`/away`). Here, what is decided: what comes after each
 //! turn, what its AI is told and when it goes off. `conversacion/away.rs` does it.
 
+use std::path::Path;
+
 use crate::charla::Pieza;
 
 const FAST: bool = cfg!(feature = "manejo");
@@ -10,7 +12,7 @@ const WAITS: [u64; 6] = [30, 60, 120, 300, 600, 900];
 const IDLE: u8 = 3;
 /// The checks it is asked for, at most: one that has not ended in done after all of them is not going to.
 const CHECKS: u8 = 10;
-/// How much of the goal is said again.
+/// A goal shorter than this is also said again in full to a session that does not have it. It is always kept in a file.
 const GOAL: usize = 6_000;
 
 /// What its AI is told when a permission or a question has waited and nobody answers. It is never a yes.
@@ -21,8 +23,8 @@ pub const STILL_RUNNING: &str = "Commands you left running in the background are
 const RULES: &str = "This comes from Lup, the program the person is using, not from the person. The person has turned on \
     away mode: they are not in front and cannot answer until everything they asked for is done. Work on your own until \
     then. Do not ask anything: where you would ask, choose the safest option, write down what you chose and why, and go on. \
-    Keep your plan as a checklist in a file of the project, with the proof of each step that is done, and read it first after \
-    any fresh start. Do one step at a time and check it before the next; if there is git and the project's rules allow it, \
+    Keep your plan as a checklist in a file in the project the goal is about, with the proof of each step that is done, and \
+    read it first after any fresh start. Do one step at a time and check it before the next; if there is git and the project's rules allow it, \
     commit each on a branch. If a check fails twice, write down why and take a step that does not depend on it. Never push, \
     publish, delete what is not yours or spend money, unless the person's request itself says so. Stop the helpers and \
     background commands you no longer need before ending your turn. The last line of a turn says how it stands, alone on its \
@@ -129,8 +131,8 @@ pub fn is_a_request(text: &str, images: bool) -> bool {
 }
 
 impl Away {
-    pub fn has_goal(&self) -> bool {
-        self.goal.is_some()
+    pub fn goal(&self) -> Option<&str> {
+        self.goal.as_deref()
     }
 
     /// The person writes: what was pending is dropped, and counting starts again. Says whether it is the goal.
@@ -216,13 +218,19 @@ impl Away {
     }
 
     /// What goes in front of a message of Lup's, for the AI alone. `retell`: its session has not been given the goal.
-    pub fn note(&self, says: Says, retell: bool) -> String {
-        let goal = self.goal.as_deref().filter(|_| retell);
-        let mut note = match goal {
+    /// `kept` is the file the goal is in, whole, and with `asks` reading it may be refused, so it is said in full too.
+    pub fn note(&self, says: Says, retell: bool, kept: Option<&Path>, asks: bool) -> String {
+        let mut note = match self.goal.as_deref().filter(|_| retell) {
             Some(goal) => {
-                let cut: String = goal.chars().take(GOAL).collect();
-                let more = if cut.len() < goal.len() { " (cut here: it is longer)" } else { "" };
-                format!("{RULES}\n\nThis is what the person asked for, as they wrote it{more}:\n<goal>\n{cut}\n</goal>")
+                let mut note = RULES.to_string();
+                if let Some(file) = kept {
+                    let file = file.display();
+                    note += &format!("\n\nWhat the person asked for is kept whole in {file}: read all of it before anything else.");
+                }
+                if kept.is_none() || asks || goal.chars().count() < GOAL {
+                    note += &format!("\n\nThis is what the person asked for, as they wrote it:\n<goal>\n{goal}\n</goal>");
+                }
+                note
             }
             None => SHORT.into(),
         };

@@ -174,7 +174,7 @@ impl Conversacion {
     }
 
     /// Está en algo, espera un permiso o se están llevando sus cambios a otra carpeta.
-    fn no_se_toca(&self, cx: &App) -> bool {
+    pub(super) fn no_se_toca(&self, cx: &App) -> bool {
         self.trabaja() || !self.permisos.is_empty() || self.de_mudanza || self.waits_for_files(cx)
     }
 
@@ -234,7 +234,7 @@ impl Conversacion {
     }
 
     /// Otra conversación en el mismo chat. La de antes no se borra: Claude la tiene en su lista, como todas.
-    fn empieza_de_nuevo(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn empieza_de_nuevo(&mut self, cx: &mut Context<Self>) {
         if self.no_se_toca(cx) {
             return;
         }

@@ -395,7 +395,8 @@ async function turno(todo) {
     manda({ type: 'assistant', parent_tool_use_id: null, is_api_error_message: true, message: { id: `${id}-mal`, content: [{ type: 'text', text: falla }] } })
     return manda({ type: 'result', subtype: 'success', is_error: true, result: falla })
   }
-  if (que === 'away') plan = texto.trim().split(/\s+/).slice(1)
+  // Only its first line: a goal can be a whole document.
+  if (que === 'away') plan = texto.trim().split('\n')[0].split(/\s+/).slice(1)
   if (plan.length) return planned(plan.shift(), id)
   if (que === 'permiso' || que === 'delicado') await pide(`p${turnos}`, que === 'delicado')
   // "pregunta 3" asks after three seconds, so that something can be written before.

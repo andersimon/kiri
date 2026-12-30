@@ -193,7 +193,7 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 14] = [
+    const FOR_AN_AI: [&str; 15] = [
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
@@ -201,6 +201,7 @@ mod tests {
         "handoff/note.rs",
         "handoff/midway.rs",
         "handoff/away.rs",
+        "handoff/after_restart.rs",
         "handoff/gather.rs",
         "memory/mod.rs",
         "memory/capture.rs",

@@ -1693,6 +1693,14 @@ away:
   checks: "Away mode is off: after 10 checks it still was not done."
   signed_out: "Away mode is off: you need to sign in again."
   credits: "Your plan has run out and it had begun to spend usage credits. Lup has stopped it, and it carries on when your plan resets."
+restart:
+  paid: "Lup was restarted. This chat is paid for each use, so it was not told to carry on: write to it when you want it to."
+  busy: "Lup was restarted, but this chat could not be told to carry on: it is busy or open elsewhere. Write to it when you want it to."
+  no_goal: "Lup was restarted, but the file with the goal could not be read: nothing was sent."
+  no_chat: "Lup was restarted, but there is no chat %{id}: nothing was sent to it."
+  too_old: "What Lup had to take up after restarting is more than 15 minutes old: nothing was sent."
+  unreadable: "after-restart.json could not be read: nothing was sent."
+  not_put_away: "after-restart.json could not be put away, so nothing was sent."
 focus:
   one_step: "1 step"
   steps: "%{count} steps"

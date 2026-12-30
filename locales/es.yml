@@ -1692,6 +1692,14 @@ away:
   checks: "Modo ausente desactivado: tras 10 comprobaciones seguía sin estar hecho."
   signed_out: "Modo ausente desactivado: tienes que volver a entrar en tu cuenta."
   credits: "Se ha acabado tu plan y había empezado a gastar créditos de uso. Lup lo ha parado, y sigue cuando se renueve tu plan."
+restart:
+  paid: "Lup se ha reiniciado. Este chat se paga por uso, así que no se le ha dicho que siga: escríbele cuando quieras que siga."
+  busy: "Lup se ha reiniciado, pero no se ha podido decir a este chat que siga: está ocupado o abierto en otro sitio. Escríbele cuando quieras que siga."
+  no_goal: "Lup se ha reiniciado, pero no se ha podido leer el archivo con el objetivo: no se ha mandado nada."
+  no_chat: "Lup se ha reiniciado, pero no hay ningún chat %{id}: no se le ha mandado nada."
+  too_old: "Lo que Lup tenía que retomar al reiniciarse es de hace más de 15 minutos: no se ha mandado nada."
+  unreadable: "No se ha podido leer after-restart.json: no se ha mandado nada."
+  not_put_away: "No se ha podido apartar after-restart.json, así que no se ha mandado nada."
 focus:
   one_step: "1 paso"
   steps: "%{count} pasos"
