@@ -22,6 +22,7 @@ use crate::handoff::named::named_in;
 use crate::handoff::prepare;
 use crate::hilo::Estado;
 use crate::piezas::{ahora, boton, nombre_de};
+use crate::sistema::de_aqui;
 use crate::tema::ConTintes as _;
 
 impl Conversacion {
@@ -98,7 +99,7 @@ impl Conversacion {
                 return;
             }
         };
-        (self.away.kept, self.away.hidden) = (Some(record), false);
+        (self.away.kept, self.away.hidden, self.away.picked) = (Some(record), false, 0);
         if taken.entries.is_empty() {
             self.say_of_away(t!("away.no_git").into_owned(), cx);
         } else {
@@ -141,35 +142,59 @@ impl Conversacion {
         self.adjuntos = images;
     }
 
-    /// Above the box, once `/away` is off: the way back to the files as they were before it, a line for each folder.
+    /// Above the box, once `/away` is off: the way back to the files as they were before it, a line for each folder of
+    /// the latest run, or of the one picked. With earlier runs, each says when it was and they are offered below.
     pub(in crate::conversacion) fn away_back_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let record = self.away.kept.as_ref().filter(|_| !self.away.hidden && !self.away.is_on())?;
         // Never with a turn on, nor under the card that says what would happen.
         let busy = self.trabaja() || !self.permisos.is_empty() || self.agentes.trabajando() > 0;
         let card = !matches!(self.volver, Volver::Nada | Volver::Dice { .. });
-        let entries = record.offered(ahora());
-        if busy || card || entries.is_empty() {
+        let now = ahora();
+        let runs = record.runs(now);
+        if busy || card || runs.is_empty() {
             return None;
         }
+        // The one picked, or the latest.
+        let shown = runs.iter().position(|run| run.0 == self.away.picked).unwrap_or(0);
+        let (made, entries) = runs[shown];
+        let when = |made| away_files::when(de_aqui(made), de_aqui(now));
+        let several = runs.len() > 1;
+        let row = || div().h_flex().flex_wrap().w_full().min_h(px(28.)).gap_2().text_sm().text_color(cx.t().lana_media());
         let rows = entries.iter().enumerate().map(|(ix, entry)| {
-            let said = match entries.len() {
-                1 => t!("away.back_offer"),
-                _ => t!("away.back_offer_folder", folder = nombre_de(&entry.folder)),
+            let folder = || nombre_de(&entry.folder);
+            let said = match (entries.len(), several) {
+                (1, false) => t!("away.back_offer"),
+                (1, true) => t!("away.back_offer_when", when = when(made)),
+                (_, false) => t!("away.back_offer_folder", folder = folder()),
+                (_, true) => t!("away.back_offer_folder_when", folder = folder(), when = when(made)),
             };
             let back = Button::new(("away-back", ix))
                 .ghost()
                 .xsmall()
                 .label(t!("handoff.back.button"))
-                .on_click(cx.listener(move |this, _, _, cx| this.offers_going_back_before_away(ix, cx)));
+                .on_click(cx.listener(move |this, _, _, cx| this.offers_going_back_before_away(made, ix, cx)));
             let hide = (ix == 0).then(|| {
                 boton("away-back-hide", IconName::X, t!("away.back_hide")).xsmall().on_click(cx.listener(|this, _, _, cx| {
                     this.away.hidden = true;
                     cx.notify();
                 }))
             });
-            let row = div().h_flex().flex_wrap().w_full().min_h(px(28.)).gap_2().text_sm();
-            row.text_color(cx.t().lana_media()).child(said).child(back).children(hide)
+            row().child(said).child(back).children(hide)
         });
-        Some(div().v_flex().w_full().max_w(ANCHO).mx_auto().pb_1().children(rows).into_any_element())
+        let others = runs.iter().enumerate().filter(|(run, _)| *run != shown).map(|(run, &(made, entries))| {
+            let folders = entries.len();
+            Button::new(("away-back-run", run)).ghost().xsmall().label(when(made)).on_click(cx.listener(move |this, _, _, cx| {
+                // With one folder there is nothing else to choose; with more, its lines come up to choose among them.
+                match folders {
+                    1 => this.offers_going_back_before_away(made, 0, cx),
+                    _ => {
+                        this.away.picked = made;
+                        cx.notify();
+                    }
+                }
+            }))
+        });
+        let others = several.then(|| row().child(t!("away.back_other_times")).children(others));
+        Some(div().v_flex().w_full().max_w(ANCHO).mx_auto().pb_1().children(rows).children(others).into_any_element())
     }
 }

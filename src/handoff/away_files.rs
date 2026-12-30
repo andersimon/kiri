@@ -10,12 +10,17 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use super::checkpoint::{self, Checkpoint, MONTH, Shelf, Why};
 use super::git::{self, Git};
 use super::folded;
+use crate::gasto::fecha;
 use crate::piezas::ahora;
+
+/// How many runs before the latest one are kept written down.
+const EARLIER: usize = 3;
 
 /// What was kept for one folder. Two folders of one repository share the checkpoint, which is of all of it: going back
 /// only touches the folder.
@@ -43,13 +48,50 @@ pub struct Record {
     pub before: Vec<Entry>,
     /// Those taken again the last time it went on after being cut off.
     pub since: Vec<Entry>,
+    /// The runs of `/away` before this one, the oldest first.
+    pub earlier: Vec<Run>,
+}
+
+/// The files as one run of `/away` found them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Run {
+    pub made: u64,
+    pub before: Vec<Entry>,
 }
 
 impl Record {
-    /// What going back is offered for: nothing, once they are no longer sure to be kept.
-    pub fn offered(&self, now: u64) -> &[Entry] {
-        if now.saturating_sub(self.made) < MONTH { &self.before } else { &[] }
+    /// What there is to go back to, the latest run first, each with when it was: none that is no longer sure to be
+    /// kept, nor one that kept nothing.
+    pub fn runs(&self, now: u64) -> Vec<(u64, &[Entry])> {
+        let earlier = self.earlier.iter().rev().map(|run| (run.made, &run.before[..]));
+        let all = std::iter::once((self.made, &self.before[..])).chain(earlier);
+        all.filter(|(made, entries)| !entries.is_empty() && now.saturating_sub(*made) < MONTH).collect()
     }
+
+    /// What a new run leaves behind it, the oldest first. When they are too many, those in the middle are let go: the
+    /// oldest is the way back to before all of it.
+    fn behind(self, now: u64) -> Vec<Run> {
+        let mut runs = self.earlier;
+        runs.push(Run { made: self.made, before: self.before });
+        runs.retain(|run| !run.before.is_empty() && now.saturating_sub(run.made) < MONTH);
+        while runs.len() > EARLIER {
+            runs.remove(1);
+        }
+        runs
+    }
+}
+
+/// When a run was, as it is said: the time, with the day if it is not today. Both in this computer's time.
+pub fn when(made: u64, now: u64) -> String {
+    const DAY: u64 = 86_400;
+    let time = format!("{}:{:02}", made % DAY / 3_600, made % 3_600 / 60);
+    match (now / DAY).saturating_sub(made / DAY) {
+        0 => t!("away.before", time = time),
+        1 => t!("away.before_yesterday", time = time),
+        _ => t!("away.before_day", day = fecha(made / DAY), time = time),
+    }
+    .into_owned()
 }
 
 /// Keeps the files of each of those folders as they are, giving each repository `budget`. One that is not there, has
@@ -115,12 +157,20 @@ pub fn read(data: &Path, thread: u64) -> Option<Record> {
     serde_json::from_slice(&fs::read(record_path(data, thread)).ok()?).ok()
 }
 
-/// Writes down what was taken. `again`: it is going on after being cut off, so the way back to before it started
-/// stays, and only a folder that had none gets one now.
+/// Writes down what was taken. The runs before it on the same project stay behind it, and one that could keep nothing
+/// changes nothing. `again`: it is going on after being cut off, so the way back to before it started stays, and only
+/// a folder that had none gets one now.
 pub fn keep(data: &Path, thread: u64, project: &Path, taken: Vec<Entry>, again: bool) -> anyhow::Result<Record> {
     let same = |one: &Path, other: &Path| folded(&one.to_string_lossy()) == folded(&other.to_string_lossy());
-    let record = match read(data, thread).filter(|record| again && same(&record.project, project)) {
-        Some(mut record) => {
+    let old = read(data, thread);
+    if taken.is_empty()
+        && let Some(old) = old
+    {
+        return Ok(old);
+    }
+    let now = ahora();
+    let record = match old.filter(|record| same(&record.project, project)) {
+        Some(mut record) if again => {
             for entry in &taken {
                 if !record.before.iter().any(|one| same(&one.folder, &entry.folder)) {
                     record.before.push(entry.clone());
@@ -129,7 +179,10 @@ pub fn keep(data: &Path, thread: u64, project: &Path, taken: Vec<Entry>, again: 
             record.since = taken;
             record
         }
-        None => Record { project: project.into(), made: ahora(), before: taken, since: vec![] },
+        old => {
+            let earlier = old.map_or_else(Vec::new, |old| old.behind(now));
+            Record { project: project.into(), made: now, before: taken, since: vec![], earlier }
+        }
     };
     crate::guardado::escribe_json(&record_path(data, thread), &record)?;
     Ok(record)

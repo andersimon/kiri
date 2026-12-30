@@ -47,6 +47,8 @@ pub(super) struct AwayMode {
     pub(super) kept: Option<Record>,
     /// The line that offers it has been put away, until Lup is opened again or something new is kept.
     pub(super) hidden: bool,
+    /// The run, by when it was, whose lines it shows; with none such, the latest one.
+    picked: u64,
     /// What was written and did not go, on its way back to the box.
     unsent: Vec<Recado>,
 }

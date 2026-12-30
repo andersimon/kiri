@@ -227,15 +227,90 @@ fn if_one_that_has_git_cannot_be_kept_none_is() {
 }
 
 #[test]
-fn without_git_there_is_nothing_to_go_back_to_not_even_to_what_was_kept_before() {
+fn a_run_that_can_keep_nothing_leaves_the_way_back_there_was() {
     let base = worked_on("away-files-none");
     let data = Carpeta::nueva("away-files-none-data");
     kept(&[base.to_path_buf()], &data, false);
+    let first = read(&data, THREAD).unwrap();
     let plain = Carpeta::nueva("away-files-none-plain");
     let taken = kept(&[plain.to_path_buf()], &data, false);
     assert_eq!((taken.entries.len(), taken.passed_over), (0, vec![plain.to_path_buf()]));
+    assert_eq!(read(&data, THREAD).unwrap(), first);
+    // With nothing kept ever, there is nothing to go back to.
+    let never = Carpeta::nueva("away-files-none-never");
+    kept(&[plain.to_path_buf()], &never, false);
+    assert!(read(&never, THREAD).is_none_or(|record| record.runs(record.made).is_empty()));
+}
+
+/// Goes back to what one of the runs offered holds of its first folder.
+fn go_back_to(record: &Record, run: usize, bin: &Path) {
+    let (made, entries) = record.runs(record.made)[run];
+    go_back(&Record { made, before: entries.to_vec(), ..record.clone() }, 0, bin);
+}
+
+#[test]
+fn a_new_run_keeps_the_way_back_of_those_before_it() {
+    let base = worked_on("away-files-runs");
+    let (data, bin) = (Carpeta::nueva("away-files-runs-data"), Carpeta::nueva("away-files-runs-bin"));
+    kept(&[base.to_path_buf()], &data, false);
+    spoil(&base);
+    // It went off by itself and is turned on again, over what it had done.
+    kept(&[base.to_path_buf()], &data, false);
+    pon(&base, "menu.md", "ruined twice\n");
     let record = read(&data, THREAD).unwrap();
-    assert!(record.offered(record.made).is_empty());
+    assert_eq!(record.runs(record.made).len(), 2);
+    go_back_to(&record, 0, &bin);
+    assert_eq!(says(&base, "menu.md").as_deref(), Some("ruined\n"));
+    go_back_to(&record, 1, &bin);
+    as_before(&base);
+}
+
+#[test]
+fn three_earlier_runs_are_kept_and_the_oldest_is_one_of_them() {
+    let base = worked_on("away-files-many-runs");
+    let data = Carpeta::nueva("away-files-many-runs-data");
+    let commits: Vec<String> = (0..6)
+        .map(|run| {
+            pon(&base, "menu.md", &format!("run {run}\n"));
+            kept(&[base.to_path_buf()], &data, false).entries[0].checkpoint.commit.clone()
+        })
+        .collect();
+    let record = read(&data, THREAD).unwrap();
+    let offered: Vec<&String> = record.runs(record.made).into_iter().map(|run| &run.1[0].checkpoint.commit).collect();
+    assert_eq!(offered, [&commits[5], &commits[4], &commits[3], &commits[0]]);
+}
+
+#[test]
+fn earlier_runs_go_after_a_month_and_those_of_another_project_at_once() {
+    let base = worked_on("away-files-old-runs");
+    let data = Carpeta::nueva("away-files-old-runs-data");
+    kept(&[base.to_path_buf()], &data, false);
+    // As if that had been two months ago.
+    let mut record = read(&data, THREAD).unwrap();
+    record.made -= 61 * 86_400;
+    fs::write(record_path(&data, THREAD), serde_json::to_vec(&record).unwrap()).unwrap();
+    kept(&[base.to_path_buf()], &data, false);
+    let record = read(&data, THREAD).unwrap();
+    assert_eq!((record.earlier.len(), record.runs(record.made).len()), (0, 1));
+    let other = worked_on("away-files-old-runs-other");
+    kept(&[other.to_path_buf()], &data, false);
+    let record = read(&data, THREAD).unwrap();
+    assert_eq!((record.project.as_path(), record.earlier.len()), (&*other, 0));
+}
+
+#[test]
+fn a_record_written_before_earlier_runs_were_kept_opens() {
+    let base = worked_on("away-files-old-record");
+    let data = Carpeta::nueva("away-files-old-record-data");
+    let taken = take(&[base.to_path_buf()], THREAD, PLENTY).unwrap();
+    let entry = serde_json::to_string(&taken.entries[0]).unwrap();
+    let project = serde_json::to_string(&*base).unwrap();
+    let json = format!(r#"{{"project":{project},"made":1798000000,"before":[{entry}],"since":[]}}"#);
+    fs::create_dir_all(data.join("away")).unwrap();
+    fs::write(record_path(&data, THREAD), json).unwrap();
+    let record = read(&data, THREAD).unwrap();
+    assert_eq!((record.before.clone(), record.earlier.len()), (taken.entries, 0));
+    assert_eq!(record.runs(1798000000).len(), 1);
 }
 
 #[test]
@@ -262,8 +337,8 @@ fn it_is_offered_for_a_month() {
     kept(&[base.to_path_buf()], &data, false);
     let record = read(&data, THREAD).unwrap();
     assert!(record.made > 1_700_000_000);
-    assert_eq!(record.offered(record.made + 29 * 86_400), record.before);
-    assert!(record.offered(record.made + 31 * 86_400).is_empty());
+    assert_eq!(record.runs(record.made + 29 * 86_400), [(record.made, &record.before[..])]);
+    assert!(record.runs(record.made + 31 * 86_400).is_empty());
 }
 
 #[test]
@@ -304,4 +379,14 @@ fn once_they_are_kept_what_waited_goes_once_and_in_order() {
     assert_eq!(copy.made(), ["older", "the goal"]);
     assert!(copy.made().is_empty() && !copy.is_taking() && !copy.begins());
     assert_eq!(copy.lets_through("later", false), Some("later"));
+}
+
+#[test]
+fn a_run_says_when_it_was_with_the_day_if_it_is_not_today() {
+    use super::when;
+    // Noon of December 30, 2026, taken as this computer's time.
+    let now = 1_798_632_000;
+    assert_eq!(when(now - 3_600 + 5 * 60, now), "before /away, 11:05");
+    assert_eq!(when(now - 86_400, now), "before /away, yesterday 12:00");
+    assert_eq!(when(now - 3 * 86_400, now), "before /away, on December 27, 12:00");
 }
