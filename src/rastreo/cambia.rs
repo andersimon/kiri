@@ -5,10 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
+use rust_i18n::t;
+
 use super::busca::{Hallado, huella};
 use super::patron::Plantilla;
 use crate::archivo::{en_llano, entiende};
 use crate::disco::es_la_misma;
+use crate::volver::copia::behind_a_link;
 
 /// Uno que se ha cambiado: cómo estaba y cómo se dejó.
 pub struct Hecho {
@@ -39,7 +42,11 @@ pub fn cambia(raiz: &Path, hallados: &[Hallado], por: &Plantilla, sin_guardar: &
     for hallado in hallados {
         let ruta = raiz.join(&hallado.ruta);
         let a_medias = esta_en(&ruta, sin_guardar);
-        let hecho = if a_medias { Err(Motivo::SinGuardar) } else { cambia_uno(&ruta, hallado, por) };
+        let hecho = match () {
+            _ if a_medias => Err(Motivo::SinGuardar),
+            _ if behind_a_link(&ruta, raiz) => Err(leads_elsewhere()),
+            _ => cambia_uno(&ruta, hallado, por),
+        };
         match hecho {
             Ok((antes, ahora)) => {
                 cambiado.veces += hallado.lineas.iter().map(|linea| linea.sitios.len()).sum::<usize>();
@@ -49,6 +56,11 @@ pub fn cambia(raiz: &Path, hallados: &[Hallado], por: &Plantilla, sin_guardar: &
         }
     }
     cambiado
+}
+
+/// The search goes through a junction as through any folder: what is behind one is not written.
+fn leads_elsewhere() -> Motivo {
+    Motivo::NoSeDeja(t!("undo.leads_elsewhere").into_owned())
 }
 
 /// Sin mirar las mayúsculas: git puede llamarlo todavía como antes de cambiarle el nombre.
@@ -105,6 +117,9 @@ pub fn vuelve_atras(raiz: &Path, hechos: &[Hecho], sin_guardar: &[PathBuf]) -> V
         let ruta = raiz.join(&hecho.ruta);
         if esta_en(&ruta, sin_guardar) {
             return Err(Motivo::SinGuardar);
+        }
+        if behind_a_link(&ruta, raiz) {
+            return Err(leads_elsewhere());
         }
         let queda = std::fs::read(&ruta).map_err(|error| Motivo::NoSeDeja(en_llano(&error.into())))?;
         if queda != hecho.ahora {
@@ -251,5 +266,53 @@ mod pruebas {
         assert_eq!(lee(&carpeta, "a.txt"), "3 de pan\r\n\r\n  12 de ñu\r\n y 1 de 🥖\r\n\r\n");
         assert_eq!(vuelve_atras(&carpeta, &hecho.hechos, &[]), []);
         assert_eq!(lee(&carpeta, "a.txt"), "uno(pan, 3)\r\n  dos(ñu, 12) y dos(🥖, 1)\r\n");
+    }
+
+    /// A junction, taken away with `remove_dir` before the folders go.
+    fn junction(link: &Path, to: &Path) {
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(to).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+
+    fn says_it_leads_elsewhere(motivo: &Motivo) -> bool {
+        matches!(motivo, Motivo::NoSeDeja(why) if why.contains("another folder"))
+    }
+
+    #[test]
+    fn what_is_behind_a_link_is_not_replaced() {
+        let carpeta = crate::repo::pruebas::repo_de_usar_y_tirar("cambia-link");
+        let outside = Carpeta::nueva("cambia-link-outside");
+        pon(&outside, "theirs.txt", "pan\n");
+        pon(&carpeta, "mine.txt", "pan\n");
+        junction(&carpeta.join("way"), &outside);
+        let hallados = halla(&carpeta, "pan");
+        let found: Vec<_> = hallados.iter().map(|hallado| hallado.ruta.clone()).collect();
+        let hecho = por(&carpeta, &hallados, "té");
+        let kept = lee(&outside, "theirs.txt");
+        std::fs::remove_dir(carpeta.join("way")).unwrap();
+        assert!(found.contains(&"way/theirs.txt".to_string()), "the search does not get there: {found:?}");
+        assert_eq!(kept, "pan\n");
+        assert_eq!(lee(&carpeta, "mine.txt"), "té\n");
+        assert_eq!(hecho.sin_tocar.len(), 1);
+        assert!(hecho.sin_tocar[0].0 == "way/theirs.txt" && says_it_leads_elsewhere(&hecho.sin_tocar[0].1));
+    }
+
+    #[test]
+    fn undoing_a_replace_does_not_go_through_a_folder_that_is_now_a_link() {
+        let carpeta = Carpeta::nueva("cambia-undo-link");
+        let outside = Carpeta::nueva("cambia-undo-link-outside");
+        pon(&carpeta, "web/a.txt", "pan\n");
+        let hecho = por(&carpeta, &halla(&carpeta, "pan"), "té");
+        assert_eq!(hecho.hechos.len(), 1);
+        // The same name saying just what was left: only that it is a way out keeps it.
+        pon(&outside, "a.txt", "té\n");
+        std::fs::rename(carpeta.join("web"), carpeta.join("web-before")).unwrap();
+        junction(&carpeta.join("web"), &outside);
+        let left = vuelve_atras(&carpeta, &hecho.hechos, &[]);
+        let kept = lee(&outside, "a.txt");
+        std::fs::remove_dir(carpeta.join("web")).unwrap();
+        assert_eq!(kept, "té\n");
+        assert_eq!(left.len(), 1);
+        assert!(says_it_leads_elsewhere(&left[0].1));
     }
 }
