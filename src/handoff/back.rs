@@ -600,7 +600,7 @@ fn put(path: &Path, bytes: &[u8], marks: u32) -> io::Result<()> {
 }
 
 /// Takes away a folder that holds nothing but folders. With a file anywhere inside, it is an error.
-fn remove_bare(folder: &Path) -> io::Result<()> {
+pub fn remove_bare(folder: &Path) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         if !entry.file_type()?.is_dir() {

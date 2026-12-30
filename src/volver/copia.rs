@@ -10,6 +10,7 @@ use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use crate::guardado::{escribe_json, insiste};
+use crate::handoff::back::remove_bare;
 use super::punto::mismo;
 use crate::piezas::ahora;
 
@@ -184,9 +185,10 @@ impl Copia {
                 fin.tocados.push(uno.ruta.clone());
                 continue;
             }
-            // A folder left empty where the file was: only an empty one can be taken away this way.
-            if uno.antes.is_some() && uno.ruta.is_dir() {
-                fs::remove_dir(&uno.ruta).ok();
+            // Folders left where the file was. Only a tree with no file and no way out anywhere in it is taken away, and
+            // nothing is looked for behind a link that is there instead.
+            if uno.antes.is_some() && fs::symlink_metadata(&uno.ruta).is_ok_and(|about| about.is_dir()) {
+                remove_bare(&uno.ruta).ok();
             }
             if self.dentro(&uno.antes).and_then(|habia| deja(&uno.ruta, habia.as_deref())).is_ok() {
                 fin.archivos += 1;
@@ -380,6 +382,47 @@ mod pruebas {
         let undone = abierta.deshace();
         assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (0, 3, 0));
         assert_eq!([&ais, &written, &recycled].map(|one| dice(one)), [(); 3].map(|()| Some("mine".to_string())));
+    }
+
+    /// The checkpoint had `docs/sub/x.md` and there was a file called `docs`: that has gone back, and is noted.
+    fn a_file_swapped_for_two_folders(name: &str) -> (Casa, Copia, PathBuf, PathBuf) {
+        let casa = Casa::nueva(name);
+        let (docs, inside) = (casa.sitio().join("docs"), casa.sitio().join("docs").join("sub").join("x.md"));
+        fs::write(&docs, "a file").unwrap();
+        let mut copia = Copia::haz(sitio_para(casa.sitio(), 7), &[]).unwrap();
+        copia.also(&[inside.clone(), docs.clone()]).unwrap();
+        fs::remove_file(&docs).unwrap();
+        deja(&inside, Some(b"inside")).unwrap();
+        copia.wrote(&[], &[(docs.clone(), None), (inside.clone(), Some(b"inside".to_vec()))]).unwrap();
+        (casa, copia, docs, inside)
+    }
+
+    #[test]
+    fn a_file_that_had_taken_the_place_of_two_folders_comes_back_on_undo() {
+        let (_casa, copia, docs, _) = a_file_swapped_for_two_folders("copia-nested");
+        assert_eq!(copia.deshace(), Deshecho { archivos: 2, ..Deshecho::default() });
+        assert_eq!(fs::read_to_string(&docs).unwrap(), "a file");
+    }
+
+    #[test]
+    fn undo_takes_away_no_folder_that_holds_a_file_or_a_way_out() {
+        let (_casa, copia, docs, inside) = a_file_swapped_for_two_folders("copia-nested-file");
+        let mine = inside.with_file_name("mine.md");
+        fs::write(&mine, "mine").unwrap();
+        assert_eq!(copia.deshace(), Deshecho { archivos: 1, no: vec![docs.clone()], ..Deshecho::default() });
+        assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+
+        let (casa, copia, docs, inside) = a_file_swapped_for_two_folders("copia-nested-way");
+        let (outside, way) = (casa.sitio().join("outside"), inside.with_file_name("way"));
+        fs::create_dir_all(outside.join("empty")).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&way).arg(&outside).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let undone = copia.deshace();
+        let stands = (fs::symlink_metadata(&way).is_ok_and(|about| about.is_symlink()), outside.join("empty").is_dir());
+        // Taken away before anything can fail: removing the throwaway folder must not go through it.
+        fs::remove_dir(&way).ok();
+        assert_eq!(undone, Deshecho { archivos: 1, no: vec![docs], ..Deshecho::default() });
+        assert_eq!(stands, (true, true));
     }
 
     #[test]
