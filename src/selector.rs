@@ -22,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use crate::claves::{Claves, Cobro, Forma, trae_los_suyos, unos_cuantos};
+use crate::claves::{Claves, Cobro, Forma, Puesto, trae_los_suyos, unos_cuantos};
 use crate::conversacion::{Modo, modo_con};
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::esfuerzo::{self, Esfuerzo};
@@ -178,8 +178,9 @@ struct Grupo {
 /// mueven. Por el puesto, Intro elegiría otro.
 #[derive(Debug, Clone, PartialEq)]
 enum Senas {
-    /// Cuál se pide y cuál es. Sin lo que piensa, que cambia con la regla y el renglón sigue siendo el mismo.
-    Modelo { ia: Ia, pide: Option<String>, es: Option<String> },
+    /// Cuál se pide y cuál es. Sin lo que piensa, que cambia con la regla y el renglón sigue siendo el mismo. With
+    /// whose key: the same model with the account is another row.
+    Modelo { ia: Ia, clave_de: Option<String>, pide: Option<String>, es: Option<String> },
     Paga(Option<String>),
     /// El de «Más», de ese grupo.
     Mas(String),
@@ -191,7 +192,9 @@ impl Senas {
     fn de(grupo: &str, fila: &Fila) -> Self {
         match &fila.pide {
             None => Self::Mas(grupo.into()),
-            Some(AvisoSelector::Modelo(gusto)) => Self::Modelo { ia: gusto.ia, pide: gusto.modelo.clone(), es: fila.es.clone() },
+            Some(AvisoSelector::Modelo(gusto)) => {
+                Self::Modelo { ia: gusto.ia, clave_de: gusto.clave_de.clone(), pide: gusto.modelo.clone(), es: fila.es.clone() }
+            }
             Some(AvisoSelector::Paga(gusto)) => Self::Paga(gusto.clave_de.clone()),
             Some(otro) => Self::Otro(grupo.into(), otro.clone()),
         }
@@ -201,8 +204,12 @@ impl Senas {
     /// de siempre, o su grupo haya cambiado de nombre.
     fn casi(&self, otras: &Self) -> bool {
         match (self, otras) {
-            (Self::Modelo { ia, pide, es }, Self::Modelo { ia: otra, pide: pide_otro, es: es_otro }) => {
-                ia == otra && if es.is_some() && es_otro.is_some() { es == es_otro } else { pide == pide_otro }
+            (
+                Self::Modelo { ia, clave_de, pide, es },
+                Self::Modelo { ia: otra, clave_de: clave_otro, pide: pide_otro, es: es_otro },
+            ) => {
+                let by_the_same_way = ia == otra && clave_de == clave_otro;
+                by_the_same_way && if es.is_some() && es_otro.is_some() { es == es_otro } else { pide == pide_otro }
             }
             (Self::Otro(_, pide), Self::Otro(_, pide_otro)) => pide == pide_otro,
             _ => self == otras,
@@ -693,7 +700,7 @@ impl Selector {
             self.preguntadas.insert(ia);
             Listas::pregunta(ia, carpeta, cx);
             // Su renglón se va: se sigue en el de la misma IA que está encima.
-            self.en = Some(Senas::Modelo { ia, pide: None, es: None });
+            self.en = Some(Senas::Modelo { ia, clave_de: None, pide: None, es: None });
         }
     }
 
@@ -767,16 +774,18 @@ impl Selector {
 
     /// Lo que se sabe de cada IA de este ordenador, para la lista de todas.
     fn las_fuentes(&self, usos: &[Uso], carpeta: Option<&Path>, cx: &App) -> Vec<Fuente> {
-        let fuente = |uso: &Uso| {
+        let fuente = |(uso, route): (Uso, unica::Route)| {
             let suya = uso.gusto.clave_de.as_deref().filter(|id| trae_los_suyos(Some(id)));
             Fuente {
-                uso: uso.clone(),
-                sabe: sabe_de(uso, carpeta, cx),
+                sabe: sabe_de(&uso, carpeta, cx),
                 con_la_de: suya.and_then(|id| Claves::de(id, cx)).map(|puesto| puesto.proveedor.nombre.clone()),
-                cuenta: self.cuenta(uso, carpeta, cx),
+                cuenta: self.cuenta(&uso, carpeta, cx),
+                uso,
+                route,
             }
         };
-        usos.iter().map(fuente).collect()
+        let key_ready = Claves::de(unica::ANTHROPIC, cx).is_some_and(Puesto::listo);
+        usos.iter().flat_map(|uso| unica::routes(uso, key_ready)).map(fuente).collect()
     }
 
     /// Las marcas de la izquierda, con cuántos modelos hay de cada una. `None` si no es la lista de todas.

@@ -448,10 +448,13 @@ mod tests {
         "git took too long",
         "git did not name every file",
         "Lup: the files as they were before a context refresh",
+        "Lup: the files as they were before going back",
+        "Lup: the files as they were before /away",
         "GIT_{other}",
         "--format=%(refname) %(committerdate:unix)",
         // Variables of the environment, names in git and the folder of older copies.
         "LUP_DATOS",
+        "LUP_SLOW_COPY",
         "LOCALAPPDATA",
         "Llop",
         "DIR",

@@ -376,7 +376,7 @@ impl Conversacion {
             nota: Nota::default(),
             refresh: Refresh::default(),
             limit: Default::default(),
-            away: Default::default(),
+            away: away::AwayMode::opened(hilo.id),
             saves_alone: None,
             awake: None,
             suggestion: suggestion::Suggestion::default(),
@@ -1116,6 +1116,12 @@ impl Conversacion {
         self.stops_writing(cx);
         self.suggestion.forget();
         self.remembers_sent(&recado.texto, cx);
+        let Some(recado) = self.waits_for_the_copy(recado, ya, false, cx) else { return };
+        self.delivers(recado, ya, cx);
+    }
+
+    /// A message of the person's goes: into the turn that is on, or as the next one.
+    fn delivers(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
         // Lo que se le escriba a mitad lo pagaría lo de antes: si se ha elegido otra cosa, espera a que acabe.
         let unheld = self.locked_otherwise() || self.lacks_away_limits();
         if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) && !unheld {
@@ -1149,6 +1155,8 @@ impl Conversacion {
             self.held = true;
             return self.pasa_a(self.como_se_queda(), cx);
         }
+        // Also what Lup sends: with `/away` on, not before the files are kept.
+        let Some(recado) = self.waits_for_the_copy(recado, false, true, cx) else { return };
         self.refresh.is_told();
         self.limit.no_longer();
         self.suelta_si_paga_de_otra_manera(cx);
@@ -1324,7 +1332,8 @@ impl Conversacion {
     /// Suelta el programa de la IA, que tiene abierta su carpeta, y deja de mandar hasta que se diga dónde sigue.
     /// Solo si no está en nada.
     pub fn empieza_la_mudanza(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.ocupada() || self.waits_for_files(cx) {
+        // Nor while its files are being kept: the folder is being read.
+        if self.ocupada() || self.away.is_taking() || self.waits_for_files(cx) {
             return false;
         }
         // What writes a note has the folder open too.

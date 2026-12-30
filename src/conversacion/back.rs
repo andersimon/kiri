@@ -1,9 +1,10 @@
-//! Going back from the line of a refresh: the card that says what would happen, and doing it. What touches the files,
-//! without the screen, is in `crate::handoff::back`.
+//! Going back from the line of a refresh, or from the line of `/away`: the card that says what would happen, and doing
+//! it. From a refresh the chat goes back too; from `/away`, only the files. What touches them, without the screen, is in
+//! `crate::handoff::back`.
 
 use std::borrow::Cow;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
@@ -23,6 +24,7 @@ use crate::handoff::checkpoint::{Checkpoint, Why};
 use crate::handoff::{Before, Line, note, prepare};
 use crate::ias::Ia;
 use crate::piezas::boton;
+use crate::piezas::{ahora, nombre_de};
 use crate::tema::ConTintes as _;
 use crate::volver::punto;
 use crate::{guardado, historial, papelera, sistema};
@@ -56,19 +58,27 @@ fn the_others(cx: &Context<Conversacion>) -> Vec<(PathBuf, bool)> {
         .filter_map(|one| one.upgrade())
         .map(|one| {
             let chat = one.read(cx);
-            (chat.hilo.proyecto.clone(), chat.ocupada() || chat.agentes.trabajando() > 0)
+            // One whose files are being kept is reading them.
+            let busy = chat.ocupada() || chat.agentes.trabajando() > 0 || chat.away.is_taking();
+            (chat.hilo.proyecto.clone(), busy)
         })
         .collect()
 }
 
 /// What going back would do, as it was found.
 pub(super) struct Offer {
-    n: u32,
+    of: Of,
     /// What would happen to the files, or why they stay as they are.
     files: Result<Plan, String>,
-    /// Claude's session is cut after this message, to be taken up as it was.
-    until: Option<String>,
     seen: Instant,
+}
+
+/// Where going back was asked for from.
+enum Of {
+    /// The line of refresh `n`. Claude's session is cut after the message `until`, to be taken up as it was.
+    Refresh { n: u32, until: Option<String> },
+    /// What was kept before `/away`: of that folder, in a chat that then worked in `project`.
+    Away { folder: PathBuf, project: PathBuf },
 }
 
 fn reason(why: Stays) -> Cow<'static, str> {
@@ -170,11 +180,41 @@ impl Conversacion {
                 }
                 match found {
                     Some((until, files)) => {
-                        let offer = Offer { n, files, until, seen: Instant::now() };
+                        let offer = Offer { of: Of::Refresh { n, until }, files, seen: Instant::now() };
                         this.volver = Volver::Back(Box::new(offer));
                         cx.notify();
                     }
                     None => this.say_of_going_back(t!("handoff.back.no_session").into_owned(), true, cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// "Go back" on the line of `/away`: the same, for the files of one of the folders kept before it. Never with a turn
+    /// on.
+    pub(super) fn offers_going_back_before_away(&mut self, at: usize, cx: &mut Context<Self>) {
+        if matches!(self.volver, Volver::EnEllo(_)) || self.away.is_on() || self.too_busy_to_go_back(cx) {
+            return;
+        }
+        let Some(record) = &self.away.kept else { return };
+        let Some(entry) = record.offered(ahora()).get(at).cloned() else { return };
+        let project = record.project.clone();
+        let looking = format!("away-{at}");
+        self.volver = Volver::Mirando(looking.clone());
+        cx.notify();
+        let thread = self.hilo.id;
+        let looks = cx.background_spawn(async move {
+            (back::plan(&entry.folder, thread, &entry.checkpoint, LOOKS).map_err(said), entry.folder)
+        });
+        cx.spawn(async move |this, cx| {
+            let (files, folder) = looks.await;
+            this.update(cx, |this, cx| {
+                if matches!(&this.volver, Volver::Mirando(what) if *what == looking) {
+                    let offer = Offer { of: Of::Away { folder, project }, files, seen: Instant::now() };
+                    this.volver = Volver::Back(Box::new(offer));
+                    cx.notify();
                 }
             })
             .ok();
@@ -189,18 +229,86 @@ impl Conversacion {
             return;
         }
         let Volver::Back(offer) = std::mem::take(&mut self.volver) else { return };
-        let Some(back) = self.hilo.handoff.back.clone().filter(|back| back.n == offer.n) else { return };
+        let Offer { of, files, .. } = *offer;
+        let (n, until) = match of {
+            Of::Refresh { n, until } => (n, until),
+            Of::Away { project, .. } => return self.puts_back_before_away(project, files, window, cx),
+        };
+        let Some(back) = self.hilo.handoff.back.clone().filter(|back| back.n == n) else { return };
         // Going back is the person taking over.
         self.away_stopped_by_person(cx);
         // The button goes with the card: the keyboard goes to the box.
         self.entrada.update(cx, |input, cx| input.focus(window, cx));
-        let Offer { files, until, .. } = *offer;
         let Some(plan) = files.ok().filter(|_| with_files) else { return self.takes_up(back, until, None, cx) };
-        match busy::in_the_way(plan.project(), &self.hilo.proyecto, plan.root(), &the_others(cx)) {
-            Some(InTheWay::Moved) => return self.say_of_going_back(t!("handoff.back.moved").into_owned(), false, cx),
-            Some(InTheWay::Others) => return self.say_of_going_back(t!("handoff.back.others").into_owned(), false, cx),
-            None => {}
+        if self.stands_in_the_way(&plan, plan.project(), cx) {
+            return;
         }
+        self.puts_files_back(plan, window, cx, move |this, plan, done, cx| match done {
+            Ok(()) => {
+                let kept = plan.stays.iter().take(TOLD).map(|(path, _)| path.clone()).collect();
+                let more = plan.stays.len().saturating_sub(TOLD);
+                this.takes_up(back, until, Some((kept, more)), cx);
+            }
+            // The chat stays as it was.
+            Err(stop) => {
+                this.se_queda_quieta(cx);
+                this.say_of_going_back(said(stop), true, cx);
+            }
+        });
+    }
+
+    /// Only the files: the chat stays as it is.
+    fn puts_back_before_away(
+        &mut self,
+        project: PathBuf,
+        files: Result<Plan, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(plan) = files else { return };
+        self.entrada.update(cx, |input, cx| input.focus(window, cx));
+        if self.stands_in_the_way(&plan, &project, cx) {
+            return;
+        }
+        // Going back is the person taking over: `/away`, turned on again under the card, goes off, and nothing is told
+        // to carry on over the files put back.
+        self.away_stopped_by_person(cx);
+        self.limit.no_longer();
+        self.no_carrying_on();
+        self.puts_files_back(plan, window, cx, |this, _, done, cx| {
+            this.se_queda_quieta(cx);
+            match done {
+                Ok(()) => {
+                    this.away.hidden = true;
+                    this.say_of_going_back(t!("away.back_done").into_owned(), false, cx);
+                }
+                Err(stop) => this.say_of_going_back(said(stop), true, cx),
+            }
+        });
+    }
+
+    /// Whether the files cannot be put back right now, which is said. `seen`: where the chat worked for what was shown.
+    fn stands_in_the_way(&mut self, plan: &Plan, seen: &Path, cx: &mut Context<Self>) -> bool {
+        let why = match busy::in_the_way(seen, &self.hilo.proyecto, plan.root(), &the_others(cx)) {
+            // Another chat is putting files back there, though it works somewhere else.
+            None if Restoring::covers(plan.root(), cx) => t!("handoff.back.restoring"),
+            Some(InTheWay::Moved) => t!("handoff.back.moved"),
+            Some(InTheWay::Others) => t!("handoff.back.others"),
+            None => return false,
+        };
+        self.say_of_going_back(why.into_owned(), false, cx);
+        true
+    }
+
+    /// The files go back, off the window's thread, and no AI that sees them is sent anything meanwhile. `then` says what
+    /// follows, before the other chats hear that they are back.
+    fn puts_files_back(
+        &mut self,
+        plan: Plan,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &Plan, Result<(), Stop>, &mut Context<Self>) + 'static,
+    ) {
         self.suelta_el_motor();
         let root = plan.root().to_path_buf();
         self.restoring = true;
@@ -219,18 +327,7 @@ impl Conversacion {
             let told = this.update(cx, |this, cx| {
                 (this.de_mudanza, this.restoring) = (false, false);
                 this.volver = Volver::Nada;
-                match done {
-                    Ok(()) => {
-                        let kept = plan.stays.iter().take(TOLD).map(|(path, _)| path.clone()).collect();
-                        let more = plan.stays.len().saturating_sub(TOLD);
-                        this.takes_up(back, until, Some((kept, more)), cx);
-                    }
-                    // The chat stays as it was.
-                    Err(stop) => {
-                        this.se_queda_quieta(cx);
-                        this.say_of_going_back(said(stop), true, cx);
-                    }
-                }
+                then(this, &plan, done, cx);
                 Restoring::ends(&root, cx);
             });
             // The chat was taken away meanwhile.
@@ -279,6 +376,17 @@ impl Conversacion {
     /// What would happen, and the two ways there are to say yes.
     pub(super) fn going_back_card(&self, offer: &Offer, fits: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
+        let away = match &offer.of {
+            Of::Away { folder, .. } => Some(folder),
+            Of::Refresh { .. } => None,
+        };
+        let heading = if away.is_some() { t!("away.back_title") } else { t!("handoff.back.title") };
+        // The project by its name, so that the list keeps its room. Another folder, whole.
+        let chat = match away {
+            Some(folder) if *folder == self.hilo.proyecto => t!("away.back_chat", folder = nombre_de(folder)),
+            Some(folder) => t!("away.back_chat", folder = folder.display().to_string()),
+            None => t!("handoff.back.chat"),
+        };
         let close = boton("close-go-back", IconName::X, t!("back.dont_touch"))
             .xsmall()
             .on_click(cx.listener(|this, _, window, cx| _ = this.deja_lo_de_volver(window, cx)));
@@ -289,7 +397,7 @@ impl Conversacion {
             .pr_1p5()
             .pt(px(6.))
             .child(Icon::new(IconName::Undo2).small())
-            .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(t!("handoff.back.title")))
+            .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(heading))
             .child(close);
         let line = |text: Cow<'static, str>| div().text_color(t.lana_media()).child(text);
         // The name, and at its side, or below if it does not fit, what happens to it.
@@ -315,7 +423,7 @@ impl Conversacion {
             .pr_3()
             .py_1()
             .line_height(rems(1.3))
-            .child(line(t!("handoff.back.chat")));
+            .child(line(chat));
         let mut changes = false;
         match &offer.files {
             Err(why) => body = body.child(div().pt_2().child(why.clone())),
@@ -349,19 +457,23 @@ impl Conversacion {
             }
         }
         let keep = if changes { t!("handoff.back.keep") } else { t!("handoff.back.button") };
-        let keep = Button::new("go-back-keep")
-            .small()
-            .outline()
-            .label(keep)
-            .on_click(cx.listener(|this, _, window, cx| this.goes_back(false, window, cx)));
+        // From `/away` there is no chat to go back with the files left as they are.
+        let keep = away.is_none().then(|| {
+            Button::new("go-back-keep")
+                .small()
+                .outline()
+                .label(keep)
+                .on_click(cx.listener(|this, _, window, cx| this.goes_back(false, window, cx)))
+        });
+        let files = if away.is_some() { t!("away.back_put") } else { t!("handoff.back.with_files") };
         let with_files = changes.then(|| {
             Button::new("go-back-files")
                 .small()
                 .primary()
-                .label(t!("handoff.back.with_files"))
+                .label(files)
                 .on_click(cx.listener(|this, _, window, cx| this.goes_back(true, window, cx)))
         });
-        let buttons = div().h_flex().flex_wrap().justify_end().gap_2().px_3().py_2().child(keep).children(with_files);
+        let buttons = div().h_flex().flex_wrap().justify_end().gap_2().px_3().py_2().children(keep).children(with_files);
         caja(cx).child(title).child(body).child(buttons).into_any_element()
     }
 }

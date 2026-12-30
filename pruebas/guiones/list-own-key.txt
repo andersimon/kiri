@@ -1,0 +1,46 @@
+# The single list with your Anthropic key: Claude's models are there with your account and with the key, both run by
+# Claude, and OpenCode's wait behind "More". One message goes, to the fake Claude: "ha pedido" says which key each
+# program was given. With the screen at 200%, TAM=3200x2000 shows more rows.
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+proveedores {"puestos":["anthropic"]}
+hasta label:"Opus 5.6"
+pausa 900
+click label:"Opus 5.6"
+pausa 2500
+screenshot 01-both-ways.png
+# At the end of Anthropic, "More": OpenCode's are behind it.
+scroll 1000 500 0 -600
+pausa 400
+screenshot 01-the-rest.png
+type opus
+pausa 500
+screenshot 02-searching.png
+# The second one is your key's.
+key down
+key enter
+pausa 800
+screenshot 03-key-chosen.png
+click label:"Opus 5.6"
+pausa 1200
+screenshot 04-mark-on-the-key-row.png
+key escape
+pausa 400
+# A key lasts one thread: opened again, it is the account.
+reabre
+hasta label:"Opus 5.6"
+pausa 900
+screenshot 05-reopened-on-the-account.png
+click label:"Opus 5.6"
+pausa 2500
+type opus
+pausa 500
+key down
+key enter
+pausa 800
+type hola
+key enter
+pausa 3500
+screenshot 06-thread-pays-per-use.png
+ha oído
+ha pedido

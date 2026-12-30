@@ -271,6 +271,11 @@ fn in_git(path: &Path) -> bool {
     path.components().any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
+/// A lock git left behind when something killed it: while it is there, nothing more can be committed.
+fn left_lock(path: &Path) -> bool {
+    path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("lock")) && path.is_file()
+}
+
 /// What in a `.git` is not to be written: the checkpoints, and what says which folders are worktrees.
 fn kept_by_git(path: &Path) -> bool {
     let all: Vec<String> =
@@ -345,7 +350,7 @@ impl Judging<'_> {
         if [&limits.project].into_iter().chain(&limits.temp).any(around) {
             return self.no(AwayNo::NoWayBack);
         }
-        if !limits.throwaway(&there) && (in_git(&there) || holds_a_repository(&there)) {
+        if !limits.throwaway(&there) && (in_git(&there) && !left_lock(&there) || holds_a_repository(&there)) {
             return self.no(AwayNo::NoWayBack);
         }
         // Taking it changes the folder around it, so that has to be one it works in. Not for what the goal names itself.

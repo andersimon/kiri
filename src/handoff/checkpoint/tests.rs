@@ -264,3 +264,50 @@ fn with_nothing_changed_it_is_head_and_nothing_is_made() {
     assert_eq!(checkpoint.commit, git(&base, &["rev-parse", "HEAD"]));
     assert_eq!(git(&base, &["count-objects"]), objects);
 }
+
+/// The numbers kept under `/away`'s shelf of thread 7, from the lowest.
+fn away_numbers(base: &Path) -> Vec<u32> {
+    let under = "refs/lup/away/7/";
+    let said = git(base, &["for-each-ref", "--format=%(refname)", under]);
+    let mut numbers: Vec<u32> = said.lines().filter_map(|name| name.strip_prefix(under)?.parse().ok()).collect();
+    numbers.sort();
+    numbers
+}
+
+#[test]
+fn what_is_kept_before_away_is_of_its_own_and_dated_today() {
+    let base = repo_de_usar_y_tirar("handoff-away-shelf");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    // With nothing changed since the last commit, which may be from long ago.
+    let kept = take(&base, 7, Shelf::Away, 0, PLENTY).unwrap().unwrap();
+    assert_eq!(git(&base, &["rev-parse", "refs/lup/away/7/1"]), kept.commit);
+    assert_ne!(kept.commit, git(&base, &["rev-parse", "HEAD"]));
+    let message = git(&base, &["log", "-1", "--format=%B", &kept.commit]);
+    assert_eq!(message, "Lup: the files as they were before /away");
+    assert!(git(&base, &["for-each-ref", "refs/lup/checkpoints"]).is_empty());
+}
+
+#[test]
+fn nothing_kept_before_away_in_the_last_month_is_thrown_away() {
+    let base = repo_de_usar_y_tirar("handoff-away-month");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    // Three from long ago.
+    let tree = git(&base, &["rev-parse", "HEAD^{tree}"]);
+    for number in 1..=3 {
+        let old = std::process::Command::new("git")
+            .current_dir(&*base)
+            .args(["commit-tree", &tree, "-m", &format!("old {number}")])
+            .env("GIT_COMMITTER_DATE", "2001-02-03T04:05:06Z")
+            .output()
+            .unwrap();
+        let commit = String::from_utf8(old.stdout).unwrap().trim().to_string();
+        git(&base, &["update-ref", &format!("refs/lup/away/7/{number}"), &commit]);
+    }
+    for _ in 0..12 {
+        take(&base, 7, Shelf::Away, 0, PLENTY).unwrap().unwrap();
+    }
+    // More than the ten a refresh keeps: only those older than a month have gone.
+    assert_eq!(away_numbers(&base), (4..=15).collect::<Vec<_>>());
+}

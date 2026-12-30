@@ -222,7 +222,10 @@ fn what_no_checkpoint_brings_back_is_refused() {
         "rm -rf .git",
         "rm -rf .git/",
         "rm -rf ./.git/hooks",
-        "rm .git/index.lock",
+        "rm .git/index",
+        "git stash drop",
+        "git stash clear",
+        "git -C . stash drop stash@{1}",
         "mv .git .git.bak",
         "cd .git && rm -rf objects",
         "rm -rf .",
@@ -264,6 +267,15 @@ fn what_no_checkpoint_brings_back_is_refused() {
         let said = judged(&limits, &stage.cwd(), "Write", json!({"file_path": stage.at(path), "content": "a"}));
         assert_eq!(said, Verdict::Refuse(not_in_away(AwayNo::NoWayBack).into()), "{path}");
     }
+}
+
+#[test]
+fn a_lock_git_left_behind_can_be_taken_away() {
+    let stage = Stage::new();
+    put(&stage.project, ".git/index.lock", "");
+    let limits = stage.limits("");
+    all_go_on(&stage, &limits, "Bash", &["rm .git/index.lock", "rm -f .git/index.lock && git commit -m x", "git stash list"]);
+    all_refused(&stage, &limits, "Bash", AwayNo::NoWayBack, &["rm .git/HEAD", "rm -rf .git"]);
 }
 
 #[test]

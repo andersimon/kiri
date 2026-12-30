@@ -19,7 +19,8 @@
 //   /compact     resume lo anterior
 //   falla        one step, and the turn fails
 //   away work fail done   what each turn does from this one on, whoever writes: Lup's own messages take the next. "work"
-//                  is a step and no mark, "fail" a failed turn, "done" says LUP: DONE, "permission" asks first, "week"
+//                  is a step and no mark, "fail" a failed turn, "done" says LUP: DONE, "permission" asks first, "change"
+//                  really changes the files of the throwaway project (also notas.txt, and pedido.md goes), "week"
 //                  is refused by a limit that resets in four days, "hang" says nothing more
 //   /noisy       a skill that runs apart
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
@@ -33,7 +34,7 @@
 // Asked for the note of "Go back with a note", in its process apart, it tries a tool, writes down whether it was let,
 // and answers after a few seconds. If the message it is about says "slow" it never does, and with "broken" it fails.
 // Lo que le llega lo apunta en el archivo CLAUDE_OYE.
-import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -402,15 +403,7 @@ async function turno(todo) {
   // "pregunta 3" asks after three seconds, so that something can be written before.
   if (que === 'pregunta') await pausa(1000 * Number(cuanto || 0)).then(() => pregunta(`p${turnos}`))
   if (que === 'piensa') await pausa(1000 * Number(cuanto || 5))
-  if (que === 'retoca') {
-    let paso = 0
-    await cambia(async (name, input) => {
-      const suyo = `${id}-${++paso}`
-      dePrincipal([{ type: 'tool_use', id: suyo, name, input }])
-      await pausa(80)
-      contesta(suyo, 'Hecho')
-    }, pausa)
-  }
+  if (que === 'retoca') await retoca(id)
   // A turn that does one step and then fails.
   if (que === 'falla') {
     dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test' } }])
@@ -463,6 +456,17 @@ async function turno(todo) {
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
 }
 
+/// Changes the files of the project for real (cambia.mjs), each with its step.
+async function retoca(id) {
+  let paso = 0
+  await cambia(async (name, input) => {
+    const suyo = `${id}-${++paso}`
+    dePrincipal([{ type: 'tool_use', id: suyo, name, input }])
+    await pausa(80)
+    contesta(suyo, 'Hecho')
+  }, pausa)
+}
+
 /// One turn of "away …".
 async function planned(step, id) {
   await pausa(1500)
@@ -476,6 +480,12 @@ async function planned(step, id) {
     return manda({ type: 'result', subtype: 'success', is_error: true, result })
   }
   if (step === 'permission') await pide(`p${turnos}`)
+  // What was not committed goes too: one of git's changed by the person, and one it does not follow.
+  if (step === 'change') {
+    await retoca(id)
+    writeFileSync(join(process.cwd(), 'notas.txt'), 'Written over by the AI.\n')
+    rmSync(join(process.cwd(), 'pedido.md'), { force: true })
+  }
   dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }])
   contesta(`${id}-1`, 'ok')
   if (step === 'fail') return manda({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' })

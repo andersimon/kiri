@@ -651,6 +651,8 @@ impl Lanzador {
             self.van_otras(cx);
             self.pide_listas(cx);
         }
+        // A key that costs money lasts one thread, chosen in this list or in "How to pay".
+        self.paga_con(gusto, cx);
         self.elige_gusto(gusto, cx);
     }
 

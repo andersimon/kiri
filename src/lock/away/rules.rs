@@ -251,6 +251,11 @@ fn git_may(judging: &Judging, git: &GitCall, run: &Run) -> bool {
     if command == "clean" && !dry && letters(args, "xX", "e") {
         return judging.no(AwayNo::NoWayBack);
     }
+    // What was put aside is in no checkpoint, and it may be the person's.
+    let first = operands(args, &[]).first().map(|word| word.text.as_str());
+    if command == "stash" && matches!(first, Some("drop" | "clear")) {
+        return judging.no(AwayNo::NoWayBack);
+    }
     let output = value_of(args, &["--output", "--output-directory"]);
     let output = output.or_else(|| value_of(args, &["-o"]).filter(|_| matches!(command, "archive" | "format-patch")));
     if output.is_some_and(|to| !writes(&to)) {
