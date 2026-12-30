@@ -1695,6 +1695,7 @@ away:
   stop_tip: "Lo para ahora. Con /away off, este turno termina"
   at_sign_in: "Mientras esté activado, Lup se abre solo al iniciar sesión en Windows."
   not_counted: "Modo ausente desactivado: Lup no ha podido apuntar que iba a seguir solo, así que te espera."
+  unholdable: "El modo ausente no arranca en una carpeta de red o de WSL: ahí Lup no puede mantener a la IA dentro de sus límites."
   not_plan: "Modo ausente desactivado: Lup no puede saber que este chat va con tu plan, así que te espera."
   carry_on: "Sigue hasta que esté todo hecho."
   check: "Comprueba que de verdad está hecho."

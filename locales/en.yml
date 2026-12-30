@@ -1696,6 +1696,7 @@ away:
   stop_tip: "Stops it now. /away off lets this turn finish"
   at_sign_in: "While it is on, Lup opens by itself when you sign in to Windows."
   not_counted: "Away mode is off: Lup could not write down that it was going on by itself, so it waits for you."
+  unholdable: "Away mode does not start in a folder on a network or in WSL: Lup cannot hold the AI to its limits there."
   not_plan: "Away mode is off: Lup cannot tell that this chat is on your plan, so it waits for you."
   carry_on: "Carry on until it's all done."
   check: "Check that it's really done."

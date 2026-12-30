@@ -15,6 +15,7 @@ use rust_i18n::t;
 
 use super::piezas::ANCHO;
 use super::away_limits::AwayLimits;
+use super::lock::holds;
 use super::volver::{Volver, juntas};
 use super::{AvisoHilo, Conversacion, Recado, SIN_PREGUNTAR, nota};
 use crate::charla::Pieza;
@@ -24,6 +25,7 @@ use crate::handoff::at_work::{self, AwayLeft, Book};
 use crate::handoff::away::{self, Away, Counted, Ended, Off, Says};
 use crate::handoff::away_files::{self, FirstCopy, Record};
 use crate::hilo::Estado;
+use crate::lock::away::can_hold;
 use crate::motor::{Respuesta, Suceso};
 use crate::piezas::{ahora, duracion};
 use crate::sistema::Despierto;
@@ -194,6 +196,9 @@ impl Conversacion {
         }
         if self.is_paid_per_use(cx) {
             return self.say_of_away(t!("away.keys").into_owned(), cx);
+        }
+        if holds(self.hilo.ia) && !can_hold(&self.hilo.proyecto) {
+            return self.say_of_away(t!("away.unholdable").into_owned(), cx);
         }
         let halfway = self.is_halfway();
         let mut away = Away::default();

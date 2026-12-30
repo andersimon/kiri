@@ -174,8 +174,13 @@ mod tests {
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
     /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
     /// Spanish letter is one of those.
-    const WORD_LISTS: [&str; 4] =
-        ["motor/asks_first.rs", "motor/en_llano.rs", "esquema/clases.rs", "conversacion/pasos/colores.rs"];
+    const WORD_LISTS: [&str; 5] = [
+        "motor/asks_first.rs",
+        "motor/en_llano.rs",
+        "esquema/clases.rs",
+        "conversacion/pasos/colores.rs",
+        "handoff/named/forbidden.rs",
+    ];
 
     /// The starts of the files "Your setup" writes into the person's own folders: a skill, a command, an agent, a hook, a
     /// script and the instructions. An AI reads them, so they are in English for every language and stay out of `locales/`.
@@ -486,6 +491,12 @@ mod tests {
         "rewinding is not enabled",
         "Unsupported control request",
         "No conversation found",
+        // How a goal may say in Spanish that a folder is not to be touched: matched, not shown.
+        "jamás",
+        "sólo",
+        "sólo lectura",
+        "sólo leer",
+        "sólo lee",
         // Where Windows keeps what opens at sign-in, and the name of Lup's line there.
         "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
         "LupAway",

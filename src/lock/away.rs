@@ -41,6 +41,12 @@ pub struct Limits {
     variable: fn(&str) -> Option<PathBuf>,
 }
 
+/// Whether an AI can be held to its limits in that project. In a folder that cannot be followed, as one on a network or
+/// in WSL (`\\...`), nothing can be told to be inside, and every change would be refused all night.
+pub fn can_hold(project: &Path) -> bool {
+    project.to_str().is_some_and(|folder| real(folder, "").is_some())
+}
+
 /// Where things are on a computer, as far as `/away` minds.
 pub struct Computer {
     pub home: PathBuf,

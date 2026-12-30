@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{Computer, Limits, Shared, Verdict};
+use super::{Computer, Limits, Shared, Verdict, can_hold};
 use crate::motor::told::{AwayNo, not_in_away};
 
 struct Stage {
@@ -895,4 +895,14 @@ fn programs_that_do_more_than_their_words_say() {
         "robocopy src build //MIR",
     ]);
     all_go_on(&stage, &limits, "PowerShell", &["robocopy src build /MIR /NFL"]);
+}
+
+#[test]
+fn a_project_on_a_network_or_in_wsl_cannot_be_held() {
+    let stage = Stage::new();
+    assert!(can_hold(&stage.project) && can_hold(Path::new(r"C:\not\there\yet")));
+    for folder in [r"\\wsl.localhost\Ubuntu\home\ana\shop", r"\\wsl$\Ubuntu\shop", r"\\nas\code\shop", r"\\?\UNC\nas\code\shop"] {
+        // There every change would be refused, as nothing can be told to be inside.
+        assert!(!can_hold(Path::new(folder)), "{folder}");
+    }
 }
