@@ -1,5 +1,6 @@
 //! What `/away` holds a chat to, on the screen: the limits of `lock/away.rs` put to the engine and kept up with the goal,
-//! and what the chat says of them. Only Claude asks Lup before each tool, so only Claude can be held.
+//! and what the chat says of them. Claude asks Lup before each tool. OpenCode does when it is opened for it, which is in
+//! "Never ask" (`lock/away/opencode.rs`). The others cannot be held.
 
 use std::path::PathBuf;
 
@@ -9,8 +10,10 @@ use rust_i18n::t;
 use super::Conversacion;
 use super::lock::holds;
 use crate::charla::Pieza;
+use crate::claves::Entorno;
 use crate::handoff::named::named_in;
-use crate::lock::away::{Limits, Shared};
+use crate::ias::Ia;
+use crate::lock::away::{Limits, Shared, can_hold_opencode, hold_opencode};
 use crate::motor::SIN_PREGUNTAR;
 use crate::motor::claude::Guard;
 use crate::piezas::nombre_de;
@@ -31,6 +34,16 @@ impl AwayLimits {
     }
 }
 
+/// What Windows already gives OpenCode, which what makes it ask is added to.
+fn opencode_has() -> Option<String> {
+    std::env::var("OPENCODE_CONFIG_CONTENT").ok()
+}
+
+/// Whether that AI can be held to the limits, in one mode or in all.
+fn can_hold(ia: Ia) -> bool {
+    holds(ia) || ia == Ia::OpenCode && can_hold_opencode(opencode_has().as_deref())
+}
+
 /// Some folders, as they are said.
 fn listed(folders: &[PathBuf]) -> String {
     let all: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
@@ -48,27 +61,55 @@ impl Conversacion {
         lock.map_or(Guard::Nothing, Guard::Inside)
     }
 
+    /// Whether the chat's OpenCode is to be open so that it asks about everything: with `/away` on and "Never ask". In
+    /// "Ask first" every one of those would be asked of the person, so it is left as it is.
+    fn asks_about_all(&self) -> bool {
+        let ia = self.hilo.ia;
+        ia == Ia::OpenCode && self.away.is_on() && self.hilo.modo == SIN_PREGUNTAR && can_hold(ia)
+    }
+
+    /// For a new engine of OpenCode's, which is given `given`: the limits it answers from, and whether it was opened to
+    /// ask about everything.
+    pub(super) fn holds_opencode(&self, given: &mut Entorno) -> (Shared, bool) {
+        self.away_limits_follow();
+        let asks = self.asks_about_all() && hold_opencode(given, opencode_has());
+        (self.away.limits.shared.clone(), asks)
+    }
+
     /// The limits as the chat and the goal now are.
     pub(super) fn away_limits_follow(&self) {
-        if holds(self.hilo.ia) && self.away.is_on() {
-            self.away.limits.shared.set(Some(Limits::new(&self.hilo.proyecto, self.away.goal())));
+        if can_hold(self.hilo.ia) && self.away.is_on() {
+            let limits = Limits::new(&self.hilo.proyecto, self.away.goal());
+            let limits = if self.hilo.ia == Ia::OpenCode { limits.for_opencode() } else { limits };
+            self.away.limits.shared.set(Some(limits));
         }
     }
 
-    /// `/away` is on and the engine that is open was not opened to refuse anything for it.
+    /// The engine that is open is not as `/away` needs it: opened without what refuses for it, or, for OpenCode, still
+    /// asking about everything when it is no longer to.
     pub(super) fn lacks_away_limits(&self) -> bool {
-        holds(self.hilo.ia) && self.away.is_on() && self.motor.as_ref().is_some_and(|motor| !motor.away_held)
+        let Some(motor) = &self.motor else { return false };
+        if self.hilo.ia != Ia::OpenCode {
+            return holds(self.hilo.ia) && self.away.is_on() && !motor.away_held;
+        }
+        let wanted = self.asks_about_all();
+        // What it runs behind is not closed only to stop it asking: until that ends, it is answered as any other.
+        motor.away_held != wanted && (wanted || self.de_fondo.is_empty())
     }
 
     /// `/away` has just been turned on: the limits are put, and the chat says what they are.
     pub(super) fn away_limits_start(&mut self, cx: &mut Context<Self>) {
-        if !holds(self.hilo.ia) {
+        if !can_hold(self.hilo.ia) {
             return self.away_says_no_limits(cx);
         }
         self.away_limits_follow();
+        if self.hilo.ia == Ia::OpenCode && self.hilo.modo != SIN_PREGUNTAR {
+            let said = t!("away.limits_never_only", ai = self.hilo.ia.nombre()).into_owned();
+            return self.nueva_pieza(Pieza::Aviso(said), cx);
+        }
         let project = nombre_de(&self.hilo.proyecto);
         let named = self.away.goal().map(named_in).unwrap_or_default();
-        let mut said = match &self.hilo.lock {
+        let mut said = match self.hilo.lock.as_ref().filter(|_| holds(self.hilo.ia)) {
             Some(folder) => t!("away.limits_locked", folder = folder),
             None if named.is_empty() => t!("away.limits", project = project),
             None => t!("away.limits_named", project = project, named = listed(&named)),
@@ -90,7 +131,8 @@ impl Conversacion {
     /// Once the goal is there, the folders it names are said.
     pub(super) fn away_tells_folders(&mut self, cx: &mut Context<Self>) {
         // With a lock they change nothing: it holds them out.
-        if !holds(self.hilo.ia) || !self.away.is_on() || self.hilo.lock.is_some() {
+        let refuses = holds(self.hilo.ia) && self.hilo.lock.is_none() || self.asks_about_all();
+        if !refuses || !self.away.is_on() {
             return;
         }
         let named = self.away.goal().map(named_in).unwrap_or_default();
@@ -102,9 +144,17 @@ impl Conversacion {
         self.nueva_pieza(Pieza::Aviso(said), cx);
     }
 
-    /// With another AI nothing of this holds yet, and where it asks nobody that has to be said.
+    /// With an AI that is not held in every way, what holds is said, as `/away` starts and when the mode changes.
     pub(super) fn away_says_no_limits(&mut self, cx: &mut Context<Self>) {
-        if holds(self.hilo.ia) || !self.away.is_on() || self.hilo.modo != SIN_PREGUNTAR {
+        if holds(self.hilo.ia) || !self.away.is_on() {
+            return;
+        }
+        // OpenCode is held in one mode and not in the other.
+        if can_hold(self.hilo.ia) {
+            return self.away_limits_start(cx);
+        }
+        // With another nothing of this holds yet, and where it asks nobody that has to be said.
+        if self.hilo.modo != SIN_PREGUNTAR {
             return;
         }
         let said = t!("away.no_limits", ai = self.hilo.ia.nombre()).into_owned();

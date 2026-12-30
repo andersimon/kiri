@@ -1680,6 +1680,7 @@ away:
   limits_locked: "Solo puede cambiar %{folder}, a la que está limitado este chat. Los envíos forzados y los archivos secretos se le niegan."
   also: "También puede cambiar %{named}."
   limits_next: "Eso vale desde su próximo turno."
+  limits_never_only: "A %{ai} solo se le ponen límites con «No pregunta nada»: en este modo hace lo que permitan sus propios ajustes, también un envío forzado."
   no_limits: "A %{ai} todavía no se le pueden poner estos límites: con «No pregunta nada» nada impide un envío forzado, borrar fuera de esta carpeta o leer archivos secretos."
   already: "El modo ausente ya está activado."
   "off": "Modo ausente desactivado."
