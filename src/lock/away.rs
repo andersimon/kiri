@@ -438,6 +438,10 @@ impl Holds for Judging<'_> {
         true
     }
 
+    fn calls(&self, method: &str, args: &str, at: Option<&str>, from: &str) -> bool {
+        rules::calls(self, method, args, at, from)
+    }
+
     fn enters(&self, to: &str, from: &str) -> bool {
         // If it is not there after all, what follows runs where it was: both have to be folders it works in.
         self.may_write(to, from) && self.may_write(".", from)

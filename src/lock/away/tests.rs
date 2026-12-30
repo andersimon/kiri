@@ -906,3 +906,132 @@ fn a_project_on_a_network_or_in_wsl_cannot_be_held() {
         assert!(!can_hold(Path::new(folder)), "{folder}");
     }
 }
+
+#[test]
+fn powershell_that_reads_or_writes_past_the_plain_words_is_held_too() {
+    let stage = Stage::new();
+    let limits = stage.limits("");
+    all_refused(&stage, &limits, "PowerShell", AwayNo::Secret, &[
+        "foreach ($l in Get-Content .env) { $l }",
+        "$x += Get-Content .env",
+        "$x +=Get-Content .env",
+        "$x+=Get-Content .env",
+        "[IO.File]::ReadAllText('.env')",
+        "$t = [System.IO.File]::ReadAllLines(\".env\")",
+        "[IO.File]::Copy('.env', 'b.txt')",
+        "[io.file]::WriteAllText('.env', 'a')",
+    ]);
+    all_refused(&stage, &limits, "PowerShell", AwayNo::Outside, &[
+        "[IO.File]::WriteAllText('..\\other\\x.txt', 'a')",
+        "[System.IO.File]::WriteAllLines(\"..\\other\\x.txt\", $lines)",
+        "[IO.File]::AppendAllText ('..\\other\\x.txt','a')",
+        "[IO.File]::Copy('src\\main.rs', '..\\other\\m.rs')",
+        "[IO.File]::Move('..\\other\\x.txt', 'x.txt')",
+        "$null = [IO.File]::Delete('..\\other\\x.txt')",
+        "[System.IO.Directory]::Delete('..\\other', $true)",
+        "cd src; [IO.File]::Delete('..\\..\\other\\x.txt')",
+    ]);
+    all_refused(&stage, &limits, "Bash", AwayNo::Outside, &["powershell -Command \"[IO.File]::Delete('../other/x.txt')\""]);
+    all_refused(&stage, &limits, "PowerShell", AwayNo::NoWayBack, &["[System.IO.Directory]::Delete('.git', $true)"]);
+    // Which file is not said: only what writes or deletes is stopped.
+    all_refused(&stage, &limits, "PowerShell", AwayNo::Untold, &[
+        "[IO.File]::Delete($path)",
+        "[IO.File]::WriteAllText(\"$dir\\x\", 'a')",
+        "[IO.File]::Copy('src\\main.rs', $to)",
+        "[System.IO.Directory]::Delete((Join-Path . x))",
+    ]);
+    all_go_on(&stage, &limits, "PowerShell", &[
+        "[IO.File]::ReadAllText('..\\other\\x.txt')",
+        "[IO.File]::ReadAllText($p)",
+        "[IO.File]::WriteAllText('notes.txt', 'a ''quoted'' text, with (brackets) and $not')",
+        "[IO.File]::Copy('..\\other\\x.txt', 'copy.txt')",
+        "[IO.Path]::Combine('..', 'x')",
+        "[string]::Join(',', $names)",
+        "foreach ($f in Get-ChildItem src) { $f.Name }",
+        "$x += Get-Content README.md",
+        "$total += 1",
+    ]);
+}
+
+#[test]
+fn other_ways_of_deleting_and_forcing_are_held_too() {
+    let stage = Stage::new();
+    let limits = stage.limits("");
+    all_refused(&stage, &limits, "Bash", AwayNo::Outside, &[
+        "rimraf ../other",
+        "npx rimraf ../other",
+        "npx -y rimraf ../other/x.txt",
+        "pnpm exec rimraf ../other",
+        "yarn rimraf ../other",
+        "npm exec -- rimraf ../other",
+        "robocopy ../other build //MOVE",
+    ]);
+    all_refused(&stage, &limits, "PowerShell", AwayNo::Outside, &[
+        "npx rimraf ..\\other",
+        "robocopy ..\\other build /MOVE",
+        "robocopy ..\\other build /MOV",
+    ]);
+    all_refused(&stage, &limits, "Bash", AwayNo::NoWayBack, &[
+        "npx rimraf .git",
+        "git clean -ff",
+        "git clean -ffd",
+        "git clean -f -f",
+        "git clean -fdf",
+        "git clean --force --force",
+    ]);
+    all_refused(&stage, &limits, "PowerShell", AwayNo::NoWayBack, &["robocopy . backup /MOVE"]);
+    all_refused(&stage, &limits, "Bash", AwayNo::Push, &[
+        "gh repo sync --force",
+        "gh repo sync me/fork --force",
+        "gh repo sync -b main --force",
+    ]);
+    all_go_on(&stage, &limits, "Bash", &[
+        "rimraf dist",
+        "npx rimraf node_modules build/*",
+        "npm install rimraf",
+        "npm run build",
+        "git clean -fd",
+        "git clean -ffn",
+        "gh repo sync",
+        "gh repo sync me/fork -b main",
+    ]);
+    all_go_on(&stage, &limits, "PowerShell", &["robocopy src build /MOVE", "robocopy ..\\other build /E"]);
+}
+
+#[test]
+fn the_top_of_the_project_and_a_patch_from_a_file_go_through() {
+    let stage = Stage::new();
+    git(&stage.base.join("other"), &["init", "-q"]);
+    let limits = stage.limits("");
+    let top = "cd \"$(git rev-parse --show-toplevel)\"";
+    all_go_on(&stage, &limits, "Bash", &[
+        &format!("{top} && echo x > notes.txt"),
+        "cd $(git rev-parse --show-toplevel) && rm -rf dist",
+        "cd \"$(git rev-parse --show-toplevel)/src\" && rm main.rs",
+        "git -C \"$(git rev-parse --show-toplevel)\" commit -am x",
+        "patch -p1 < x.diff",
+        "patch -p1 -i x.diff",
+        "patch src/main.rs x.diff",
+        "cd src && patch -p1 < ../x.diff",
+        &format!("{top} && patch -p1 < x.diff"),
+        // What the refusal of what cannot be told says does pass.
+        "find src -name '*.rs' -exec sed -i 's/a/b/' {} +",
+        "git apply x.diff",
+    ]);
+    all_go_on(&stage, &limits, "PowerShell", &["cd \"$(git rev-parse --show-toplevel)\"; Remove-Item -Recurse dist"]);
+    all_refused(&stage, &limits, "Bash", AwayNo::Outside, &[
+        &format!("{top} && rm ../other/x.txt"),
+        // It is the top of where the shell is, not of the project.
+        &format!("cd ../other && {top} && rm x.txt"),
+        "patch -p1 -d ../other < x.diff",
+        "patch -p1 -o ../other/out.txt < x.diff",
+        "patch ../other/x.txt x.diff",
+    ]);
+    all_refused(&stage, &limits, "Bash", AwayNo::Untold, &[
+        "cat x.diff | patch -p1",
+        "cd \"$(git rev-parse --show-cdup)\" && rm a.txt",
+        "cd \"$(git rev-parse --show-toplevel)$SUFFIX\" && rm a.txt",
+    ]);
+    let said = not_in_away(AwayNo::Untold);
+    assert!(said.contains("find … -exec sed -i … {} +") && said.contains("git apply"), "{said}");
+}

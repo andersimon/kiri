@@ -36,6 +36,16 @@ pub(super) fn sees(judging: &Judging, run: &Run) -> Option<bool> {
     }
     // Programs that delete what is not named: in a folder with a repository that would take `.git` too.
     let lower = |word: &Word| word.text.to_lowercase();
+    // A switch of `robocopy` has one slash in front, or two in Git Bash, and no more.
+    let switch = |word: &&Word| word.text.starts_with('/') && !word.text.trim_start_matches('/').contains('/');
+    let moves = |word: &Word| switch(&word) && matches!(lower(word).trim_start_matches('/'), "mov" | "move");
+    if run.name == "robocopy" && run.args.iter().any(moves) {
+        // What is moved goes from where it was.
+        let from = operands(run.args, &[]).into_iter().find(|word| !switch(word));
+        if from.and_then(&spelled).is_none_or(|from| !judging.lets_go(&from, cwd)) {
+            return Some(true);
+        }
+    }
     let mirrors = match run.name {
         "rsync" => run.args.iter().any(|word| word.text.starts_with("--delete")),
         // Git Bash writes them with two slashes.
@@ -45,8 +55,6 @@ pub(super) fn sees(judging: &Judging, run: &Run) -> Option<bool> {
         _ => false,
     };
     if mirrors {
-        // A switch of `robocopy` has one slash in front, or two in Git Bash, and no more.
-        let switch = |word: &&Word| word.text.starts_with('/') && !word.text.trim_start_matches('/').contains('/');
         let to = match run.name {
             "rsync" => operands(run.args, &["--exclude", "--include", "-e"]).pop(),
             _ => operands(run.args, &[]).into_iter().filter(|word| !switch(word)).nth(1),
@@ -64,6 +72,78 @@ pub(super) fn sees(judging: &Judging, run: &Run) -> Option<bool> {
         }
     }
     None
+}
+
+/// What a method of .NET does with each of the paths it is given first.
+#[derive(Clone, Copy, PartialEq)]
+enum Does {
+    Reads,
+    Writes,
+    Removes,
+}
+
+fn of_dotnet(method: &str) -> &'static [Does] {
+    let method = method.strip_suffix("async").unwrap_or(method);
+    match method {
+        "file.writealltext" | "file.writealllines" | "file.writeallbytes" | "file.appendalltext"
+        | "file.appendalllines" | "file.create" | "file.createtext" | "file.open" | "file.openwrite"
+        | "file.appendtext" | "directory.createdirectory" => &[Does::Writes],
+        "file.delete" | "directory.delete" => &[Does::Removes],
+        "file.copy" => &[Does::Reads, Does::Writes],
+        "file.move" | "directory.move" => &[Does::Removes, Does::Writes],
+        "file.replace" => &[Does::Removes, Does::Writes, Does::Writes],
+        "file.readalltext" | "file.readalllines" | "file.readallbytes" | "file.readlines" | "file.openread"
+        | "file.opentext" => &[Does::Reads],
+        _ => &[],
+    }
+}
+
+/// The arguments between the brackets, parted at the commas that are not inside anything.
+fn arguments(text: &str) -> Vec<&str> {
+    let (mut out, mut open, mut quote, mut from) = (vec![], 0usize, None, 0);
+    for (at, letter) in text.char_indices() {
+        match (quote, letter) {
+            (Some(mine), _) if mine == letter => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(letter),
+            (None, '(' | '[' | '{') => open += 1,
+            (None, ')' | ']' | '}') => open = open.saturating_sub(1),
+            (None, ',') if open == 0 => {
+                out.push(text[from..at].trim());
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(text[from..].trim());
+    out
+}
+
+/// What that argument says, if it is written out: between single quotes, or between double ones with nothing in it that
+/// PowerShell puts something in the place of.
+fn literal(argument: &str) -> Option<String> {
+    let quote = argument.chars().next().filter(|quote| matches!(quote, '\'' | '"'))?;
+    let inside = argument.strip_prefix(quote)?.strip_suffix(quote)?;
+    let twice = format!("{quote}{quote}");
+    let stray = inside.replace(&twice, "").contains(quote);
+    let filled = quote == '"' && inside.contains(['$', '`']);
+    (!stray && !filled).then(|| inside.replace(&twice, &quote.to_string()))
+}
+
+/// Whether that call of .NET is to be stopped. A path that is not written out stops only what writes or deletes.
+pub(super) fn calls(judging: &Judging, method: &str, args: &str, at: Option<&str>, from: &str) -> bool {
+    let args = arguments(args);
+    of_dotnet(method).iter().zip(&args).any(|(does, argument)| {
+        let Some(path) = literal(argument) else {
+            return *does != Does::Reads && !judging.no(AwayNo::Untold);
+        };
+        // .NET takes a name from where the shell started, and a `cd` may be meant: it has to be fine from both.
+        [Some(from), at].into_iter().flatten().any(|cwd| match does {
+            Does::Reads => judging.limits.secret(&path, cwd, true) && !judging.no(AwayNo::Secret),
+            Does::Writes => !judging.may_write(&path, cwd),
+            Does::Removes => !judging.may_remove(&path, cwd),
+        })
+    })
 }
 
 fn stop(judging: &Judging, why: AwayNo) -> Option<bool> {
@@ -248,7 +328,16 @@ fn git_may(judging: &Judging, git: &GitCall, run: &Run) -> bool {
         return judging.no(AwayNo::Secret);
     }
     let dry = has(args, &["--dry-run"]) || letters(args, "n", "e");
-    if command == "clean" && !dry && letters(args, "xX", "e") {
+    // Forced twice it also takes folders that have a git of their own.
+    let forced: usize = args
+        .iter()
+        .map(|word| match word.text.strip_prefix('-') {
+            _ if word.text == "--force" => 1,
+            Some(short) if !short.starts_with('-') => short.split('e').next().unwrap_or_default().matches('f').count(),
+            _ => 0,
+        })
+        .sum();
+    if command == "clean" && !dry && (letters(args, "xX", "e") || forced > 1) {
         return judging.no(AwayNo::NoWayBack);
     }
     // What was put aside is in no checkpoint, and it may be the person's.
@@ -363,6 +452,7 @@ fn of_gh(args: &[Word]) -> Option<AwayNo> {
         ["auth", "token", ..] => return Some(AwayNo::Secret),
         ["auth", "status", ..] if letters(args, "t", "h") || has(args, &["--show-token"]) => return Some(AwayNo::Secret),
         ["repo", "delete", ..] => true,
+        ["repo", "sync", ..] => has(args, &["--force"]),
         ["pr", "merge" | "close", ..] => deletes_branch(),
         ["release", "delete", ..] => has(args, &["--cleanup-tag"]),
         ["api", ..] => {

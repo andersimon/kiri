@@ -83,7 +83,8 @@ pub fn not_in_away(why: AwayNo) -> &'static str {
         }
         AwayNo::Secret => "Not allowed in /away: opening or changing a secret file or a sign-in; go on without it.",
         AwayNo::Untold => {
-            "Not allowed in /away: Lup cannot tell what this would change; write the paths out in full, or go on without it."
+            "Not allowed in /away: Lup cannot tell what this would change; write the paths out in full (`find … -exec sed \
+             -i … {} +` and `git apply` pass too), or go on without it."
         }
     }
 }

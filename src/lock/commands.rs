@@ -3,6 +3,7 @@
 //! what a program does once it runs: a net, not a wall.
 
 use std::borrow::Cow;
+use std::path::Path;
 
 use super::{Lock, parts, real};
 
@@ -40,6 +41,12 @@ pub(super) trait Holds {
 
     /// Whether a `cd` from `_from` into a folder that is not there yet is believed: an earlier step may make it.
     fn enters(&self, _to: &str, _from: &str) -> bool {
+        false
+    }
+
+    /// Whether a method of .NET that PowerShell calls on files is to be stopped. `args` as they are written. `from`:
+    /// where the shell started, which is where .NET takes a name from whatever `cd` has done since.
+    fn calls(&self, _method: &str, _args: &str, _at: Option<&str>, _from: &str) -> bool {
         false
     }
 }
@@ -85,7 +92,7 @@ pub(super) struct GitCall<'a> {
 /// Whether that command, run in `cwd`, is to be stopped.
 pub(super) fn change_outside(holds: &dyn Holds, command: &str, powershell: bool, cwd: &str) -> bool {
     let shell = if powershell { Shell::Power } else { Shell::Bash };
-    Net { holds, shell }.script(command, shell, Some(cwd.to_string()), 0)
+    Net { holds, shell, from: cwd }.script(command, shell, Some(cwd.to_string()), 0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -107,6 +114,8 @@ pub(super) struct Word {
     pub glob: Option<usize>,
     /// Follows a comma in PowerShell: one more of the same list.
     pub joined: bool,
+    /// Starts with what `git rev-parse --show-toplevel` says, and nothing else in it is worked out but variables.
+    pub top: bool,
 }
 
 #[derive(Default)]
@@ -122,6 +131,8 @@ struct Simple {
     inside: Vec<String>,
     /// What `<<` feeds to it.
     fed: Vec<String>,
+    /// The methods of .NET on files it calls, each with its arguments as written.
+    calls: Vec<(String, String)>,
 }
 
 enum Item {
@@ -201,7 +212,7 @@ impl Reader {
     /// The word that is being read is not known, and not for a variable.
     fn odd(&mut self) -> &mut Word {
         let word = self.word();
-        (word.expands, word.opaque) = (true, true);
+        (word.expands, word.opaque, word.top) = (true, true, false);
         word
     }
 
@@ -469,7 +480,11 @@ impl Reader {
             return;
         }
         // Among the arguments it is something worked out, run first.
+        let called = self.word.as_ref().or(self.simple.words.last()).and_then(|word| dotnet(&word.text));
         let inside = self.within();
+        if let Some(method) = called {
+            self.simple.calls.push((method, inside.clone()));
+        }
         self.simple.inside.push(inside);
         self.odd();
     }
@@ -481,10 +496,12 @@ impl Reader {
                 // `$((1 > 2))` is arithmetic.
                 let sums = self.peek(0) == Some('(');
                 let inside = self.within();
+                let top = inside.split_whitespace().eq(["git", "rev-parse", "--show-toplevel"]);
                 if !sums {
                     self.simple.inside.push(inside);
                 }
-                self.odd();
+                let first = self.word.as_ref().is_none_or(|word| word.text.is_empty() && !word.opaque);
+                self.odd().top = top && first;
                 self.push('$');
             }
             Some('{') => {
@@ -577,6 +594,41 @@ impl Reader {
     }
 }
 
+/// `file.delete` for `[System.IO.File]::Delete`: a method of .NET that works on files, if that word calls one.
+fn dotnet(word: &str) -> Option<String> {
+    let word = word.to_lowercase();
+    let (before, method) = word.rsplit_once("]::")?;
+    let of = before.rsplit_once('[')?.1;
+    let of = of.strip_prefix("system.").unwrap_or(of).strip_prefix("io.")?;
+    matches!(of, "file" | "directory").then(|| format!("{of}.{method}"))
+}
+
+/// The top folder of the repository that folder is in, as `git rev-parse --show-toplevel` says it there.
+fn top_of(folder: &str) -> Option<String> {
+    let top = Path::new(folder).ancestors().find(|one| one.join(".git").exists())?;
+    top.to_str().map(String::from)
+}
+
+/// What `rimraf` is given, when it is run through one of those that run a package.
+fn rimraf_through<'a>(runner: &str, args: &'a [Word]) -> Option<&'a [Word]> {
+    let plain = |mut rest: &'a [Word]| {
+        while rest.first().is_some_and(|word| word.text.starts_with('-')) {
+            rest = &rest[1..];
+        }
+        rest
+    };
+    let mut rest = plain(args);
+    let asks = rest.first()?.text.as_str();
+    if runner == "npm" && !matches!(asks, "exec" | "x") {
+        return None;
+    }
+    if matches!(runner, "npm" | "pnpm" | "yarn") && matches!(asks, "exec" | "x" | "dlx") {
+        rest = plain(&rest[1..]);
+    }
+    let (program, after) = rest.split_first()?;
+    (program.text == "rimraf" || program.text.starts_with("rimraf@")).then_some(after)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Judging
 
@@ -584,6 +636,8 @@ struct Net<'a> {
     holds: &'a dyn Holds,
     /// The shell that reads what is being judged.
     shell: Shell,
+    /// The folder the whole command started in.
+    from: &'a str,
 }
 
 /// Where a redirection throws away what it is given.
@@ -683,7 +737,7 @@ impl Net<'_> {
         if depth > DEEPEST {
             return true;
         }
-        let net = Net { holds: self.holds, shell };
+        let net = Net { holds: self.holds, shell, from: self.from };
         let (mut outer, mut pushed) = (vec![], vec![]);
         let (items, lost) = read(text, shell);
         if lost {
@@ -734,7 +788,11 @@ impl Net<'_> {
     /// Where a `cd` to that word leads, if it can be told.
     fn goes(&self, to: Option<&Word>, at: Option<&str>) -> Option<String> {
         let word = to.filter(|word| word.glob.is_none() && word.text != "-")?;
-        let text = self.holds.spelled(word, self.shell, at)?;
+        let top = self.holds.follows() && word.top && word.text.starts_with('$') && word.text.matches('$').count() == 1;
+        let text = match top {
+            true => format!("{}{}", top_of(at?)?, &word.text[1..]),
+            false => self.holds.spelled(word, self.shell, at)?,
+        };
         let cwd = at.unwrap_or_default();
         // As it was written, not where its links lead: that is where `..` is taken from.
         let (drive, names) = parts(&text, cwd)?;
@@ -757,6 +815,10 @@ impl Net<'_> {
             return true;
         }
         let follows = self.holds.follows();
+        let called = |(method, args): &(String, String)| self.holds.calls(method, args, at.as_deref(), self.from);
+        if follows && simple.calls.iter().any(called) {
+            return true;
+        }
         let here_at = at.clone();
         let writes = |word: &Word| !nowhere(&word.text) && !self.kept(word, here_at.as_deref(), false);
         if simple.writes.iter().any(writes) {
@@ -773,6 +835,23 @@ impl Net<'_> {
             let rest = rest.to_string();
             let first = &mut typed.to_mut()[0];
             (first.expands, first.text) = (rest.contains('$'), rest);
+        }
+        // `$x += command` and `foreach ($x in command`: what comes after runs too.
+        if follows
+            && shell == Shell::Power
+            && typed.first().is_some_and(|first| first.text.starts_with('$'))
+            && let Some(second) = typed.get(1).map(|word| word.text.to_lowercase())
+        {
+            const SETS: [&str; 7] = ["+=", "-=", "*=", "/=", "%=", "??=", "="];
+            let stuck = SETS.iter().find(|sets| second.len() > sets.len() && second.starts_with(*sets));
+            if second == "in" || SETS[..6].contains(&second.as_str()) {
+                typed.to_mut().drain(..2);
+            } else if let Some(sets) = stuck {
+                let words = typed.to_mut();
+                words.remove(0);
+                let rest = words[0].text[sets.len()..].to_string();
+                (words[0].expands, words[0].text) = (rest.contains('$'), rest);
+            }
         }
         let mut words = &typed[..];
         // What comes in front of the command: keywords, variables set for it and programs that run it.
@@ -934,8 +1013,13 @@ impl Net<'_> {
                     !nowhere(&to.text) && !self.kept(&to, here_at, false)
                 })
             }
+            "patch" if follows => !has(args, &["--dry-run"]) && !self.patches_here(args, &simple.reads, here_at),
             // Which files it changes is in the patch, not here.
             "patch" => !has(args, &["--dry-run"]),
+            "rimraf" if follows => changes(operands(args, &[]), true),
+            "npx" | "bunx" | "pnpm" | "yarn" | "npm" if follows => {
+                rimraf_through(name, args).is_some_and(|args| changes(operands(args, &[]), true))
+            }
             "git" => self.git(args, here_at),
             "curl" => {
                 const VALUED: &str = "bdeFhmrtuwxyzACEHKPQTUXY";
@@ -1058,6 +1142,28 @@ impl Net<'_> {
             "iex" | "invoke-expression" if follows => self.script(&again(args), Shell::Power, at.clone(), depth + 1),
             _ => self.cmdlet(name, args, here_at),
         }
+    }
+
+    /// `patch` changes what the diff names, under the folder it runs in, and takes no name that leads out of it. So with a
+    /// diff from a file it is held to that folder, to what it is told to write, and to the file it is told to change.
+    fn patches_here(&self, args: &[Word], reads: &[Word], at: Option<&str>) -> bool {
+        const VALUED: [&str; 18] = [
+            "-i", "--input", "-d", "--directory", "-o", "--output", "-r", "--reject-file", "-p", "--strip", "-B",
+            "--prefix", "-D", "--ifdef", "-F", "--fuzz", "-z", "--suffix",
+        ];
+        let folder = value_of(args, &["-d", "--directory"]);
+        if !self.kept(&folder.clone().unwrap_or_else(here), at, false) {
+            return false;
+        }
+        let under = folder.map_or_else(|| at.map(String::from), |folder| self.goes(Some(&folder), at));
+        let under = under.as_deref();
+        let files = operands(args, &VALUED);
+        let from_a_file = !reads.is_empty() || value_of(args, &["-i", "--input"]).is_some() || files.len() == 2;
+        let writes = ["-o", "--output", "-r", "--reject-file", "-B", "--prefix"];
+        let writes = writes.iter().filter_map(|flag| value_of(args, &[flag]));
+        from_a_file
+            && writes.into_iter().all(|to| self.kept(&to, under, false))
+            && files.first().is_none_or(|file| self.kept(file, under, false))
     }
 
     /// What comes before the command of `git`, and the command. Nothing, if there is none.
