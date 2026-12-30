@@ -381,12 +381,7 @@ impl Reel {
                 Picture::File(path) => (std::fs::read(&path).map_err(|error| error.to_string())?, name_of(&path)),
                 Picture::Pasted(bytes) => (bytes, String::new()),
             };
-            let kind = match bytes.as_slice() {
-                [0x89, b'P', b'N', b'G', ..] => "png",
-                [0xFF, 0xD8, 0xFF, ..] => "jpg",
-                [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
-                _ => return Err(t!("studio.wrong.picture", name = name).into_owned()),
-            };
+            let kind = kind_of(&bytes).ok_or_else(|| t!("studio.wrong.picture", name = name).into_owned())?;
             // The same picture twice is the same file.
             let path = manifest::picture(&format!("{}.{kind}", uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &bytes)));
             puts(&project, &path, &bytes)?;
@@ -401,10 +396,41 @@ impl Reel {
             let to = to.ok_or_else(|| t!("studio.wrong.picture", name = name_of(&from)).into_owned())?;
             puts(&project, &to, &std::fs::read(&from).map_err(|error| error.to_string())?)
         });
+        self.after_the_cast(adds, cx);
+    }
+
+    /// The picture of an outfit that was named and had none. `name` is "who:outfit", as a prompt says it.
+    pub fn adds_outfit(&mut self, name: String, from: PathBuf, cx: &mut Context<Self>) {
+        let project = self.project().to_path_buf();
+        let adds = cx.background_spawn(async move {
+            let bad = || t!("studio.wrong.picture", name = name_of(&from)).into_owned();
+            let bytes = std::fs::read(&from).map_err(|error| error.to_string())?;
+            let (who, outfit) = name.split_once(':').ok_or_else(bad)?;
+            let kind = kind_of(&bytes).ok_or_else(bad)?;
+            puts(&project, &format!(".lup/studio/cast/{who}.{outfit}.{kind}"), &bytes)
+        });
+        self.after_the_cast(adds, cx);
+    }
+
+    /// Writes down what the outfit of that picture is, or takes it away if nothing is said.
+    pub fn wears(&mut self, picture: &str, outfit: String, cx: &mut Context<Self>) {
+        let (project, path) = (self.project().to_path_buf(), cast::outfit_file(picture));
+        let writes = cx.background_spawn(async move {
+            match outfit.trim() {
+                "" if existing(&project, &path).is_none() => Ok(()),
+                "" => to_write(&project, &path).and_then(std::fs::remove_file).map_err(|error| error.to_string()),
+                outfit => puts(&project, &path, outfit.as_bytes()),
+            }
+        });
+        self.after_the_cast(writes, cx);
+    }
+
+    /// Says what went wrong, if something did, and reads the cast again.
+    fn after_the_cast(&mut self, done: Task<Result<(), String>>, cx: &mut Context<Self>) {
         cx.spawn(async move |reel, cx| {
-            let added = adds.await;
+            let done = done.await;
             reel.update(cx, |reel, cx| {
-                reel.said = added.err().map(Into::into);
+                reel.said = done.err().map(Into::into);
                 reel.looks_around(cx);
                 cx.notify();
             })
@@ -466,6 +492,16 @@ impl Reel {
             .ok();
         })
         .detach();
+    }
+}
+
+/// By what it is and not by its name.
+fn kind_of(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        _ => None,
     }
 }
 

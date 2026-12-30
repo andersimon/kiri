@@ -235,12 +235,17 @@ impl Order {
         if written.is_empty() {
             return Err(NotShot::Empty);
         }
-        let (named, _) = cast::named(written, &cast::all(project));
+        let everyone = cast::all(project);
+        let (named, nobody) = cast::named(written, &everyone);
+        // An outfit that was meant and has no picture is not left out quietly.
+        if let Some(outfit) = cast::lacking(&nobody, &everyone).first() {
+            return Err(NotShot::Picture(format!("@{outfit}")));
+        }
         if route.cast && named.len() != self.cast {
             // A picture has come or gone since it was priced: the price was of another.
             return Err(NotShot::NoPrice);
         }
-        let prompt = cast::in_its_words(written, &named, model.naming);
+        let prompt = cast::sent_words(written, &named, model.naming);
         let letters = prompt.chars().count();
         if letters > model.longest_prompt {
             return Err(NotShot::TooLong(letters - model.longest_prompt));

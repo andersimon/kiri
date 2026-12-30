@@ -16,7 +16,7 @@ use rust_i18n::t;
 
 use super::cast::{self, Unfit};
 use super::clip::NotSaved;
-use super::manifest::{Shot, State};
+use super::manifest::{Member, Shot, State};
 use super::models::{MODELS, MOST_CAST, Model, Provider, Quality, Shape};
 use super::preview::Preview;
 use super::price::{Price, shown, shown_down};
@@ -52,6 +52,9 @@ pub struct ShotCard {
     changes_key: Option<Provider>,
     /// What will be sent is open.
     shows_sent: bool,
+    /// What an outfit is, and the picture of the one that is being written.
+    outfit: Entity<InputState>,
+    outfit_of: Option<String>,
     /// The shot it shows. None while one is being written.
     shot: Option<String>,
     /// It has been pressed, and is being written down: it cannot be pressed again.
@@ -178,6 +181,7 @@ impl ShotCard {
     pub fn new(reel: Entity<Reel>, thread: Option<u64>, in_studio: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder(t!("studio.describe")));
         let key = cx.new(|cx| InputState::new(window, cx).placeholder(t!("keys.paste")).masked(true));
+        let outfit = cx.new(|cx| InputState::new(window, cx).placeholder(t!("studio.outfit.describe")));
         let looks = cx.observe_in(&reel, window, |this, _, window, cx| this.reel_changed(window, cx));
         let order = like_the_last(reel.read(cx), None, thread);
         let preview = cx.new(|cx| Preview::new(reel.clone(), cx));
@@ -190,6 +194,8 @@ impl ShotCard {
             key,
             changes_key: None,
             shows_sent: false,
+            outfit,
+            outfit_of: None,
             shot: None,
             leaving: false,
             wrong: None,
@@ -672,8 +678,73 @@ impl ShotCard {
                 .child(format!("@{}", member.name))
         });
         let members: Vec<Div> = members.collect();
-        let strangers = nobody.iter().map(|name| format!("@{name}")).collect::<Vec<_>>().join(", ");
-        row.children(members).when(!nobody.is_empty(), |row| row.child(quiet(t!("studio.not_in_cast", names = strangers), cx)))
+        let lacking: Vec<String> = cast::lacking(&nobody, self.reel.read(cx).cast()).into_iter().cloned().collect();
+        let strangers = nobody.iter().filter(|name| !lacking.contains(name)).map(|name| format!("@{name}")).collect::<Vec<_>>().join(", ");
+        let row = row.children(members).when(!strangers.is_empty(), |row| row.child(quiet(t!("studio.not_in_cast", names = strangers), cx)));
+        let adds = lacking.into_iter().enumerate().map(|(n, name)| {
+            let label = t!("studio.outfit.add", name = name);
+            let button = Button::new(("add-outfit", n)).ghost().small().icon(Icon::new(IconName::Plus)).label(label);
+            button.on_click(cx.listener(move |this, _, _, cx| this.chooses_outfit(name.clone(), cx)))
+        });
+        let row = row.children(adds.collect::<Vec<_>>());
+        let outfits: Vec<Div> = named.iter().filter(|member| member.name.contains(':')).enumerate().map(|(n, member)| self.outfit_line(n, member, cx)).collect();
+        div().v_flex().gap_2().child(row).children(outfits)
+    }
+
+    /// What a named outfit is, as it will go, and the place to write it.
+    fn outfit_line(&self, n: usize, member: &Member, cx: &mut Context<Self>) -> Div {
+        let (picture, written) = (member.picture.clone(), member.outfit.clone().unwrap_or_default());
+        if self.outfit_of.as_ref() == Some(&picture) {
+            let saves = picture.clone();
+            let save = Button::new(("save-outfit", n)).xsmall().primary().label(t!("studio.outfit.save"));
+            let save = save.on_click(cx.listener(move |this, _, _, cx| this.writes_outfit(&saves, cx)));
+            let box_ = div()
+                .flex_1()
+                .min_w(px(180.))
+                .capture_action(cx.listener(move |this, _: &Enter, _, cx| {
+                    this.writes_outfit(&picture, cx);
+                    cx.stop_propagation();
+                }))
+                .child(Input::new(&self.outfit).small());
+            return div().h_flex().flex_wrap().gap_2().child(div().text_sm().child(format!("@{}", member.name))).child(box_).child(save);
+        }
+        let said = match written.as_str() {
+            "" => t!("studio.outfit.none", name = member.name),
+            written => t!("studio.outfit.wears", name = member.name, outfit = written),
+        };
+        let change = Button::new(("change-outfit", n)).xsmall().ghost().label(t!("studio.outfit.change"));
+        let change = change.on_click(cx.listener(move |this, _, window, cx| {
+            this.outfit_of = Some(picture.clone());
+            this.outfit.update(cx, |box_, cx| {
+                box_.set_value(written.clone(), window, cx);
+                box_.focus(window, cx);
+            });
+            cx.notify();
+        }));
+        div().h_flex().flex_wrap().gap_2().child(quiet(said.into_owned(), cx).min_w_0()).child(change)
+    }
+
+    fn writes_outfit(&mut self, picture: &str, cx: &mut Context<Self>) {
+        let outfit = self.outfit.read(cx).value().to_string();
+        self.reel.update(cx, |reel, cx| reel.wears(picture, outfit, cx));
+        self.outfit_of = None;
+        cx.notify();
+    }
+
+    fn chooses_outfit(&mut self, name: String, cx: &mut Context<Self>) {
+        // In the scripts nobody can work Windows' own dialog.
+        if cfg!(feature = "manejo") {
+            return;
+        }
+        let asks = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("studio.choose_picture").into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asks.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.reel.update(cx, |reel, cx| reel.adds_outfit(name, path, cx))).ok();
+            }
+        })
+        .detach();
     }
 
     /// The place for a key, when there is none or it is being changed.
@@ -715,8 +786,9 @@ impl ShotCard {
             Unfit::NoCast => t!("studio.unfit.no_cast", names = names),
             Unfit::TooMany => t!("studio.unfit.too_many", names = names, most = MOST_CAST),
             Unfit::WithFrame => t!("studio.unfit.with_frame", names = names),
+            Unfit::NoPicture => t!("studio.unfit.no_picture", names = names),
         };
-        [Unfit::NoCast, Unfit::TooMany, Unfit::WithFrame]
+        [Unfit::NoCast, Unfit::TooMany, Unfit::WithFrame, Unfit::NoPicture]
             .into_iter()
             .filter_map(|why| {
                 let names: Vec<String> = unfit.iter().filter(|(_, one)| *one == why).map(|(name, _)| format!("@{name}")).collect();
@@ -756,7 +828,7 @@ impl ShotCard {
             (t!("studio.sent.length"), t!("studio.seconds", count = self.order.seconds).into_owned()),
             (t!("studio.sent.seed"), seed),
             (t!("studio.sent.price"), price),
-            (t!("studio.sent.words"), cast::in_its_words(written.trim(), &named, model.naming)),
+            (t!("studio.sent.words"), cast::sent_words(written.trim(), &named, model.naming)),
         ];
         let mut pictures: Vec<(String, String)> = vec![];
         if let Some(first) = &self.order.first_frame {
@@ -792,9 +864,11 @@ impl ShotCard {
     fn writing(&self, cx: &mut Context<Self>) -> (Div, AnyElement) {
         let provider = self.order.provider;
         let (has_key, usable) = (self.reel.read(cx).has_key(provider), self.reel.read(cx).is_usable());
-        let named = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast()).0;
+        let (named, nobody) = cast::named(&self.prompt.read(cx).value(), self.reel.read(cx).cast());
+        let lacking = cast::lacking(&nobody, self.reel.read(cx).cast()).into_iter().map(|name| (name.clone(), Unfit::NoPicture));
+        let lacking: Vec<(String, Unfit)> = lacking.collect();
         let takes_cast = self.order.route().is_some_and(|(_, route)| route.cast);
-        let unfit = cast::unfit(&named, takes_cast, self.order.first_frame.is_some());
+        let unfit = [cast::unfit(&named, takes_cast, self.order.first_frame.is_some()), lacking].concat();
         let price = self.reel.update(cx, |reel, cx| reel.price(&Order { cast: named.len(), ..self.order.clone() }, cx));
         // Seen before pressing. When it is pressed it is seen again, with the list held.
         let purse = self.order.video.as_ref().and_then(|video| self.reel.read(cx).purse(video));

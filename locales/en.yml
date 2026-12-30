@@ -2854,6 +2854,7 @@ studio:
     no_cast: "These pictures would not go: %{names}. This model takes no pictures of the cast."
     too_many: "These pictures would not go: %{names}. A shot carries at most %{most}."
     with_frame: "These pictures would not go: %{names}. No model takes a first frame and the cast at once."
+    no_picture: "There is no picture yet of: %{names}. Add it, or take the name out."
   sent:
     title: "What will be sent"
     model: "Model"
@@ -2876,6 +2877,13 @@ studio:
     choose: "The master %{master} has arrived. The film keeps the draft %{draft} until you choose."
     keep_draft: "Keep draft"
     use_master: "Use master"
+  outfit:
+    add: "Add a picture for @%{name}"
+    describe: "What they wear, in a sentence"
+    none: "@%{name}: the outfit is not described"
+    wears: "@%{name} wears: %{outfit}"
+    change: "Describe the outfit"
+    save: "Save"
   key:
     needed: "It needs your key from %{who}."
     why: "To make videos with %{who} you need a key of your own. You pay them directly, for what you use. Windows stores it, encrypted."

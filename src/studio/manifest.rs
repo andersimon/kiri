@@ -58,6 +58,9 @@ impl State {
 pub struct Member {
     pub name: String,
     pub picture: String,
+    /// What the outfit is, as it went.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outfit: Option<String>,
 }
 
 /// One shot. The paths are from the project's folder, with `/`.
@@ -573,7 +576,7 @@ pub mod tests {
             seed: 7,
             first_frame: None,
             last_frame: None,
-            cast: vec![Member { name: "mira".into(), picture: ".lup/studio/cast/mira.png".into() }],
+            cast: vec![Member { name: "mira".into(), picture: ".lup/studio/cast/mira.png".into(), outfit: None }],
             follows: None,
             master_of: None,
             take_of: None,
