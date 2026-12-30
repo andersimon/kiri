@@ -443,6 +443,8 @@ fn es_de_internet(enlace: &str) -> bool {
 }
 
 fn opciones(carpeta: PathBuf) -> tty::Options {
+    // In a copy of the project, the same port its AI gets.
+    let port = crate::copias::port::env(&carpeta).into_iter().map(|(name, port)| (name.to_string(), port));
     tty::Options {
         shell: Some(tty::Shell::new(consola(), vec!["-NoLogo".to_string()])),
         working_directory: Some(carpeta),
@@ -451,7 +453,10 @@ fn opciones(carpeta: PathBuf) -> tty::Options {
             ("TERM".into(), "xterm-256color".into()),
             ("COLORTERM".into(), "truecolor".into()),
             ("TERM_PROGRAM".into(), "Lup".into()),
-        ]),
+        ])
+        .into_iter()
+        .chain(port)
+        .collect(),
         escape_args: true,
     }
 }

@@ -507,6 +507,8 @@ impl Motor {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // In a copy of the project, a port of its own for what it starts there.
+        orden.envs(crate::copias::port::env(&arranque.carpeta));
         arranque.paga.viste(&mut orden);
         let (mut hijo, atadura) = sistema::abre_atado(&mut orden)?;
         let entrada = hijo.stdin.take().expect("entrada pedida");

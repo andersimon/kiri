@@ -616,6 +616,9 @@ mod tests {
         "TERM",
         "COLORTERM",
         "TERM_PROGRAM",
+        // The variables a copy of the project finds its port in.
+        "LUP_PORT",
+        "PORT",
         "PATH",
         // Names of a syntax, of where the keyboard is and of the comment mark of batch files.
         "Plain Text",
