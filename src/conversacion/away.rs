@@ -311,6 +311,11 @@ impl Conversacion {
         self.away.limits.end();
         self.limit.away_off(ahora());
         self.say_of_away(why, cx);
+        // Said, or what is refused from now on would not be understood.
+        if !self.helpers.is_empty() && self.motor.as_ref().is_some_and(|motor| motor.away_held) {
+            let said = t!("away.helper_held", ai = self.hilo.ia.nombre()).into_owned();
+            self.say_of_away(said, cx);
+        }
         // Turned off while the files were being taken: what waited for that does not go by itself.
         self.away_gives_back(on.copy.unmade(), cx);
         // A turn that ended meanwhile left it shown as at work, for what waited was to go next.

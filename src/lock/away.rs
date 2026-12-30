@@ -493,7 +493,15 @@ impl Holds for Judging<'_> {
 
 /// The limits as they are now, shared with the guard of the engine that is open. With none, it lets everything through.
 #[derive(Debug, Clone, Default)]
-pub struct Shared(Arc<Mutex<Option<Arc<Limits>>>>);
+pub struct Shared(Arc<Mutex<Both>>);
+
+/// The limits there are, and, with none, the ones there were until they were lifted: an engine that still has something
+/// at work under them goes on being held to those.
+#[derive(Debug, Default)]
+struct Both {
+    now: Option<Arc<Limits>>,
+    lifted: Option<Arc<Limits>>,
+}
 
 impl PartialEq for Shared {
     fn eq(&self, other: &Self) -> bool {
@@ -502,28 +510,38 @@ impl PartialEq for Shared {
 }
 
 impl Shared {
-    fn held(&self) -> std::sync::MutexGuard<'_, Option<Arc<Limits>>> {
+    fn held(&self) -> std::sync::MutexGuard<'_, Both> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn set(&self, limits: Option<Limits>) {
-        *self.held() = limits.map(Arc::new);
+        let mut held = self.held();
+        let before = std::mem::replace(&mut held.now, limits.map(Arc::new));
+        held.lifted = if held.now.is_some() { None } else { before.or_else(|| held.lifted.take()) };
     }
 
     /// Whether there are limits now: `/away` is on.
     pub fn is_set(&self) -> bool {
-        self.held().is_some()
+        self.held().now.is_some()
     }
 
     pub fn judge(&self, tool: &str, input: &Value, cwd: &str) -> Verdict {
         // Let go before judging, which looks at the disk: the window sets them and must not wait for that.
-        let limits = self.held().clone();
+        let limits = self.held().now.clone();
         limits.map_or(Verdict::GoOn, |limits| limits.judge(tool, input, cwd))
     }
 
     /// Why a request of OpenCode's is to be answered no, for a chat in `project`. With no limits, never.
     pub fn refuses_request(&self, call: &Value, project: &str) -> Option<AwayNo> {
-        let limits = self.held().clone();
+        let limits = self.held().now.clone();
+        limits.and_then(|limits| limits.refuses_request(call, project))
+    }
+
+    /// The same, for an engine whose limits are not to be lifted yet: with none now, by the ones there were.
+    pub fn still_refuses_request(&self, call: &Value, project: &str) -> Option<AwayNo> {
+        let held = self.held();
+        let limits = held.now.clone().or_else(|| held.lifted.clone());
+        drop(held);
         limits.and_then(|limits| limits.refuses_request(call, project))
     }
 }

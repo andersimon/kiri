@@ -207,7 +207,7 @@ impl Acp {
         let Some(number) = linea.pointer(at).and_then(Value::as_str) else { return Cow::Borrowed(linea) };
         if linea["params"]["update"]["sessionUpdate"] == "tool_call" {
             let used = self.again.contains_key(number) || self.herramientas.contains_key(number);
-            if used && self.away.as_ref().is_some_and(away::Shared::is_set) {
+            if used && self.holds() {
                 self.again.insert(number.into(), format!("{number}~{}", uuid::Uuid::new_v4().simple()));
             } else {
                 self.again.remove(number);
@@ -322,6 +322,16 @@ impl Acp {
         Suceso::Helpers(self.helpers.iter().map(|(_, does)| does.clone()).collect())
     }
 
+    /// The limits of an engine are not lifted while a helper of its is still at work under them.
+    fn holds_a_helper(&self) -> bool {
+        self.asks_all && !self.helpers.is_empty()
+    }
+
+    /// Whether what it asks is judged.
+    fn holds(&self) -> bool {
+        self.holds_a_helper() || self.away.as_ref().is_some_and(away::Shared::is_set)
+    }
+
     /// Opened to ask about everything, a tool that runs without Lup's yes cannot be held: said once, with what it ran.
     fn ran_unasked(&mut self, update: &Value) -> Option<Suceso> {
         let watched = self.asks_all && !self.sounded && self.away.as_ref().is_some_and(away::Shared::is_set);
@@ -347,7 +357,10 @@ impl Acp {
     /// A request to run something. One `/away` does not let through is answered here, and nobody is asked.
     fn asks(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
         let call = &linea["params"]["toolCall"];
-        let why = self.away.as_ref().and_then(|limits| limits.refuses_request(call, &self.carpeta));
+        let why = self.away.as_ref().and_then(|limits| match self.holds_a_helper() {
+            true => limits.still_refuses_request(call, &self.carpeta),
+            false => limits.refuses_request(call, &self.carpeta),
+        });
         let mut events = self.permiso(linea);
         let Some(why) = why else { return (events, vec![]) };
         let Some(Suceso::Permiso(permit)) = events.pop() else { return (events, vec![]) };
@@ -1385,6 +1398,26 @@ mod pruebas {
         // One whose end is never said goes with the answer; one that could not be closed stays.
         assert_eq!(told_at_work(&acp.oye(&json!({"id":sent[0]["id"],"result":{}})).0), Some(vec!["helps b".into()]));
         assert_eq!(told_at_work(&acp.oye(&json!({"id":sent[1]["id"],"error":{"code":-32602,"message":"no"}})).0), None);
+    }
+
+    /// Off is off, but not for a helper that was set going with the limits on and is still at it.
+    #[test]
+    fn the_limits_of_an_engine_are_not_lifted_while_a_helper_is_at_work_under_them() {
+        let push = |acp: &mut Acp, id: u64, step: &str| acp.oye(&wants_to_run(id, step, "git push --force")).1;
+        let no = |id: u64| [json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"selected","optionId":"reject"}}})];
+        let (mut acp, limits) = held_in_away();
+        all_heard(&mut acp, &[stands("a", "created"), stands("a", "running")]);
+        limits.set(None);
+        assert_eq!(push(&mut acp, 7, "a:call_0"), no(7));
+        assert_eq!(push(&mut acp, 8, "call_1"), no(8), "also the one that set it going: it is one engine");
+        all_heard(&mut acp, &[stands("a", "completed")]);
+        assert_eq!(push(&mut acp, 9, "call_2"), Vec::<Value>::new(), "it has ended");
+        // Never held, never refused.
+        let (mut acp, limits) = not_held();
+        limits.set(Some(crate::lock::away::Limits::new(std::path::Path::new("C:\\x"), None).for_opencode()));
+        all_heard(&mut acp, &[stands("a", "running")]);
+        limits.set(None);
+        assert_eq!(push(&mut acp, 9, "a:call_0"), Vec::<Value>::new());
     }
 
     /// Asking for how helpers stand also brings what every one of them does, each turn. Not held, only what was shown

@@ -1,0 +1,70 @@
+# A helper OpenCode leaves at work goes on after the turn (the fake one: `helper`). It is at work: /away waits for it and
+# holds it to its limits, also when turned off while it works; closing asks first; and the strip above the box stops it.
+# It clicks by name, so any screen size does.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"OpenCode"},"modos":{"1":"bypassPermissions"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home"}
+pausa 3500
+# A first message, apart: it carries the note about the project's memory, and the fake one reads one note.
+type piensa 1
+key enter
+pausa 3500
+type /away
+key enter
+pausa 800
+# The turn ends at once and the helper works on: /away stays on, and the push the helper asks for is refused.
+type helper 14
+key enter
+pausa 7000
+screenshot 00-waits-for-the-helper.png
+pausa 10000
+screenshot 01-the-helpers-push-refused.png
+no está pushed.txt
+# Turned off while another one works: that one stays held, and the chat says so.
+type /away off
+key enter
+pausa 1500
+type /away
+key enter
+pausa 800
+type helper 6
+key enter
+pausa 2500
+type /away off
+key enter
+pausa 1000
+screenshot 02-off-the-helper-stays-held.png
+pausa 6000
+screenshot 03-refused-with-away-off.png
+no está pushed.txt
+# It has ended, and the limits go with it.
+type crea ../outside.txt x
+key enter
+pausa 3000
+dice ../outside.txt x
+# With /away off all along, a helper is at work too: closing asks first.
+type helper hang
+key enter
+pausa 3000
+screenshot 04-still-in-the-background.png
+cierra
+hasta label:"Close anyway"
+screenshot 05-closing-asks.png
+key escape
+pausa 800
+# /away on an engine that does not ask about everything says that it has to close what it left.
+type /away
+key enter
+pausa 800
+screenshot 06-away-says-it-closes-it.png
+type /away off
+key enter
+pausa 1500
+click label:"Stop what's still running in the background"
+pausa 2500
+screenshot 07-stopped.png
+# One that nothing is heard of is not waited for without end.
+type helper hang
+key enter
+pausa 25000
+screenshot 08-no-longer-waited-for.png

@@ -1688,6 +1688,7 @@ away:
   also: "También puede cambiar %{named}."
   limits_next: "Eso vale desde su próximo turno."
   unasked: "Modo ausente desactivado: %{ai} ha ejecutado «%{what}» sin preguntar a Lup, así que no se le pueden poner límites."
+  helper_held: "Un ayudante que %{ai} ha dejado trabajando sigue con estos límites hasta que acabe."
   limits_never_only: "A %{ai} solo se le ponen límites con «No pregunta nada»: en este modo hace lo que permitan sus propios ajustes, también un envío forzado."
   no_limits: "A %{ai} todavía no se le pueden poner estos límites: con «No pregunta nada» nada impide un envío forzado, borrar fuera de esta carpeta o leer archivos secretos."
   already: "El modo ausente ya está activado."

@@ -167,6 +167,8 @@ impl Conversacion {
         self.limit.no_longer();
         self.no_carrying_on();
         self.line_waits = true;
+        // They are closed with it, below: nothing is to be said of their going on.
+        self.helpers.clear();
         self.away_off(t!("away.unasked", ai = self.hilo.ia.nombre(), what = what).into_owned(), cx);
         if let Some(motor) = &self.motor {
             motor.dice(Orden::Interrumpir);
