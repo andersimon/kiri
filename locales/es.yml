@@ -289,6 +289,8 @@ model:
   default_purpose: "El de siempre. %{purpose}"
   default_with: "El de siempre con %{ai}"
   with: "Con %{ai}"
+  default_with_key: "El de siempre con %{ai}, con tu clave de %{name}"
+  with_key: "Con %{ai}, con tu clave de %{name}"
   route_purpose: "%{route}. %{purpose}"
   purpose:
     complex: "Para lo complicado y para el día a día"

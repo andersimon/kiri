@@ -290,6 +290,8 @@ model:
   default_purpose: "Default. %{purpose}"
   default_with: "Default with %{ai}"
   with: "With %{ai}"
+  default_with_key: "Default with %{ai}, your %{name} key"
+  with_key: "With %{ai}, your %{name} key"
   route_purpose: "%{route}. %{purpose}"
   purpose:
     complex: "For complex work and everyday tasks"
