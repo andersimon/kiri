@@ -1,0 +1,62 @@
+# The files /away keeps before it starts, and going back to them. First, one that cannot be made: nothing is sent and
+# what was written is back in the box. Then the fake changes the files, /away ends, Lup is opened again, and going back
+# puts them as they were. Last, turned on halfway through a turn.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+escribe pedido.md Harina, 5 sacos.
+# A file where git would write Lup's names: the copy cannot be made.
+escribe .git/refs/lup/away in the way
+type /away
+key enter
+pausa 800
+type away change done done
+key enter
+pausa 4000
+screenshot 01-not-saved-back-in-the-box.png
+ha oído
+quita .git/refs/lup/away
+key secondary-a backspace
+type /away
+key enter
+pausa 800
+type away change done done
+key enter
+pausa 3000
+screenshot 02-saved-and-working.png
+pausa 22000
+screenshot 03-done-and-the-way-back.png
+enseña notas.txt
+no está pedido.md
+no está viejo.txt
+ha oído
+reabre
+pausa 4000
+screenshot 04-reopened.png
+click label:"Go back"
+pausa 2500
+screenshot 05-card.png
+click label:"Put the files back"
+pausa 5000
+screenshot 06-back.png
+dice notas.txt Llamar al harinero.\nPedir cajas.\nCambiar la bombilla del horno.
+dice pedido.md Harina, 5 sacos.
+dice viejo.txt Esto ya no se usa.\nEs de la web de antes.
+dice estilos.css .carta {\n  max-width: 60ch;\n  color: #222;\n}\n\n.carta .precio {\n  text-align: right;\n}
+no está src/ofertas.js
+# Halfway through a turn: the copy is of that moment, that is said, and the turn is not stopped.
+type trabaja 5
+key enter
+pausa 2500
+type /away
+key enter
+pausa 1500
+screenshot 07-halfway.png
+type /away off
+key enter
+pausa 9000
+screenshot 08-off.png
+ha oído
+cierra
