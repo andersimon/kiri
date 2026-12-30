@@ -149,6 +149,18 @@ impl Lock {
     }
 }
 
+/// Where a file is from `root`, with forward slashes and by the names it has on the disk, when it really is inside. It
+/// is named from `cwd`.
+pub fn from_inside(path: &str, cwd: &Path, root: &Path) -> Option<String> {
+    let (there, root) = (real(path, cwd.to_str()?)?, real(root.to_str()?, "")?);
+    if !within(&there, &root) {
+        return None;
+    }
+    let names: Option<Vec<&str>> =
+        there.components().skip(root.components().count()).map(|part| part.as_os_str().to_str()).collect();
+    names.filter(|names| !names.is_empty()).map(|names| names.join("/"))
+}
+
 fn papers(project: &Path) -> Vec<PathBuf> {
     let claude = crate::tu_sistema::Sitios::de_verdad(project).map(|places| places.claude);
     let mut papers: Vec<PathBuf> =

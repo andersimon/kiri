@@ -23,6 +23,7 @@ use crate::copias::Copias;
 use crate::guardado::{self, HiloGuardado};
 use crate::hilo::Estado;
 use crate::ias::{Habla, Ia, Instaladas};
+use crate::memory::{self, capture};
 use crate::motor::herramienta::{primera_linea, recorta};
 use crate::piezas::ahora;
 use crate::tema::ConTintes as _;
@@ -445,6 +446,12 @@ impl Conversacion {
                 self.hilo.mudado = juntas([self.hilo.mudado.take(), contado]);
             }
             self.pon_el_mensaje(&writing::for_the_box(&plan), plan.imagenes.clone(), window, cx);
+            if let Some(note) = &plan.learned {
+                let files: Vec<_> = plan.archivos.iter().map(|file| file.ruta.clone()).collect();
+                let entry = capture::of_rewind(&plan.texto, note, &files, self.hilo.ia.nombre(), self.hilo.id);
+                let project = self.hilo.proyecto.clone();
+                cx.background_spawn(async move { memory::record(&project, &entry) }).detach();
+            }
         }
         if let Some(nota) = nota {
             self.hilo.mudado = juntas([self.hilo.mudado.take(), Some(nota)]);

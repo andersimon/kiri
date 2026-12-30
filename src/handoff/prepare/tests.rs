@@ -10,7 +10,7 @@ use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
 fn job(project: &std::path::Path, data: &std::path::Path) -> Job {
     let said = Pieza::Persona { texto: "the second one is the blue one".into(), imagenes: 0, cuando: None, numero: None, kept: vec![] };
     let answer = Pieza::Respuesta { texto: "Noted.".into(), acabada: true };
-    Job { project: project.into(), thread: 3, pieces: vec![said, answer], claude: None, data: data.into() }
+    Job { project: project.into(), thread: 3, pieces: vec![said, answer], claude: None, data: data.into(), ai: "Claude".into() }
 }
 
 #[test]

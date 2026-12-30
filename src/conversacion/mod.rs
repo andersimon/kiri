@@ -68,6 +68,7 @@ use crate::historial;
 use crate::ias::{Habla, Ia, Instaladas};
 use crate::listas::Listas;
 use crate::marcar::{Marcado, Zona};
+use crate::memory::{self, server::Tools};
 use crate::modelos::default_label;
 use crate::motor::acp::Acp;
 use crate::motor::claude::{self, Claude, Guard};
@@ -88,7 +89,7 @@ use crate::own_commands::Own;
 use medidor::Medidor;
 use nota::Nota;
 use refresh::Refresh;
-use volver::Volver;
+use volver::{Volver, juntas};
 pub use volver::Aparte;
 use permiso::Borrador;
 pub use desde_fuera::nombre_del_estado;
@@ -611,11 +612,13 @@ impl Conversacion {
         }
         let esfuerzo = self.hilo.esfuerzo.as_deref();
         let (proyecto, modo) = (self.hilo.proyecto.to_string_lossy().into_owned(), self.hilo.modo.as_str());
+        let memory = Tools::new(&self.hilo.proyecto, ia.nombre(), self.hilo.id);
         let (argumentos, lengua): (Vec<String>, Box<dyn Lengua>) = match self.hilo.ia.ficha().habla {
             Habla::Claude => {
                 let elegido = retoma.is_some() || modelo.is_some() || esfuerzo.is_some();
                 let claude = Claude::nueva(elegido).suggesting(!aside && self.asks_for_suggestions(cx)).in_mode(modo);
-                let arguments = claude::argumentos(retoma, modelo, esfuerzo, modo);
+                let mut arguments = claude::argumentos(retoma, modelo, esfuerzo, modo);
+                arguments.extend(memory.iter().flat_map(Tools::for_claude));
                 match aside {
                     true => (learned::aside(arguments), Box::new(claude.guarded(Guard::NoTools))),
                     false => (arguments, Box::new(claude.guarded(self.guard()))),
@@ -623,10 +626,10 @@ impl Conversacion {
             }
             Habla::Codex => {
                 let argumentos = delante.into_iter().chain(["app-server".into()]).collect();
-                (argumentos, Box::new(Codex::nueva(&proyecto, retoma, modelo.map(Into::into), modo)))
+                (argumentos, Box::new(Codex::nueva(&proyecto, retoma, modelo.map(Into::into), modo).with_memory(memory)))
             }
             Habla::Comun(argumentos) => {
-                (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into()))))
+                (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into())).with_memory(memory)))
             }
             Habla::SoloTerminal => return None,
         };
@@ -1021,6 +1024,7 @@ impl Conversacion {
         self.drop_if_locked_otherwise();
         self.suggestion.forget();
         self.empieza_su_turno(cx);
+        self.brings_what_is_known(&recado.texto);
         self.cuenta_un_mensaje(&recado.texto);
         self.hilo.cuando = ahora();
         let toque = self.charla.persona(recado.texto.clone(), recado.adjuntos.len());
@@ -1042,6 +1046,30 @@ impl Conversacion {
         };
         let texto = self.nota.delante_de(&texto, &self.hilo);
         self.le_manda(Orden::Mensaje { texto, imagenes }, cx);
+    }
+
+    /// In front of the first message of a session, what the project's memory has about it, and that keeping it up is the
+    /// AI's own work. Never later: that is where it would cost, and an AI that needs more can look for it.
+    fn brings_what_is_known(&mut self, says: &str) {
+        let new = Newness {
+            resumes: self.hilo.retoma().is_some(),
+            note_waits: self.hilo.note_unread(),
+            // Claude gives its session with the first message, so one it has is one with something in it.
+            opened_early: self.hilo.ia != Ia::Claude && self.hilo.mensajes == 0 && !self.cargando,
+            cleared: cleared(&self.charla.piezas),
+        };
+        if !new.starts_from_nothing() {
+            return;
+        }
+        // After a refresh the message may be just "go on": what was said before it tells what it is about.
+        let since = self.charla.piezas.iter().rev().take_while(|piece| **piece != Pieza::DeNuevo);
+        let before = since.filter_map(|piece| match piece {
+            Pieza::Persona { texto, .. } => Some(texto.as_str()),
+            _ => None,
+        });
+        let said = [says].into_iter().chain(before.take(2)).collect::<Vec<_>>().join("\n");
+        let known = memory::in_front(&self.hilo.proyecto, &said, self.hilo.id, self.hilo.mudado.as_deref());
+        self.hilo.mudado = juntas([self.hilo.mudado.take(), known]);
     }
 
     /// Vuelve a intentar lo último que no llegó a nada.
@@ -1114,6 +1142,30 @@ impl Conversacion {
             self.hilo.titulo.clone()
         }
     }
+}
+
+/// What tells whether the next message is the first its AI reads. In doubt it is not: a note in the middle of a session
+/// would be out of place, and an AI can always look things up.
+struct Newness {
+    resumes: bool,
+    /// The one a refresh leaves for the session it opened.
+    note_waits: bool,
+    /// Its session was opened, but nothing has been said to it.
+    opened_early: bool,
+    cleared: bool,
+}
+
+impl Newness {
+    fn starts_from_nothing(&self) -> bool {
+        !self.resumes || self.note_waits || self.opened_early || self.cleared
+    }
+}
+
+/// Whether the last thing was starting again from nothing, as "/clear" does. Of an old chat only its end is there, and
+/// it may have no message of the person's: that says nothing.
+fn cleared(pieces: &[Pieza]) -> bool {
+    let last = pieces.iter().rev().find(|piece| matches!(piece, Pieza::Persona { .. } | Pieza::DeNuevo));
+    last == Some(&Pieza::DeNuevo)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1283,5 +1335,30 @@ impl Conversacion {
 
     fn icono_de_adjunto() -> IconName {
         IconName::Image
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Newness, cleared};
+    use crate::charla::Pieza;
+
+    #[test]
+    fn what_is_known_goes_only_where_a_session_starts() {
+        let going = || Newness { resumes: true, note_waits: false, opened_early: false, cleared: false };
+        assert!(!going().starts_from_nothing());
+        assert!(Newness { resumes: false, ..going() }.starts_from_nothing());
+        assert!(Newness { note_waits: true, ..going() }.starts_from_nothing());
+        assert!(Newness { opened_early: true, ..going() }.starts_from_nothing());
+        assert!(Newness { cleared: true, ..going() }.starts_from_nothing());
+    }
+
+    #[test]
+    fn an_old_chat_with_no_message_of_the_persons_in_sight_has_not_been_cleared() {
+        let said = |text: &str| Pieza::Persona { texto: text.into(), imagenes: 0, cuando: None, numero: None, kept: vec![] };
+        let answer = || Pieza::Respuesta { texto: "Done.".into(), acabada: true };
+        assert!(!cleared(&[]) && !cleared(&[answer(), Pieza::Aviso("broken".into())]));
+        assert!(cleared(&[said("a"), answer(), said("/clear"), Pieza::DeNuevo]));
+        assert!(!cleared(&[said("/clear"), Pieza::DeNuevo, said("b"), answer()]));
     }
 }

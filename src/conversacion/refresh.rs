@@ -23,6 +23,7 @@ use crate::handoff::prepare::{Job, Prepared, prepare};
 use crate::handoff::when::{self, Moment, Setting, Since, What};
 use crate::handoff::{Before, History, Line, note};
 use crate::ias::{Habla, Ia};
+use crate::memory;
 use crate::motor::{ClaseOpcion, Motor, Permiso, Respuesta, Suceso};
 use crate::piezas::boton;
 use crate::tema::ConTintes as _;
@@ -155,6 +156,7 @@ impl Conversacion {
             pieces: self.charla.piezas.clone(),
             claude,
             data: guardado::sitio(),
+            ai: self.hilo.ia.nombre().into(),
         };
         let stamp = self.stamp();
         let prepares = cx.background_spawn(async move { prepare(job) });
@@ -267,6 +269,10 @@ impl Conversacion {
             self.hilo.titulado.get_or_insert(self.hilo.mensajes);
         }
         self.nueva_pieza(Pieza::Refreshed(line), cx);
+        if let Some(entry) = prepared.entry {
+            let project = self.hilo.proyecto.clone();
+            cx.background_spawn(async move { memory::record(&project, &entry) }).detach();
+        }
         self.empieza_otro_archivo();
         self.motor = Some(motor);
         self.abierta_con = self.hilo.clave_de.clone();

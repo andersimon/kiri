@@ -761,9 +761,9 @@ impl Taller {
     }
 
     /// Uno que no tenga nadie, tampoco una charla guardada de un hilo que ya no está en la lista.
-    fn numero_nuevo(&self) -> u64 {
-        let ultimo = self.memoria.hilos.iter().map(|hilo| hilo.id).max().unwrap_or(0);
-        ultimo.max(self.cuaderno.ultima_charla()) + 1
+    fn numero_nuevo(&mut self) -> u64 {
+        self.memoria.last_thread = self.memoria.next_thread(self.cuaderno.ultima_charla());
+        self.memoria.last_thread
     }
 
     fn apunta(&mut self, gusto: Gusto, proyecto: PathBuf, modo: String) -> u64 {
@@ -818,7 +818,7 @@ impl Taller {
 
     fn quita_de_verdad(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.vivos.remove(&id);
-        self.memoria.hilos.retain(|hilo| hilo.id != id);
+        self.memoria.forget_thread(id);
         // Con él se va también el esquema de sus agentes.
         for hueco in [self.hueco_del_esquema(id), self.hueco_de(id)].into_iter().flatten() {
             self.quita_hueco(hueco, window, cx);

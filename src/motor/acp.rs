@@ -17,6 +17,7 @@ use super::{
     ONLY_IF_RISKY, PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, fuera, texto,
 };
 use crate::lleno::Lleno;
+use crate::memory::server::Tools;
 
 /// Qué se estaba esperando con cada número de petición.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +46,8 @@ pub struct Acp {
     /// Lo que se sabe de cada herramienta: se anuncia, y luego va llegando a trozos.
     herramientas: HashMap<String, Value>,
     elegibles: Elegibles,
+    /// The tools of the project's memory.
+    memory: Option<Tools>,
 }
 
 /// Con qué nombre se cambia el modelo, el modo y cuánto piensa: cada IA lo llama a su manera.
@@ -94,7 +97,12 @@ impl Acp {
             pendientes: vec![],
             herramientas: HashMap::new(),
             elegibles: Elegibles::default(),
+            memory: None,
         }
+    }
+
+    pub fn with_memory(self, memory: Option<Tools>) -> Self {
+        Self { memory, ..self }
     }
 
     fn pide(&mut self, metodo: &str, datos: Value, espera: Espera) -> Value {
@@ -133,18 +141,19 @@ impl Acp {
             Some(Espera::Saludo) => {
                 let sabe_retomar = resultado["agentCapabilities"]["loadSession"] == true;
                 let carpeta = self.carpeta.clone();
+                let servers = self.memory.as_ref().map_or_else(|| json!([]), Tools::for_the_rest);
                 let pedido = match self.retoma.clone().filter(|_| sabe_retomar) {
                     Some(sesion) => {
                         self.sesion = Some(sesion.clone());
                         self.pide(
                             "session/load",
-                            json!({"sessionId": sesion, "cwd": carpeta, "mcpServers": []}),
+                            json!({"sessionId": sesion, "cwd": carpeta, "mcpServers": servers}),
                             Espera::Sesion,
                         )
                     }
                     None => self.pide(
                         "session/new",
-                        json!({"cwd": carpeta, "mcpServers": []}),
+                        json!({"cwd": carpeta, "mcpServers": servers}),
                         Espera::Sesion,
                     ),
                 };
@@ -734,6 +743,20 @@ mod pruebas {
         assert_eq!(pide[0]["method"], "session/new");
         acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
         acp
+    }
+
+    #[test]
+    fn a_session_is_opened_with_the_tools_of_the_memory_also_when_it_is_taken_up_again() {
+        let tools = Tools { program: "Lup.exe".into(), args: vec!["--memory".into()] };
+        let hello = json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}});
+        for (resumes, method) in [(None, "session/new"), (Some("s1".to_string()), "session/load")] {
+            for (memory, servers) in [(Some(tools.clone()), tools.for_the_rest()), (None, json!([]))] {
+                let mut acp = Acp::nueva("C:\\x", resumes.clone()).with_memory(memory);
+                acp.saludo();
+                let (_, asks) = acp.oye(&hello);
+                assert_eq!((&asks[0]["method"], &asks[0]["params"]["mcpServers"]), (&json!(method), &servers));
+            }
+        }
     }
 
     #[test]
