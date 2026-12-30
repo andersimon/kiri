@@ -53,6 +53,12 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - Tests marked `#[ignore]` can use real accounts and spend money: they are not run without permission.
 - The effects in `src/efectos/` that come from React Bits have another license: see `NOTICE`.
 
+## Which model does what
+A must whenever an AI works in this folder, asked for by the owner on December 30, 2026: the other way is slow and spends too much.
+- **Writing code: Sonnet 5.6**, as an agent with a clear brief. Effort by difficulty: `medium` for the ordinary, `high` for what touches several parts, `xhigh` for what is delicate (money, files, sessions, unsafe code).
+- **Planning, judging and reviewing blind: Opus 5.6, `high`.** The chat that leads plans, hands over, reads the diff and decides. It writes code itself only when handing it over would take longer than doing it.
+- Whoever wrote it does not review it. Pieces that do not touch the same files go side by side, three at most without asking.
+
 ## Traps
 - `git worktree remove --force` of git 2.52 on Windows follows folder links and deletes what is behind them (seen on December 29, 2026). In Lup, only through `remove_worktree` in `src/copias/quitar.rs`, which takes them out first.
 - `el_navegador_que_se_abre_no_se_cierra_con_lup` can fail when other tests run beside it. If it does, run it alone.
