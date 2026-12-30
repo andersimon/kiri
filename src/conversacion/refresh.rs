@@ -155,7 +155,7 @@ impl Conversacion {
             waiting: !self.cola.is_empty() || !self.de_camino.vacio(),
             asking: !self.permisos.is_empty(),
             background: !self.de_fondo.is_empty(),
-            helpers: self.agentes.trabajando() > 0,
+            helpers: self.agentes.trabajando() > 0 || !self.helpers.is_empty(),
             // With the chat still being read, the note would be made of part of it.
             moving: self.de_mudanza
                 || self.waits_for_files(cx)

@@ -1212,6 +1212,8 @@ chat:
   closed_halfway: "It closed partway through, without saying why."
   background_one: "Still running in the background: %{what}"
   background_many: "Still running %{count} things in the background"
+  a_helper: "a helper"
+  helper_lost: "Nothing has been heard for a long while of a helper %{ai} left at work: Lup no longer waits for it."
   failed_to_open: "It couldn't open: %{error}"
   folder_gone: "This thread's folder is gone: %{folder}"
   not_saved: "What's said here isn't being saved: it'll be lost when you close Lup. %{why}"

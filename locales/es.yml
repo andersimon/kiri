@@ -1211,6 +1211,8 @@ chat:
   closed_halfway: "Se ha cerrado a mitad, sin decir por qué."
   background_one: "Sigue de fondo: %{what}"
   background_many: "Sigue con %{count} cosas de fondo"
+  a_helper: "un ayudante"
+  helper_lost: "Hace mucho que no se sabe nada de un ayudante que %{ai} dejó trabajando: Lup ya no lo espera."
   failed_to_open: "No ha podido abrirse: %{error}"
   folder_gone: "Ya no está la carpeta de este hilo: %{folder}"
   not_saved: "Lo que se habla aquí no se está guardando: se pierde al cerrar Lup. %{why}"

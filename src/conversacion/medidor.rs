@@ -188,7 +188,7 @@ impl Conversacion {
         };
         let ordenes = &self.sabe(cx).ordenes;
         let resume = self.hilo.ia == Ia::Codex || ordenes.iter().any(|orden| orden.nombre == "compact");
-        let (lleno, de_fondo) = (self.hilo.lleno?, !self.de_fondo.is_empty());
+        let (lleno, de_fondo) = (self.hilo.lleno?, self.has_behind());
         // One that has less room than that is not cut, and one that has more is because it was asked for.
         let claude = self.hilo.modelo.as_deref().is_some_and(|model| model.contains("claude"));
         let cut = self.hilo.ia == Ia::OpenCode && claude && lleno.room() >= CAP;
