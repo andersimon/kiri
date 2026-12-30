@@ -3,6 +3,7 @@
 //! here; the screen's part is in `conversacion/refresh.rs`.
 
 pub mod after_restart;
+pub mod at_work;
 pub mod away;
 pub mod away_files;
 pub mod back;

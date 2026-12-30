@@ -285,3 +285,23 @@ fn of_a_turn_the_last_thing_said_counts_if_nothing_was_done_after_it() {
     assert_eq!(of_turn(&[said("LUP: DONE"), step()]), ("", true));
     assert_eq!(of_turn(&[said("LUP: DONE")]), ("LUP: DONE", false));
 }
+
+#[test]
+fn after_lup_went_away_it_goes_on_with_its_goal_and_its_limits_do_not_start_again() {
+    let mut before = under_way();
+    for _ in 1..CHECKS {
+        assert_eq!(turn(&mut before, well("LUP: DONE")), Ok(Says::Check));
+        assert_eq!(turn(&mut before, well("Not yet.")), Ok(Says::CarryOn));
+    }
+    assert_eq!(turn(&mut before, well("LUP: DONE")), Ok(Says::Check));
+    let counted = before.counted();
+    assert_eq!((counted.rounds, counted.checks, counted.checking), (before.rounds, CHECKS, true));
+    let mut after = Away::resumed("Build the shop".into(), counted.clone(), NOW);
+    assert_eq!((after.goal(), after.rounds, after.counted()), (Some("Build the shop"), before.rounds, counted));
+    // Told to go on at once, and the check that was cut is asked again.
+    assert_eq!(after.due(NOW), Some(Says::GoOn));
+    assert!(after.note(Says::GoOn, true, None, false).contains("check it"));
+    after.sent(Says::GoOn);
+    // That was the last check there is: not done after it, and it goes off.
+    assert_eq!(after.turn_ends(well("Not yet."), NOW), Some(Off::Checks));
+}

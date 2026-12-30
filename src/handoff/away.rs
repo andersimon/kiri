@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use crate::charla::Pieza;
 
 const FAST: bool = cfg!(feature = "manejo");
@@ -100,6 +102,18 @@ pub enum Off {
     SignedOut,
 }
 
+/// What `/away` has counted, to go on from there after Lup goes away: its limits do not start again.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Counted {
+    pub rounds: u32,
+    pub checks: u8,
+    pub unblocks: u8,
+    pub idle: u8,
+    pub checking: bool,
+    pub unblocking: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Away {
     goal: Option<String>,
@@ -166,6 +180,18 @@ pub fn is_a_request(text: &str, images: bool) -> bool {
 impl Away {
     pub fn goal(&self) -> Option<&str> {
         self.goal.as_deref()
+    }
+
+    pub fn counted(&self) -> Counted {
+        let Self { rounds, checks, unblocks, idle, checking, unblocking, .. } = *self;
+        Counted { rounds, checks, unblocks, idle, checking, unblocking }
+    }
+
+    /// As it was before Lup went away: with its goal and what it had counted, and to be told to go on at once.
+    pub fn resumed(goal: String, counted: Counted, now: u64) -> Self {
+        let Counted { rounds, checks, unblocks, idle, checking, unblocking } = counted;
+        let pending = Some((Says::GoOn, now));
+        Self { goal: Some(goal), rounds, checks, unblocks, idle, checking, unblocking, pending, ..Self::default() }
     }
 
     /// The person writes: what was pending is dropped, and counting starts again. Says whether it is the goal.
