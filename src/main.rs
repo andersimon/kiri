@@ -51,6 +51,7 @@ mod rastreo;
 mod repo;
 mod selector;
 mod sistema;
+mod startup;
 mod studio;
 mod sugerencias;
 mod taller;
