@@ -265,6 +265,7 @@ impl Conversacion {
     }
 
     fn resume(&mut self, cx: &mut Context<Self>) {
+        self.limit.person_writes();
         if self.no_se_toca(cx) || self.la_tiene_otro(cx) {
             return;
         }

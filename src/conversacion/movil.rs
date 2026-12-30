@@ -93,6 +93,7 @@ impl Conversacion {
 
     /// Un mensaje escrito en el móvil, que ya está en lo hablado: Claude se pone con él.
     pub(super) fn ha_escrito_fuera(&mut self, texto: String, imagenes: usize, cx: &mut Context<Self>) {
+        self.limit.person_writes();
         if !self.trabaja() {
             self.empieza_su_turno(cx);
         }

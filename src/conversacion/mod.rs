@@ -921,6 +921,8 @@ impl Conversacion {
             self.pasa_a(Estado::Quieta, cx);
         } else if error.is_some() {
             self.pasa_a(self.como_se_queda(), cx);
+        } else if self.limit.takes_hold() {
+            self.pasa_a(Estado::Lista, cx);
         } else if let Some(recado) = self.cola.pop_front() {
             self.manda(recado, cx);
         } else if !self.permisos.is_empty() {
@@ -1136,6 +1138,7 @@ impl Conversacion {
 
     /// Vuelve a intentar lo último que no llegó a nada.
     fn repite(&mut self, cx: &mut Context<Self>) {
+        self.limit.person_writes();
         if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
             return;
         }

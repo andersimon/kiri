@@ -67,6 +67,8 @@ pub(super) struct Limit {
     tries: u8,
     /// Lup has set it going again and the person has not written since: it does not spend credits on its own.
     alone: bool,
+    /// It has been stopped for that: what is in line waits for the person too.
+    holds: bool,
 }
 
 struct Wait {
@@ -102,7 +104,11 @@ impl Limit {
 
     pub fn person_writes(&mut self) {
         self.no_longer();
-        (self.tries, self.alone) = (0, false);
+        (self.tries, self.alone, self.holds) = (0, false, false);
+    }
+
+    pub fn takes_hold(&mut self) -> bool {
+        std::mem::take(&mut self.holds)
     }
 
     /// The turn has ended, well or not. Until when to wait, if it was because of the limit.
@@ -164,7 +170,9 @@ impl Conversacion {
         }
         (self.limit.tries, self.limit.alone) = (self.limit.tries + 1, true);
         // What the person had written goes before, and it says what to do with the rest.
-        let says = match self.cola.pop_front() {
+        // A command goes alone, and in its turn.
+        let first = self.cola.pop_front_if(|waiting| !waiting.texto.starts_with('/'));
+        let says = match first {
             Some(waiting) => {
                 self.hilo.mudado = juntas([self.hilo.mudado.take(), Some(CUT_BY_THE_LIMIT.into())]);
                 waiting
@@ -184,8 +192,9 @@ impl Conversacion {
     /// by Lup, with nobody in front, it is stopped.
     pub(super) fn spends_credits(&mut self, cx: &mut Context<Self>) {
         if self.limit.alone && self.trabaja() {
-            self.limit.alone = false;
+            (self.limit.alone, self.limit.holds) = (false, true);
             self.para(cx);
+            self.para_lo_de_fondo(cx);
             self.nueva_pieza(Pieza::Aviso(t!("handoff.no_credits").into_owned()), cx);
         }
     }
