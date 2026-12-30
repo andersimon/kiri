@@ -668,7 +668,7 @@ impl Conversacion {
                 // Of these, only OpenCode can be opened to ask Lup about everything, for `/away`.
                 if ia == Ia::OpenCode {
                     let (limits, asks) = self.holds_opencode(&mut paga);
-                    (acp, away_held) = (acp.held_to(limits), asks);
+                    (acp, away_held) = (acp.held_to(limits, asks), asks);
                 }
                 (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(acp))
             }
@@ -799,6 +799,7 @@ impl Conversacion {
             Suceso::Movil(como) => self.va_el_movil(como, cx),
             Suceso::Conexiones(dicho) => self.dice_sus_conexiones(dicho, cx),
             Suceso::Permiso(permiso) => self.pide_permiso(permiso, cx),
+            Suceso::RanUnasked(what) => self.away_ran_unasked(what, cx),
             Suceso::PermisoRetirado(id) => {
                 self.permisos.retain(|permiso| permiso.id != id);
                 self.siguiente_permiso(cx);

@@ -14,7 +14,7 @@ use crate::claves::Entorno;
 use crate::handoff::named::named_in;
 use crate::ias::Ia;
 use crate::lock::away::{Limits, Shared, can_hold_opencode, hold_opencode};
-use crate::motor::SIN_PREGUNTAR;
+use crate::motor::{Orden, SIN_PREGUNTAR};
 use crate::motor::claude::Guard;
 use crate::piezas::nombre_de;
 
@@ -78,7 +78,7 @@ impl Conversacion {
 
     /// The limits as the chat and the goal now are.
     pub(super) fn away_limits_follow(&self) {
-        if can_hold(self.hilo.ia) && self.away.is_on() {
+        if self.away.is_on() && can_hold(self.hilo.ia) {
             let limits = Limits::new(&self.hilo.proyecto, self.away.goal());
             let limits = if self.hilo.ia == Ia::OpenCode { limits.for_opencode() } else { limits };
             self.away.limits.shared.set(Some(limits));
@@ -142,6 +142,37 @@ impl Conversacion {
         let said = t!("away.also", named = listed(&named)).into_owned();
         self.away.limits.said = named;
         self.nueva_pieza(Pieza::Aviso(said), cx);
+    }
+
+    /// Its AI ran something without asking Lup, although it was opened to ask about everything: it cannot be held. The
+    /// turn is stopped, `/away` goes off and that is said.
+    pub(super) fn away_ran_unasked(&mut self, what: String, cx: &mut Context<Self>) {
+        if !self.away.is_on() {
+            return;
+        }
+        self.limit.no_longer();
+        self.no_carrying_on();
+        self.away_off(t!("away.unasked", ai = self.hilo.ia.nombre(), what = what).into_owned(), cx);
+        if let Some(motor) = &self.motor {
+            motor.dice(Orden::Interrumpir);
+        }
+        // Not from within what it is saying: the rest of that is heard first.
+        cx.spawn(async move |this, cx| this.update(cx, |this, cx| this.closes_unheld(cx)).ok()).detach();
+    }
+
+    /// Stopping the turn does not stop what it runs behind, commands or helpers: only closing it does.
+    fn closes_unheld(&mut self, cx: &mut Context<Self>) {
+        if !self.motor.as_ref().is_some_and(|motor| motor.away_held) {
+            return;
+        }
+        self.apunta_que_no_se_le_deja(cx);
+        self.permisos.clear();
+        let working = self.trabaja();
+        self.suelta_el_motor();
+        if working {
+            self.acaba(None, true, cx);
+        }
+        cx.notify();
     }
 
     /// With an AI that is not held in every way, what holds is said, as `/away` starts and when the mode changes.

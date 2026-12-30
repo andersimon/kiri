@@ -1681,6 +1681,7 @@ away:
   limits_locked: "It can change only %{folder}, which this chat is locked to. Forced pushes and secret files are refused."
   also: "It can also change %{named}."
   limits_next: "That holds from its next turn."
+  unasked: "Away mode is off: %{ai} ran \"%{what}\" without asking Lup, so it can't be held."
   limits_never_only: "%{ai} is only held to limits with \"Never ask\": in this mode it runs what its own settings allow, also a forced push."
   no_limits: "%{ai} can't be held to these limits yet: with \"Never ask\" nothing stops a forced push, deleting outside this folder or reading secret files."
   already: "Away mode is already on."
