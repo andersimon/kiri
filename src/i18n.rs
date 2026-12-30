@@ -455,6 +455,7 @@ mod tests {
         // Variables of the environment, names in git and the folder of older copies.
         "LUP_DATOS",
         "LUP_SLOW_COPY",
+        "LUP_SLOW_TAKE_UP",
         "LOCALAPPDATA",
         "Llop",
         "DIR",

@@ -291,6 +291,8 @@ impl Conversacion {
 
     /// The person stops it, or changes the chat under it: nothing more is sent by itself, whoever was going to send it.
     pub(super) fn away_stopped_by_person(&mut self, cx: &mut Context<Self>) {
+        // Also before it has come back on after a crash.
+        self.drops_what_waits(cx);
         if self.away.is_on() {
             self.away.not_resuming();
             self.limit.no_longer();

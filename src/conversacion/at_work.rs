@@ -101,10 +101,20 @@ impl Conversacion {
         }
     }
 
-    /// `after-restart.json` names this chat: it is told what that says, and nothing of what was written before is used.
-    pub(super) fn forgets_what_was_written(&mut self, cx: &mut Context<Self>) {
-        if taken(self.hilo.id, cx).is_some() {
-            cx.update_global::<Book, _>(|book, _| book.forget(self.hilo.id));
+    /// What was written of it and still waits to be taken up is not to be: it is taken off and forgotten. As when
+    /// `after-restart.json` names it, which is told what that says and nothing else.
+    pub(super) fn forgets_what_was_written(&mut self, cx: &mut Context<Self>) -> Option<Left> {
+        let left = taken(self.hilo.id, cx)?;
+        cx.update_global::<Book, _>(|book, _| book.forget(self.hilo.id));
+        Some(left)
+    }
+
+    /// The person has stopped it, cleared it, gone back in it or moved it while what was written of it waited: none of
+    /// that is taken up afterwards.
+    pub(super) fn drops_what_waits(&mut self, cx: &mut Context<Self>) {
+        // Said, or they would think it is still on.
+        if self.forgets_what_was_written(cx).is_some_and(|left| left.away.is_some()) {
+            self.nueva_pieza(Pieza::Aviso(t!("away.off").into_owned()), cx);
         }
     }
 
@@ -196,6 +206,7 @@ impl Conversacion {
 
     /// There is nothing to carry on with: the person has said so, or has cleared the chat.
     pub(super) fn puts_the_offer_away(&mut self, cx: &mut Context<Self>) {
+        self.drops_what_waits(cx);
         written(self.hilo.id, |left| (left.turn, left.offer) = (false, None), cx);
         cx.emit(AvisoHilo::Cambia);
         cx.notify();
