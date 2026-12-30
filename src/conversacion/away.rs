@@ -76,8 +76,8 @@ struct On {
     asked: Vec<(String, Instant)>,
     /// Lup has stopped the turn that is on, for spending usage credits.
     spent_credits: bool,
-    /// The files kept before it starts, and what waits for that to be sent, with whether it was to stop what it does.
-    copy: FirstCopy<(Recado, bool)>,
+    /// The files kept before it starts, and what waits for that to be sent.
+    copy: FirstCopy<files::Held>,
     /// What is taking them, and what ends its git when this is let go of.
     taking: Option<(files::CutsGit, Task<()>)>,
     _awake: Despierto,
@@ -116,7 +116,7 @@ impl AwayMode {
 
     /// What was written and has not gone, apart from what is in line.
     pub fn not_sent(&self) -> impl Iterator<Item = &Recado> {
-        let waiting = self.on.iter().flat_map(|on| on.copy.held().map(|one| &one.0));
+        let waiting = self.on.iter().flat_map(|on| on.copy.held().map(|one| &one.message));
         waiting.chain(&self.unsent)
     }
 
@@ -232,11 +232,16 @@ impl Conversacion {
     /// Goes off, and says why. What only `/away` would have waited for goes with it.
     fn away_off(&mut self, why: String, cx: &mut Context<Self>) {
         let Some(mut on) = self.away.on.take() else { return };
+        let was_taking = on.copy.is_taking();
         self.away.limits.end();
         self.limit.away_off(ahora());
         self.say_of_away(why, cx);
         // Turned off while the files were being taken: what waited for that does not go by itself.
         self.away_gives_back(on.copy.unmade(), cx);
+        // A turn that ended meanwhile left it shown as at work, for what waited was to go next.
+        if was_taking && !self.trabaja() && self.estado == Estado::Trabaja {
+            self.pasa_a(Estado::Quieta, cx);
+        }
         cx.emit(AvisoHilo::Cambia);
     }
 

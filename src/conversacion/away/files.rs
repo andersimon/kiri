@@ -26,6 +26,15 @@ use crate::piezas::{ahora, boton, nombre_de};
 use crate::sistema::de_aqui;
 use crate::tema::ConTintes as _;
 
+/// What waits for the files to be taken.
+pub(super) struct Held {
+    pub(super) message: Recado,
+    /// It was to stop what the AI is doing.
+    now: bool,
+    /// It was first in line, and not just written.
+    in_line: bool,
+}
+
 /// Set as it is let go of, with `/away` turned off or the chat closed: the git that is keeping its files ends, and
 /// nothing waits for that.
 pub(super) struct CutsGit(Arc<AtomicBool>);
@@ -80,13 +89,13 @@ impl Conversacion {
     ) -> Option<Recado> {
         self.away_keeps_files(false, cx);
         let Some(on) = &mut self.away.on else { return Some(recado) };
-        let through = on.copy.lets_through((recado, ya), first);
+        let through = on.copy.lets_through(Held { message: recado, now: ya, in_line: first }, first);
         if through.is_none() {
             // Saved with the chat, as what is written and not sent.
             cx.emit(AvisoHilo::Cambia);
             cx.notify();
         }
-        through.map(|(recado, _)| recado)
+        through.map(|held| held.message)
     }
 
     /// The files are taken, or could not be.
@@ -132,17 +141,40 @@ impl Conversacion {
         }
         let Some(on) = &mut self.away.on else { return };
         let waited = on.copy.made();
-        for (recado, ya) in waited {
-            self.delivers(recado, ya, cx);
+        // What was in line is first in it again, and goes before anything written since. Only then is the line set
+        // going from here: after a failed turn it waits for its time.
+        let from_line = waited.iter().any(|held| held.in_line);
+        let new = self.back_in_line(waited);
+        if from_line
+            && !self.trabaja()
+            && !self.la_estan_cambiando(cx)
+            && let Some(first) = self.cola.pop_front()
+        {
+            self.manda(first, cx);
+        }
+        for held in new {
+            self.delivers(held.message, held.now, cx);
         }
         cx.emit(AvisoHilo::Cambia);
         cx.notify();
     }
 
-    /// What was written and is not going to be sent is on its way back to the box, and that is said.
-    pub(super) fn away_gives_back(&mut self, waited: VecDeque<(Recado, bool)>, cx: &mut Context<Self>) {
-        if !waited.is_empty() {
-            self.away.unsent.extend(waited.into_iter().map(|one| one.0));
+    /// Puts what had been taken from the line back at the front of it, in its order, and returns the rest.
+    fn back_in_line(&mut self, waited: VecDeque<Held>) -> Vec<Held> {
+        let (line, new): (Vec<_>, Vec<_>) = waited.into_iter().partition(|held| held.in_line);
+        // Each was held ahead of those before it, so the one taken first is the last to go back in front.
+        for held in line {
+            self.cola.push_front(held.message);
+        }
+        new
+    }
+
+    /// What was written and is not going to be sent is on its way back to the box, and that is said. What was in line
+    /// is in line again.
+    pub(super) fn away_gives_back(&mut self, waited: VecDeque<Held>, cx: &mut Context<Self>) {
+        let new = self.back_in_line(waited);
+        if !new.is_empty() {
+            self.away.unsent.extend(new.into_iter().map(|held| held.message));
             self.say_of_away(t!("away.unsent").into_owned(), cx);
         }
     }
