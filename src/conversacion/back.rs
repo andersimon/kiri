@@ -190,6 +190,8 @@ impl Conversacion {
         }
         let Volver::Back(offer) = std::mem::take(&mut self.volver) else { return };
         let Some(back) = self.hilo.handoff.back.clone().filter(|back| back.n == offer.n) else { return };
+        // Going back is the person taking over.
+        self.away_stopped_by_person(cx);
         // The button goes with the card: the keyboard goes to the box.
         self.entrada.update(cx, |input, cx| input.focus(window, cx));
         let Offer { files, until, .. } = *offer;

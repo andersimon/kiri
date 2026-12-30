@@ -92,6 +92,10 @@ impl Refresh {
         self.by_itself = Some((Instant::now(), tool_open));
     }
 
+    pub fn is_under_way(&self) -> bool {
+        self.under_way.is_some()
+    }
+
     pub fn something_ended(&mut self) {
         self.ended_behind = true;
     }
@@ -206,7 +210,7 @@ impl Conversacion {
         let reads = lee_a_mitad(self.hilo.ia) && !self.de_camino.entre_turnos && !self.refresh.stopped;
         // What it reads now is paid and allowed as what it is doing.
         let as_chosen = !self.paga_de_otra_manera(cx) && !self.locked_otherwise() && !self.la_estan_cambiando(cx);
-        if !long || !reads || !as_chosen || !self.refresh.midway.may_ask(fill) {
+        if !long || !reads || !as_chosen || !self.refresh.midway.may_ask(fill, self.away.is_on()) {
             return;
         }
         let Some(motor) = self.motor.as_ref().filter(|_| when::asks_midway(Setting::get(cx), &self.moment(cx))) else { return };
@@ -225,6 +229,11 @@ impl Conversacion {
     fn carries_on(&mut self, cx: &mut Context<Self>) {
         // When either ends this is looked at again.
         if !self.refresh.midway.stopped() || self.trabaja() || self.refresh.under_way.is_some() {
+            return;
+        }
+        // With `/away` on it is its clock that tells it, with whatever is chosen now.
+        if self.away.goes_on() {
+            self.refresh.midway.carries_on();
             return;
         }
         if self.is_followed_elsewhere() || self.refresh.asked_with.as_ref() != Some(&self.chosen(cx)) {
@@ -500,6 +509,7 @@ impl Conversacion {
             let stop = halfway.then(|| {
                 Button::new("no-carrying-on").ghost().xsmall().label(t!("chat.box.stop_word")).tooltip(t!("handoff.no_carrying_on")).on_click(
                     cx.listener(|this, _, _, cx| {
+                        this.away_stopped_by_person(cx);
                         this.no_carrying_on();
                         this.pasa_a(Estado::Lista, cx);
                         cx.notify();

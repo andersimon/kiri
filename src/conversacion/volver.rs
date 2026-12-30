@@ -365,6 +365,8 @@ impl Conversacion {
     }
 
     fn goes(&mut self, plan: Plan, que: Que, window: &mut Window, cx: &mut Context<Self>) {
+        // Going back is the person taking over.
+        self.away_stopped_by_person(cx);
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();
         if que == Que::Hablado || plan.archivos.is_empty() {

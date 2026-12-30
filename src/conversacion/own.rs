@@ -13,6 +13,7 @@ impl Conversacion {
             Own::Focus => FocusView::switch(cx),
             Own::Freeze(typed) => self.freeze(&typed, cx),
             Own::Unfreeze => self.unfreeze(cx),
+            Own::Away(typed) => self.away_command(&typed, cx),
         }
     }
 }

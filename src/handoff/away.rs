@@ -1,0 +1,244 @@
+//! A chat left working until it is done, with nobody in front (`/away`). Here, what is decided: what comes after each
+//! turn, what its AI is told and when it goes off. `conversacion/away.rs` does it.
+
+use crate::charla::Pieza;
+
+const FAST: bool = cfg!(feature = "manejo");
+/// How long it waits before trying again after each failure in a row. From the last on, the same, without an end.
+const WAITS: [u64; 6] = [30, 60, 120, 300, 600, 900];
+/// The turns in a row without using any tool: it has stopped advancing.
+const IDLE: u8 = 3;
+/// The checks it is asked for, at most: one that has not ended in done after all of them is not going to.
+const CHECKS: u8 = 10;
+/// How much of the goal is said again.
+const GOAL: usize = 6_000;
+
+/// What its AI is told when a permission or a question has waited and nobody answers. It is never a yes.
+pub const REFUSAL: &str = "The person is away: choose the safest way that does not need this.";
+/// Added when it is told to carry on with commands of its own still going.
+pub const STILL_RUNNING: &str = "Commands you left running in the background are still running.";
+
+const RULES: &str = "This comes from Lup, the program the person is using, not from the person. The person has turned on \
+    away mode: they are not in front and cannot answer until everything they asked for is done. Work on your own until \
+    then. Do not ask anything: where you would ask, choose the safest option, write down what you chose and why, and go on. \
+    Keep your plan as a checklist in a file of the project, with the proof of each step that is done, and read it first after \
+    any fresh start. Do one step at a time and check it before the next; if there is git and the project's rules allow it, \
+    commit each on a branch. If a check fails twice, write down why and take a step that does not depend on it. Never push, \
+    publish, delete what is not yours or spend money, unless the person's request itself says so. Stop the helpers and \
+    background commands you no longer need before ending your turn. The last line of a turn says how it stands, alone on its \
+    line: \"LUP: DONE\" only when everything asked for is done and proven, \"LUP: BLOCKED\" when nothing at all can go on \
+    without the person. Otherwise write neither.";
+
+const SHORT: &str = "This comes from Lup, not from the person, who is still away and cannot answer: go on with what they \
+    asked for. Choose the safest option and write it down; never push, publish, delete what is not yours or spend money \
+    unless their request says so; if you do not remember where you were, read your checklist. End with \"LUP: DONE\" alone \
+    on the last line only when everything asked for is done and proven, or \"LUP: BLOCKED\" when nothing at all can go on \
+    without them.";
+
+const CHECK: &str = "You said it is done. Before that counts, check it: go through what the person asked for point by \
+    point against the files, run the checks, have a fresh helper agent review it if you have them, and fix what is missing. \
+    Say \"LUP: DONE\" again only if all of it holds.";
+
+const UNBLOCK: &str = "You said nothing can go on without the person. Is there anything at all that does not depend on \
+    it? If there is, do it. If there is not, say what you need from them and end with \"LUP: BLOCKED\" again.";
+
+/// What the last line of an answer says of how it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Done,
+    Blocked,
+}
+
+/// How a turn ended.
+#[derive(Debug, Clone, Copy)]
+pub enum Ended<'a> {
+    /// Well: its last answer, whether it used any tool, and whether something it started is still going.
+    Well { answer: &'a str, tools: bool, busy: bool },
+    /// Cut halfway: by the plan's limit, that is waited for, or by Lup's request to stop for a refresh.
+    Cut,
+    Failed,
+    /// The limit cut it and nothing says when it resets.
+    Blind,
+    SignedOut,
+}
+
+/// What Lup sends by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Says {
+    CarryOn,
+    Check,
+    Unblock,
+    /// What it was on, taken up again.
+    GoOn,
+}
+
+/// Why it goes off by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Off {
+    Done,
+    Blocked,
+    Idle,
+    Checks,
+    SignedOut,
+}
+
+#[derive(Debug, Default)]
+pub struct Away {
+    goal: Option<String>,
+    /// The messages Lup has sent by itself.
+    pub rounds: u32,
+    /// What is decided and not yet sent, and from when it may be.
+    pending: Option<(Says, u64)>,
+    idle: u8,
+    failures: usize,
+    checks: u8,
+    checking: bool,
+    unblocking: bool,
+}
+
+/// What goes with the goal's message: how to work with nobody there.
+pub fn rules() -> &'static str {
+    RULES
+}
+
+/// The last line that says anything, when it is one of the two marks and nothing else, bold or as code or neither.
+pub fn mark(answer: &str) -> Option<Mark> {
+    let line = answer.lines().rev().map(str::trim).find(|line| !line.is_empty())?;
+    match line.trim_matches(['*', '`']).trim() {
+        "LUP: DONE" => Some(Mark::Done),
+        "LUP: BLOCKED" => Some(Mark::Blocked),
+        _ => None,
+    }
+}
+
+/// Of the pieces of one turn: the last thing it said, if it did nothing more after it, and whether it used any tool.
+pub fn of_turn(pieces: &[Pieza]) -> (&str, bool) {
+    let tools = pieces.iter().any(|piece| matches!(piece, Pieza::Paso(_)));
+    let last = pieces.iter().rev().find_map(|piece| match piece {
+        Pieza::Respuesta { texto, .. } => Some(Some(texto.as_str())),
+        Pieza::Paso(_) => Some(None),
+        _ => None,
+    });
+    (last.flatten().unwrap_or_default(), tools)
+}
+
+/// Whether that is something to be done, and not just an order about the session.
+pub fn is_a_request(text: &str, images: bool) -> bool {
+    let first = text.split_whitespace().next();
+    !matches!(first, Some("/clear" | "/compact")) && (images || first.is_some())
+}
+
+impl Away {
+    pub fn has_goal(&self) -> bool {
+        self.goal.is_some()
+    }
+
+    /// The person writes: what was pending is dropped, and counting starts again. Says whether it is the goal.
+    pub fn person_writes(&mut self, text: &str, images: bool) -> bool {
+        *self = Self { goal: self.goal.take(), rounds: self.rounds, ..Self::default() };
+        let first = self.goal.is_none() && is_a_request(text, images);
+        if first {
+            let text = if text.trim().is_empty() { "(Given as attached images.)" } else { text };
+            self.goal = Some(text.into());
+        }
+        first
+    }
+
+    /// A turn has ended. Why it goes off, if it does; if not, what comes next is left pending.
+    pub fn turn_ends(&mut self, ended: Ended, now: u64) -> Option<Off> {
+        self.pending = None;
+        let wait = |failures: usize| if FAST { 3 } else { WAITS[failures.min(WAITS.len() - 1)] };
+        match ended {
+            Ended::SignedOut => return Some(Off::SignedOut),
+            Ended::Failed | Ended::Blind => {
+                let failures = if matches!(ended, Ended::Blind) { usize::MAX } else { self.failures };
+                self.pending = Some((Says::GoOn, now + wait(failures)));
+                self.failures = self.failures.saturating_add(1);
+            }
+            Ended::Cut => {
+                (self.failures, self.idle) = (0, 0);
+                self.pending = Some((Says::GoOn, now));
+            }
+            Ended::Well { answer, tools, busy } => {
+                self.failures = 0;
+                if tools {
+                    self.idle = 0;
+                } else if !busy {
+                    self.idle = self.idle.saturating_add(1);
+                }
+                let mark = mark(answer);
+                match mark {
+                    Some(Mark::Done) if self.checking => return Some(Off::Done),
+                    Some(Mark::Blocked) if self.unblocking => return Some(Off::Blocked),
+                    _ => {}
+                }
+                if self.checks >= CHECKS && (mark == Some(Mark::Done) || self.checking && !busy) {
+                    return Some(Off::Checks);
+                }
+                let says = match mark {
+                    Some(Mark::Done) => Says::Check,
+                    Some(Mark::Blocked) => Says::Unblock,
+                    None if self.idle >= IDLE => return Some(Off::Idle),
+                    None => Says::CarryOn,
+                };
+                self.pending = Some((says, now));
+            }
+        }
+        None
+    }
+
+    /// What is to be sent now. With nothing decided, as when what was going to send something has gone, to carry on.
+    pub fn due(&self, now: u64) -> Option<Says> {
+        self.goal.as_ref()?;
+        match self.pending {
+            Some((says, from)) => (now >= from).then_some(says),
+            None => Some(Says::CarryOn),
+        }
+    }
+
+    pub fn sent(&mut self, says: Says) {
+        self.pending = None;
+        self.rounds = self.rounds.saturating_add(1);
+        match says {
+            Says::Check => {
+                (self.checking, self.unblocking) = (true, false);
+                self.checks = self.checks.saturating_add(1);
+            }
+            Says::Unblock => (self.checking, self.unblocking) = (false, true),
+            Says::CarryOn => (self.checking, self.unblocking) = (false, false),
+            Says::GoOn => {}
+        }
+    }
+
+    /// Another message goes to it: that one says what is next.
+    pub fn dropped(&mut self) {
+        self.pending = None;
+    }
+
+    /// What goes in front of a message of Lup's, for the AI alone. `retell`: its session has not been given the goal.
+    pub fn note(&self, says: Says, retell: bool) -> String {
+        let goal = self.goal.as_deref().filter(|_| retell);
+        let mut note = match goal {
+            Some(goal) => {
+                let cut: String = goal.chars().take(GOAL).collect();
+                let more = if cut.len() < goal.len() { " (cut here: it is longer)" } else { "" };
+                format!("{RULES}\n\nThis is what the person asked for, as they wrote it{more}:\n<goal>\n{cut}\n</goal>")
+            }
+            None => SHORT.into(),
+        };
+        let asks = match says {
+            Says::Check => Some(CHECK),
+            Says::Unblock => Some(UNBLOCK),
+            Says::GoOn if self.checking => Some(CHECK),
+            Says::GoOn if self.unblocking => Some(UNBLOCK),
+            _ => None,
+        };
+        if let Some(asks) = asks {
+            note = format!("{note}\n\n{asks}");
+        }
+        note
+    }
+}
+
+#[cfg(test)]
+mod tests;

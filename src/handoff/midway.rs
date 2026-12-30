@@ -8,7 +8,7 @@ use super::when::GROWTH;
 
 /// A turn has to have lasted this long: a short one ends by itself, and is refreshed then.
 pub const LONG: Duration = Duration::from_secs(if cfg!(feature = "manejo") { 4 } else { 120 });
-/// How many times it carries on by itself before the person has written again.
+/// How many times it carries on by itself before the person has written again. With `/away` on there is no such count.
 const ROUNDS: u8 = 3;
 
 /// What the AI is asked. It goes marked as Lup's, not as something the person has written.
@@ -48,9 +48,9 @@ pub struct Midway {
 }
 
 impl Midway {
-    pub fn may_ask(&self, fill: u8) -> bool {
+    pub fn may_ask(&self, fill: u8, away: bool) -> bool {
         let grown = self.asked_at.is_none_or(|at| fill >= at.saturating_add(GROWTH));
-        self.stands == Stands::Nothing && self.rounds < ROUNDS && grown
+        self.stands == Stands::Nothing && (away || self.rounds < ROUNDS) && grown
     }
 
     pub fn asked(&mut self, id: String, fill: u8) {
@@ -108,7 +108,7 @@ impl Midway {
     pub fn carries_on(&mut self) -> bool {
         let stopped = self.stopped();
         if stopped {
-            (self.stands, self.rounds) = (Stands::Nothing, self.rounds + 1);
+            (self.stands, self.rounds) = (Stands::Nothing, self.rounds.saturating_add(1));
         }
         stopped
     }
@@ -205,23 +205,29 @@ mod tests {
     #[test]
     fn it_is_not_asked_again_until_it_has_grown_nor_for_ever() {
         let mut midway = Midway::default();
-        assert!(midway.may_ask(50));
+        assert!(midway.may_ask(50, false));
         midway.asked("a".into(), 50);
-        assert!(!midway.may_ask(90), "it has not answered to the first");
+        assert!(!midway.may_ask(90, false), "it has not answered to the first");
         // It paid no heed and the turn went on to its end.
         midway.turn_ends(true);
-        assert!(!midway.may_ask(64) && midway.may_ask(65));
+        assert!(!midway.may_ask(64, false) && midway.may_ask(65, false));
         midway.fresh();
         for round in 0..ROUNDS {
-            assert!(midway.may_ask(50), "{round}");
+            assert!(midway.may_ask(50, false), "{round}");
             midway.asked("b".into(), 50);
             midway.read("b");
             midway.turn_ends(true);
             assert!(midway.carries_on());
             midway.fresh();
         }
-        assert!(!midway.may_ask(99));
+        assert!(!midway.may_ask(99, false));
+        // With `/away` on it goes on being asked, and it still has to have grown.
+        assert!(midway.may_ask(99, true));
+        midway.asked("c".into(), 60);
+        midway.turn_ends(true);
+        assert!(!midway.may_ask(74, true) && midway.may_ask(75, true));
+        midway.fresh();
         midway.person_writes();
-        assert!(midway.may_ask(50));
+        assert!(midway.may_ask(50, false));
     }
 }

@@ -3,6 +3,7 @@
 mod a_mitad;
 mod al_dia;
 mod antes;
+mod away;
 mod back;
 mod cache_readout;
 mod conectar;
@@ -215,6 +216,8 @@ pub struct Conversacion {
     refresh: Refresh,
     /// The plan's limit, and the wait until it resets.
     limit: limit::Limit,
+    /// `/away`: whether it works on until it is done with nobody in front.
+    away: away::AwayMode,
     /// Never asleep while it works, also with nobody in front.
     awake: Option<Despierto>,
     /// The next message as Claude suggests it, in grey in the empty box.
@@ -370,6 +373,7 @@ impl Conversacion {
             nota: Nota::default(),
             refresh: Refresh::default(),
             limit: Default::default(),
+            away: Default::default(),
             awake: None,
             suggestion: suggestion::Suggestion::default(),
             typed: Typed::default(),
@@ -876,7 +880,9 @@ impl Conversacion {
         self.lock_takes_hold(cx);
         let ended_well = self.turn_ended(error.is_none() && !cerrado);
         // The session that had been asked has gone with the lock.
-        self.waits_for_the_limit(error.is_none() && !cerrado, cx);
+        let spent = self.away.spent_credits();
+        let refused = spent || self.limit.is_refused();
+        self.waits_for_the_limit(error.is_none() && !cerrado && !spent, cx);
         let stopped_for_nothing = stopping && ended_well && !self.refresh.midway.stopped();
         if ya_no_esta {
             // Si era de volver a un punto que ya no encuentra, lo hablado sigue estando en el suyo.
@@ -902,6 +908,11 @@ impl Conversacion {
                 self.cola.push_front(recado);
             }
         }
+        // Only a turn that has ended whole: with something still on its way to it, it goes on with that.
+        if segundos.is_some() && self.de_camino.vacio() {
+            let failed = error.is_some() || cerrado;
+            self.away_turn_ended(away::Ending { failed, signed_out: falta_entrar, refused }, cx);
+        }
         self.remide_las_tandas(cx);
         self.si_no_lo_ha_dicho(cx);
         self.prepara(cx);
@@ -919,6 +930,13 @@ impl Conversacion {
         } else if self.limit.waits() {
             // There is nothing to put right: it carries on by itself.
             self.pasa_a(Estado::Quieta, cx);
+        } else if self.away.goes_on() {
+            // What went wrong is tried again by itself: nobody has to be called.
+            match error.is_none().then(|| self.cola.pop_front()).flatten() {
+                Some(recado) => self.manda(recado, cx),
+                None if !self.permisos.is_empty() => self.pasa_a(Estado::Espera, cx),
+                None => self.pasa_a(Estado::Quieta, cx),
+            }
         } else if error.is_some() {
             self.pasa_a(self.como_se_queda(), cx);
         } else if self.limit.takes_hold() {
@@ -936,7 +954,7 @@ impl Conversacion {
         } else {
             self.pasa_a(Estado::Lista, cx);
         }
-        if stopped_for_nothing && !self.trabaja() {
+        if stopped_for_nothing && !self.trabaja() && !self.away.goes_on() {
             self.waits_to_be_told(t!("handoff.waits_for_you").into_owned(), cx);
         }
         self.maybe_refresh(cx);
@@ -1005,10 +1023,14 @@ impl Conversacion {
     /// Manda algo desde fuera (el lanzador), sin pasar por el cuadro de escribir.
     pub fn encarga(&mut self, recado: Recado, cx: &mut Context<Self>) {
         // From the box that starts a chat: each one that opens does its own.
-        if let Some(own) = Own::typed(&recado.texto).filter(|_| recado.adjuntos.is_empty()) {
+        let alone = |own: &Own| recado.adjuntos.is_empty() || matches!(own, Own::Away(_));
+        if let Some(own) = Own::typed(&recado.texto).filter(alone) {
+            // What came with it waits in the box, for what they write next.
+            self.adjuntos.extend(recado.adjuntos);
             return self.run_own(own, cx);
         }
         if !recado.vacio() {
+            self.away_hears(&recado.texto, !recado.adjuntos.is_empty());
             self.manda(recado, cx);
         }
     }
@@ -1017,8 +1039,13 @@ impl Conversacion {
     fn envia(&mut self, ya: bool, window: &mut Window, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().trim().to_string();
         // Lup's own are done whatever keeps a message from going.
-        if let Some(own) = Own::typed(&texto).filter(|_| self.adjuntos.is_empty()) {
-            self.vacia_el_cuadro(window, cx);
+        // `/away` is never a message, not even with images, which stay for what is written next.
+        let alone = |own: &Own| self.adjuntos.is_empty() || matches!(own, Own::Away(_));
+        if let Some(own) = Own::typed(&texto).filter(alone) {
+            // With something else behind it, what was written stays in the box: nothing of it is lost.
+            if !matches!(&own, Own::Away(rest) if !rest.is_empty() && rest != "off") {
+                self.vacia_el_cuadro(window, cx);
+            }
             return self.run_own(own, cx);
         }
         if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
@@ -1045,6 +1072,7 @@ impl Conversacion {
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
         self.refresh.midway.person_writes();
         self.limit.person_writes();
+        self.away_hears(&recado.texto, !recado.adjuntos.is_empty());
         // What makes it drop what it is doing changes what is next.
         if ya {
             self.no_carrying_on();
@@ -1109,7 +1137,10 @@ impl Conversacion {
             _ => recado.texto,
         };
         let texto = self.nota.delante_de(&texto, &self.hilo);
-        self.le_manda(Orden::Mensaje { texto, imagenes }, cx);
+        let texto = self.away_in_front(texto);
+        if !self.le_manda(Orden::Mensaje { texto, imagenes }, cx) {
+            self.away_could_not_send(cx);
+        }
     }
 
     /// In front of the first message of a session, what the project's memory has about it, and that keeping it up is the
@@ -1139,6 +1170,7 @@ impl Conversacion {
     /// Vuelve a intentar lo último que no llegó a nada.
     fn repite(&mut self, cx: &mut Context<Self>) {
         self.limit.person_writes();
+        self.away_hears("", false);
         if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
             return;
         }
@@ -1148,7 +1180,15 @@ impl Conversacion {
         }
     }
 
+    /// The person stops it: with Stop, with Esc or from the phone. `/away` goes off with that.
     pub fn para(&mut self, cx: &mut Context<Self>) {
+        self.away_stopped_by_person(cx);
+        self.stops_turn(cx);
+    }
+
+    /// Stops the turn that is on. By itself it says nothing of what comes next: a message of theirs that goes now stops it
+    /// too, and so does Lup when it spends credits.
+    fn stops_turn(&mut self, cx: &mut Context<Self>) {
         if self.trabaja() && self.refuse_what_waits_on_the_lock() {
             self.siguiente_permiso(cx);
         }
@@ -1266,6 +1306,7 @@ impl Conversacion {
         self.de_mudanza = false;
         // Lo contaba de la otra carpeta.
         self.ha_cambiado = ha_cambiado::HaCambiado::default();
+        self.away_stopped_by_person(cx);
         self.hilo.proyecto = carpeta;
         self.olvida_lo_apuntado(cx);
         self.hilo.moved(nota);

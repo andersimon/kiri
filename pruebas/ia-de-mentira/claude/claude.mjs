@@ -18,6 +18,9 @@
 //                  21000 Bash" says another list of them
 //   /compact     resume lo anterior
 //   falla        one step, and the turn fails
+//   away work fail done   what each turn does from this one on, whoever writes: Lup's own messages take the next. "work"
+//                  is a step and no mark, "fail" a failed turn, "done" says LUP: DONE, "permission" asks first, "week"
+//                  is refused by a limit that resets in four days
 //   /noisy       a skill that runs apart
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
 //   escribe a b  writes those files. Opened with hooks, it asks before each one, as the real one, and obeys the answer
@@ -377,7 +380,7 @@ function compacta() {
 
 async function turno(todo) {
   // Lo que Lup le cuenta va delante, y no es de la persona.
-  const texto = todo.replace(/^<system-reminder>[^]*?<\/system-reminder>\s*/, '')
+  const texto = todo.replace(/^(?:<system-reminder>[^]*?<\/system-reminder>\s*)+/, '')
   const id = `m${++turnos}`
   const [que, cuanto, mas] = texto.trim().split(/\s+/)
   const tools = que === 'cache' ? texto.trim().split(/\s+/)[3]?.split(',') ?? ['Bash', 'Read'] : undefined
@@ -392,6 +395,8 @@ async function turno(todo) {
     manda({ type: 'assistant', parent_tool_use_id: null, is_api_error_message: true, message: { id: `${id}-mal`, content: [{ type: 'text', text: falla }] } })
     return manda({ type: 'result', subtype: 'success', is_error: true, result: falla })
   }
+  if (que === 'away') plan = texto.trim().split(/\s+/).slice(1)
+  if (plan.length) return planned(plan.shift(), id)
   if (que === 'permiso' || que === 'delicado') await pide(`p${turnos}`, que === 'delicado')
   // "pregunta 3" asks after three seconds, so that something can be written before.
   if (que === 'pregunta') await pausa(1000 * Number(cuanto || 0)).then(() => pregunta(`p${turnos}`))
@@ -457,6 +462,28 @@ async function turno(todo) {
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
 }
 
+/// One turn of "away …".
+async function planned(step, id) {
+  await pausa(1500)
+  if (step === 'week') {
+    limitUntil = Math.floor(Date.now() / 1000) + 4 * 86_400
+    manda({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: limitUntil, rateLimitType: 'seven_day',
+      unifiedWindows: { seven_day: { utilization: 1, resetsAt: limitUntil } } } })
+    const result = "You've hit your weekly limit"
+    manda({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', is_api_error_message: true, message: { id: `${id}-limit`, model: '<synthetic>', content: [{ type: 'text', text: result }] } })
+    return manda({ type: 'result', subtype: 'success', is_error: true, result })
+  }
+  if (step === 'permission') await pide(`p${turnos}`)
+  dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }])
+  contesta(`${id}-1`, 'ok')
+  if (step === 'fail') return manda({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' })
+  const text = step === 'done' ? 'Everything asked for is in, and the tests pass.\n\nLUP: DONE' : 'One step done, and more to go.'
+  suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text } })
+  suceso({ type: 'content_block_stop' })
+  apuntes.ella([{ type: 'text', text }])
+  manda({ type: 'result', subtype: 'success', is_error: false })
+}
+
 /// A skill with `context: fork` typed by the person, as 2.1.358 tells it: its steps come after it has ended.
 async function skillApart() {
   const task_id = `a7${turnos}`
@@ -490,6 +517,7 @@ const NOTE = '```\n## Note to myself\n\n- Tried the new price in carta.md: the s
   + '- `npm run publica` failed without the VPN (a guess).\n- notas.md is the list for the mill, not for changes.\n```'
 let watched = false
 let limitUntil = 0
+let plan = []
 
 /// The note, asked in a process apart: it tries a tool first, as the real one might.
 async function note(asked) {

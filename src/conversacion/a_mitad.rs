@@ -131,7 +131,7 @@ impl Conversacion {
             }
             (Sale::Parando, _) => {
                 self.cola.push_front(recado);
-                self.para(cx);
+                self.stops_turn(cx);
             }
             _ => self.cola.push_back(recado),
         }
@@ -183,8 +183,8 @@ impl Conversacion {
                 }
             }
             // Al pararla, lo que no haya leído vuelve y sale en el turno siguiente.
-            (Some(_), _) => self.para(cx),
-            (None, _) if !self.cola.is_empty() => self.para(cx),
+            (Some(_), _) => self.stops_turn(cx),
+            (None, _) if !self.cola.is_empty() => self.stops_turn(cx),
             _ => {}
         }
         cx.notify();

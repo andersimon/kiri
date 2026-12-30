@@ -238,6 +238,7 @@ impl Conversacion {
         if self.no_se_toca(cx) {
             return;
         }
+        self.away_stopped_by_person(cx);
         self.suelta_el_motor();
         self.de_fondo.clear();
         self.a_lo_hablado(cx);
@@ -266,6 +267,7 @@ impl Conversacion {
 
     fn resume(&mut self, cx: &mut Context<Self>) {
         self.limit.person_writes();
+        self.away_hears("", false);
         if self.no_se_toca(cx) || self.la_tiene_otro(cx) {
             return;
         }

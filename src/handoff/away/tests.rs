@@ -1,0 +1,199 @@
+use serde_json::json;
+
+use super::*;
+use crate::charla::{Paso, Pieza};
+
+const NOW: u64 = 1_798_405_200;
+
+fn under_way() -> Away {
+    let mut away = Away::default();
+    assert!(away.person_writes("Build the shop", false));
+    away
+}
+
+fn well(answer: &str) -> Ended<'_> {
+    Ended::Well { answer, tools: true, busy: false }
+}
+
+fn silent(answer: &str) -> Ended<'_> {
+    Ended::Well { answer, tools: false, busy: false }
+}
+
+/// The turn ends like that, and what is due then is sent.
+fn turn(away: &mut Away, ended: Ended) -> Result<Says, Off> {
+    if let Some(off) = away.turn_ends(ended, NOW) {
+        return Err(off);
+    }
+    let says = away.due(NOW + 100_000).expect("something is due");
+    away.sent(says);
+    Ok(says)
+}
+
+#[test]
+fn only_the_last_line_alone_is_a_mark() {
+    for answer in ["LUP: DONE", "All in.\n\nLUP: DONE\n\n", "x\n  **LUP: DONE**  ", "`LUP: DONE`", "**`LUP: DONE`**"] {
+        assert_eq!(mark(answer), Some(Mark::Done), "{answer}");
+    }
+    assert_eq!(mark("I cannot.\nLUP: BLOCKED"), Some(Mark::Blocked));
+    let not = ["", "LUP: DONE\nand one thing more", "I will say LUP: DONE", "lup: done", "LUP: DONE.", "LUP:DONE", "> LUP: DONE"];
+    for answer in not {
+        assert_eq!(mark(answer), None, "{answer}");
+    }
+}
+
+#[test]
+fn nothing_is_sent_until_there_is_a_goal_and_a_command_is_not_one() {
+    let mut away = Away::default();
+    assert_eq!(away.turn_ends(well("Hello"), NOW), None);
+    assert_eq!(away.due(NOW + 100_000), None);
+    for command in ["/compact", "/compact keep the plan", "/clear", "  "] {
+        assert!(!away.person_writes(command, false), "{command}");
+    }
+    assert!(away.person_writes("", true), "an image can be the whole request");
+    assert!(!away.person_writes("and this too", false), "the goal is the first one");
+    assert!(under_way().note(Says::CarryOn, true).contains("Build the shop"));
+}
+
+#[test]
+fn without_a_mark_it_carries_on_until_three_turns_go_without_a_tool() {
+    let mut away = under_way();
+    for round in 1..=20 {
+        assert_eq!(turn(&mut away, well("Step done.")), Ok(Says::CarryOn), "{round}");
+    }
+    assert_eq!(away.rounds, 20);
+    assert_eq!(turn(&mut away, silent("Shall I?")), Ok(Says::CarryOn));
+    assert_eq!(turn(&mut away, silent("Shall I?")), Ok(Says::CarryOn));
+    assert_eq!(turn(&mut away, well("Fine.")), Ok(Says::CarryOn), "one with a tool starts again");
+    assert_eq!(turn(&mut away, silent("Shall I?")), Ok(Says::CarryOn));
+    assert_eq!(turn(&mut away, silent("Shall I?")), Ok(Says::CarryOn));
+    assert_eq!(turn(&mut away, silent("Shall I?")), Err(Off::Idle));
+}
+
+#[test]
+fn waiting_for_what_it_started_is_not_standing_still() {
+    let mut away = under_way();
+    for _ in 0..10 {
+        let waiting = Ended::Well { answer: "Waiting for them.", tools: false, busy: true };
+        assert_eq!(turn(&mut away, waiting), Ok(Says::CarryOn));
+    }
+}
+
+#[test]
+fn done_is_checked_and_only_a_checked_done_ends_it() {
+    let mut away = under_way();
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check));
+    // The check found something: back to work.
+    assert_eq!(turn(&mut away, well("Fixed one more thing.")), Ok(Says::CarryOn));
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check), "after other work it is checked again");
+    assert_eq!(turn(&mut away, silent("All of it holds.\nLUP: DONE")), Err(Off::Done));
+}
+
+#[test]
+fn a_check_that_goes_on_by_itself_is_still_the_check() {
+    let mut away = under_way();
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check));
+    // Its reviewer is still at it: the turn ends, and it goes on when the reviewer is back, before anything is sent.
+    assert_eq!(away.turn_ends(Ended::Well { answer: "Reviewing.", tools: true, busy: true }, NOW), None);
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Err(Off::Done));
+}
+
+#[test]
+fn ten_checks_and_it_stops_trying() {
+    let mut away = under_way();
+    for check in 1..10 {
+        assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check), "{check}");
+        assert_eq!(turn(&mut away, well("Not yet.")), Ok(Says::CarryOn), "{check}");
+    }
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check));
+    assert_eq!(turn(&mut away, well("Not yet.")), Err(Off::Checks));
+    // Nor is an eleventh asked for when each check is taken up by something else.
+    let mut away = under_way();
+    for _ in 0..10 {
+        assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check));
+        assert_eq!(away.turn_ends(Ended::Well { answer: "Waiting.", tools: true, busy: true }, NOW), None);
+        away.sent(Says::CarryOn);
+    }
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Err(Off::Checks));
+}
+
+#[test]
+fn blocked_twice_in_a_row_ends_it() {
+    let mut away = under_way();
+    assert_eq!(turn(&mut away, well("LUP: BLOCKED")), Ok(Says::Unblock));
+    assert_eq!(turn(&mut away, well("There was something.")), Ok(Says::CarryOn));
+    assert_eq!(turn(&mut away, well("LUP: BLOCKED")), Ok(Says::Unblock), "not twice in a row");
+    assert_eq!(turn(&mut away, silent("LUP: BLOCKED")), Err(Off::Blocked));
+}
+
+#[test]
+fn a_failure_is_tried_again_later_and_later_and_without_an_end() {
+    let mut away = under_way();
+    for (n, wait) in [30, 60, 120, 300, 600, 900, 900, 900].into_iter().chain([900; 300]).enumerate() {
+        assert_eq!(away.turn_ends(Ended::Failed, NOW), None, "{n}");
+        assert_eq!(away.due(NOW + wait - 1), None, "{n}");
+        assert_eq!(away.due(NOW + wait), Some(Says::GoOn), "{n}");
+        away.sent(Says::GoOn);
+    }
+    // One that ends well sets it to the start.
+    assert_eq!(turn(&mut away, well("Back.")), Ok(Says::CarryOn));
+    away.turn_ends(Ended::Failed, NOW);
+    assert_eq!(away.due(NOW + 30), Some(Says::GoOn));
+}
+
+#[test]
+fn a_limit_that_does_not_say_when_is_tried_every_quarter_of_an_hour() {
+    let mut away = under_way();
+    for _ in 0..5 {
+        away.turn_ends(Ended::Blind, NOW);
+        assert_eq!((away.due(NOW + 899), away.due(NOW + 900)), (None, Some(Says::GoOn)));
+        away.sent(Says::GoOn);
+    }
+}
+
+#[test]
+fn cut_halfway_it_takes_up_what_it_was_on() {
+    let mut away = under_way();
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check));
+    assert_eq!(turn(&mut away, Ended::Cut), Ok(Says::GoOn));
+    let note = away.note(Says::GoOn, false);
+    assert!(note.contains("You said it is done"), "{note}");
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Err(Off::Done));
+}
+
+#[test]
+fn signed_out_it_goes_off() {
+    assert_eq!(under_way().turn_ends(Ended::SignedOut, NOW), Some(Off::SignedOut));
+}
+
+#[test]
+fn what_the_person_writes_drops_what_was_pending() {
+    let mut away = under_way();
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check));
+    away.turn_ends(well("Still looking."), NOW);
+    assert!(!away.person_writes("Also a menu", false));
+    // Their message goes, and until its turn ends there is nothing else to say.
+    away.dropped();
+    assert_eq!(turn(&mut away, well("LUP: DONE")), Ok(Says::Check), "their words are not part of the check");
+}
+
+#[test]
+fn a_fresh_session_is_told_the_goal_again_and_not_more_than_fits() {
+    let mut away = Away::default();
+    away.person_writes(&format!("{}END", "é".repeat(7_000)), false);
+    let note = away.note(Says::CarryOn, true);
+    assert!(note.starts_with(rules()) && !note.contains("END"), "{}", note.len());
+    assert_eq!(note.matches('é').count(), 6_000);
+    let short = away.note(Says::CarryOn, false);
+    assert!(!short.contains('é') && short.contains("LUP: DONE") && short.len() < rules().len());
+}
+
+#[test]
+fn of_a_turn_the_last_thing_said_counts_if_nothing_was_done_after_it() {
+    let said = |text: &str| Pieza::Respuesta { texto: text.into(), acabada: true };
+    let step = || Pieza::Paso(Paso { id: "1".into(), nombre: "Bash".into(), entrada: json!({}), resultado: None, ayudante: vec![], kept: vec![] });
+    let notice = || Pieza::Aviso("something".into());
+    assert_eq!(of_turn(&[]), ("", false));
+    assert_eq!(of_turn(&[said("a"), step(), said("b"), notice()]), ("b", true));
+    assert_eq!(of_turn(&[said("LUP: DONE"), step()]), ("", true));
+    assert_eq!(of_turn(&[said("LUP: DONE")]), ("LUP: DONE", false));
+}
