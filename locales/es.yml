@@ -1340,6 +1340,7 @@ handoff:
   by_itself: "Solo"
   ask_me: "Pregúntame"
   never: "Nunca"
+  away_note: "Con /away puesto, se refresca solo."
   from: "Desde (aquí, %{tokens} fichas)"
   room: "Lo que le cabe a Claude en OpenCode"
   whole_room: "Todo"

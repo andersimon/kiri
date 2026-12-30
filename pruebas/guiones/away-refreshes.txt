@@ -1,0 +1,24 @@
+# Lup asks before refreshing the context, unless /away is on: with nobody in front it refreshes by itself.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true,"refresh":{"mode":"AskMe"}}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+type llena 55
+key enter
+pausa 4500
+screenshot 01-asks.png
+click label:"This chat is at 55%. 110,000 of 200,000 tokens used"
+pausa 900
+screenshot 02-the-setting.png
+key escape
+pausa 500
+type /away
+key enter
+pausa 800
+type away work done done
+key enter
+pausa 20000
+screenshot 03-refreshed-by-itself.png
+ha oído
+cierra

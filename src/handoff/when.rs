@@ -14,8 +14,8 @@ const TURNS: u32 = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
-    #[default]
     ByItself,
+    #[default]
     AskMe,
     Never,
 }
@@ -38,7 +38,7 @@ pub struct Setting {
 
 impl Default for Setting {
     fn default() -> Self {
-        Self { mode: Mode::ByItself, limit: 50, whole_room: false }
+        Self { mode: Mode::AskMe, limit: 50, whole_room: false }
     }
 }
 
@@ -88,6 +88,8 @@ pub struct Moment {
     pub since: Option<Since>,
     /// How full it was when the person said "not now".
     pub dismissed: Option<u8>,
+    /// `/away` is on: nobody is in front to be asked.
+    pub away: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +130,8 @@ pub fn what(setting: Setting, now: &Moment) -> What {
     match setting.mode {
         Mode::Never => What::Nothing,
         Mode::ByItself => What::Refresh,
+        // A night's work does not stop at a question.
+        Mode::AskMe if now.away => What::Refresh,
         Mode::AskMe if now.dismissed.is_some_and(|at| !grown(at)) => What::Nothing,
         Mode::AskMe => What::Ask,
     }

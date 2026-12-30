@@ -1341,6 +1341,7 @@ handoff:
   by_itself: "By itself"
   ask_me: "Ask me"
   never: "Never"
+  away_note: "With /away on, it refreshes by itself."
   from: "From (%{tokens} tokens here)"
   room: "Claude's room in OpenCode"
   whole_room: "All of it"
