@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- A step that takes more than five seconds says how long it has been going, on its own line, so that a long command no longer looks like a chat that has got stuck. What you write meanwhile says it too: "It reads it after this step, 2 min 10 s so far", beside "Right now", which interrupts it.
 - Lup spends less of the processor. While an AI writes, only its chat is made again and not all the ones in sight. With nothing going on for half a minute the moving lines slow down until they stop, and set off again as soon as something happens. With another window in front, everything moves more slowly.
 - A chat with OpenCode is no longer given a fresh context while a command it left in the background is still running: that closed the command. The chat now says that it goes on, and its button stops it.
 - OpenCode leaves Claude 432,000 tokens of room even if the model has a million. In the panel of the arc, "Claude's room in OpenCode" gives it all of it. It is off until you choose it: the context refreshes later, and with a paid key each step costs more. Beside "From", how many tokens that percentage is.

@@ -140,7 +140,10 @@ impl Conversacion {
         let much = much.join(" · ");
         // Under way the words are what it is doing, and how much it has done goes behind, fainter.
         let (said, behind) = if now {
-            let doing = match turn.doing(pieces) {
+            let doing = turn.doing(pieces);
+            let time = self.turn_step_time().filter(|_| matches!(doing, Doing::Step(_)));
+            let much = [time, Some(much).filter(|much| !much.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+            let doing = match doing {
                 Doing::Step(step) => step,
                 Doing::Thinking => t!("chat.thinking").into_owned(),
                 Doing::Writing => t!("focus.writing").into_owned(),

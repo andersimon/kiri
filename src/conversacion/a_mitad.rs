@@ -223,7 +223,10 @@ impl Conversacion {
             let cuando = match uno.luego {
                 Luego::Ya => t!("chat.unread.now"),
                 _ if te_espera => t!("chat.unread.when_you_answer"),
-                _ => t!("chat.unread.after_step"),
+                _ => match self.waits_for_step() {
+                    Some(time) => t!("chat.unread.after_step_time", time = time),
+                    None => t!("chat.unread.after_step"),
+                },
             };
             let id = uno.id.clone();
             let quita = se_suelta.then(|| {

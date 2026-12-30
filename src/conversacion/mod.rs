@@ -185,6 +185,8 @@ pub struct Conversacion {
     /// The turns opened whole in the focus view.
     turns: pasos::turns::Opened,
     miniaturas: pasos::Miniaturas,
+    /// How long the steps under way have been going.
+    clock: pasos::Clock,
     /// The image open large, if there is one.
     viewer: Option<(Entity<crate::viewer::Viewer>, Subscription)>,
     /// Si en su sitio se ve lo hablado o el esquema de sus agentes.
@@ -345,6 +347,7 @@ impl Conversacion {
             tandas: pasos::Tandas::default(),
             turns: Default::default(),
             miniaturas: pasos::Miniaturas::default(),
+            clock: pasos::Clock::default(),
             viewer: None,
             hojas: hojas::Hojas::default(),
             lista,
@@ -705,6 +708,7 @@ impl Conversacion {
         Turnos::hace(self.hilo.id, &suceso, cx);
         self.apunta_lo_que_hace(&suceso, cx);
         images::write_down(&suceso);
+        self.clock.hears(&suceso, Instant::now());
         let toque = self.charla.aplica(&suceso);
         if toque != Toque::Nada {
             self.hebra.update(cx, |hebra, cx| hebra.llega(cx));

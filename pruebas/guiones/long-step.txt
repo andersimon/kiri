@@ -1,0 +1,25 @@
+# A command that takes its time says for how long, and so does what is written meanwhile. In the focus view too.
+cuentas {"puestas":["claude","agy"],"dentro":["claude","agy"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 800
+type trabaja 1 60
+key enter
+pausa 3000
+screenshot 01-just-started.png
+pausa 8000
+screenshot 02-says-the-seconds.png
+type how is it going?
+key enter
+pausa 700
+screenshot 03-the-message-waits.png
+pausa 36000
+screenshot 04-later.png
+type /focus
+key enter
+pausa 900
+screenshot 05-focus-view.png
+click label:"Right now"
+pausa 2500
+screenshot 06-answers-now.png
+cierra
