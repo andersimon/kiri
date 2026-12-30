@@ -57,3 +57,24 @@ type unasked git push --force
 key enter
 pausa 4000
 screenshot 05-ran-without-asking.png
+# After that, what was waiting in line stays for the person: it does not go by itself to an OpenCode with no limits.
+type /away
+key enter
+pausa 800
+type piensa 6
+key enter
+pausa 2000
+type unasked git push --force
+key enter
+pausa 500
+type crea ../after-the-alarm.txt x
+key enter
+pausa 10000
+screenshot 06-the-line-waits.png
+no está ../after-the-alarm.txt
+# It goes with what the person writes next, and first.
+type piensa 1
+key enter
+pausa 4000
+screenshot 07-the-line-goes-with-the-next.png
+dice ../after-the-alarm.txt x

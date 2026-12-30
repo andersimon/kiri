@@ -211,6 +211,9 @@ pub struct Conversacion {
     /// Lo que se le ha escrito mientras trabaja y aún no ha leído, y lo que sale cuando acabe.
     de_camino: a_mitad::DeCamino,
     cola: VecDeque<Recado>,
+    /// The alarm of `/away` has just closed its AI: what is in line does not go by itself to one with no limits, but with
+    /// what the person writes next.
+    line_waits: bool,
     /// Lo último que se mandó, para devolverlo si no llegó a nada.
     enviado: Recado,
     nota: Nota,
@@ -375,6 +378,7 @@ impl Conversacion {
             adjuntos: vec![],
             de_camino: a_mitad::DeCamino::default(),
             cola: VecDeque::new(),
+            line_waits: false,
             enviado: Recado::default(),
             nota: Nota::default(),
             refresh: Refresh::default(),
@@ -971,7 +975,7 @@ impl Conversacion {
             self.pasa_a(self.como_se_queda(), cx);
         } else if self.limit.takes_hold() {
             self.pasa_a(Estado::Lista, cx);
-        } else if let Some(recado) = self.cola.pop_front() {
+        } else if let Some(recado) = self.cola.pop_front_if(|_| !self.line_waits) {
             self.manda(recado, cx);
         } else if !self.permisos.is_empty() {
             self.pasa_a(Estado::Espera, cx);
