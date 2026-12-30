@@ -12,10 +12,13 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{Taller, Vivo};
+use crate::cambios;
 use crate::conversacion::Conversacion;
+use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::efectos;
 use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
+use crate::ias::Ia;
 use crate::sistema;
 use crate::tray::{self, Asked, Does, Event, OnClose, Place, Stands, WindowsDesk};
 
@@ -79,15 +82,13 @@ impl Taller {
     fn closes(&mut self, asked: Asked, in_front: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let can_hide = cx.try_global::<WindowsDesk>().is_some_and(WindowsDesk::can_hide);
         let on_close = if can_hide { self.memoria.on_close } else { OnClose::Ask };
-        // Yes has been said to the question already, and only files being put back held it.
-        let stands = if self.se_puede_cerrar { Stands::default() } else { self.stands(cx) };
-        let does = tray::does(asked, on_close, stands);
+        let does = tray::does(asked, on_close, self.stands(cx));
         if does == Does::Hide {
             self.goes_to_the_tray(window, cx);
             return false;
         }
         // Closing now would leave the files half way back. It is a moment.
-        if Restoring::any(cx) {
+        if self.files_go_back(cx) {
             self.shows_if_hidden(in_front, window, cx);
             window.push_notification(Notification::info(t!("handoff.back.closing")), cx);
             return false;
@@ -111,13 +112,49 @@ impl Taller {
     }
 
     /// Whether something goes on that closing would stop: a thread's turn or what it waits for, a program in a terminal,
-    /// or files being moved or put back.
+    /// files being moved or put back, or something else of `other_work`.
     fn is_under_way(&self, cx: &App) -> bool {
         let (threads, terminals) = self.a_medias(|_| true, cx);
-        !threads.is_empty() || !terminals.is_empty() || self.moviendo.is_some() || Restoring::any(cx)
+        !threads.is_empty()
+            || !terminals.is_empty()
+            || self.moviendo.is_some()
+            || Restoring::any(cx)
+            || !self.other_work(cx).is_empty()
     }
 
-    /// How many threads work and how many wait for the person, as the icon says it.
+    /// Whether files are going back, which closing would leave half way: after a refresh, or from a message of a chat.
+    fn files_go_back(&self, cx: &App) -> bool {
+        let from_a_chat = |vivo: &Vivo| matches!(vivo, Vivo::Charla(chat) if chat.read(cx).is_putting_files_back());
+        Restoring::any(cx) || self.vivos.values().any(from_a_chat)
+    }
+
+    /// What goes on outside the threads that closing would cut, each as the question says it.
+    pub(super) fn other_work(&self, cx: &App) -> Vec<String> {
+        let mut going = vec![];
+        for ia in Ia::TODAS {
+            match Cuentas::como_esta(ia, cx) {
+                Situacion::EnMarcha(Paso::Instala) => going.push(t!("dialog.cut.installing", ai = ia.nombre())),
+                Situacion::EnMarcha(Paso::PonAlDia) => going.push(t!("dialog.cut.updating", ai = ia.nombre())),
+                // Waiting for the browser to sign in is waiting for the person: it is asked again another time.
+                _ => {}
+            }
+        }
+        if cambios::pushing() {
+            going.push(t!("dialog.cut.pushing"));
+        }
+        if self.rastreo.as_ref().is_some_and(|(search, _)| search.read(cx).esta_escribiendo()) {
+            going.push(t!("dialog.cut.replacing"));
+        }
+        for file in self.todos_los_archivos() {
+            let file = file.read(cx);
+            if file.se_esta_guardando() {
+                going.push(t!("dialog.cut.saving", name = file.nombre()));
+            }
+        }
+        going.into_iter().map(Into::into).collect()
+    }
+
+    /// How many work, threads and whatever else goes on, and how many wait for the person, as the icon says it.
     fn at_work(&self, cx: &App) -> (usize, usize) {
         let (mut working, mut waiting) = (0, 0);
         for hilo in &self.memoria.hilos {
@@ -134,7 +171,7 @@ impl Taller {
                 (false, _) => {}
             }
         }
-        (working, waiting)
+        (working + self.other_work(cx).len(), waiting)
     }
 
     fn goes_to_the_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -142,10 +179,34 @@ impl Taller {
         if self.se_despide(cx) {
             return;
         }
+        // A question left unanswered goes with the window: later it would name what is over by then.
+        if let Some(question) = self.tray.question.take() {
+            window.close_dialog_by_id(question, cx);
+        }
         let (working, waiting) = self.at_work(cx);
         let Some(desk) = cx.try_global::<WindowsDesk>() else { return };
+        // With the icon refused it is only minimised, and the clock goes on asking.
         self.tray.place.hides(desk, sistema::asa(window), tray::tip(working, waiting));
-        // Nobody is looking: what finishes is told, and nothing moves.
+        if self.tray.hidden() {
+            self.is_out_of_sight(cx);
+        }
+        self.tray.looks = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOKS).await;
+                let goes_on = this.update(cx, |this, cx| {
+                    this.tells_the_tray(cx);
+                    this.tray.hidden() || this.tray.place.waits()
+                });
+                if !matches!(goes_on, Ok(true)) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// What goes with having gone to the notification area: nobody is looking, and the first time it is said.
+    fn is_out_of_sight(&mut self, cx: &mut Context<Self>) {
+        // What finishes is told, and nothing moves.
         self.activa = false;
         efectos::in_front(false);
         if !self.memoria.told_of_tray {
@@ -154,28 +215,27 @@ impl Taller {
             let said = t!("tray.first_time").into_owned();
             self.notice(tray::FIRST_TIME.into(), crate::NOMBRE.into(), said, cx);
         }
-        self.tray.looks = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(LOOKS).await;
-                let hidden = this.update(cx, |this, cx| {
-                    this.tells_the_tray(cx);
-                    this.tray.hidden()
-                });
-                if !matches!(hidden, Ok(true)) {
-                    return;
-                }
-            }
-        }));
     }
 
-    /// The icon's tooltip, while there is an icon.
+    /// The icon's tooltip, while there is an icon; and while Windows refuses it, asking for it again.
     pub(super) fn tells_the_tray(&mut self, cx: &mut Context<Self>) {
-        if !self.tray.hidden() {
+        let was_hidden = self.tray.hidden();
+        if !was_hidden && !self.tray.place.waits() {
             return;
         }
         let (working, waiting) = self.at_work(cx);
         if let Some(desk) = cx.try_global::<WindowsDesk>() {
             self.tray.place.says(desk, tray::tip(working, waiting));
+        }
+        if !was_hidden && self.tray.hidden() {
+            self.is_out_of_sight(cx);
+        }
+    }
+
+    /// The window is in front of the person again, also one that was only minimised for want of an icon.
+    pub(super) fn is_back_in_front(&mut self, cx: &mut Context<Self>) {
+        if let Some(desk) = cx.try_global::<WindowsDesk>() {
+            self.tray.place.is_back(desk);
         }
     }
 
@@ -230,8 +290,7 @@ impl Taller {
 
     /// Whether the window goes, the person having said yes: not while something cannot be saved, or files are going back.
     fn says_yes_to_leaving(&mut self, cx: &mut Context<Self>) -> bool {
-        self.se_puede_cerrar = !self.se_despide(cx);
-        let goes = self.se_puede_cerrar && !Restoring::any(cx);
+        let goes = !self.se_despide(cx) && !self.files_go_back(cx);
         if goes {
             self.ends_what_is_left(cx);
         }
@@ -239,9 +298,10 @@ impl Taller {
     }
 
     /// The person leaves, knowing what that cuts. The AIs' programs, and all they have opened, go with Lup, as they are
-    /// tied to it. What a terminal has running is not: it is ended here.
+    /// tied to it. What a terminal has running is not, nor what git opens to push: they are ended here.
     fn ends_what_is_left(&mut self, cx: &mut Context<Self>) {
         self.closed_by_the_person(cx);
+        cambios::cuts_pushes();
         for vivo in self.vivos.values() {
             if let Vivo::Terminal { ventana, .. } = vivo
                 && let Some(shell) = ventana.read(cx).shell()

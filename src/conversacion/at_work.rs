@@ -214,13 +214,20 @@ impl Conversacion {
     }
 
     /// Something of it is under way or waits, so that closing Lup would cut it: a turn, a question, helpers or commands
-    /// left running, `/away` or the wait for the plan's limit, a refresh of the context.
+    /// left running, `/away` or the wait for the plan's limit, a refresh of the context, files being moved.
     pub fn is_under_way(&self) -> bool {
         self.ocupada()
             || self.waits_for_a_reset()
             || self.agentes.en_corto().is_some()
             || self.refresh.is_under_way()
             || self.refresh.midway.stopped()
+            || self.de_mudanza
+    }
+
+    /// Whether its files are going back, from a message or from before a refresh, or that is being undone. Closing would
+    /// leave them half way, with no way to undo it. A copy's changes on their way are not this: that has its own question.
+    pub fn is_putting_files_back(&self) -> bool {
+        self.de_mudanza && matches!(self.volver, Volver::EnEllo(_))
     }
 
     pub fn is_away(&self) -> bool {

@@ -1,0 +1,33 @@
+# The close button and "Quit" while a chat is going back: the files are never left half way. The fake Claude takes five
+# seconds a file. Like tray.txt, nothing reaches the screen. Run it with TAM=3200x2000 where the screen is at 200%.
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+entorno {"CLAUDE_SLOW_REWIND":"5000"}
+hasta label:"Opus 5.6"
+quita horario.md
+escribe carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
+type Mira la carta y dime qué falta para el otoño
+key enter
+hasta label:"Copy the answer"
+pausa 500
+type cambia el helado por el pan de calabaza y pon el horario aparte
+key enter
+pausa 3000
+move label:"Go back here: \"cambia el helado por el pan de calabaza y…\""
+pausa 500
+click label:"Go back here: \"cambia el helado por el pan de calabaza y…\""
+hasta label:"Conversation and files"
+pausa 700
+click label:"Conversation and files"
+pausa 800
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs quit
+sigue tray.mjs visible
+# Not asked while the files go back: it says to wait, and stays.
+sigue tray.mjs none Quit
+screenshot 01-not-while-files-go-back.png
+hasta label:"Undo"
+screenshot 02-all-back.png
+dice carta.md # Carta\n\n- Pan de pueblo, 2,40 €\n- Helado de higo, 2,50 €
+no está horario.md

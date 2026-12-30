@@ -10,22 +10,26 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::io::Write as _;
+use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::time::Duration;
 
 use gpui_kit::Global;
 use rust_i18n::t;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NINF_KEY,
     NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, ChangeWindowMessageFilterEx, CopyIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyIcon, DestroyMenu, DispatchMessageW, EnumWindows, FindWindowW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW,
+    DestroyIcon, DestroyMenu, DispatchMessageW, EnumWindows, FindWindowW, GA_ROOTOWNER, GWLP_USERDATA, GetAncestor, GetMessageW, GetWindowLongPtrW,
     GetWindowThreadProcessId, HICON, IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindowVisible, LR_DEFAULTCOLOR, LoadIconW,
     LoadImageW, MF_SEPARATOR, MF_STRING, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW, RegisterWindowMessageW,
-    SM_CXSMICON, SM_CYSMICON, SMTO_ABORTIFHUNG, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNOACTIVATE,
+    SM_CXSMICON, SM_CYSMICON, SMTO_ABORTIFHUNG, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNA, SW_SHOWNOACTIVATE,
     SendMessageTimeoutW, SetForegroundWindow, SetMenuDefaultItem, SetWindowLongPtrW, ShowWindow, ShowWindowAsync,
     TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND,
     WM_CONTEXTMENU, WM_NULL, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
@@ -37,6 +41,9 @@ use crate::sistema;
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut std::ffi::c_void;
+    fn AttachConsole(process: u32) -> i32;
+    fn FreeConsole() -> i32;
+    fn GetConsoleWindow() -> HWND;
 }
 
 #[link(name = "user32")]
@@ -46,6 +53,9 @@ unsafe extern "system" {
 }
 
 const CLASS: &str = "lup.tray";
+/// The first argument of a Lup opened only to say which of some processes have their console on screen. A process has one
+/// console at a time: one opened for this has none to lose, and Lup itself stays out of other programs' consoles.
+const LOOKS_AT_CONSOLES: &str = "--consoles-on-screen";
 /// What Explorer says of the icon.
 const ON_ICON: u32 = WM_APP + 1;
 /// What is to be shown has changed.
@@ -210,11 +220,18 @@ impl WindowsDesk {
             let mut wanted = self.shared.wanted.lock().unwrap();
             (wanted.hidden, wanted.leaving) = (None, true);
         }
-        let mut removed = 0;
-        // SAFETY: a window that has gone takes nothing; one that does not answer is not waited for long.
-        unsafe { SendMessageTimeoutW(self.helper as HWND, CHANGED, 0, 0, SMTO_ABORTIFHUNG, 2000, &raw mut removed) };
         // Whether Windows says there was one and it has taken it, which a script with the real icon looks for.
-        self.writes(if removed == 0 { "icon-gone" } else { "icon-removed" });
+        let removed = self.asks() != 0;
+        self.writes(if removed { "icon-removed" } else { "icon-gone" });
+    }
+
+    /// Has the thread of the icon show what is wanted now, and waits for what it says: see `shows`. Zero too if it does not
+    /// answer: a window that has gone takes nothing, and one that is stuck is not waited for long.
+    fn asks(&self) -> usize {
+        let mut answer = 0;
+        // SAFETY: it writes the answer in `answer`, which outlives the call.
+        unsafe { SendMessageTimeoutW(self.helper as HWND, CHANGED, 0, 0, SMTO_ABORTIFHUNG, 2000, &raw mut answer) };
+        answer
     }
 
     fn writes(&self, line: &str) {
@@ -254,20 +271,30 @@ impl Desk for WindowsDesk {
         }
     }
 
-    fn icon(&self, tip: Option<&str>) {
+    fn minimise(&self, window: isize) {
+        if window == 0 {
+            return;
+        }
+        self.writes("minimised");
+        // SAFETY: a window that has gone takes nothing.
+        unsafe { ShowWindowAsync(window as HWND, SW_SHOWMINNOACTIVE) };
+    }
+
+    fn icon(&self, tip: Option<&str>) -> bool {
         {
             let mut wanted = self.shared.wanted.lock().unwrap();
             if wanted.leaving {
-                return;
+                return true;
             }
-            wanted.hidden = tip.map(Into::into);
+            if wanted.hidden.as_deref() != tip {
+                match tip {
+                    Some(tip) => self.writes(&format!("icon: {tip}")),
+                    None => self.writes("icon-gone"),
+                }
+                wanted.hidden = tip.map(Into::into);
+            }
         }
-        match tip {
-            Some(tip) => self.writes(&format!("icon: {tip}")),
-            None => self.writes("icon-gone"),
-        }
-        // SAFETY: a window that has gone takes nothing.
-        unsafe { PostMessageW(self.helper as HWND, CHANGED, 0, 0) };
+        self.asks() != 0 || tip.is_none()
     }
 }
 
@@ -351,14 +378,15 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
     0
 }
 
-/// The icon's place, and its window, as they are wanted now. Whether an icon has been taken away.
+/// The icon's place, and its window, as they are wanted now. Whether the icon is there, when one is wanted; and whether one
+/// has been taken away, when none is.
 fn shows(window: HWND, there: &There) -> bool {
     let tip = there.shared.wanted.lock().unwrap().hidden.clone();
     // SAFETY: the window is this thread's own; the structure says how long it is, and its texts end in zero.
     unsafe {
         ShowWindow(window, if tip.is_some() { SW_SHOWNA } else { SW_HIDE });
         if !there.shared.with_icon {
-            return false;
+            return tip.is_some();
         }
         let mut icon: NOTIFYICONDATAW = std::mem::zeroed();
         icon.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
@@ -376,14 +404,20 @@ fn shows(window: HWND, there: &There) -> bool {
         }
         // It may be there already, also when Explorer says it has started again: it says so too when the size of the
         // screen's things changes.
-        if Shell_NotifyIconW(NIM_MODIFY, &icon) == 0 && Shell_NotifyIconW(NIM_ADD, &icon) != 0 {
+        let mut there_is = Shell_NotifyIconW(NIM_MODIFY, &icon) != 0;
+        if !there_is && Shell_NotifyIconW(NIM_ADD, &icon) != 0 {
             icon.Anonymous.uVersion = NOTIFYICON_VERSION_4;
             Shell_NotifyIconW(NIM_SETVERSION, &icon);
+            there_is = true;
         }
         // Explorer keeps a copy of its own.
         DestroyIcon(icon.hIcon);
+        // Refused, this window does not stand for Lup's, which stays in the taskbar.
+        if !there_is {
+            ShowWindow(window, SW_HIDE);
+        }
+        there_is
     }
-    false
 }
 
 /// Lup's icon at the size the taskbar draws them on that screen, to be destroyed once given.
@@ -447,10 +481,62 @@ fn with_a_window() -> HashSet<u32> {
     all
 }
 
-/// Ends what the shell of a terminal has running, and the shell, leaving what has a window of its own.
+/// Whether this Lup was opened only to look at consoles. It writes the numbers of those processes that have theirs on
+/// screen, and is over.
+pub fn answers_about_consoles() -> bool {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() != Some(LOOKS_AT_CONSOLES) {
+        return false;
+    }
+    for process in args.filter_map(|one| one.parse().ok()).filter(|one| console_on_screen(*one)) {
+        println!("{process}");
+    }
+    true
+}
+
+/// Whether the console of that process is shown on screen. In Windows Terminal a console's own window is one never seen,
+/// and the window that shows it owns that one: it is the owner that tells.
+fn console_on_screen(process: u32) -> bool {
+    // SAFETY: the console is left as soon as it has been looked at. A process that has gone, or has none, is not attached to.
+    unsafe {
+        FreeConsole();
+        if AttachConsole(process) == 0 {
+            return false;
+        }
+        let window = GetConsoleWindow();
+        let seen = !window.is_null() && IsWindowVisible(GetAncestor(window, GA_ROOTOWNER)) != 0;
+        FreeConsole();
+        seen
+    }
+}
+
+/// Those of them that have their console on screen, asked of a Lup of their own. None, if it cannot be asked or does not
+/// answer in a moment.
+fn with_a_console_on_screen(processes: impl Iterator<Item = u32>) -> HashSet<u32> {
+    let Ok(lup) = std::env::current_exe() else { return HashSet::new() };
+    let mut look = Command::new(lup);
+    look.arg(LOOKS_AT_CONSOLES).args(processes.map(|one| one.to_string())).creation_flags(DETACHED_PROCESS);
+    let Ok(mut looking) = look.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
+        return HashSet::new();
+    };
+    for _ in 0..60 {
+        if !matches!(looking.try_wait(), Ok(None)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    looking.kill().ok();
+    let said = looking.wait_with_output().map(|done| done.stdout).unwrap_or_default();
+    String::from_utf8_lossy(&said).lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+/// Ends what the shell of a terminal has running, and the shell, leaving what has a window of its own and what runs in a
+/// console the person has on screen.
 pub fn ends_what_runs_in(shell: u32) {
-    let seen = with_a_window();
     let opened_by = |pid| sistema::hijos(pid).into_iter().map(|one| (one.pid, one.programa)).collect();
+    let mut seen = with_a_window();
+    let running = to_end(shell, opened_by, &seen);
+    seen.extend(with_a_console_on_screen(running.into_iter().filter(|one| *one != shell)));
     // All of them are looked for before any goes: afterwards nobody knows whose they were.
     let all: Vec<(u32, u64)> =
         to_end(shell, opened_by, &seen).into_iter().filter_map(|pid| Some((pid, sistema::nacio(pid)?))).collect();
@@ -461,9 +547,6 @@ pub fn ends_what_runs_in(shell: u32) {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Stdio;
-    use std::time::Duration;
-
     use super::*;
 
     fn waits_until(is: impl Fn() -> bool) -> bool {

@@ -31,6 +31,7 @@
 // mitad y devolver los archivos a como estaban (apuntes.mjs).
 // Con la orden «cuentas» del guion dice además los modelos del de verdad (2.1.358) y lo gastado del plan, y sabe entrar.
 // With CLAUDE_CON_PLAN it says it is on a plan, and nothing else changes.
+// With CLAUDE_SLOW_REWIND, each file it puts back takes that many milliseconds.
 // Si se enciende lo del móvil, a los tres segundos le escriben desde allí. Con CLAUDE_SIN_MOVIL, dice que no puede.
 // Sabe además de conexiones: cómo están, volver a conectar, encender y apagar.
 // Asked for the note of "Go back with a note", in its process apart, it tries a tool, writes down whether it was let,
@@ -627,7 +628,8 @@ for await (const linea of createInterface({ input: process.stdin })) {
     manda({ type: 'control_response', response: { subtype: 'success', request_id, response: {} } })
   } else if (type === 'control_request' && request.subtype === 'rewind_files') {
     apunta(`${request.dry_run ? 'le preguntan qué volvería' : 'le piden que vuelvan los archivos'}`)
-    manda({ type: 'control_response', response: { subtype: 'success', request_id, response: apuntes.devuelve(request) } })
+    const done = await apuntes.devuelve(request, Number(process.env.CLAUDE_SLOW_REWIND ?? 0))
+    manda({ type: 'control_response', response: { subtype: 'success', request_id, response: done } })
   } else if (type === 'control_request') {
     // As the real one: once changed, that is what it says it is on.
     const { applied } = CONTESTA.get_settings

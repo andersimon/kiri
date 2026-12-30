@@ -12,6 +12,11 @@
 //   click <thread>    the notification of that thread is clicked
 //   tree [none]       writes down every program Lup has opened: there are some, or with `none` there are none
 //   gone              all of those have ended, and so has Lup
+//   survives <text>   once Lup has gone, some of those whose command line says that are still running
+//   ended <text>      none of those whose command line says that are
+//   sweep <text>      ends those of them that do, so that a test leaves nothing behind
+//   background <text>  those consoles are as in a minimised Windows Terminal
+//   none <label>      there is nothing with that label in the window
 //   left-by-person    what Lup wrote down says that the person closed it: nothing goes on by itself next time
 //   cpu <ms>          how much processor Lup takes in that long
 //   menu | explorer   the real icon (LUP_TRAY_ICON): its menu is read | Explorer starts again
@@ -25,7 +30,7 @@ import { fileURLToPath } from 'node:url'
 const script = fileURLToPath(new URL('tray.ps1', import.meta.url))
 const WM_COMMAND = 0x111, ON_ICON = 0x8001, CLICKED = 0x8003, NIN_SELECT = 0x400, QUIT = 2
 
-export default async function ({ args, datos, sitio, entorno, lup, abierto, pausa }) {
+export default async function ({ args, datos, sitio, entorno, lup, abierto, pausa, manda }) {
   const [what, ...rest] = args
   const id = lup()
   const windows = (action, ...more) => new Promise(done => execFile('powershell.exe',
@@ -86,6 +91,19 @@ export default async function ({ args, datos, sitio, entorno, lup, abierto, paus
     await pausa(1500)
     const said = await windows('alive', '-file', join(datos, 'tree.json'))
     check(!abierto() && said === 'alive=', `Lup open: ${abierto()}, ${said}`)
+  } else if (what === 'survives' || what === 'ended' || what === 'sweep') {
+    if (what !== 'sweep') await until(() => !abierto(), 50)
+    await pausa(what === 'sweep' ? 0 : 1500)
+    const text = rest.join(' ')
+    const said = await windows(what === 'sweep' ? 'sweep' : 'left', '-file', join(datos, 'tree.json'), '-text', text)
+    if (what === 'sweep') console.log('Swept:', said)
+    else check(!abierto() && (said !== 'left=') === (what === 'survives'), said)
+  } else if (what === 'background') {
+    const said = await windows('background', '-file', join(datos, 'tree.json'), '-text', rest.join(' '))
+    console.log('In the background:', said)
+  } else if (what === 'none') {
+    const said = await manda(`find label:"${rest.join(' ')}"`)
+    check(said.includes('"count":0'), said.slice(0, 120))
   } else if (what === 'left-by-person') {
     const record = join(datos, 'at-work.json')
     const written = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {}
@@ -93,7 +111,7 @@ export default async function ({ args, datos, sitio, entorno, lup, abierto, paus
   } else if (what === 'cpu') {
     console.log('Processor:', rest.join(' '), '→', await windows('cpu', '-w', rest[0]))
   } else if (what === 'menu') {
-    const said = await windows('menu')
+    const said = await windows('menu', '-w', '3500')
     check(said === 'menu=Open Lup/-/Quit', said)
   } else if (what === 'explorer') {
     const said = await windows('explorer')

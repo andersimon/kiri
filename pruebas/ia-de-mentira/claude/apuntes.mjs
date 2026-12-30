@@ -107,7 +107,7 @@ export function resume(resumen) {
 }
 
 /** Lo que contesta a «rewind_files». Solo sabe volver a lo de después del último resumen. */
-export function devuelve({ user_message_id, dry_run }) {
+export function devuelve({ user_message_id, dry_run }, each = 0) {
   const todas = filas(sesion)
   const [resumio, desde] = [todas.findLastIndex(fila => fila.subtype === 'compact_boundary'), todas.findIndex(fila => fila.uuid === user_message_id)]
   if (desde < 0 || desde < resumio) return { canRewind: false, error: 'No file checkpoint found for this message.' }
@@ -123,6 +123,15 @@ export function devuelve({ user_message_id, dry_run }) {
   }
   const cambian = [...eran].filter(([ruta, era]) => !sigue(ruta, era))
   if (dry_run) return { canRewind: true, filesChanged: cambian.map(([ruta]) => ruta), insertions: 0, deletions: 0 }
-  for (const [ruta, era] of cambian) era === null ? rmSync(ruta) : writeFileSync(ruta, era)
-  return { canRewind: true, skippedLinks: 0 }
+  const puts = ([ruta, era]) => era === null ? rmSync(ruta) : writeFileSync(ruta, era)
+  const done = { canRewind: true, skippedLinks: 0 }
+  if (!each) return cambian.forEach(puts), done
+  // One file, a wait, and the next: whoever closes Lup meanwhile finds them half way.
+  return (async () => {
+    for (const one of cambian) {
+      puts(one)
+      await new Promise(next => setTimeout(next, each))
+    }
+    return done
+  })()
 }

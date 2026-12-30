@@ -1,0 +1,22 @@
+# "Quit" and the consoles a Lup terminal has opened: what the person has on screen stays, what runs unseen ends. A console
+# window shows on the screen of whoever runs this for some seconds, and is ended by the script: it has to be a normal one,
+# as only those does Windows hand to Windows Terminal.
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+key ctrl-shift-t
+pausa 4000
+type Start-Process -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.3'; Start-Process powershell -ArgumentList '-NoProfile','-Command','ping -n 40 127.0.0.2'
+key enter
+pausa 4000
+sigue tray.mjs tree
+sigue tray.mjs background 127.0.0.2
+cierra
+sigue tray.mjs hidden
+sigue tray.mjs quit
+pausa 1500
+click label:"Quit"
+sigue tray.mjs survives 127.0.0.2
+sigue tray.mjs ended 127.0.0.3
+sigue tray.mjs sweep 127.0.0.

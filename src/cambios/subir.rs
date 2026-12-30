@@ -238,12 +238,49 @@ impl std::fmt::Display for Cortado {
 
 impl std::error::Error for Cortado {}
 
+/// The pushes under way. Closing Lup counts them, and "Quit" ends them with what git has opened, which would go on unseen.
+static PUSHES: Mutex<Vec<EnCurso>> = Mutex::new(Vec::new());
+
+/// Whether something is being pushed, which closing Lup would cut.
+pub fn pushing() -> bool {
+    !PUSHES.lock().unwrap().is_empty()
+}
+
+/// Ends the pushes under way, with what git has opened for them.
+pub fn cuts_pushes() {
+    let under_way = PUSHES.lock().unwrap().clone();
+    under_way.iter().for_each(EnCurso::corta);
+}
+
+/// A push, in the list for as long as this is held.
+struct Listed(EnCurso);
+
+impl Listed {
+    fn new(push: &EnCurso) -> Self {
+        PUSHES.lock().unwrap().push(push.clone());
+        Self(push.clone())
+    }
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        PUSHES.lock().unwrap().retain(|one| !Arc::ptr_eq(&one.0, &self.0.0));
+    }
+}
+
+/// Whether that push is one of those under way.
+#[cfg(test)]
+fn listed(push: &EnCurso) -> bool {
+    PUSHES.lock().unwrap().iter().any(|one| Arc::ptr_eq(&one.0, &push.0))
+}
+
 /// Sube la rama hasta ese guardado, que es el que se ha enseñado.
 pub fn sube(raiz: &Path, rama: &Rama, en_curso: &EnCurso) -> anyhow::Result<()> {
     let (Some(nombre), Some(ultimo), Some(destino)) = (&rama.nombre, &rama.ultimo, &rama.destino) else {
         anyhow::bail!(t!("push.no_branch").into_owned());
     };
     let que = format!("{ultimo}:refs/heads/{}", destino.rama);
+    let _listed = Listed::new(en_curso);
     let salida = sale(raiz, &["push", "--porcelain", &destino.remoto, &que], en_curso)?;
     if !salida.status.success() {
         let dicho = [salida.stdout, salida.stderr].concat();
@@ -343,7 +380,7 @@ fn carpeta_git(raiz: &Path) -> std::path::PathBuf {
 mod pruebas {
     use std::path::Path;
 
-    use super::{Destino, EnCurso, baja, carpeta_git, crea, dice, mira, nombre_de_rama, porque, pregunta, sin_cuenta, sitio, sube};
+    use super::{Destino, EnCurso, baja, carpeta_git, crea, dice, listed, mira, nombre_de_rama, porque, pregunta, pushing, sin_cuenta, sitio, sube};
     use crate::repo::en_bruto;
     use crate::repo::pruebas::{Carpeta, guarda_todo, pendiente, pon, repo_de_usar_y_tirar};
 
@@ -470,6 +507,26 @@ mod pruebas {
         });
         assert_eq!(error, super::Cortado.to_string());
         assert!(desde.elapsed().as_secs() < 18);
+    }
+
+    #[test]
+    fn a_push_under_way_is_known_to_closing_until_it_ends() {
+        let (base, _fuera) = con_uno_de_fuera("subir-cerrando");
+        let started = carpeta_git(&base).join("empezado");
+        pon(&base, ".git/hooks/pre-push", "#!/bin/sh\necho > .git/empezado\nsleep 20\n");
+        let (rama, push, since) = (mira(&base), EnCurso::default(), std::time::Instant::now());
+        assert!(!listed(&push));
+        std::thread::scope(|at_once| {
+            let pushed = at_once.spawn(|| sube(&base, &rama, &push));
+            while !started.exists() && since.elapsed().as_secs() < 15 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let known = listed(&push) && pushing();
+            push.corta();
+            pushed.join().unwrap().unwrap_err();
+            assert!(known, "closing does not know of it");
+        });
+        assert!(!listed(&push));
     }
 
     #[test]

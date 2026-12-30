@@ -6,7 +6,8 @@ param(
     [long]$w = 0,
     [long]$l = 0,
     [long]$message = 0,
-    [string]$file = ''
+    [string]$file = '',
+    [string]$text = ''
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -22,6 +23,7 @@ public static class Win {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int room);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect place);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
@@ -123,11 +125,13 @@ switch ($do) {
             # MN_GETHMENU
             if ($shown) { $menu = [Win]::SendMessage($shown.Window, 0x1e1, [IntPtr]::Zero, [IntPtr]::Zero) }
         }
+        # Held open for as long as said, over several of the times Lup brings its icon up to date.
+        Start-Sleep -Milliseconds $w
         if ($menu -ne [IntPtr]::Zero) {
             $items = for ($n = 0; $n -lt [Win]::GetMenuItemCount($menu); $n++) {
-                $text = New-Object System.Text.StringBuilder 128
-                [void][Win]::GetMenuString($menu, $n, $text, 128, 0x400)
-                if ($text.Length) { $text.ToString() } else { '-' }
+                $label = New-Object System.Text.StringBuilder 128
+                [void][Win]::GetMenuString($menu, $n, $label, 128, 0x400)
+                if ($label.Length) { $label.ToString() } else { '-' }
             }
             "menu=$($items -join '/')"
         } else { 'menu=none' }
@@ -142,7 +146,7 @@ switch ($do) {
             $parent = $found[$n]
             $found += @($all | Where-Object { $_.ParentProcessId -eq $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate })
         }
-        $kept = @($found | Select-Object -Skip 1 | ForEach-Object { @{ id = [int]$_.ProcessId; born = "$($_.CreationDate.Ticks)"; name = $_.Name } })
+        $kept = @($found | Select-Object -Skip 1 | ForEach-Object { @{ id = [int]$_.ProcessId; born = "$($_.CreationDate.Ticks)"; name = $_.Name; run = "$($_.CommandLine)" } })
         [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $kept -Compress))
         ($kept | ForEach-Object { $_.name }) -join ' '
     }
@@ -154,6 +158,33 @@ switch ($do) {
             if ($now -and "$($now.CreationDate.Ticks)" -eq $one.born) { $one.name }
         }
         "alive=$($still -join ' ')"
+    }
+    # As Windows Terminal does while its window is minimised: the window each of those consoles is known by, which is
+    # never seen, stops counting as visible. Only that of the processes written down is touched.
+    'background' {
+        $hidden = 0
+        $kept = Get-Content -Raw $file | ConvertFrom-Json
+        foreach ($one in $kept | Where-Object { $_.run -like "*$text*" }) {
+            foreach ($window in [Win]::Of($one.id) | Where-Object { $_.Kind -eq 'PseudoConsoleWindow' -and $_.Visible }) {
+                [void][Win]::ShowWindow($window.Window, 0)
+                $hidden++
+            }
+        }
+        Start-Sleep -Milliseconds 500
+        "hidden=$hidden"
+    }
+    # Which of those written down, among the ones whose command line says that, still run; and ending them.
+    { $_ -in 'left', 'sweep' } {
+        $kept = Get-Content -Raw $file | ConvertFrom-Json
+        $all = @(Get-CimInstance Win32_Process)
+        $still = foreach ($one in $kept | Where-Object { $_.run -like "*$text*" }) {
+            $now = $all | Where-Object { $_.ProcessId -eq $one.id }
+            if ($now -and "$($now.CreationDate.Ticks)" -eq $one.born) {
+                if ($do -eq 'sweep') { Stop-Process -Id $one.id -Force -ErrorAction SilentlyContinue }
+                $one.name
+            }
+        }
+        "$do=$($still -join ' ')" -replace '^sweep=', 'left='
     }
     'cpu' {
         $before = (Get-Process -Id $id).TotalProcessorTime.TotalMilliseconds
