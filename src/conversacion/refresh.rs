@@ -3,7 +3,7 @@
 //! it was, and it is tried again after the next turn.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -31,6 +31,8 @@ use crate::volver::Tramo;
 
 /// What a new session gets to open.
 const OPENS_IN: Duration = Duration::from_secs(60);
+/// How long an AI that goes on by itself is taken to be working after it was last heard: it does not say when it ends.
+const GOES_ON: Duration = Duration::from_secs(20);
 
 /// How the refresh stands while the chat is open.
 #[derive(Default)]
@@ -39,6 +41,10 @@ pub(super) struct Refresh {
     ended_well: bool,
     /// The person stopped the turn that is on.
     stopped: bool,
+    /// Something it had left running has ended in the turn that is on, and it may have more to do about it afterwards.
+    ended_behind: bool,
+    /// When it was last heard outside a turn, and whether a tool was open then.
+    by_itself: Option<(Instant, bool)>,
     /// The session that is open was allowed something that a new one would not know.
     allowed: bool,
     under_way: Option<UnderWay>,
@@ -63,6 +69,29 @@ impl Refresh {
     /// The session that was open is gone, and with it what it had been allowed. What it left is no turn of the next.
     pub fn session_gone(&mut self) {
         (self.allowed, self.ended_well, self.under_way) = (false, false, None);
+        (self.ended_behind, self.by_itself) = (false, None);
+    }
+
+    /// It does something without a turn: nothing is refreshed under it, and what the last turn left no longer counts.
+    pub fn goes_on_by_itself(&mut self, tool_open: bool) {
+        self.begins();
+        self.by_itself = Some((Instant::now(), tool_open));
+    }
+
+    pub fn something_ended(&mut self) {
+        self.ended_behind = true;
+    }
+
+    fn works_by_itself(&self) -> bool {
+        self.by_itself.is_some_and(|(heard, tool_open)| tool_open || heard.elapsed() < GOES_ON)
+    }
+
+    /// A turn has ended. Whether it leaves the chat ready to be refreshed.
+    fn ends(&mut self, well: bool) -> bool {
+        let (stopped, ended_behind) = (std::mem::take(&mut self.stopped), std::mem::take(&mut self.ended_behind));
+        self.by_itself = None;
+        self.ended_well = well && !stopped && !ended_behind;
+        well && !stopped
     }
 
     pub fn stopped_by_the_person(&mut self) {
@@ -97,7 +126,7 @@ impl Conversacion {
             fill: self.hilo.lleno.map(|fill| fill.tanto()),
             talked: self.charla.se_ha_hablado(),
             ended_well: self.refresh.ended_well,
-            working: self.trabaja(),
+            working: self.trabaja() || self.refresh.works_by_itself(),
             waiting: !self.cola.is_empty() || !self.de_camino.vacio(),
             asking: !self.permisos.is_empty(),
             background: !self.de_fondo.is_empty(),
@@ -117,8 +146,7 @@ impl Conversacion {
 
     /// A turn has ended.
     pub(super) fn turn_ended(&mut self, well: bool) {
-        self.refresh.ended_well = well && !std::mem::take(&mut self.refresh.stopped);
-        if self.refresh.ended_well
+        if self.refresh.ends(well)
             && let Some(since) = &mut self.hilo.handoff.since
         {
             since.turns += 1;
@@ -470,6 +498,28 @@ mod tests {
         let mut held = vec![];
         let opened = smol::block_on(wait_for(&hears, ready, &mut held));
         (opened, held.len())
+    }
+
+    #[test]
+    fn nothing_is_refreshed_under_an_ai_that_goes_on_by_itself() {
+        let mut refresh = super::Refresh::default();
+        assert!(refresh.ends(true) && refresh.ended_well && !refresh.works_by_itself());
+        refresh.goes_on_by_itself(false);
+        assert!(!refresh.ended_well && refresh.works_by_itself());
+        // With a tool open it can be silent for long; without one, it is over after a while.
+        let long_ago = std::time::Instant::now().checked_sub(super::GOES_ON).unwrap();
+        refresh.by_itself = Some((long_ago, true));
+        assert!(refresh.works_by_itself());
+        refresh.by_itself = Some((long_ago, false));
+        assert!(!refresh.works_by_itself());
+        // The next turn puts it right.
+        assert!(refresh.ends(true) && refresh.ended_well);
+        // What ends during a turn may bring more after it: that turn counts, and the refresh waits for the next.
+        refresh.something_ended();
+        assert!(refresh.ends(true) && !refresh.ended_well);
+        assert!(refresh.ends(true) && refresh.ended_well);
+        refresh.stopped_by_the_person();
+        assert!(!refresh.ends(true) && !refresh.ended_well);
     }
 
     #[test]

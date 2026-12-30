@@ -759,7 +759,15 @@ impl Conversacion {
                 self.desde.get_or_insert_with(Instant::now);
                 self.pasa_a(self.en_marcha(), cx);
             }
+            Suceso::ByItself(tool_open) => {
+                self.refresh.goes_on_by_itself(tool_open);
+                cx.notify();
+            }
             Suceso::DeFondo(cosas) => {
+                // Claude says when it goes on because of it. The others may do it after the turn, without a word.
+                if self.hilo.ia != Ia::Claude && cosas.len() < self.de_fondo.len() && self.trabaja() {
+                    self.refresh.something_ended();
+                }
                 self.de_fondo = cosas;
                 cx.emit(AvisoHilo::Cambia);
             }

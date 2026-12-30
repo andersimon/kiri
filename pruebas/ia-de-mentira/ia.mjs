@@ -6,6 +6,7 @@
 //   falla        se para con un error
 //   vete         se cierra a mitad, sin decir nada
 //   llena 45     dice que el chat va al 45 % y que sabe resumir; si luego se le pide, baja al 6 %
+//   behind 20    leaves a command running for 20 seconds and says it as OpenCode 2.6.7 does
 //   cambia       cambia archivos de la carpeta en la que está, cada IA los suyos. Si se le dice «nul», deja uno que se
 //                llama así, como hace cualquier «orden > nul» en Git Bash
 //   edita carta.md helado>pan; crea a.md hola; borra b.md; ordena b.md hola
@@ -16,6 +17,7 @@
 // de segundos, y una «vieja» no sabe hablar la lengua común.
 // With LUP_ENGLISH it speaks English about the bakery of `bakery.mjs`, and `change` is `cambia`: for the README photos.
 // Lo que le llega, tal cual, queda en oido.txt, con la memoria de la prueba.
+import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -100,7 +102,9 @@ function cambia() {
 }
 
 let sesion = 'de-mentira', parada = false, permisos = 0, esperan = new Map()
-const llena = tanto => novedad({ sessionUpdate: 'usage_update', used: tanto * 2000, size: 200000 })
+// The room of Claude in OpenCode is said with LUP_ROOM.
+const room = Number(process.env.LUP_ROOM) || 200000
+const llena = tanto => novedad({ sessionUpdate: 'usage_update', used: tanto * room / 100, size: room })
 const novedad = update => manda({ method: 'session/update', params: { sessionId: sesion, update } })
 const dice = text => novedad({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
 
@@ -181,6 +185,19 @@ async function contesta(id, texto) {
     await pausa(600)
     novedad({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Resume lo hablado para hacer sitio' }] })
     llena(segundos)
+  } else if (que === 'behind') {
+    const toolCallId = `behind-${Date.now()}`
+    const rawInput = { command: 'watch the batch', background: true }
+    const left = spawn('ping', ['-n', String(segundos + 1), '127.0.0.1'], { stdio: 'ignore', windowsHide: true })
+    const { pid } = left
+    left.on('exit', () => dice('It has ended, and I have collected it.'))
+    novedad({ sessionUpdate: 'tool_call', toolCallId, title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
+    novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', kind: 'execute', title: rawInput.command, rawInput })
+    await pausa(300)
+    novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: `Command moved to the background (shell ID: sh_1).\nPID: ${pid}` } }],
+      rawOutput: { metadata: { status: 'running', truncated: false, shellID: 'sh_1', pid } } })
+    llena(55)
   } else if (que === '/compact') {
     await pausa(1500)
     llena(6)

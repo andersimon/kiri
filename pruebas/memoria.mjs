@@ -108,7 +108,7 @@ function charla(id, cuantas, english) {
 
 export function prepara(datos, carpeta, como = {}) {
   const { mesa = [[1]], guardados = 0, nuevos = [], en_otra = [], sin_carpeta = [] } = como
-  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, refresh, ias = {}, hace_horas = 0, ayuda, modos = {}, locked = {}, english = false } = como
+  const { piezas = 12, tema = 'Negro', lateral = true, letra = 15, lleno = {}, avisa_al, refresh, ias = {}, models = {}, hace_horas = 0, ayuda, modos = {}, locked = {}, english = false } = como
   const [proyecto, otra] = [resolve(carpeta), join(resolve(datos), 'otra-carpeta')]
   const donde = id => sin_carpeta.includes(id) ? `${proyecto}-que-ya-no-esta` : en_otra.includes(id) ? otra : proyecto
   for (const nueva of [join(datos, 'hilos'), otra]) mkdirSync(nueva, { recursive: true })
@@ -122,7 +122,7 @@ export function prepara(datos, carpeta, como = {}) {
       writeFileSync(join(datos, 'hilos', `${id}.json`), JSON.stringify(dichas))
     }
     return {
-      id, ia: ias[id] ?? 'OpenCode', proyecto: donde(id), sesion: sinHablar ? null : `de-mentira-${id}`, modelo: null, modo: modos[id] ?? 'default', lock: locked[id],
+      id, ia: ias[id] ?? 'OpenCode', proyecto: donde(id), sesion: sinHablar ? null : `de-mentira-${id}`, modelo: models[id] ?? null, modo: modos[id] ?? 'default', lock: locked[id],
       titulo: sinHablar ? '' : abiertos.includes(id) ? (english ? TITLES : TITULOS)[(id - 1) % TITULOS.length] : PREGUNTAS[id % PREGUNTAS.length].slice(0, 60),
       titulo_a_mano: !sinHablar && abiertos.includes(id),
       cuando: Math.floor(Date.now() / 1000) - 600 * (ix + 1) - 3600 * hace_horas,

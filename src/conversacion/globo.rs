@@ -83,10 +83,11 @@ fn que_se_puede(datos: &Datos) -> Vec<(Renglon, AvisoGlobo)> {
         let fresh = (renglon(IconName::RotateCcw, t!("meter.start_over"), olvida), AvisoGlobo::DeNuevo);
         return [fresh].into_iter().chain(resume).collect();
     }
-    // What keeps the task goes first, and what forgets it, last.
+    // What keeps the task goes first, and what forgets it, last. It waits for what is still running, so then it is not
+    // offered.
     let refresh = (renglon(IconName::RefreshCw, t!("handoff.button"), t!("handoff.detail")), AvisoGlobo::Refresh);
     let nothing = (renglon(IconName::RotateCcw, t!("meter.from_nothing"), olvida), AvisoGlobo::DeNuevo);
-    [refresh].into_iter().chain(resume).chain([nothing]).collect()
+    Some(refresh).filter(|_| !datos.de_fondo).into_iter().chain(resume).chain([nothing]).collect()
 }
 
 /// The settings under the rows, which the arrows also reach.
@@ -435,5 +436,6 @@ mod pruebas {
         };
         assert!(detalle(Datos { de_fondo: true, ..datos(Momento::Quieta) }).contains("background"));
         assert!(!detalle(datos(Momento::Quieta)).contains("background"));
+        assert!(!se_puede(Datos { de_fondo: true, ..datos(Momento::Quieta) }).contains(&AvisoGlobo::Refresh), "it would do nothing");
     }
 }
