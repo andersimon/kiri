@@ -28,6 +28,8 @@ pub struct UnderWay {
     pub last: Option<Commit>,
     /// Files that are not as they were in that commit.
     pub changed: usize,
+    /// Some of those are whole folders, not looked into: there is no number to say.
+    pub uncounted: bool,
     /// The notes someone left to carry on from, from the project: one that tells where things are, and a list of what is
     /// left to do.
     pub notes: Vec<String>,
@@ -58,6 +60,7 @@ pub fn look(folder: &Path) -> Option<UnderWay> {
         let status = status(folder, GIT);
         let (head, files): (Vec<_>, Vec<_>) = status.iter().partition(|line| line.starts_with("## "));
         found.changed = files.len();
+        found.uncounted = files.iter().any(|file| file.starts_with("?? ") && file.ends_with('/'));
         found.branch = head.first().and_then(|head| branch(head));
     }
     let any = found.last.is_some() || !found.notes.is_empty() || !found.made_of.is_empty();
@@ -176,6 +179,8 @@ impl UnderWay {
         });
         let changed = match (self.changed, &self.last) {
             (0, _) => None,
+            (_, Some(_)) if self.uncounted => Some(t!("under_way.changed_some").into_owned()),
+            (_, None) if self.uncounted => Some(t!("under_way.never_some").into_owned()),
             (1, Some(_)) => Some(t!("under_way.changed_one").into_owned()),
             (many, Some(_)) => Some(t!("under_way.changed_many", count = many).into_owned()),
             (1, None) => Some(t!("under_way.never_one").into_owned()),
@@ -259,6 +264,12 @@ mod tests {
         assert_eq!((found.last.unwrap().what.as_str(), found.changed), ("Merge the menu", 2));
         // With no time to count them one by one, there is still a branch and something changed.
         assert_eq!(status(&base, Duration::ZERO), ["## main", "?? photos/"]);
+        assert!(!look(&base).unwrap().uncounted);
+        // Another repository inside is one thing for git, that does not look into it: no number is made up.
+        crate::repo::en_bruto(&base, &["init", "-q", "vendor"], b"").unwrap();
+        pon(&base, "vendor/a.txt", "x");
+        let found = look(&base).unwrap();
+        assert_eq!((found.uncounted, found.lines()[1].as_str()), (true, "Files changed since and not committed"));
         // Out of any branch, as on looking at an old commit, none is said.
         git(&["checkout", "-q", "--detach"]);
         assert_eq!(look(&base).unwrap().branch, None);
@@ -274,6 +285,8 @@ mod tests {
         assert_eq!(found.lines(), ["1 file, not committed yet"]);
         found.changed = 3;
         assert_eq!(found.lines(), ["3 files, none committed yet"]);
+        found.uncounted = true;
+        assert_eq!(found.lines(), ["Files not committed yet"]);
     }
 
     #[test]
