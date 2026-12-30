@@ -2787,6 +2787,7 @@ studio:
     empty: "Say what the picture shows."
     key_why: "To make pictures with %{who} you need a key of your own. You pay them directly, for what you use. Windows stores it, encrypted."
     none: "There are no pictures here yet. They will be in .lup/studio/stills"
+    broken: "The list of stills could not be read. It is set aside at %{path}, and the pictures are still in their folder. If one that was being made is missing here, look at your panel at %{who}."
     iterate: "Edit / Iterate"
     first_frame: "Use as first frame"
     to_cast: "Add to cast"

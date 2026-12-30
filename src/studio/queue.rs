@@ -154,8 +154,10 @@ struct Live {
     gone: HashSet<String>,
     /// The still pictures, as their own list in the project has them.
     stills: Vec<Still>,
+    /// Where their list was put, if it could not be understood.
+    stills_aside: Option<PathBuf>,
     /// What fal has said that a still costs, by model, size and how many pictures go with it.
-    still_prices: HashMap<(&'static str, Resolution, usize), u64>,
+    still_prices: HashMap<(&'static str, Resolution, usize), Price>,
 }
 
 /// The shots of one project. Its copies are all the same one.
@@ -338,7 +340,8 @@ impl Order {
 impl Queue {
     pub fn new(project: PathBuf, manifest: Manifest, changed: Sender<()>) -> Self {
         // One that cannot be read is shown as none, and every change reads it again before writing.
-        let live = Live { stills: stills::read(&project).unwrap_or_default(), ..Live::default() };
+        let (stills, stills_aside) = stills::read(&project).unwrap_or_default();
+        let live = Live { stills, stills_aside, ..Live::default() };
         Self {
             project,
             manifest: Arc::new(Mutex::new(manifest)),
@@ -867,12 +870,30 @@ impl Queue {
         hold(&self.live).stills.iter().find(|still| still.id == id).cloned()
     }
 
-    /// What one would cost: fal's published price, or what fal has said since if that is more.
+    /// What one would cost: fal's published price, or what fal has said since if that is more. It is exact only if fal has
+    /// called that same amount exact.
     pub fn still_price(&self, order: &StillOrder) -> Option<Price> {
         let model = StillModel::of(order.model)?;
         let published = price::still(model, order.resolution, order.references.len());
         let said = hold(&self.live).still_prices.get(&(model.id, order.resolution, order.references.len())).copied();
-        Some(Price { micro: said.unwrap_or(0).max(published.micro), ..published })
+        let Some(said) = said else { return Some(published) };
+        let micro = said.micro.max(published.micro);
+        Some(Price { micro, about: said.about || said.micro < micro })
+    }
+
+    /// Where the list of stills is that could not be understood.
+    pub fn set_aside_stills(&self) -> Option<PathBuf> {
+        hold(&self.live).stills_aside.clone()
+    }
+
+    /// Takes in what the list in the file has, and notes where it went if it could not be understood.
+    fn takes_in_the_stills(&self, ours: &mut Vec<Still>) -> Result<(), String> {
+        let (theirs, aside) = stills::read(&self.project)?;
+        let mut live = hold(&self.live);
+        live.stills_aside = aside.or(live.stills_aside.take());
+        drop(live);
+        stills::takes_in(&self.project, ours, theirs);
+        Ok(())
     }
 
     fn still_changes(&self, id: &str, change: impl FnOnce(&mut Still)) {
@@ -888,7 +909,7 @@ impl Queue {
     fn stills_change(&self, change: impl FnOnce(&mut [Still])) {
         let _turn = hold(&TURN);
         let mut all = self.stills();
-        let read = stills::read(&self.project).map(|theirs| stills::takes_in(&self.project, &mut all, theirs));
+        let read = self.takes_in_the_stills(&mut all);
         change(&mut all);
         let written = read.and_then(|()| stills::write(&self.project, &all));
         let mut live = hold(&self.live);
@@ -933,9 +954,19 @@ impl Queue {
         // fal is asked what it would cost at the person's own prices, with nothing of theirs in the question.
         let blank = StillOrder { prompt: "still".into(), ..order.clone() };
         let (endpoint, input) = stills::request(model, &blank, &vec![DOT.to_string(); pictures.len()]);
-        // Only a figure it calls exact: a guess would not be the price to the thousandth that the button says.
-        if let Some(said) = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key).filter(|said| !said.about) {
-            hold(&self.live).still_prices.insert((model.id, order.resolution, pictures.len()), said.micro);
+        let said = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key);
+        let asked = (model.id, order.resolution, pictures.len());
+        match said {
+            // A guess counts too: when it is more, it is the price.
+            Some(said) => {
+                hold(&self.live).still_prices.insert(asked, said);
+            }
+            // It does not say now: what it said before stays, and is only about that.
+            None => {
+                if let Some(before) = hold(&self.live).still_prices.get_mut(&asked) {
+                    before.about = true;
+                }
+            }
         }
         let price = self.still_price(&order).ok_or(NotShot::NoPrice)?;
         // To the thousandth, as it was read on the button.
@@ -955,8 +986,7 @@ impl Queue {
                 }
             }
             let mut all = self.stills();
-            let theirs = stills::read(&self.project).map_err(NotShot::Disk)?;
-            stills::takes_in(&self.project, &mut all, theirs);
+            self.takes_in_the_stills(&mut all).map_err(NotShot::Disk)?;
             let id = stills::next_id(&self.project, &all);
             all.push(Still {
                 id: id.clone(),
@@ -1019,6 +1049,8 @@ impl Queue {
             return;
         }
         self.asks_for_still(id).await;
+        // How it ended may change what it takes out of its video, as with one said not to be charged that then arrives.
+        self.counts_still(id);
         hold(&self.live).followed.remove(id);
         self.says();
     }
@@ -1093,6 +1125,8 @@ impl Queue {
                     still.state = State::Waiting { ahead: None };
                 }
             });
+            // On its way again, it counts again.
+            self.counts_still(id);
             self.follow_still(id).await;
         }
     }
@@ -1170,7 +1204,9 @@ mod tests {
                     hold(&hears).push(text);
                     let (status, says) = if first.starts_with("POST /estimate") {
                         price.map_or((500, String::new()), |total| {
-                            (200, json!({"currency": "USD", "confidence": "exact", "cost_total": total, "items": [{"status": "complete"}]}).to_string())
+                            // With a "~" in front, it is only a guess.
+                            let (sure, total) = total.strip_prefix('~').map_or(("exact", total), |total| ("approximate", total));
+                            (200, json!({"currency": "USD", "confidence": sure, "cost_total": total, "items": [{"status": "complete"}]}).to_string())
                         })
                     } else if first.starts_with("POST") {
                         match sends {
@@ -1779,7 +1815,7 @@ mod tests {
         let order = StillOrder { video: Some(video.clone()), ..still_order() };
         let written = block_on(queue.write_down_still(order, A_STILL)).unwrap();
         // On the disk, counted, and nothing has been sent yet.
-        let listed = stills::read(&project.0).unwrap();
+        let listed = stills::read(&project.0).unwrap().0;
         assert_eq!((listed.len(), &listed[0].state, listed[0].prompt.as_str()), (1, &State::Sending, "a harbour at dawn"));
         assert_eq!(left(&queue, &video), 970_000);
         assert_eq!(fal.count(SENT), 0);
@@ -1878,5 +1914,77 @@ mod tests {
         let queue = self::queue(&project, &fal);
         assert!(matches!(make(&queue, still_order()), Err(NotShot::Disk(_))));
         assert_eq!(fal.count(SENT), 0);
+    }
+
+    #[test]
+    fn a_still_said_not_charged_that_later_arrives_counts_again() {
+        let project = Project::new("stillarrives");
+        let nothing = (404, "{}");
+        let fal = Fal::that(TAKEN, vec![nothing, nothing, nothing, DONE], vec![(200, PICTURE.into())]);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("harbour", 1_000_000).unwrap();
+        let still = make(&queue, StillOrder { video: Some(video.clone()), ..still_order() }).unwrap();
+        // It has a name there, and for now nobody knows of it.
+        assert_eq!((&still.state, still.remote.is_some()), (&State::Unknown, true));
+        queue.still_was_not_charged(&still.id);
+        assert_eq!(left(&queue, &video), 1_000_000);
+        block_on(queue.look_for_still(&still.id));
+        assert_eq!(queue.still(&still.id).unwrap().state, State::Ready);
+        assert_eq!((left(&queue, &video), fal.count(SENT)), (970_000, 1));
+        // And so it is on the disk.
+        assert_eq!(left(&self::queue(&project, &fal), &video), 970_000);
+    }
+
+    #[test]
+    fn a_still_is_not_sent_for_less_than_fal_guesses_nor_its_price_called_exact_when_fal_has_not_said_it() {
+        // A guess that is more than what was read sends nothing, and it is the price from then on.
+        let project = Project::new("stillguess");
+        let fal = Fal::pricing(Some("~0.09"), TAKEN, vec![DONE], vec![(200, PICTURE.into())]);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("harbour", 1_000_000).unwrap();
+        let order = StillOrder { video: Some(video.clone()), ..still_order() };
+        assert_eq!(queue.still_price(&order), Some(Price { micro: 30_000, about: true }), "a page with a date");
+        let dearer = Price { micro: 90_000, about: true };
+        assert_eq!(make(&queue, order.clone()).unwrap_err(), NotShot::PriceUp(dearer));
+        assert_eq!((fal.count(SENT), queue.stills().len(), queue.still_price(&order)), (0, 0, Some(dearer)));
+        // Agreed to, it goes, and that is what counts.
+        let written = block_on(queue.write_down_still(order, dearer)).unwrap();
+        assert_eq!((queue.still(&written.id).unwrap().micro_usd, left(&queue, &video)), (90_000, 910_000));
+        // With no answer it can still be made, and the price is only about that.
+        let project = Project::new("stillsilent");
+        let fal = still_fal(TAKEN);
+        let queue = self::queue(&project, &fal);
+        let still = make(&queue, still_order()).unwrap();
+        assert_eq!((still.micro_usd, fal.count(SENT)), (30_000, 1));
+        assert_eq!(queue.still_price(&still_order()), Some(Price { micro: 30_000, about: true }));
+        // Only fal's own exact figure makes it exact.
+        for (said, micro, about) in [("0.03", 30_000, false), ("~0.03", 30_000, true), ("0.02", 30_000, true), ("0.04", 40_000, false)] {
+            let fal = Fal::pricing(Some(said), TAKEN, vec![DONE], vec![(200, PICTURE.into())]);
+            let queue = self::queue(&project, &fal);
+            drop(block_on(queue.write_down_still(still_order(), Price { micro: 40_000, about: true })).unwrap());
+            assert_eq!(queue.still_price(&still_order()), Some(Price { micro, about }), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_stills_that_cannot_be_read_is_put_aside_and_told() {
+        let project = Project::new("stillbroken");
+        let fal = still_fal(TAKEN);
+        // When the project is opened.
+        project.put(".lup/studio/stills/stills.json", b"<<<<<<< HEAD");
+        let queue = queue(&project, &fal);
+        let aside = queue.set_aside_stills().expect("it says where it is");
+        assert_eq!(std::fs::read(aside).unwrap(), b"<<<<<<< HEAD");
+        assert!(queue.stills().is_empty());
+        // And when something changes it from outside with Lup open, what is here goes on.
+        let project = Project::new("stillbrokenlater");
+        let queue = self::queue(&project, &fal);
+        let written = block_on(queue.write_down_still(still_order(), A_STILL)).unwrap();
+        assert_eq!(queue.set_aside_stills(), None);
+        project.put(".lup/studio/stills/stills.json", b">>>>>>> theirs");
+        block_on(queue.shoot_still(written));
+        let aside = queue.set_aside_stills().expect("it says where it is");
+        assert_eq!(std::fs::read(aside).unwrap(), b">>>>>>> theirs");
+        assert_eq!(queue.still("still-001").unwrap().state, State::Ready);
     }
 }

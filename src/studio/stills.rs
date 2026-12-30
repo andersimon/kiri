@@ -7,17 +7,17 @@
 
 mod view;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::clip::{NotSaved, may_be_fetched};
-use super::manifest::{State, place, to_write};
+use super::manifest::{State, existing, place, to_write};
 use super::models::{Aspect, Family, Resolution, StillModel};
 use crate::claves::direccion::Direccion;
 use crate::claves::red::{self, Fallo, Peticion};
@@ -116,11 +116,12 @@ fn list() -> String {
     format!("{FOLDER}/stills.json")
 }
 
-/// Those of the project. An error if the list is there and must not be written over.
-pub fn read(project: &Path) -> Result<Vec<Still>, String> {
+/// Those of the project, and where the list was put aside if it could not be understood. An error if the list is there and
+/// must not be written over.
+pub fn read(project: &Path) -> Result<(Vec<Still>, Option<PathBuf>), String> {
     // Asked first, so that looking at a project with none makes no folder in it.
     if !place(project, &list()).is_some_and(|file| file.exists()) {
-        return Ok(vec![]);
+        return Ok((vec![], None));
     }
     // A broken one is put aside by changing its name: through a link that would be somebody else's file.
     let file = to_write(project, &list()).map_err(|error| error.to_string())?;
@@ -133,10 +134,44 @@ pub fn read(project: &Path) -> Result<Vec<Still>, String> {
         return Err(rust_i18n::t!("studio.newer").into_owned());
     }
     match lee_json::<List>(&file) {
-        Lectura::Bien(all) => Ok(all.stills.into_iter().filter(|still| is_id(&still.id)).collect()),
-        Lectura::NoHay | Lectura::Rota(_) => Ok(vec![]),
+        Lectura::Bien(all) => Ok((one_of_each(project, all.stills.into_iter().filter(|still| is_id(&still.id)).collect()), None)),
+        Lectura::NoHay => Ok((vec![], None)),
+        Lectura::Rota(aside) => Ok((vec![], Some(aside))),
         Lectura::Cogida(error) => Err(error.to_string()),
     }
+}
+
+/// Two computers can each make a `still-005`, and git keeps both. One repeated, by its job, is left out. Of two with one
+/// number, the one whose picture is here keeps it: the other gets a number nobody has, and no file, so that saving its
+/// picture never lands on the first one's.
+fn one_of_each(project: &Path, stills: Vec<Still>) -> Vec<Still> {
+    let mut jobs: HashMap<String, usize> = HashMap::new();
+    let mut all: Vec<Still> = vec![];
+    for still in stills {
+        match jobs.get(&still.job) {
+            // Of the two, the one that knows of its picture.
+            Some(&at) if all[at].file.is_none() && still.file.is_some() => all[at] = still,
+            Some(_) => {}
+            None => {
+                jobs.insert(still.job.clone(), all.len());
+                all.push(still);
+            }
+        }
+    }
+    let here = |still: &Still| still.picture().is_some_and(|path| existing(project, path).is_some());
+    let mut owners: HashMap<String, usize> = HashMap::new();
+    for (n, still) in all.iter().enumerate() {
+        let owner = owners.entry(still.id.clone()).or_insert(n);
+        if !here(&all[*owner]) && here(still) {
+            *owner = n;
+        }
+    }
+    for n in 0..all.len() {
+        if owners.get(&all[n].id).is_some_and(|owner| *owner != n) {
+            (all[n].id, all[n].file) = (next_id(project, &all), None);
+        }
+    }
+    all
 }
 
 /// It is whole on the disk when this returns.
@@ -310,11 +345,11 @@ mod tests {
     #[test]
     fn the_list_is_kept_beside_the_pictures_and_reading_nothing_makes_nothing() {
         let project = Project::new("stilllist");
-        assert_eq!(read(&project.0), Ok(vec![]));
+        assert_eq!(read(&project.0), Ok((vec![], None)));
         assert!(!project.0.join(".lup").exists());
         let all = vec![still("still-001", None)];
         write(&project.0, &all).unwrap();
-        assert_eq!(read(&project.0), Ok(all.clone()));
+        assert_eq!(read(&project.0), Ok((all.clone(), None)));
         assert!(existing(&project.0, ".lup/studio/stills/stills.json").is_some());
         assert_eq!(next_id(&project.0, &all), "still-002");
         project.put(".lup/studio/stills/still-002.png", b"mine");
@@ -362,5 +397,24 @@ mod tests {
         assert_eq!(kind_of(b"RIFF\x0c\0\0\0WEBPVP8 \0\0\0\0"), Some("webp"));
         assert_eq!(kind_of(b"RIFF\xff\0\0\0WEBPVP8 "), None);
         assert_eq!(kind_of(b"<!doctype html>"), None);
+    }
+
+    #[test]
+    fn two_with_the_same_number_are_told_apart_and_neither_picture_is_written_over() {
+        let project = Project::new("stillsame");
+        let path = ".lup/studio/stills/still-001.png";
+        // Two computers each made their first one, and git kept both lines. The picture here is the second's.
+        let theirs = Still { job: "theirs".into(), ..still("still-001", Some(".lup/studio/stills/still-001.jpg")) };
+        let ours = Still { job: "ours".into(), ..still("still-001", Some(path)) };
+        project.put(path, b"ours");
+        write(&project.0, &[theirs.clone(), ours.clone(), theirs.clone()]).unwrap();
+        let all = read(&project.0).unwrap().0;
+        assert_eq!(all, [Still { id: "still-003".into(), file: None, ..theirs.clone() }, ours.clone()]);
+        assert_eq!(std::fs::read(project.0.join(path)).unwrap(), b"ours");
+        // Where both name the same file the disk cannot say whose it is: one keeps it, and the other never lands on it.
+        write(&project.0, &[ours.clone(), Still { file: Some(path.into()), ..theirs }]).unwrap();
+        let all = read(&project.0).unwrap().0;
+        assert_eq!((all[0].id.as_str(), all[0].picture()), ("still-001", Some(path)));
+        assert_eq!((all[1].id.as_str(), &all[1].file), ("still-003", &None));
     }
 }

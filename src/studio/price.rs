@@ -43,10 +43,10 @@ pub fn shown(micro: u64) -> String {
 }
 
 /// What a still costs by fal's published price, with so many pictures to start from. Its page gives it to the thousandth
-/// of a dollar, so it is said and compared whole.
+/// of a dollar, so it is said and compared whole. It is a list with a date: only about that until fal says it itself.
 pub fn still(model: &StillModel, resolution: Resolution, references: usize) -> Price {
     let each = model.micro[usize::from(resolution == Resolution::Two)];
-    Price { micro: each + model.micro_per_reference * references as u64, about: false }
+    Price { micro: each + model.micro_per_reference * references as u64, about: true }
 }
 
 /// "$0.015": every decimal it has, and never fewer than two. For a price that is paid as it is read.
@@ -81,6 +81,11 @@ fn in_cents(cents: u64) -> String {
 impl Price {
     pub fn shown(self) -> String {
         if self.about { t!("studio.about_price", price = shown(self.micro)).into_owned() } else { shown(self.micro) }
+    }
+
+    /// The same to the thousandth, for a still.
+    pub fn shown_exactly(self) -> String {
+        if self.about { t!("studio.about_price", price = exactly(self.micro)).into_owned() } else { exactly(self.micro) }
     }
 
     /// Whether this one asks for more than what the person said yes to. By the cent, which is what they read.

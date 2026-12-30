@@ -2786,6 +2786,7 @@ studio:
     empty: "Di qué muestra la imagen."
     key_why: "Para hacer imágenes con %{who} necesitas una clave propia. Les pagas directamente, por lo que uses. Windows la guarda cifrada."
     none: "Aquí todavía no hay imágenes. Estarán en .lup/studio/stills"
+    broken: "No se ha podido leer la lista de imágenes. Está apartada en %{path}, y las imágenes siguen en su carpeta. Si falta aquí alguna que se estaba haciendo, mira tu panel en %{who}."
     iterate: "Editar / Iterar"
     first_frame: "Usar de primer fotograma"
     to_cast: "Añadir al reparto"
