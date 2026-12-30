@@ -229,7 +229,7 @@ impl Conversacion {
         }
         if self.is_followed_elsewhere() || self.refresh.asked_with.as_ref() != Some(&self.chosen(cx)) {
             self.refresh.midway.cancel();
-            return self.waits_to_be_told(cx);
+            return self.waits_to_be_told(t!("handoff.waits_for_you").into_owned(), cx);
         }
         if self.is_kept_from_writing(cx) || !self.cola.is_empty() || !self.de_camino.vacio() {
             self.refresh.looks_again = Some(cx.spawn(async move |this, cx| {
@@ -259,8 +259,8 @@ impl Conversacion {
     }
 
     /// It stopped halfway because Lup asked it to, and Lup is not going to tell it to carry on: that is never left unsaid.
-    pub(super) fn waits_to_be_told(&mut self, cx: &mut Context<Self>) {
-        self.nueva_pieza(Pieza::Aviso(t!("handoff.waits_for_you").into_owned()), cx);
+    pub(super) fn waits_to_be_told(&mut self, why: String, cx: &mut Context<Self>) {
+        self.nueva_pieza(Pieza::Aviso(why), cx);
         self.pasa_a(Estado::Lista, cx);
     }
 

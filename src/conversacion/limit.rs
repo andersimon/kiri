@@ -1,6 +1,7 @@
 //! The plan's limit is reached halfway through some work: Lup waits until it resets and tells the AI to carry on, with
 //! nobody in front. Only with a plan whose limit says when it resets: a key has none, and nothing is ever tried with one.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::component::StyledExt as _;
@@ -11,13 +12,18 @@ use rust_i18n::t;
 
 use super::piezas::ANCHO;
 use super::refresh::Chosen;
+use super::volver::juntas;
 use super::{Conversacion, Recado};
+use crate::charla::Pieza;
 use crate::gasto::momento;
+use crate::guardado::HiloGuardado;
+use crate::handoff::midway::CUT_BY_THE_LIMIT;
 use crate::hilo::Estado;
 use crate::motor::Limite;
 use crate::piezas::ahora;
 use crate::sistema::{Despierto, de_aqui};
 use crate::tema::ConTintes as _;
+use crate::volver::Corte;
 
 const FAST: bool = cfg!(feature = "manejo");
 /// After the hour it says, for the clocks that do not agree.
@@ -41,6 +47,17 @@ fn until(refused: Option<i64>, windows: &[Limite], now: u64) -> Option<u64> {
     Some(resets.max(now) + MARGIN)
 }
 
+/// The conversation it was cut in: started afresh, gone back in, moved to another folder or gone on with, it is another
+/// one, and there is nothing left there to carry on with.
+#[derive(PartialEq)]
+struct Same(usize, Option<String>, PathBuf, Option<Corte>);
+
+impl Same {
+    fn of(chat: &HiloGuardado) -> Self {
+        Self(chat.mensajes, chat.sesion.clone(), chat.proyecto.clone(), chat.corte.clone())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Limit {
     windows: Vec<Limite>,
@@ -48,10 +65,13 @@ pub(super) struct Limit {
     refused: Option<Option<i64>>,
     wait: Option<Wait>,
     tries: u8,
+    /// Lup has set it going again and the person has not written since: it does not spend credits on its own.
+    alone: bool,
 }
 
 struct Wait {
     until: u64,
+    at: Same,
     with: Chosen,
     /// Asleep, the computer would not carry on with anything.
     _awake: Despierto,
@@ -82,14 +102,15 @@ impl Limit {
 
     pub fn person_writes(&mut self) {
         self.no_longer();
-        self.tries = 0;
+        (self.tries, self.alone) = (0, false);
     }
 
     /// The turn has ended, well or not. Until when to wait, if it was because of the limit.
     fn turn_ends(&mut self, well: bool, now: u64) -> Option<u64> {
         let refused = self.refused.take();
         if well {
-            self.tries = 0;
+            // Whatever it was waiting for, it has gone on without it.
+            (self.tries, self.wait) = (0, None);
             return None;
         }
         until(refused?, &self.windows, now).filter(|_| self.tries < TRIES)
@@ -107,14 +128,23 @@ impl Conversacion {
         let looks = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOKS).await;
-                let goes_on = this.update(cx, |this, cx| ahora() < until || this.limit_is_over(cx));
+                let goes_on = this.update(cx, |this, cx| this.still_waits(until, cx));
                 if !matches!(goes_on, Ok(true)) {
                     return;
                 }
             }
         });
-        self.limit.wait = Some(Wait { until, with: self.chosen(cx), _awake: Despierto::nuevo(), _looks: looks });
+        self.limit.wait = Some(Wait { until, at: Same::of(&self.hilo), with: self.chosen(cx), _awake: Despierto::nuevo(), _looks: looks });
         cx.notify();
+    }
+
+    fn still_waits(&mut self, until: u64, cx: &mut Context<Self>) -> bool {
+        if self.limit.wait.as_ref().is_none_or(|wait| wait.at != Same::of(&self.hilo)) {
+            self.limit.no_longer();
+            cx.notify();
+            return false;
+        }
+        ahora() < until || self.limit_is_over(cx)
     }
 
     /// The hour has come. Whether it still has to wait, because something stands in the way.
@@ -126,20 +156,43 @@ impl Conversacion {
         }
         if self.is_followed_elsewhere() || wait.with != self.chosen(cx) {
             self.limit.no_longer();
-            self.waits_to_be_told(cx);
+            self.waits_to_be_told(t!("handoff.limit_waits_for_you").into_owned(), cx);
             return false;
         }
-        if self.is_kept_from_writing(cx) {
+        if self.is_kept_from_writing(cx) || !self.de_camino.vacio() {
             return true;
         }
-        self.limit.tries += 1;
-        self.manda(Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] }, cx);
+        (self.limit.tries, self.limit.alone) = (self.limit.tries + 1, true);
+        // What the person had written goes before, and it says what to do with the rest.
+        let says = match self.cola.pop_front() {
+            Some(waiting) => {
+                self.hilo.mudado = juntas([self.hilo.mudado.take(), Some(CUT_BY_THE_LIMIT.into())]);
+                waiting
+            }
+            None => Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] },
+        };
+        self.manda(says, cx);
         false
+    }
+
+    /// Whether closing it now would lose the work that waits.
+    pub fn waits_for_a_reset(&self) -> bool {
+        self.limit.waits()
+    }
+
+    /// It has begun to spend usage credits. If it goes on because the person wrote to it, that is theirs to decide. Set going
+    /// by Lup, with nobody in front, it is stopped.
+    pub(super) fn spends_credits(&mut self, cx: &mut Context<Self>) {
+        if self.limit.alone && self.trabaja() {
+            self.limit.alone = false;
+            self.para(cx);
+            self.nueva_pieza(Pieza::Aviso(t!("handoff.no_credits").into_owned()), cx);
+        }
     }
 
     /// Above the box, while it waits: until when, and how not to.
     pub(super) fn limit_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let wait = self.limit.wait.as_ref()?;
+        let wait = self.limit.wait.as_ref().filter(|wait| wait.at == Same::of(&self.hilo))?;
         let when = momento(de_aqui(wait.until), de_aqui(ahora()));
         let stop = Button::new("no-carrying-on-after-limit")
             .ghost()

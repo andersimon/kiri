@@ -114,6 +114,8 @@ pub enum Suceso {
     Limites(Vec<Limite>),
     /// The plan's limit has refused what it was doing, and when it resets, if it is said. The turn ends right after.
     Refused(Option<i64>),
+    /// What it does now is no longer paid by the plan, but with usage credits.
+    Credits,
     /// Cuánto lleva lleno el chat.
     Lleno(Lleno),
     /// What one request read, and how much of it from the cache.

@@ -549,6 +549,12 @@ impl Conversacion {
         }
     }
 
+    /// The computer does not go to sleep while it works. Waiting for the person does not count: that could be all night.
+    fn keeps_awake(&mut self) {
+        let works = self.por_fuera() == Estado::Trabaja;
+        self.awake = works.then(|| self.awake.take().unwrap_or_else(Despierto::nuevo));
+    }
+
     fn pasa_a(&mut self, estado: Estado, cx: &mut Context<Self>) {
         // A turn starts: what was suggested was for before it.
         if estado == Estado::Trabaja {
@@ -556,13 +562,11 @@ impl Conversacion {
         }
         if self.estado != estado {
             self.estado = estado;
-            // Waiting for the person does not count: that could be all night.
-            let works = self.por_fuera() == Estado::Trabaja;
-            self.awake = works.then(|| self.awake.take().unwrap_or_else(Despierto::nuevo));
             self.hebra.update(cx, |hebra, cx| hebra.pasa_a(estado, cx));
             cx.emit(AvisoHilo::Estado(estado));
             cx.notify();
         }
+        self.keeps_awake();
     }
 
     // -----------------------------------------------------------------------------------------
@@ -691,6 +695,8 @@ impl Conversacion {
                 for suceso in lote {
                     este.pasa(suceso, cx);
                 }
+                // Its agents may have ended without its own state changing.
+                este.keeps_awake();
                 cx.notify();
             });
             if sigue.is_err() {
@@ -753,6 +759,7 @@ impl Conversacion {
                 cx.emit(AvisoHilo::Limites(limites));
             }
             Suceso::Refused(resets) => self.limit.refuses(resets),
+            Suceso::Credits => self.spends_credits(cx),
             Suceso::Lleno(lleno) => self.se_llena(lleno, cx),
             Suceso::Cache(read) => self.cache.request(read),
             Suceso::Tools(tools) => self.cache.tools(&tools),
@@ -928,7 +935,7 @@ impl Conversacion {
             self.pasa_a(Estado::Lista, cx);
         }
         if stopped_for_nothing && !self.trabaja() {
-            self.waits_to_be_told(cx);
+            self.waits_to_be_told(t!("handoff.waits_for_you").into_owned(), cx);
         }
         self.maybe_refresh(cx);
     }

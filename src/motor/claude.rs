@@ -802,7 +802,8 @@ impl Lengua for Claude {
                 let info = &linea["rate_limit_info"];
                 self.refused_until = info["resetsAt"].as_i64().filter(|_| info["status"] == "rejected");
                 let limites = limites(info);
-                if limites.is_empty() { vec![] } else { vec![Suceso::Limites(limites)] }
+                let credits = (info["isUsingOverage"] == true || info["overageInUse"] == true).then_some(Suceso::Credits);
+                (!limites.is_empty()).then_some(Suceso::Limites(limites)).into_iter().chain(credits).collect()
             }
             ("result", subtipo) => {
                 self.a_trozos.clear();
@@ -1588,6 +1589,8 @@ mod pruebas {
         oye(&mut c, json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1_798_311_000,"rateLimitType":"five_hour"}}));
         assert_eq!(refused(&mut c, "rate_limit"), [Suceso::Refused(Some(1_798_311_000))]);
         assert_eq!(refused(&mut c, "authentication_failed"), []);
+        let paid = json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed","isUsingOverage":true}});
+        assert_eq!(oye(&mut Claude::default(), paid), [Suceso::Credits]);
         // Of one that was let through, the hour is not when it can go on.
         oye(&mut c, json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1_798_311_000}}));
         assert_eq!(refused(&mut c, "rate_limit"), [Suceso::Refused(None)]);

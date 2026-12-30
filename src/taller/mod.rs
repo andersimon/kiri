@@ -718,7 +718,7 @@ impl Taller {
     /// Si ese hilo tiene algo a medias: de esto dependen las preguntas al quitarlo y al cerrar. El reloj de
     /// abajo mira otra cosa, si está contestando.
     fn ocupado(&self, id: u64, cx: &App) -> bool {
-        matches!(self.vivos.get(&id), Some(Vivo::Charla(charla)) if charla.read(cx).ocupada())
+        matches!(self.vivos.get(&id), Some(Vivo::Charla(charla)) if charla.read(cx).ocupada() || charla.read(cx).waits_for_a_reset())
     }
 
     /// El programa que sigue en marcha en ese hilo, si es una terminal.

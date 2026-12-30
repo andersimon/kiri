@@ -1320,6 +1320,8 @@ handoff:
   under_way: "Renovando el contexto…"
   asked_to_stop: "Este chat se está llenando. Lup le ha pedido que pare en un buen sitio, para seguir con el contexto renovado."
   limit_waits: "Se ha llegado al límite de tu plan. Sigue solo %{when}."
+  limit_waits_for_you: "El límite de tu plan ya se ha renovado, pero mientras tanto se ha cambiado algo y Lup no le ha dicho que siga. Se cortó a medias: escríbele cuando quieras."
+  no_credits: "Tu plan se ha acabado y había empezado a gastar créditos, sin nadie delante. Lup lo ha parado. Escríbele si quieres que siga."
   waits_for_you: "Ha parado en un buen sitio, como le pidió Lup, y no ha terminado. Escríbele cuando quieras que siga."
   under_way_halfway: "Renovando el contexto. Luego sigue solo."
   no_carrying_on: "Se queda donde está hasta que le escribas"

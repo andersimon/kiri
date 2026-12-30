@@ -652,7 +652,10 @@ fn limites(datos: &Value) -> Vec<Suceso> {
             })
         })
         .collect();
-    if limites.is_empty() { vec![] } else { vec![Suceso::Limites(limites)] }
+    // With a window used up it only goes on if there are credits to pay for it.
+    let used_up = limites.iter().any(|limite| limite.usado >= 1.);
+    let credits = (used_up && datos["credits"]["hasCredits"] == true).then_some(Suceso::Credits);
+    (!limites.is_empty()).then_some(Suceso::Limites(limites)).into_iter().chain(credits).collect()
 }
 
 #[cfg(test)]

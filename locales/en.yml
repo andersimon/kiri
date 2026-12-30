@@ -1321,6 +1321,8 @@ handoff:
   under_way: "Refreshing the context…"
   asked_to_stop: "This chat is filling up. Lup has asked it to stop at a good place, to carry on with a fresh context."
   limit_waits: "Your plan's limit is reached. It carries on by itself %{when}."
+  limit_waits_for_you: "Your plan's limit has reset, but something was changed meanwhile and Lup has not told it to carry on. It was cut halfway: write to it when you want it to."
+  no_credits: "Your plan has run out and it had begun to spend usage credits, with nobody in front. Lup has stopped it. Write to it if you want it to go on."
   waits_for_you: "It stopped at a good place, as Lup asked, and it is not finished. Write to it when you want it to carry on."
   under_way_halfway: "Refreshing the context. Then it carries on by itself."
   no_carrying_on: "It stays where it is until you write to it"
