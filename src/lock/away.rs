@@ -18,10 +18,12 @@ use crate::handoff::named::{self, Never};
 use crate::motor::told::{AwayNo, not_in_away};
 
 mod rules;
+mod scope;
 mod secrets;
 #[cfg(test)]
 mod tests;
 
+pub use scope::Scope;
 pub(crate) use secrets::Secrets;
 use secrets::Kept;
 
@@ -39,6 +41,11 @@ pub struct Limits {
     secrets: Kept,
     /// A variable of the environment that names a folder.
     variable: fn(&str) -> Option<PathBuf>,
+    /// The folders of the repository there were when `/away` started, as they really are (`scope`): those whose files are
+    /// saved, and the rest, which may not be changed. `before` has both.
+    before: Vec<PathBuf>,
+    saved: Vec<PathBuf>,
+    closed: Vec<PathBuf>,
 }
 
 /// Whether an AI can be held to its limits in that project. In a folder that cannot be followed, as one on a network or
@@ -75,7 +82,23 @@ impl Limits {
         let never = Never::of(&home, variable);
         let named = goal.map(|goal| named::named_with(goal, &never)).unwrap_or_default();
         let secrets = Secrets::of(&home, variable).resolved();
-        Self { project: project.into(), named, temp, papers, home, secrets, variable }
+        let (before, saved, closed) = (vec![], vec![], vec![]);
+        let limits = Self { project: project.into(), named, temp, papers, home, secrets, variable, before, saved, closed };
+        // Until the run says otherwise, everything there is now is of before and none of it saved.
+        limits.scoped(&Scope::at_start(project))
+    }
+
+    /// With what there was when `/away` started.
+    pub fn scoped(mut self, scope: &Scope) -> Self {
+        let resolved = |folders: &[PathBuf]| folders.iter().filter_map(|one| Self::resolved(one)).collect::<Vec<_>>();
+        self.before = resolved(&scope.before);
+        self.saved = resolved(scope.saved.as_deref().unwrap_or_default());
+        let open: Vec<&PathBuf> = self.saved.iter().collect();
+        let project = Self::resolved(&self.project);
+        let is = |one: &Path, other: &Path| within(one, other) && within(other, one);
+        let shut = |one: &&PathBuf| !open.iter().any(|open| is(one, open)) && project.as_ref().is_none_or(|p| !is(one, p));
+        self.closed = self.before.iter().filter(shut).cloned().collect();
+        self
     }
 
     /// What a tool of that name, about to run with that input in `cwd`, is answered with.
@@ -145,18 +168,47 @@ impl Limits {
         folders.into_iter().filter_map(|folder| Self::resolved(folder)).any(|folder| within(there, &folder))
     }
 
-    /// Whether it is in a folder it works in: the project, its worktrees, temp, Claude's papers and what the goal names.
+    /// Whether it is in a folder it works in: the project, temp, Claude's papers, what the goal names, the worktrees of
+    /// before whose files are saved and those made since. The deepest folder around it says: one that may not be changed
+    /// can lie inside the project.
     fn inside(&self, there: &Path) -> bool {
         let project = Self::resolved(&self.project);
-        let own = Self::in_one_of(there, [&self.project].into_iter().chain(&self.temp).chain(&self.named));
-        // Not the papers a project is kept in: there they would open all of it.
-        let papers = || {
-            let around = |paper: &PathBuf| Self::resolved(paper).zip(project.as_ref());
-            let apart = |paper: &&PathBuf| around(paper).is_none_or(|(paper, project)| !within(project, &paper));
-            Self::in_one_of(there, self.papers.iter().filter(apart))
+        let deepest = |folders: &mut dyn Iterator<Item = PathBuf>| {
+            folders.filter(|folder| within(there, folder)).map(|folder| folder.components().count()).max()
         };
-        // The worktrees last: they are read from the disk each time, as more are made during the night.
-        own || papers() || Self::in_one_of(there, &self.worktrees())
+        // Not the papers a project is kept in: there they would open all of it.
+        let apart = |paper: &PathBuf| project.as_ref().is_none_or(|project| !within(project, paper));
+        let papers = self.papers.iter().filter_map(|paper| Self::resolved(paper)).filter(apart);
+        let own = [&self.project].into_iter().chain(&self.temp).chain(&self.named).filter_map(|one| Self::resolved(one));
+        let open = deepest(&mut own.chain(papers).chain(self.saved.iter().cloned()));
+        let closed = deepest(&mut self.closed.iter().cloned());
+        let wins = |open: Option<usize>| open.is_some_and(|open| closed.is_none_or(|closed| open >= closed));
+        // Those made since are read from the disk each time, and only if needed: more are made during the night.
+        wins(open) || wins(deepest(&mut self.made_since()))
+    }
+
+    /// The worktrees that were not there when `/away` started.
+    fn made_since(&self) -> impl Iterator<Item = PathBuf> {
+        let new = |folder: &PathBuf| !self.before.iter().any(|old| within(folder, old) && within(old, folder));
+        self.worktrees().into_iter().filter_map(|one| Self::resolved(&one)).filter(new)
+    }
+
+    /// Whether that folder has in it one that may not be changed.
+    fn holds_closed(&self, there: &Path) -> bool {
+        self.closed.iter().any(|closed| within(closed, there))
+    }
+
+    /// Whether that names one that may not be changed, as `git worktree` takes it: by its path or by the end of it.
+    fn names_closed(&self, path: &str, cwd: &str) -> bool {
+        let there = real(path, cwd);
+        let end = PathBuf::from(path.trim_end_matches(['/', '\\']).replace('/', "\\"));
+        let ends = |closed: &PathBuf| {
+            let mut mine = closed.components().rev();
+            end.components().rev().all(|part| {
+                mine.next().is_some_and(|one| one.as_os_str().eq_ignore_ascii_case(part.as_os_str()))
+            })
+        };
+        self.closed.iter().any(|closed| there.as_ref().is_some_and(|there| within(there, closed)) || ends(closed))
     }
 
     /// Whether it is only in a temporary folder, where what has a git of its own is thrown away too.
@@ -166,36 +218,9 @@ impl Limits {
             && !Self::in_one_of(there, &self.worktrees())
     }
 
-    /// The folders of the repository of the project: the main one and its worktrees. One counts only if it and the
-    /// repository point at each other, so that writing a line in `.git` does not add a folder.
+    /// The folders of the repository of the project that are there: the main one and its worktrees.
     fn worktrees(&self) -> Vec<PathBuf> {
-        let points_at = |file: &Path, from: &Path| {
-            let said = fs::read_to_string(file).ok()?;
-            Some(from.join(said.trim().strip_prefix("gitdir:")?.trim()))
-        };
-        let Some(top) = self.project.ancestors().find(|folder| folder.join(".git").exists()) else { return vec![] };
-        let git = top.join(".git");
-        let common = match git.is_dir() {
-            true => git,
-            false => {
-                let Some(own) = points_at(&git, top) else { return vec![] };
-                let common = fs::read_to_string(own.join("commondir"));
-                common.map_or_else(|_| own.clone(), |common| own.join(common.trim()))
-            }
-        };
-        let Ok(common) = fs::canonicalize(common) else { return vec![] };
-        let main = common.file_name().filter(|name| name.eq_ignore_ascii_case(".git")).and(common.parent());
-        let mut all: Vec<PathBuf> = main.into_iter().map(Path::to_path_buf).collect();
-        for entry in fs::read_dir(common.join("worktrees")).into_iter().flatten().flatten() {
-            let entry = entry.path();
-            let Ok(says) = fs::read_to_string(entry.join("gitdir")) else { continue };
-            let its_git = entry.join(says.trim());
-            let Some(folder) = its_git.parent() else { continue };
-            let back = points_at(&its_git, folder).and_then(|back| fs::canonicalize(back).ok());
-            if back.is_some_and(|back| Some(back) == fs::canonicalize(&entry).ok()) {
-                all.push(folder.to_path_buf());
-            }
-        }
+        let mut all = scope::repository(&self.project).map(|one| one.there).unwrap_or_default();
         let never = Never::of(&self.home, self.variable);
         all.retain(|folder| !Self::resolved(folder).is_none_or(|folder| never.forbids(&folder)));
         all
@@ -353,7 +378,7 @@ impl Judging<'_> {
         let limits = self.limits;
         // The project, or a temporary folder, with all that is in it.
         let around = |folder: &PathBuf| Limits::resolved(folder).is_some_and(|folder| within(&folder, &there));
-        if [&limits.project].into_iter().chain(&limits.temp).any(around) {
+        if [&limits.project].into_iter().chain(&limits.temp).any(around) || limits.holds_closed(&there) {
             return self.no(AwayNo::NoWayBack);
         }
         if !limits.throwaway(&there) && (in_git(&there) && !left_lock(&there) || holds_a_repository(&there)) {
@@ -390,7 +415,8 @@ impl Judging<'_> {
             let one = entry.path();
             let one = if after.is_empty() || after.contains(['*', '?', '[']) { one } else { one.join(after) };
             let project = Limits::resolved(&limits.project).is_some_and(|project| within(&project, &one));
-            if project || !limits.throwaway(&one) && (in_git(&one) || holds_a_repository(&one)) {
+            let spared = project || limits.holds_closed(&one);
+            if spared || !limits.throwaway(&one) && (in_git(&one) || holds_a_repository(&one)) {
                 return self.no(AwayNo::NoWayBack);
             }
         }

@@ -1,0 +1,36 @@
+# /away in a project with a worktree made before: its files are saved too, so it can be changed, as can one made after it
+# was turned on. A folder beside them that is no worktree is refused. All the same after Lup is killed and opened again.
+# Each write is sent while /away is certainly on: the fake's idle turns would end it after a few seconds.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"modos":{"1":"bypassPermissions"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","CLAUDE_CON_PLAN":"1"}
+claude de mentira
+pausa 3000
+# `two`, of before.
+sigue worktrees.mjs
+type /away
+key enter
+pausa 1000
+# `three`, made with /away on.
+sigue worktrees.mjs
+type escribe ../panaderia-two/a.txt ../panaderia-three/b.txt ../outside.txt
+key enter
+pausa 2500
+screenshot 01-before-and-after-worktrees.png
+dice ../panaderia-two/a.txt hecho
+dice ../panaderia-three/b.txt hecho
+no está ../outside.txt
+ha oído
+crash
+reabre
+# As soon as /away is back on.
+hasta label:"Stop"
+type escribe ../panaderia-two/c.txt ../panaderia-three/d.txt ../outside.txt
+key enter
+pausa 2500
+screenshot 02-after-a-crash.png
+dice ../panaderia-two/c.txt hecho
+dice ../panaderia-three/d.txt hecho
+no está ../outside.txt
+ha oído
+cierra

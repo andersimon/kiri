@@ -3,6 +3,7 @@
 //! `conversacion/back.rs`.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -13,15 +14,18 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion, FAST, Recado, Volver};
+use crate::conversacion::lock::holds;
 use crate::conversacion::piezas::ANCHO;
 use crate::conversacion::redactar::sin_mandar;
 use crate::conversacion::replace_box;
 use crate::guardado;
 use crate::handoff::away_files::{self, FirstCopy, Taken};
+use crate::handoff::folded;
 use crate::handoff::named::named_in;
 use crate::handoff::prepare;
 use crate::hilo::Estado;
 use crate::piezas::{ahora, boton, nombre_de};
+use crate::taller::enumera;
 use crate::tema::ConTintes as _;
 
 impl Conversacion {
@@ -33,6 +37,10 @@ impl Conversacion {
         // Also those the goal names: it may change them as it does the project.
         let named = self.away.goal().map(named_in).unwrap_or_default();
         let folders: Vec<_> = std::iter::once(self.hilo.proyecto.clone()).chain(named).collect();
+        // And those of the repository it may change, each on its own: one that cannot be saved only closes itself.
+        let mut others = self.away.scope().to_keep(&self.hilo.proyecto);
+        let written = |folder: &PathBuf| folded(&folder.to_string_lossy());
+        others.retain(|one| !folders.iter().any(|folder| written(folder) == written(one)));
         let thread = self.hilo.id;
         let Some(on) = &mut self.away.on else { return };
         if again && !on.copy.is_taking() {
@@ -45,7 +53,13 @@ impl Conversacion {
             // A script that drives the window can make the wait long enough to write or to stop during it.
             let slow = std::env::var("LUP_SLOW_COPY").ok().filter(|_| FAST).and_then(|time| time.parse().ok());
             slow.inspect(|time| std::thread::sleep(Duration::from_millis(*time)));
-            away_files::take(&folders, thread, prepare::CHECKPOINT)
+            let mut taken = away_files::take(&folders, thread, prepare::CHECKPOINT)?;
+            for other in others {
+                if let Ok(one) = away_files::take(std::slice::from_ref(&other), thread, prepare::CHECKPOINT) {
+                    taken.entries.extend(one.entries);
+                }
+            }
+            anyhow::Ok(taken)
         });
         on.taking = cx.spawn(async move |this, cx| {
             let taken = takes.await;
@@ -100,6 +114,14 @@ impl Conversacion {
             }
         };
         (self.away.kept, self.away.hidden) = (Some(record), false);
+        // Of the repository, what is saved may now be changed, and no more.
+        let saved: Vec<PathBuf> = taken.entries.iter().map(|one| one.folder.clone()).collect();
+        let left_out = self.away.keeps(&saved, &project);
+        self.away_limits_follow();
+        if !left_out.is_empty() && self.hilo.lock.is_none() && holds(self.hilo.ia) {
+            let folders: Vec<String> = left_out.iter().map(|one| one.display().to_string()).collect();
+            self.say_of_away(t!("away.not_allowed", folders = enumera(&folders)).into_owned(), cx);
+        }
         if taken.entries.is_empty() {
             self.say_of_away(t!("away.no_git").into_owned(), cx);
         } else {

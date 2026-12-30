@@ -51,7 +51,8 @@ impl Conversacion {
     /// The limits as the chat and the goal now are.
     pub(super) fn away_limits_follow(&self) {
         if holds(self.hilo.ia) && self.away.is_on() {
-            self.away.limits.shared.set(Some(Limits::new(&self.hilo.proyecto, self.away.goal())));
+            let limits = Limits::new(&self.hilo.proyecto, self.away.goal()).scoped(&self.away.scope());
+            self.away.limits.shared.set(Some(limits));
         }
     }
 
@@ -68,10 +69,14 @@ impl Conversacion {
         self.away_limits_follow();
         let project = nombre_de(&self.hilo.proyecto);
         let named = self.away.goal().map(named_in).unwrap_or_default();
+        // Whether there are worktrees of before it may reach, which changes what is said.
+        let others = self.away.scope().reaches_others(&self.hilo.proyecto);
         let mut said = match &self.hilo.lock {
             Some(folder) => t!("away.limits_locked", folder = folder),
-            None if named.is_empty() => t!("away.limits", project = project),
-            None => t!("away.limits_named", project = project, named = listed(&named)),
+            None if named.is_empty() && others => t!("away.limits", project = project),
+            None if named.is_empty() => t!("away.limits_alone", project = project),
+            None if others => t!("away.limits_named", project = project, named = listed(&named)),
+            None => t!("away.limits_named_alone", project = project, named = listed(&named)),
         }
         .into_owned();
         // What is working now was opened without them.

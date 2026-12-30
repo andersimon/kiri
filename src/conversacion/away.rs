@@ -4,7 +4,7 @@
 
 mod files;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::StyledExt as _;
@@ -25,7 +25,7 @@ use crate::handoff::at_work::{self, AwayLeft, Book};
 use crate::handoff::away::{self, Away, Counted, Ended, Off, Says};
 use crate::handoff::away_files::{self, FirstCopy, Record};
 use crate::hilo::Estado;
-use crate::lock::away::can_hold;
+use crate::lock::away::{Scope, can_hold};
 use crate::motor::{Respuesta, Suceso};
 use crate::piezas::{ahora, duracion};
 use crate::sistema::Despierto;
@@ -79,6 +79,8 @@ struct On {
     spent_credits: bool,
     /// It came back on by itself after Lup went away, and nothing has been sent since.
     resuming: bool,
+    /// What there was of the repository as it started, and what of it is saved: what it may change besides the project.
+    pub(in crate::conversacion) scope: Scope,
     /// The files kept before it starts, and what waits for that to be sent, with whether it was to stop what it does.
     copy: FirstCopy<(Recado, bool)>,
     taking: Task<()>,
@@ -157,7 +159,20 @@ impl AwayMode {
     /// What is written down of it, to take it up after Lup goes away.
     pub fn left(&self) -> Option<AwayLeft> {
         let on = self.on.as_ref()?;
-        Some(AwayLeft { goal: on.away.goal().is_some(), counted: on.away.counted() })
+        let scope = Some(on.scope.clone());
+        Some(AwayLeft { goal: on.away.goal().is_some(), counted: on.away.counted(), scope })
+    }
+
+    /// What it may change of the repository, while it is on.
+    pub fn scope(&self) -> Scope {
+        self.on.as_ref().map(|on| on.scope.clone()).unwrap_or_default()
+    }
+
+    /// Those folders are saved. The worktrees of before that stay closed to it, to be said.
+    pub(super) fn keeps(&mut self, folders: &[PathBuf], project: &Path) -> Vec<PathBuf> {
+        let Some(on) = &mut self.on else { return vec![] };
+        on.scope.keeps(folders);
+        on.scope.left_out(project)
     }
 
     /// The person is in front: what comes next is no longer Lup going on by itself.
@@ -206,7 +221,8 @@ impl Conversacion {
             away.person_writes(text, *images);
         }
         let said = if away.goal().is_some() { t!("away.on_halfway") } else { t!("away.on") };
-        self.turns_away_on(away, halfway, cx);
+        let scope = Scope::at_start(&self.hilo.proyecto);
+        self.turns_away_on(away, scope, halfway, cx);
         self.says_what_away_does(said.into_owned(), cx);
         // Halfway through, what it was asked for has gone already: the files are taken at once, as they are now.
         if halfway {
@@ -215,8 +231,10 @@ impl Conversacion {
     }
 
     /// `/away` as it was before Lup went away. The clock tells it to go on, as any other time.
-    pub(super) fn away_resumes(&mut self, goal: String, counted: Counted, cx: &mut Context<Self>) {
-        self.turns_away_on(Away::resumed(goal, counted, ahora()), false, cx);
+    pub(super) fn away_resumes(&mut self, goal: String, counted: Counted, scope: Option<Scope>, cx: &mut Context<Self>) {
+        // What there was when it started, not now: none of that is to pass for made since.
+        let scope = scope.unwrap_or_else(|| Scope::at_start(&self.hilo.proyecto));
+        self.turns_away_on(Away::resumed(goal, counted, ahora()), scope, false, cx);
         if let Some(on) = &mut self.away.on {
             on.resuming = true;
         }
@@ -224,7 +242,7 @@ impl Conversacion {
     }
 
     /// The run, with its clock.
-    fn turns_away_on(&mut self, away: Away, halfway: bool, cx: &mut Context<Self>) {
+    fn turns_away_on(&mut self, away: Away, scope: Scope, halfway: bool, cx: &mut Context<Self>) {
         let last_said = self.charla.piezas.iter().rposition(|piece| matches!(piece, Pieza::Persona { .. }));
         let turn_from = last_said.filter(|_| halfway).map_or(self.charla.piezas.len(), |at| at + 1);
         let looks = cx.spawn(async move |this, cx| {
@@ -251,6 +269,7 @@ impl Conversacion {
             asked: vec![],
             spent_credits: false,
             resuming: false,
+            scope,
             copy: FirstCopy::Not,
             taking: Task::ready(()),
             _awake: Despierto::nuevo(),

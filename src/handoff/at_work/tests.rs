@@ -10,7 +10,7 @@ use crate::startup::tests::Pretend;
 const NOW: u64 = 1_798_405_200;
 
 fn away(goal: bool) -> Option<AwayLeft> {
-    Some(AwayLeft { goal, counted: Counted::default() })
+    Some(AwayLeft { goal, counted: Counted::default(), scope: None })
 }
 
 /// A chat on a plan, after something that was not the person, with its goal there.

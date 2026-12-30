@@ -165,7 +165,7 @@ impl Conversacion {
                     if let Some(until) = until {
                         self.waits_until(until, cx);
                     }
-                    self.away_resumes(goal, away.counted, cx);
+                    self.away_resumes(goal, away.counted, away.scope, cx);
                     self.tells_it_was_cut();
                     // Before anything goes, also now.
                     self.away_keeps_files(true, cx);

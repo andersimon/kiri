@@ -419,7 +419,11 @@ fn git_may(judging: &Judging, git: &GitCall, run: &Run) -> bool {
                         })
             };
             let goes = |word: &&Word| {
-                let folder = spelled(word).and_then(|path| real(&path, cwd));
+                let path = spelled(word);
+                if path.as_ref().is_some_and(|path| judging.limits.names_closed(path, cwd)) {
+                    return judging.no(AwayNo::Outside);
+                }
+                let folder = path.and_then(|path| real(&path, cwd));
                 // git 2.52 on Windows follows the links in it and deletes what is behind.
                 !folder.is_some_and(|folder| leads_out(&folder)) || judging.no(AwayNo::Outside)
             };

@@ -13,6 +13,7 @@ use super::after_restart::still_cut;
 use super::away::Counted;
 use crate::claves::Cobro;
 use crate::guardado::{self, Lectura};
+use crate::lock::away::Scope;
 use crate::startup;
 
 /// In Lup's own folder. An older Lup does not know it and leaves it be.
@@ -47,6 +48,8 @@ pub struct AwayLeft {
     /// The goal had been given. It is kept whole in `away/<chat>.md`.
     pub goal: bool,
     pub counted: Counted,
+    /// What there was of the repository when it started, and what of it is saved. Nothing, if it was not written down.
+    pub scope: Option<Scope>,
 }
 
 /// The line with "Carry on", and why nothing goes until it is pressed.

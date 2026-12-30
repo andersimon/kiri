@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{Computer, Limits, Shared, Verdict, can_hold};
+use super::{Computer, Limits, Scope, Shared, Verdict, can_hold};
 use crate::motor::told::{AwayNo, not_in_away};
 
 struct Stage {
@@ -697,7 +697,9 @@ fn removing_a_worktree_with_a_link_out_of_it_is_refused() {
     let mut stage = Stage::new();
     git(&stage.project, &["worktree", "add", "-q", "-b", "two", &stage.at("shop-two")]);
     let two = stage.bash("shop-two");
-    let limits = stage.limits("");
+    let mut scope = Scope::at_start(&stage.project);
+    scope.keeps(&[PathBuf::from(stage.at("shop-two"))]);
+    let limits = stage.limits("").scoped(&scope);
     all_go_on(&stage, &limits, "Bash", &[&format!("git worktree remove --force {two}")]);
     // git 2.52 on Windows follows it and deletes what is behind.
     stage.junction("shop-two/deps", "other");
@@ -1034,4 +1036,120 @@ fn the_top_of_the_project_and_a_patch_from_a_file_go_through() {
     ]);
     let said = not_in_away(AwayNo::Untold);
     assert!(said.contains("find … -exec sed -i … {} +") && said.contains("git apply"), "{said}");
+}
+
+/// Whether it may write a file there, with those limits.
+fn writes(stage: &Stage, limits: &Limits, file: &str) -> bool {
+    judged(limits, &stage.cwd(), "Write", json!({ "file_path": stage.at(file) })) == Verdict::GoOn
+}
+
+fn worktree(stage: &Stage, at: &str) -> PathBuf {
+    let folder = PathBuf::from(stage.at(at));
+    let branch = at.replace(['/', '.'], "-");
+    git(&stage.project, &["worktree", "add", "-q", "-b", &branch, &stage.at(at)]);
+    folder
+}
+
+#[test]
+fn of_the_worktrees_there_were_only_those_whose_files_are_saved_can_be_changed() {
+    let stage = Stage::new();
+    let (two, three) = (worktree(&stage, "shop-two"), worktree(&stage, "shop-three"));
+    let nested = worktree(&stage, "shop/.worktrees/nested");
+    let mut scope = Scope::at_start(&stage.project);
+    // None of them before their files are saved, not even one inside the project.
+    let limits = stage.limits("").scoped(&scope);
+    for file in ["shop-two/a.rs", "shop-three/a.rs", "shop/.worktrees/nested/a.rs"] {
+        assert!(!writes(&stage, &limits, file), "{file}");
+    }
+    assert!(writes(&stage, &limits, "shop/src/main.rs"));
+    let mut saved = scope.to_keep(&stage.project);
+    saved.sort();
+    let mut all = vec![two.clone(), three, nested];
+    all.sort();
+    assert_eq!(saved.len(), 3, "{saved:?}");
+    for (saved, there) in saved.iter().zip(&all) {
+        assert!(fs::canonicalize(saved).unwrap() == fs::canonicalize(there).unwrap(), "{saved:?}");
+    }
+    // Only one of them could be.
+    scope.keeps(std::slice::from_ref(&two));
+    let limits = stage.limits("").scoped(&scope);
+    assert!(writes(&stage, &limits, "shop-two/a.rs"));
+    assert!(!writes(&stage, &limits, "shop-three/a.rs") && !writes(&stage, &limits, "shop/.worktrees/nested/a.rs"));
+    let (two, three) = (stage.bash("shop-two"), stage.bash("shop-three"));
+    all_go_on(&stage, &limits, "Bash", &[&format!("cd {two} && git add -A && git commit -m x"), "rm -rf target"]);
+    all_refused(&stage, &limits, "Bash", AwayNo::Outside, &[
+        &format!("rm -rf {three}/src"),
+        &format!("git -C {three} commit -am x"),
+        &format!("git worktree remove --force {three}"),
+        // As git also takes it: by the end of its path.
+        "git worktree remove --force shop-three",
+        "git worktree remove nested",
+        "echo x > .worktrees/nested/a.rs",
+    ]);
+    // What holds one of them is not taken away.
+    all_refused(&stage, &limits, "Bash", AwayNo::NoWayBack, &["rm -rf .worktrees", "rm -rf .worktrees/*"]);
+    // One made afterwards is the night's own.
+    worktree(&stage, "shop-four");
+    assert!(writes(&stage, &limits, "shop-four/a.rs"));
+}
+
+#[test]
+fn from_a_worktree_or_a_copy_the_main_folder_and_the_others_are_closed() {
+    let stage = Stage::new();
+    let two = worktree(&stage, "shop-two");
+    worktree(&stage, "shop-three");
+    let scope = Scope::at_start(&two);
+    assert_eq!(scope.to_keep(&two), Vec::<PathBuf>::new());
+    let limits = Limits::on(&two, Some(""), stage.computer()).scoped(&scope);
+    let said = |file: &str| judged(&limits, &stage.at("shop-two"), "Write", json!({ "file_path": stage.at(file) }));
+    assert_eq!(said("shop-two/a.rs"), Verdict::GoOn);
+    let refused = || Verdict::Refuse(not_in_away(AwayNo::Outside).into());
+    assert_eq!((said("shop/src/main.rs"), said("shop-three/a.rs")), (refused(), refused()));
+    worktree(&stage, "shop-four");
+    assert_eq!(said("shop-four/a.rs"), Verdict::GoOn);
+}
+
+#[test]
+fn a_project_under_the_top_of_its_folder_has_the_rest_of_it_only_once_that_is_saved() {
+    let stage = Stage::new();
+    let project = PathBuf::from(stage.at("shop/src"));
+    let mut scope = Scope::at_start(&project);
+    let limits = |scope: &Scope| Limits::on(&project, Some(""), stage.computer()).scoped(scope);
+    assert!(writes(&stage, &limits(&scope), "shop/src/main.rs") && !writes(&stage, &limits(&scope), "shop/README.md"));
+    let saved = scope.to_keep(&project);
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    scope.keeps(&saved);
+    assert!(writes(&stage, &limits(&scope), "shop/README.md"));
+}
+
+#[test]
+fn ten_worktrees_at_most_are_saved() {
+    let stage = Stage::new();
+    for n in 10..22 {
+        worktree(&stage, &format!("shop-{n}"));
+    }
+    let mut scope = Scope::at_start(&stage.project);
+    let saved = scope.to_keep(&stage.project);
+    assert_eq!(saved.len(), 10);
+    scope.keeps(&saved);
+    let limits = stage.limits("").scoped(&scope);
+    assert!(writes(&stage, &limits, "shop-10/a.rs") && !writes(&stage, &limits, "shop-21/a.rs"));
+}
+
+#[test]
+fn after_a_crash_a_worktree_of_before_is_not_taken_for_a_new_one() {
+    let stage = Stage::new();
+    let two = worktree(&stage, "shop-two");
+    worktree(&stage, "shop-three");
+    let mut scope = Scope::at_start(&stage.project);
+    scope.keeps(std::slice::from_ref(&two));
+    // As it is written down, and read by the Lup that opens next.
+    let read: Scope = serde_json::from_str(&serde_json::to_string(&scope).unwrap()).unwrap();
+    worktree(&stage, "shop-four");
+    let limits = stage.limits("").scoped(&read);
+    assert!(writes(&stage, &limits, "shop-two/a.rs") && writes(&stage, &limits, "shop-four/a.rs"));
+    assert!(!writes(&stage, &limits, "shop-three/a.rs"));
+    // The same ones are saved again, and not the one that could not be.
+    let again = read.to_keep(&stage.project);
+    assert_eq!(again.len(), 1, "{again:?}");
 }
