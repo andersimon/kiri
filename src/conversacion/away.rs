@@ -16,7 +16,7 @@ use super::volver::{Volver, juntas};
 use super::{AvisoHilo, Conversacion, Recado, SIN_PREGUNTAR, nota};
 use crate::charla::Pieza;
 use crate::guardado;
-use crate::handoff::after_restart::{Order, RESTARTED};
+use crate::handoff::after_restart::{Order, RESTARTED, still_cut};
 use crate::handoff::away::{self, Away, Ended, Off, Says};
 use crate::hilo::Estado;
 use crate::motor::{Respuesta, Suceso};
@@ -448,14 +448,17 @@ impl Conversacion {
     /// also where it is paid for each use: the person had chosen that key and asked for that work. A goal of `/away`, which
     /// goes on by itself for hours, never starts there.
     pub fn picks_up(&mut self, order: Order, cx: &mut Context<Self>) {
-        if matches!(order, Order::Paid) || !matches!(order, Order::CarryOn) && self.is_paid_per_use(cx) {
+        if matches!(order, Order::Paid) || !matches!(order, Order::CarryOn(_)) && self.is_paid_per_use(cx) {
             return self.say_of_away(t!("restart.paid").into_owned(), cx);
+        }
+        if matches!(order, Order::CarryOn(written) if !still_cut(self.hilo.cuando, written)) {
+            return;
         }
         if matches!(order, Order::NoGoal) {
             return self.say_of_away(t!("restart.no_goal").into_owned(), cx);
         }
         // One that carries on does it in its session, so nobody else may have that open.
-        if self.cargando || self.no_se_toca(cx) || matches!(order, Order::CarryOn) && self.la_tiene_otro(cx) {
+        if self.cargando || self.no_se_toca(cx) || matches!(order, Order::CarryOn(_)) && self.la_tiene_otro(cx) {
             return self.say_of_away(t!("restart.busy").into_owned(), cx);
         }
         match order {
@@ -468,7 +471,7 @@ impl Conversacion {
                     self.entrega(Recado { texto: goal, adjuntos: vec![] }, false, cx);
                 }
             }
-            Order::CarryOn => {
+            Order::CarryOn(_) => {
                 self.hilo.mudado = juntas([self.hilo.mudado.take(), Some(RESTARTED.into())]);
                 self.manda(Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] }, cx);
             }

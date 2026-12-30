@@ -1009,9 +1009,10 @@ impl Conversacion {
         }));
     }
 
-    /// Al cerrar Lup con el turno a medias, lo dicho hasta ahí también se queda.
+    /// On closing Lup, what is not on the disk yet stays too: a turn halfway, what it has just said on its own, and what
+    /// could not be saved before.
     pub fn guarda_a_medias(&self) {
-        if (self.ocupada() || self.saves_alone.is_some()) && self.hilo.ia != Ia::Claude {
+        if (self.ocupada() || self.saves_alone.is_some() || self.sin_guardar) && self.hilo.ia != Ia::Claude {
             guardado::guarda_charla(&guardado::sitio(), self.hilo.id, &self.charla.piezas).ok();
         }
     }

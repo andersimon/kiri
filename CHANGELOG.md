@@ -49,7 +49,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - "Tidy up" only rewrites what you wrote. It no longer adds questions for you inside your own message, and its button shows from about 20 words, where it is of use. `Ctrl E` works with shorter ones too.
 - In a chat, `↑` in the empty box brings back your earlier messages, one by one, and `↓` comes back.
 - What an AI writes on its own after its turn, when a helper or a command it left running ends, is saved. Until now, closing Lup lost it, and the chat opened again on an older message.
-- When Lup restarts by itself, the chats that were working carry on, also those paid with a key. `/away` is still not for those.
+- When Lup is opened again with an `after-restart.json`, the chats it names carry on, also those paid with a key, unless they have been used since it was written. `/away` is still not for those.
 
 ## 0.4.0
 

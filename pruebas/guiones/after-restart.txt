@@ -17,3 +17,9 @@ reabre
 pausa 7000
 screenshot 03-nothing-the-second-time.png
 ha oído
+# Asked again with an order from before those chats were last used: neither is told anything, the one with a key above all.
+sigue after-restart-late.mjs
+reabre
+pausa 7000
+screenshot 04-used-since.png
+ha oído

@@ -35,6 +35,8 @@ pub struct Asked {
     /// The chat that starts on a goal with `/away` on, and the goal: none if its file cannot be read or says nothing.
     pub away: Option<(u64, Option<String>)>,
     pub carry_on: Vec<u64>,
+    /// When it was asked for, in seconds.
+    pub written: u64,
 }
 
 /// Why nothing of it is done.
@@ -50,7 +52,8 @@ pub enum Order {
     /// A fresh session with `/away` on, and this as its goal.
     Goal(String),
     NoGoal,
-    CarryOn,
+    /// With when it was asked for: see `still_cut`.
+    CarryOn(u64),
     /// Paid with a key, which `/away` is not for.
     Paid,
     /// There is no chat of that number.
@@ -87,19 +90,26 @@ fn read(path: &Path, now: u64) -> Result<Asked, Why> {
     carry_on.retain(|thread| away.as_ref().is_none_or(|(its, _)| its != thread));
     carry_on.sort_unstable();
     carry_on.dedup();
-    Ok(Asked { away, carry_on })
+    Ok(Asked { away, carry_on, written: written.written })
+}
+
+/// Whether a chat is still where the restart left it. If a message was sent or an answer ended there after the order was
+/// written, it is no longer in the middle of anything, and with a key the extra turn would be paid for.
+pub fn still_cut(last_used: u64, written: u64) -> bool {
+    last_used <= written
 }
 
 /// What each chat is told. `paid`: whether the chat of that number is paid with a key; none if there is no such chat. One
 /// that was working carries on, with a key too: it takes up what the person asked for, once.
 pub fn orders(asked: Asked, paid: impl Fn(u64) -> Option<bool>) -> Vec<(u64, Order)> {
+    let written = asked.written;
     let order = |thread: u64, otherwise: Order| match paid(thread) {
         None => Order::Unknown,
-        Some(true) if otherwise != Order::CarryOn => Order::Paid,
+        Some(true) if !matches!(otherwise, Order::CarryOn(_)) => Order::Paid,
         Some(_) => otherwise,
     };
     let away = asked.away.map(|(thread, goal)| (thread, order(thread, goal.map_or(Order::NoGoal, Order::Goal))));
-    let carried = asked.carry_on.into_iter().map(|thread| (thread, order(thread, Order::CarryOn)));
+    let carried = asked.carry_on.into_iter().map(|thread| (thread, order(thread, Order::CarryOn(written))));
     away.into_iter().chain(carried).collect()
 }
 
@@ -145,7 +155,7 @@ mod tests {
         let written = format!("\u{feff}{{\"written\": {NOW}, \"away\": {{\"thread\": 7, \"goal\": {goal}}}, \"carry_on\": [4, 7, 2, 4]}}");
         site.asks(&written);
         let asked = take(&site.0, NOW + 60).unwrap().unwrap();
-        assert_eq!(asked, Asked { away: Some((7, Some("Build the shop".into()))), carry_on: vec![2, 4] });
+        assert_eq!(asked, Asked { away: Some((7, Some("Build the shop".into()))), carry_on: vec![2, 4], written: NOW });
         // A goal that is not there, or says nothing.
         site.asks(&format!(r#"{{"written": {NOW}, "away": {{"thread": 7, "goal": "no\\such\\file"}}}}"#));
         assert_eq!(take(&site.0, NOW).unwrap().unwrap().away, Some((7, None)));
@@ -187,15 +197,21 @@ mod tests {
 
     #[test]
     fn with_a_key_no_goal_is_started_but_what_was_working_carries_on() {
-        let asked = Asked { away: Some((1, Some("Build".into()))), carry_on: vec![2, 3, 4] };
+        let asked = Asked { away: Some((1, Some("Build".into()))), carry_on: vec![2, 3, 4], written: NOW };
         let paid = |thread| match thread {
             1 | 2 => Some(true),
             3 => Some(false),
             _ => None,
         };
-        assert_eq!(orders(asked, paid), [(1, Order::Paid), (2, Order::CarryOn), (3, Order::CarryOn), (4, Order::Unknown)]);
-        let asked = |goal: Option<&str>| Asked { away: Some((3, goal.map(Into::into))), carry_on: vec![] };
+        assert_eq!(orders(asked, paid), [(1, Order::Paid), (2, Order::CarryOn(NOW)), (3, Order::CarryOn(NOW)), (4, Order::Unknown)]);
+        let asked = |goal: Option<&str>| Asked { away: Some((3, goal.map(Into::into))), carry_on: vec![], written: NOW };
         assert_eq!(orders(asked(Some("Build")), paid), [(3, Order::Goal("Build".into()))]);
         assert_eq!(orders(asked(None), paid), [(3, Order::NoGoal)]);
+    }
+
+    #[test]
+    fn a_chat_used_since_it_was_asked_for_is_no_longer_cut() {
+        assert!(still_cut(NOW - 600, NOW) && still_cut(NOW, NOW));
+        assert!(!still_cut(NOW + 1, NOW));
     }
 }
