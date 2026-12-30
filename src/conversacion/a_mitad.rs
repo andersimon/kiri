@@ -173,6 +173,8 @@ impl Conversacion {
 
     /// Ctrl Intro sin nada escrito, o «Ahora mismo»: el primero que espera pasa delante de lo que esté haciendo.
     pub(super) fn da_prisa(&mut self, cx: &mut Context<Self>) {
+        // It drops what it is doing for this: what comes next is for the person to say.
+        self.no_carrying_on();
         let espera = self.de_camino.sin_prisa();
         match (espera, &self.motor) {
             (Some(id), Some(motor)) if suelta_lo_escrito(self.hilo.ia) => {

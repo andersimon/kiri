@@ -13,7 +13,7 @@ pausa 200
 key escape
 pausa 7000
 screenshot 01-stopped.png
-type crece 44 deaf
+type crece 62 deaf
 key enter
 pausa 6500
 type di otra cosa
