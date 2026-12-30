@@ -42,9 +42,15 @@ fn is_name(word: &str) -> bool {
     starts && word.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '_')
 }
 
+/// The variables whose value Bash reads as arithmetic as they are given it.
+const COUNTED: [&str; 4] = ["RANDOM", "SRANDOM", "OPTIND", "HISTCMD"];
+
 /// Whether that word gives a variable a value. What is before the `=` is a name with nothing quoted in it.
 fn assigns(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| is_name(name.strip_suffix('+').unwrap_or(name)))
+    word.split_once('=').is_some_and(|(name, _)| {
+        let name = name.strip_suffix('+').unwrap_or(name);
+        is_name(name) && !COUNTED.contains(&name)
+    })
 }
 
 /// The script, letter by letter. `None` from any of these: it runs or writes something, or cannot be read.

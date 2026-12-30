@@ -22,7 +22,7 @@ use crate::conversacion::replace_box;
 use crate::guardado;
 use crate::handoff::away_files::{self, FirstCopy, Taken};
 use crate::handoff::folded;
-use crate::handoff::named::{left_out_in, named_in};
+use crate::handoff::named::{doubted_in, left_out_in, named_in};
 use crate::hilo::Estado;
 use crate::piezas::{ahora, boton, nombre_de};
 use crate::sistema::de_aqui;
@@ -144,6 +144,13 @@ impl Conversacion {
         if !shut.is_empty() && self.away_would_hold() {
             let paths: Vec<String> = shut.iter().map(|one| one.display().to_string()).collect();
             self.say_of_away(t!("away.left_out", paths = enumera(&paths)).into_owned(), cx);
+        }
+        // And what it names and is not opened for a doubt, or it would find out halfway through the night.
+        let mut doubted = self.away.goal().map(|goal| doubted_in(goal, &project)).unwrap_or_default();
+        doubted.retain(|one| !saved.iter().any(|folder| one.starts_with(folder)));
+        if !doubted.is_empty() && self.away_would_hold() && self.locked_to().is_none() {
+            let paths: Vec<String> = doubted.iter().map(|one| one.display().to_string()).collect();
+            self.say_of_away(t!("away.doubted", paths = enumera(&paths)).into_owned(), cx);
         }
         if taken.entries.is_empty() {
             self.say_of_away(t!("away.no_git").into_owned(), cx);

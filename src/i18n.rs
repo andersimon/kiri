@@ -249,6 +249,11 @@ mod tests {
         "For your toughest challenges",
         "Most efficient for simpler tasks",
         "Fastest for quick answers",
+        // Variables of Bash.
+        "RANDOM",
+        "SRANDOM",
+        "OPTIND",
+        "HISTCMD",
         // What an AI may call its own note, in a title over it: it is matched and taken off.
         "nota",
         "aquí",

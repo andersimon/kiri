@@ -223,9 +223,10 @@ impl Limits {
         all.into_iter().filter_map(|one| Self::resolved(&one)).filter(new)
     }
 
-    /// Whether that folder has in it one that may not be changed.
-    fn holds_closed(&self, there: &Path) -> bool {
-        self.closed.iter().any(|closed| within(closed, there))
+    /// Whether that folder has in it, or is, one that may not be changed, or a worktree there was when `/away` started:
+    /// with its folder gone there is no going back for that one, saved or not.
+    fn holds_kept(&self, there: &Path) -> bool {
+        self.closed.iter().chain(&self.before).any(|kept| within(kept, there))
     }
 
     /// Whether that names one that may not be changed, as `git worktree` takes it: by its path or by the end of it.
@@ -422,7 +423,7 @@ impl Judging<'_> {
         let limits = self.limits;
         // The project, or a temporary folder, with all that is in it.
         let around = |folder: &PathBuf| Limits::resolved(folder).is_some_and(|folder| within(&folder, &there));
-        if [&limits.project].into_iter().chain(&limits.temp).any(around) || limits.holds_closed(&there) {
+        if [&limits.project].into_iter().chain(&limits.temp).any(around) || limits.holds_kept(&there) {
             return self.no(AwayNo::NoWayBack);
         }
         if !limits.throwaway(&there) && (in_git(&there) && !left_lock(&there) || holds_a_repository(&there)) {
@@ -459,7 +460,7 @@ impl Judging<'_> {
             let one = entry.path();
             let one = if after.is_empty() || after.contains(['*', '?', '[']) { one } else { one.join(after) };
             let project = Limits::resolved(&limits.project).is_some_and(|project| within(&project, &one));
-            let spared = project || limits.holds_closed(&one);
+            let spared = project || limits.holds_kept(&one);
             if spared || !limits.throwaway(&one) && (in_git(&one) || holds_a_repository(&one)) {
                 return self.no(AwayNo::NoWayBack);
             }

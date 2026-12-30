@@ -22,6 +22,13 @@ pub fn left_out_in(goal: &str, project: &Path) -> Vec<PathBuf> {
     read(goal, Some(project), &Never::here()).left_out
 }
 
+/// What it names outside `project` that is not opened only because there is some doubt, to be said.
+pub fn doubted_in(goal: &str, project: &Path) -> Vec<PathBuf> {
+    let mut doubted = read(goal, Some(project), &Never::here()).doubted;
+    doubted.retain(|path| !within(&key(path), &key(project)));
+    doubted
+}
+
 /// What is never taken.
 pub(crate) struct Never {
     /// Not these, nor what has them in it.
@@ -133,6 +140,8 @@ pub(crate) struct Named {
     /// Those it clearly says are not to be changed, named whole or, with a project, by their names in it. Not the
     /// project nor what has it in it: closed, there would be nothing left to do.
     pub left_out: Vec<PathBuf>,
+    /// Those named whole that are not opened only because there is some doubt.
+    pub doubted: Vec<PathBuf>,
 }
 
 /// A path as the goal names it, and where it does, in letters.
@@ -174,8 +183,11 @@ pub(crate) fn read(goal: &str, project: Option<&Path>, never: &Never) -> Named {
             if !holds && new(&named.left_out) {
                 named.left_out.push(path);
             }
-        } else if opens && !doubted.contains(&key_of_it) && !never.forbids(&path) && new(&named.opens) {
-            named.opens.push(path);
+        } else if opens && !never.forbids(&path) {
+            let all = if doubted.contains(&key_of_it) { &mut named.doubted } else { &mut named.opens };
+            if new(all) {
+                all.push(path);
+            }
         }
     }
     named
@@ -678,6 +690,19 @@ mod tests {
             "- C:\\a\n- C:\\b\n\nLeave them as they are.",
         ] {
             assert_eq!(named(goal), Vec::<String>::new(), "{goal}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_opened_for_a_doubt_is_told() {
+        let doubted = |goal: &str| {
+            let told = read(goal, None, &never()).doubted;
+            told.iter().map(|path| path.display().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(doubted(r"Work in C:\a. Don't push."), [r"C:\a"]);
+        // Not what is open, what is clearly left out, nor what is never taken.
+        for goal in [r"Work in C:\a.", r"Do not touch C:\a.", r"Work in C:\Windows. Don't push."] {
+            assert_eq!(doubted(goal), Vec::<String>::new(), "{goal}");
         }
     }
 

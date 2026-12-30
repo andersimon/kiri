@@ -1686,6 +1686,7 @@ away:
   limits_named_alone: "It can change only %{project}, new worktrees, temporary folders and %{named}. Forced pushes and secret files are refused."
   not_allowed: "It cannot change %{folders}: their files are not saved."
   left_out: "It cannot change %{paths}: your goal says not to."
+  doubted: "It can look at %{paths} but not change it: something in your request reads like \"leave it alone\". To let it, name it in a paragraph of its own that only says what to do there."
   limits_locked: "It can change only %{folder}, which this chat is locked to. Forced pushes and secret files are refused."
   also: "It can also change %{named}."
   limits_next: "That holds from its next turn."

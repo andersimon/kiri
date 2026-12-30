@@ -1093,6 +1093,17 @@ fn of_the_worktrees_there_were_only_those_whose_files_are_saved_can_be_changed()
     // One made afterwards is the night's own.
     worktree(&stage, "shop-four");
     assert!(writes(&stage, &limits, "shop-four/a.rs"));
+    // Saved, one of before is changed but not taken away: with its folder gone nothing could be put back in it.
+    let nested = PathBuf::from(stage.at("shop/.worktrees/nested"));
+    scope.keeps(std::slice::from_ref(&nested));
+    let limits = stage.limits("").scoped(&scope);
+    worktree(&stage, "shop/.trees/new");
+    all_go_on(&stage, &limits, "Bash", &["echo x > .worktrees/nested/a.rs", "rm -rf .worktrees/nested/src"]);
+    all_refused(&stage, &limits, "Bash", AwayNo::NoWayBack, &[
+        "rm -rf .worktrees/nested",
+        "rm -rf .worktrees",
+        "rm -rf .worktrees/*",
+    ]);
 }
 
 #[test]
@@ -1491,6 +1502,8 @@ fn what_opencode_runs_without_asking_is_told_apart() {
 #[test]
 fn a_script_with_no_command_in_it_is_known_as_bash_reads_it() {
     let shell = |command: &str| runs_without_asking("shell", &json!({ "command": command }), &json!({}));
+    // Bash counts what these are given, and so runs what is in it.
+    assert!(!shell("x='a[$'; y='(rm a)]'; RANDOM=$x$y") && !shell("export OPTIND+=$x"));
     let quiet = [
         r#"export PATH="$PATH:/c/Program Files/nodejs""#,
         "export A=1 B='c d'",

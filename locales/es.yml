@@ -1685,6 +1685,7 @@ away:
   limits_named_alone: "Solo puede cambiar %{project}, los worktrees nuevos, las carpetas temporales y %{named}. Los envíos forzados y los archivos secretos se le niegan."
   not_allowed: "No puede cambiar %{folders}: sus archivos no quedan guardados."
   left_out: "No puede cambiar %{paths}: tu objetivo dice que no."
+  doubted: "Puede mirar %{paths} pero no cambiarlo: algo en lo que pides suena a \"no lo toques\". Para que pueda, nómbralo en un párrafo aparte que solo diga qué hacer ahí."
   limits_locked: "Solo puede cambiar %{folder}, a la que está limitado este chat. Los envíos forzados y los archivos secretos se le niegan."
   also: "También puede cambiar %{named}."
   limits_next: "Eso vale desde su próximo turno."
