@@ -1724,7 +1724,7 @@ away:
   back_offer_folder_when: "%{folder}: saved as it was %{when}."
   back_other_times: "Other times:"
   back_inside: "Repositories inside, saved too:"
-  not_held: "Not in the saved copy (secret, over 20 MB or under its own git): %{names}."
+  not_held: "Not in the saved copy (secret, over 20 MB, locked by another program or under its own git): %{names}."
   back_title_when: "Put the files back as they were %{when}"
   back_hide: "Hide this until Lup is opened again"
   back_title: "Put the files back as before away mode"

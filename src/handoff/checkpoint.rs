@@ -2,8 +2,8 @@
 //! person's points at. It is made with an index of its own, so HEAD, the branch, their index, their files, the stash
 //! and the hooks are not touched, and an ordinary push does not take it.
 //!
-//! Each file goes in byte by byte, past every filter (`fast-import` when written, `hash-object --no-filters` when only
-//! named), whatever `core.autocrlf` or `.gitattributes` say: it has to come back exactly as it was.
+//! Each file goes in byte by byte, past every filter (`hash-object --no-filters`, or `fast-import` for many small ones),
+//! whatever `core.autocrlf` or `.gitattributes` say: it has to come back exactly as it was.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -28,7 +28,12 @@ const KEPT_TO_LOOK: usize = 2;
 /// What was saved before going back, and before `/away`, is not thrown away before this, however many there are.
 pub const MONTH: u64 = 30 * 86_400;
 /// How long `fast-import` has to close its pack once it is told to stop.
-const CLOSES: Duration = Duration::from_secs(5);
+const CLOSES: Duration = Duration::from_secs(15);
+/// From this size on, a file is written on its own: `fast-import` writes a large one again each time, and takes long to
+/// close, so that cut off it would leave all of it behind as rubbish.
+const LARGE: u64 = 1024 * 1024;
+/// Fewer than these and `fast-import` leaves them loose, where the next time it does not look: they go on their own too.
+const A_FEW: usize = 100;
 
 /// Why a file is not in a checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,12 +329,17 @@ pub(crate) fn looks_secret(path: &str) -> bool {
 
 /// The names of the contents of each file, in the same order. Nothing is written.
 pub(super) fn hashes(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<String>> {
+    named(git, &["hash-object", "--no-filters", "--stdin-paths"], paths)
+}
+
+/// What that order of git answers of each of those files.
+fn named(git: &Git, order: &[&str], paths: &[&str]) -> anyhow::Result<Vec<String>> {
     if paths.is_empty() {
         return Ok(vec![]);
     }
     // Byte by byte: no filter or line ending of the project's comes in between.
     let entries: String = paths.iter().map(|path| format!("{path}\n")).collect();
-    let said = git.run(&["hash-object", "--no-filters", "--stdin-paths"], entries.as_bytes())?;
+    let said = git.run(order, entries.as_bytes())?;
     let names: Vec<String> = String::from_utf8_lossy(&said).lines().map(String::from).collect();
     anyhow::ensure!(names.len() == paths.len(), "git did not name every file");
     Ok(names)
@@ -345,8 +355,40 @@ impl Drop for Index {
 }
 
 /// Puts the contents of each file in git, byte by byte, and gives its name; one that cannot be read gets none.
-/// `fast-import` writes them into one pack, where `hash-object` makes a file of each, many times slower on Windows.
 fn store(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<Option<String>>> {
+    let large = |path: &str| fs::metadata(git.folder.join(path)).is_ok_and(|about| about.len() >= LARGE);
+    let (mut alone, mut together): (Vec<usize>, Vec<usize>) = (0..paths.len()).partition(|ix| large(paths[*ix]));
+    if together.len() < A_FEW {
+        alone.append(&mut together);
+    }
+    let mut names = vec![None; paths.len()];
+    for (which, how) in [(alone, store_each as fn(&Git, &[&str]) -> _), (together, store_in_a_pack)] {
+        let paths: Vec<&str> = which.iter().map(|ix| paths[*ix]).collect();
+        for (ix, name) in which.into_iter().zip(how(git, &paths)?) {
+            names[ix] = name;
+        }
+    }
+    Ok(names)
+}
+
+/// Each as an object of its own. One that git already has is not written again, and cut off it leaves the others.
+fn store_each(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<Option<String>>> {
+    let write = |paths: &[&str]| named(git, &["hash-object", "-w", "--no-filters", "--stdin-paths"], paths);
+    match write(paths) {
+        Ok(names) => Ok(names.into_iter().map(Some).collect()),
+        Err(error) if git.stopped() => Err(error),
+        Err(_) => {
+            // One that another program has locked stops git: it is left out, and the rest are kept.
+            let read: Vec<bool> = paths.iter().map(|path| can_read(&git.folder.join(path))).collect();
+            let there: Vec<&str> = paths.iter().zip(&read).filter(|one| *one.1).map(|one| *one.0).collect();
+            let mut names = write(&there)?.into_iter();
+            Ok(read.into_iter().map(|read| read.then(|| names.next()).flatten()).collect())
+        }
+    }
+}
+
+/// All in one pack with `fast-import`, where `hash-object` makes a file of each, many times slower on Windows.
+fn store_in_a_pack(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<Option<String>>> {
     if paths.is_empty() {
         return Ok(vec![]);
     }

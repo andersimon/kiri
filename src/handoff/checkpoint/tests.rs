@@ -357,3 +357,42 @@ fn one_that_cannot_be_read_is_left_out_and_the_rest_are_kept() {
     assert_eq!(held(&base, &checkpoint), ["a.md", "z.md"]);
     assert_eq!(checkpoint.left_out, [("locked.md".to_string(), Why::Unread)]);
 }
+
+#[test]
+fn large_ones_among_many_small_are_written_once_and_whatever_is_locked_is_left_out() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let base = repo_de_usar_y_tirar("handoff-large");
+    git(&base, &["config", "core.autocrlf", "true"]);
+    fs::create_dir_all(base.join("lot")).unwrap();
+    // Each different, and none that shrinks to nothing.
+    let bytes = |seed: u32| -> Vec<u8> {
+        let mut last = seed;
+        let mut next = || {
+            last = last.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (last >> 24) as u8
+        };
+        (0..1_500_000).map(|_| next()).chain(*b"\r\nend\r\n").collect()
+    };
+    let mut files: Vec<(String, Vec<u8>)> = (0..150).map(|n| (format!("lot/{n}.txt"), format!("{n}\r\n").into_bytes())).collect();
+    files.extend((0..4).map(|n| (format!("lot/video {n}.bin"), bytes(n + 1))));
+    for (path, bytes) in &files {
+        fs::write(base.join(path), bytes).unwrap();
+    }
+    let locked = ["lot/7.txt", "lot/video 2.bin"];
+    let held_open = locked.map(|path| fs::OpenOptions::new().write(true).share_mode(0).open(base.join(path)).unwrap());
+    let checkpoint = made(&base);
+    drop(held_open);
+    let mut left_out: Vec<&str> = checkpoint.left_out.iter().map(|one| one.0.as_str()).collect();
+    left_out.sort_unstable();
+    assert_eq!(left_out, locked);
+    for (path, bytes) in files.iter().filter(|file| !locked.contains(&file.0.as_str())) {
+        assert!(&inside(&base, &checkpoint, path) == bytes, "{path}");
+    }
+    // Again with all of them: only what was locked is new.
+    let size = || git(&base, &["count-objects"]).split(' ').nth(2).unwrap().parse::<u64>().unwrap();
+    let before = size();
+    let again = made(&base);
+    assert_eq!(held(&base, &again).len(), files.len());
+    let more = size() - before;
+    assert!((1_000..3_000).contains(&more), "{more} KiB more");
+}

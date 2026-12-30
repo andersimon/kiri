@@ -23,6 +23,8 @@ use crate::piezas::ahora;
 /// How long all of them may take to be kept. A first time of tens of thousands of files is a matter of minutes where
 /// git writes each on its own; past this, `/away` does not start.
 pub const BUDGET: Duration = Duration::from_secs(600);
+/// A run is dated when all of it is kept, and each copy when it was made: what is offered is never a copy that may be gone.
+const MARGIN: u64 = 3_600;
 /// How many repositories inside the folders asked for are kept, each as one more folder.
 const INSIDE: usize = 10;
 /// How many runs before the latest one are kept written down.
@@ -45,7 +47,7 @@ pub struct Taken {
     /// Those that are not there, have no git, or git leaves out: nothing of them is kept.
     pub passed_over: Vec<PathBuf>,
     /// What is in the folders kept and not in the copy, by name: repositories of their own first, and then new secret
-    /// files and new files too big.
+    /// files, new files too big and those that could not be read.
     pub not_held: Vec<String>,
 }
 
@@ -78,7 +80,7 @@ impl Record {
     pub fn runs(&self, now: u64) -> Vec<(u64, &[Entry])> {
         let earlier = self.earlier.iter().rev().map(|run| (run.made, &run.before[..]));
         let all = std::iter::once((self.made, &self.before[..])).chain(earlier);
-        all.filter(|(made, entries)| !entries.is_empty() && now.saturating_sub(*made) < MONTH).collect()
+        all.filter(|(made, entries)| !entries.is_empty() && now.saturating_sub(*made) < MONTH - MARGIN).collect()
     }
 
     /// What a new run leaves behind it, the oldest first. When they are too many, those in the middle are let go: the
@@ -86,7 +88,7 @@ impl Record {
     fn behind(self, now: u64) -> Vec<Run> {
         let mut runs = self.earlier;
         runs.push(Run { made: self.made, before: self.before });
-        runs.retain(|run| !run.before.is_empty() && now.saturating_sub(run.made) < MONTH);
+        runs.retain(|run| !run.before.is_empty() && now.saturating_sub(run.made) < MONTH - MARGIN);
         while runs.len() > EARLIER {
             runs.remove(1);
         }
@@ -192,7 +194,7 @@ struct Within {
     /// Folders with a git of their own, and whether each is reached through a link: what is there is not inside, and
     /// going back to it would write somewhere else.
     repositories: VecDeque<(PathBuf, bool)>,
-    /// New files that are secret or too big.
+    /// New files that are secret or too big, and those another program has locked.
     files: Vec<PathBuf>,
 }
 
@@ -209,7 +211,7 @@ impl Within {
             match why {
                 // It ends in "/", so the folder itself is looked at too.
                 Why::OwnGit => self.repositories.push_back((there, Folders::new(&checkpoint.root).behind_a_link(path))),
-                Why::Secret | Why::TooBig => self.files.push(there),
+                Why::Secret | Why::TooBig | Why::Unread => self.files.push(there),
                 _ => {}
             }
         }

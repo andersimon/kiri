@@ -30,9 +30,9 @@ use crate::volver::punto;
 use crate::sistema::de_aqui;
 use crate::{guardado, historial, papelera, sistema};
 
-/// What looking at the files and putting them back get.
-const LOOKS: Duration = Duration::from_secs(60);
-const DOES: Duration = Duration::from_secs(120);
+/// What looking at the files and putting them back get: as long as `/away` has to save them: each of the two saves them first as they are now.
+const LOOKS: Duration = away_files::BUDGET;
+const DOES: Duration = away_files::BUDGET;
 /// The most files that are listed one by one, and that the AI is told of.
 const ROWS: usize = 300;
 const TOLD: usize = 30;
