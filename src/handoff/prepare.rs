@@ -14,7 +14,7 @@ use crate::memory::{Entry, capture};
 use crate::volver::Tramo;
 
 /// The checkpoint gets this long. After it, the refresh waits for the next turn.
-const CHECKPOINT: Duration = Duration::from_secs(20);
+pub const CHECKPOINT: Duration = Duration::from_secs(20);
 
 pub struct Job {
     pub project: PathBuf,
