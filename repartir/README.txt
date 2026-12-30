@@ -16,8 +16,9 @@ Windows 11 and your own account with each AI. Whatever each one costs, you pay t
 WHAT IT SAVES
 Your threads and preferences, in %APPDATA%\Lup, on your computer. If you used it when it was called Llop, the first
 time it brings them over from %APPDATA%\Llop and deletes nothing. If you enter a key, Windows stores it, encrypted,
-in its Credential Manager, not Lup. If Discord is open, your profile shows that you are using Lup, with which AI and
-how many threads; never which folder or what it is about. You can turn this off in Settings, "Show in Discord".
+in its Credential Manager, not Lup. Discord shows nothing unless you turn on "Show in Discord" in Settings: then your
+profile says that you are using Lup, with which AI, how many threads and for how long; never which folder or what it is
+about.
 
 HOW TO REMOVE IT
 If you have used copies of the project, remove them from Lup first. Then delete the folder and, if you don't want to
