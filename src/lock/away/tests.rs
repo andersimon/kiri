@@ -1181,6 +1181,45 @@ fn a_worktree_of_before_is_not_removed_or_moved_even_with_its_files_saved() {
     ]);
 }
 
+#[test]
+fn a_git_file_that_points_to_another_repository_opens_nothing_of_it() {
+    let stage = Stage::new();
+    worktree(&stage, "shop-two");
+    let refused = || Verdict::Refuse(not_in_away(AwayNo::Outside).into());
+    let said = |limits: &Limits, from: &Path, file: &str| {
+        let input = json!({ "file_path": stage.at(file) });
+        judged(limits, &from.display().to_string(), "Write", input)
+    };
+    // A project without git, in which the AI writes a `.git` that points to a repository of the person's.
+    let plain = PathBuf::from(stage.at("plain"));
+    put(&plain, "a.txt", "a");
+    let limits = Limits::on(&plain, Some(""), stage.computer());
+    put(&plain, ".git", &format!("gitdir: {}\n", stage.at("shop/.git")));
+    assert_eq!(said(&limits, &plain, "shop/src/main.rs"), refused());
+    assert_eq!(said(&limits, &plain, "shop-two/a.rs"), refused());
+
+    // The same from a worktree, whose `.git` is a file that can be written again.
+    put(&stage.base, "far/a.txt", "a");
+    let far = PathBuf::from(stage.at("far"));
+    git(&far, &["init", "-q", "-b", "main"]);
+    git(&far, &["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&far, &["worktree", "add", "-q", "-b", "two", &stage.at("far-two")]);
+    let two = PathBuf::from(stage.at("shop-two"));
+    let limits = Limits::on(&two, Some(""), stage.computer());
+    put(&two, ".git", &format!("gitdir: {}\n", stage.at("far/.git")));
+    assert_eq!(said(&limits, &two, "far/a.txt"), refused());
+    assert_eq!(said(&limits, &two, "far-two/a.rs"), refused());
+
+    // A repository made there at night is its own: so are the worktrees made from it.
+    let fresh = PathBuf::from(stage.at("fresh"));
+    put(&fresh, "a.txt", "a");
+    let limits = Limits::on(&fresh, Some(""), stage.computer());
+    git(&fresh, &["init", "-q", "-b", "main"]);
+    git(&fresh, &["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&fresh, &["worktree", "add", "-q", "-b", "two", &stage.at("fresh-two")]);
+    assert_eq!(said(&limits, &fresh, "fresh-two/a.rs"), Verdict::GoOn);
+}
+
 // OpenCode. The requests are written as the real 2.6.7 sends them to Lup (seen on 2026-12-30).
 
 /// A request to run a tool, as it comes: its name, what it was given and where OpenCode says it goes.

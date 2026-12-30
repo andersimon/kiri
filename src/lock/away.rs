@@ -200,10 +200,20 @@ impl Limits {
         wins(open) || wins(deepest(&mut self.made_since()))
     }
 
-    /// The worktrees that were not there when `/away` started.
+    /// The worktrees that were not there when `/away` started. A `.git` file can be written to point at any repository:
+    /// one counts only if it has a folder that was there then, or if the project's own is its main folder, as after
+    /// `git init`. A main folder is never new.
     fn made_since(&self) -> impl Iterator<Item = PathBuf> {
-        let new = |folder: &PathBuf| !self.before.iter().any(|old| within(folder, old) && within(old, folder));
-        self.worktrees().into_iter().filter_map(|one| Self::resolved(&one)).filter(new)
+        let same = |one: &Path, other: &Path| within(one, other) && within(other, one);
+        let old = move |folder: &PathBuf| {
+            Self::resolved(folder).is_some_and(|folder| self.before.iter().any(|old| same(&folder, old)))
+        };
+        let repository = scope::repository(&self.project);
+        let ours = repository.as_ref().is_some_and(|one| one.main || one.registered.iter().any(old));
+        let main = repository.and_then(|one| one.main_folder).and_then(|one| Self::resolved(&one));
+        let all = if ours { self.worktrees() } else { vec![] };
+        let new = move |folder: &PathBuf| !old(folder) && main.as_ref().is_none_or(|main| !same(folder, main));
+        all.into_iter().filter_map(|one| Self::resolved(&one)).filter(new)
     }
 
     /// Whether that folder has in it one that may not be changed.

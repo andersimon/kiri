@@ -19,6 +19,8 @@ pub(super) struct Repository {
     pub own: PathBuf,
     /// Whether that is the main folder, and not a worktree of it.
     pub main: bool,
+    /// The main folder, if it has one.
+    pub main_folder: Option<PathBuf>,
     /// The main folder and the worktrees git has down, whether or not they are there.
     pub registered: Vec<PathBuf>,
     /// Those of them that are there: a worktree only if it and the repository point at each other, so that writing a
@@ -56,8 +58,9 @@ pub(super) fn repository(project: &Path) -> Option<Repository> {
             there.push(folder.to_path_buf());
         }
     }
+    let main_folder = main.map(Path::to_path_buf);
     let main = main.is_some_and(|main| same(main, own));
-    Some(Repository { own: own.to_path_buf(), main, registered, there })
+    Some(Repository { own: own.to_path_buf(), main, main_folder, registered, there })
 }
 
 /// Where a folder really is, as far as it can be told.
