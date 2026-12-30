@@ -6,7 +6,7 @@ pub mod back;
 pub mod busy;
 pub mod checkpoint;
 pub mod gather;
-mod git;
+pub mod git;
 pub mod note;
 pub mod prepare;
 pub mod when;

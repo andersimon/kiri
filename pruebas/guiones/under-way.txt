@@ -1,0 +1,21 @@
+# Choosing a folder that already has a project in it: the card says where it was left, "Continue" leaves the first message
+# in the box without sending it, "Add something" opens Code, and "Something else" brings the seven cards. With fake AIs.
+# TAM=3200x2000 node pruebas/maneja.mjs pruebas/guiones/under-way.txt <throwaway folder>
+repositorio {"cambiado":true,"rama":"autumn-menu"}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+escribe HANDOFF.md Where the menu is\nThe Saturday hours are missing
+escribe package.json {"dependencies":{"next":"16"},"devDependencies":{"typescript":"6"}}
+reabre
+pausa 5000
+screenshot 01-the-card.png
+click label:"Something else"
+pausa 700
+screenshot 02-something-else.png
+click label:"Continue where you left"
+pausa 700
+screenshot 03-the-message-in-the-box.png
+click label:"Add something"
+pausa 1200
+screenshot 04-add-something.png
+cierra

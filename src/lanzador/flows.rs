@@ -45,7 +45,7 @@ impl Lanzador {
     }
 
     /// What is being made in this project. With nothing, Lup works as usual.
-    fn task(&self) -> Option<Task> {
+    pub(super) fn task(&self) -> Option<Task> {
         self.flow()?.task
     }
 
@@ -61,7 +61,7 @@ impl Lanzador {
     }
 
     /// Pressing the one already chosen removes it.
-    fn choose_task(&mut self, task: Task, cx: &mut Context<Self>) {
+    pub(super) fn choose_task(&mut self, task: Task, cx: &mut Context<Self>) {
         let new = (self.task() != Some(task)).then_some(task);
         self.opening_since = new.filter(|_| !cx.reduce_motion()).map(|_| Instant::now());
         self.change_flow(|flow| flow.task = new, cx);
@@ -165,6 +165,9 @@ impl Lanzador {
         let entered = efectos::frena((self.hebras.read(cx).entrado() - 0.6) / 0.4);
         let question = div().font_weight(FontWeight::SEMIBOLD).child(t!("flows.question").into_owned());
         let all = div().v_flex().gap_3().pt_2().opacity(entered).child(question);
+        if self.task().is_none() && !self.stands.offers_all() {
+            return None;
+        }
         let Some(task) = self.task() else {
             let rows = task_rows(width - 2. * out, scale);
             return Some(all.child(self.task_cards(&rows, cx)).into_any_element());

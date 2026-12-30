@@ -5,6 +5,7 @@ mod diagram;
 mod flows;
 mod ordenar;
 mod pago;
+mod under_way;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,6 +49,7 @@ use crate::tema::ConTintes as _;
 use crate::viewer::{Viewer, ViewerEvent};
 use copias::AlEmpezar;
 use pago::en_macizo;
+use under_way::Stands;
 pub use pago::cobro_de;
 
 /// Pone o quita la IA número tal de la fila, contando desde la izquierda.
@@ -117,6 +119,8 @@ pub struct Lanzador {
     borde: Percha,
     tecla: Tecla,
     viejas: Vec<Vieja>,
+    /// Where the project of that folder is.
+    stands: Stands,
     hebras: Entity<Hebras>,
     /// Tiene que entrar con todo su movimiento: es lo primero que se ve de Lup, o se acaba de volver al principio.
     estreno: bool,
@@ -218,6 +222,7 @@ impl Lanzador {
             borde: Percha::default(),
             tecla: Tecla::default(),
             viejas: vec![],
+            stands: Stands::default(),
             hebras,
             estreno: true,
             llegaron: None,
@@ -289,6 +294,9 @@ impl Lanzador {
             self.sugerencias.update(cx, |lista, cx| lista.cierra(cx));
             self.selector = None;
             (self.open_step, self.opening_since) = (None, None);
+            self.stands = Stands::default();
+            // Those of the folder before would still be there to be pressed.
+            self.viejas.clear();
         }
         self.proyecto = proyecto;
         self.mira_si_hay_copias(cx);
@@ -307,6 +315,7 @@ impl Lanzador {
 
     pub fn lee_viejas(&mut self, cx: &mut Context<Self>) {
         self.repasa_si_hay_copias(cx);
+        self.sees_where_it_is(cx);
         let Some(proyecto) = self.proyecto.clone() else {
             self.viejas.clear();
             return;
@@ -1047,6 +1056,7 @@ impl Render for Lanzador {
                     .child(colgador(borde, Hebras::en_su_sitio(&self.hebras)).child(self.cuadro(window, cx)))
                     .children(self.tarjeta_de_ordenar(cx))
                     .children(self.las_copias(cx))
+                    .children(self.where_it_is(cx))
                     .children(flows)
                     .children(self.aviso(cx))
                     .children(self.seguir(cx)),

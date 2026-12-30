@@ -1,0 +1,29 @@
+{
+  "files": [
+    ["Cargo.toml", "Rust"],
+    ["package.json", ""],
+    ["pyproject.toml", "Python"], ["requirements.txt", "Python"], ["setup.py", "Python"],
+    ["go.mod", "Go"],
+    [".sln", "C#"], [".slnx", "C#"], [".csproj", "C#"],
+    ["pubspec.yaml", "Flutter"],
+    ["pom.xml", "Java"], ["build.gradle", "Java"],
+    ["build.gradle.kts", "Kotlin"],
+    ["Package.swift", "Swift"], [".xcodeproj", "Swift"],
+    ["composer.json", "PHP"],
+    ["Gemfile", "Ruby"],
+    ["CMakeLists.txt", "C++"],
+    ["project.godot", "Godot"],
+    ["default.project.json", "Roblox"]
+  ],
+  "packages": [
+    ["next", "Next.js"], ["nuxt", "Nuxt"], ["astro", "Astro"], ["@sveltejs/kit", "SvelteKit"], ["expo", "Expo"],
+    ["react-native", "React Native"], ["electron", "Electron"], ["@angular/core", "Angular"], ["vue", "Vue"],
+    ["svelte", "Svelte"], ["react", "React"], ["express", "Express"]
+  ],
+  "script": "JavaScript",
+  "typed_script": "TypeScript",
+  "page": ["index.html", "HTML"],
+  "where": ["HANDOFF.md", "docs/HANDOFF.md", "docs/work/HANDOFF.md", ".planning/STATE.md", "NOTES.md"],
+  "each_work": ["docs/work", "HANDOFF.md"],
+  "left": ["TODO.md", "docs/TODO.md", "NEXT.md", "ROADMAP.md", "docs/ROADMAP.md", "PLAN.md", "docs/PLAN.md", "PENDIENTES.md"]
+}
