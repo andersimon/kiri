@@ -112,7 +112,7 @@ impl StillsView {
                 this.leaving = false;
                 this.wrong = why.map(|why| match why {
                     NotShot::Empty => t!("studio.stills.empty").into_owned().into(),
-                    NotShot::PriceUp(price) => t!("studio.wrong.price_up", price = exactly(price.micro)).into_owned().into(),
+                    NotShot::PriceUp(price) => t!("studio.wrong.price_up", price = price.shown_exactly()).into_owned().into(),
                     why => why_not(&why, Provider::Fal),
                 });
                 cx.notify();
@@ -357,7 +357,7 @@ impl StillsView {
         }
         let label = match price {
             _ if self.leaving => t!("studio.leaving"),
-            Some(price) => t!("studio.stills.make_for", price = exactly(price.micro)),
+            Some(price) => t!("studio.stills.make_for", price = price.shown_exactly()),
             None => t!("studio.stills.make"),
         };
         let empty = self.prompt.read(cx).value().trim().is_empty();
@@ -368,7 +368,9 @@ impl StillsView {
                 this.makes(price, cx);
             }
         }));
-        foot.child(div().h_flex().flex_wrap().justify_end().gap_3().child(make))
+        let guessed = price.filter(|price| price.about).map(|_| t!("studio.about_note", who = Provider::Fal.name()));
+        let beside = guessed.map(|text| quiet(text, cx).min_w_0().flex_1());
+        foot.child(div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(make))
     }
 
     fn one(&self, n: usize, still: &Still, cx: &mut Context<Self>) -> Div {

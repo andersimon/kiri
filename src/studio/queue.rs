@@ -155,7 +155,7 @@ struct Live {
     /// The still pictures, as their own list in the project has them.
     stills: Vec<Still>,
     /// What fal has said that a still costs, by model, size and how many pictures go with it.
-    still_prices: HashMap<(&'static str, Resolution, usize), u64>,
+    still_prices: HashMap<(&'static str, Resolution, usize), Price>,
 }
 
 /// The shots of one project. Its copies are all the same one.
@@ -867,12 +867,15 @@ impl Queue {
         hold(&self.live).stills.iter().find(|still| still.id == id).cloned()
     }
 
-    /// What one would cost: fal's published price, or what fal has said since if that is more.
+    /// What one would cost: fal's published price, or what fal has said since if that is more. It is exact only if fal has
+    /// called that same amount exact.
     pub fn still_price(&self, order: &StillOrder) -> Option<Price> {
         let model = StillModel::of(order.model)?;
         let published = price::still(model, order.resolution, order.references.len());
         let said = hold(&self.live).still_prices.get(&(model.id, order.resolution, order.references.len())).copied();
-        Some(Price { micro: said.unwrap_or(0).max(published.micro), ..published })
+        let Some(said) = said else { return Some(published) };
+        let micro = said.micro.max(published.micro);
+        Some(Price { micro, about: said.about || said.micro < micro })
     }
 
     fn still_changes(&self, id: &str, change: impl FnOnce(&mut Still)) {
@@ -933,9 +936,19 @@ impl Queue {
         // fal is asked what it would cost at the person's own prices, with nothing of theirs in the question.
         let blank = StillOrder { prompt: "still".into(), ..order.clone() };
         let (endpoint, input) = stills::request(model, &blank, &vec![DOT.to_string(); pictures.len()]);
-        // Only a figure it calls exact: a guess would not be the price to the thousandth that the button says.
-        if let Some(said) = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key).filter(|said| !said.about) {
-            hold(&self.live).still_prices.insert((model.id, order.resolution, pictures.len()), said.micro);
+        let said = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key);
+        let asked = (model.id, order.resolution, pictures.len());
+        match said {
+            // A guess counts too: when it is more, it is the price.
+            Some(said) => {
+                hold(&self.live).still_prices.insert(asked, said);
+            }
+            // It does not say now: what it said before stays, and is only about that.
+            None => {
+                if let Some(before) = hold(&self.live).still_prices.get_mut(&asked) {
+                    before.about = true;
+                }
+            }
         }
         let price = self.still_price(&order).ok_or(NotShot::NoPrice)?;
         // To the thousandth, as it was read on the button.
@@ -1174,7 +1187,9 @@ mod tests {
                     hold(&hears).push(text);
                     let (status, says) = if first.starts_with("POST /estimate") {
                         price.map_or((500, String::new()), |total| {
-                            (200, json!({"currency": "USD", "confidence": "exact", "cost_total": total, "items": [{"status": "complete"}]}).to_string())
+                            // With a "~" in front, it is only a guess.
+                            let (sure, total) = total.strip_prefix('~').map_or(("exact", total), |total| ("approximate", total));
+                            (200, json!({"currency": "USD", "confidence": sure, "cost_total": total, "items": [{"status": "complete"}]}).to_string())
                         })
                     } else if first.starts_with("POST") {
                         match sends {
@@ -1901,5 +1916,36 @@ mod tests {
         assert_eq!((left(&queue, &video), fal.count(SENT)), (970_000, 1));
         // And so it is on the disk.
         assert_eq!(left(&self::queue(&project, &fal), &video), 970_000);
+    }
+
+    #[test]
+    fn a_still_is_not_sent_for_less_than_fal_guesses_nor_its_price_called_exact_when_fal_has_not_said_it() {
+        // A guess that is more than what was read sends nothing, and it is the price from then on.
+        let project = Project::new("stillguess");
+        let fal = Fal::pricing(Some("~0.09"), TAKEN, vec![DONE], vec![(200, PICTURE.into())]);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("harbour", 1_000_000).unwrap();
+        let order = StillOrder { video: Some(video.clone()), ..still_order() };
+        assert_eq!(queue.still_price(&order), Some(Price { micro: 30_000, about: true }), "a page with a date");
+        let dearer = Price { micro: 90_000, about: true };
+        assert_eq!(make(&queue, order.clone()).unwrap_err(), NotShot::PriceUp(dearer));
+        assert_eq!((fal.count(SENT), queue.stills().len(), queue.still_price(&order)), (0, 0, Some(dearer)));
+        // Agreed to, it goes, and that is what counts.
+        let written = block_on(queue.write_down_still(order, dearer)).unwrap();
+        assert_eq!((queue.still(&written.id).unwrap().micro_usd, left(&queue, &video)), (90_000, 910_000));
+        // With no answer it can still be made, and the price is only about that.
+        let project = Project::new("stillsilent");
+        let fal = still_fal(TAKEN);
+        let queue = self::queue(&project, &fal);
+        let still = make(&queue, still_order()).unwrap();
+        assert_eq!((still.micro_usd, fal.count(SENT)), (30_000, 1));
+        assert_eq!(queue.still_price(&still_order()), Some(Price { micro: 30_000, about: true }));
+        // Only fal's own exact figure makes it exact.
+        for (said, micro, about) in [("0.03", 30_000, false), ("~0.03", 30_000, true), ("0.02", 30_000, true), ("0.04", 40_000, false)] {
+            let fal = Fal::pricing(Some(said), TAKEN, vec![DONE], vec![(200, PICTURE.into())]);
+            let queue = self::queue(&project, &fal);
+            drop(block_on(queue.write_down_still(still_order(), Price { micro: 40_000, about: true })).unwrap());
+            assert_eq!(queue.still_price(&still_order()), Some(Price { micro, about }), "{said}");
+        }
     }
 }
