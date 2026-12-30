@@ -10,10 +10,12 @@ use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use rust_i18n::t;
+
 use super::indice::{self, Ficha, Puesto};
 use super::parche::{self, Trozo, huella};
 use crate::disco::{Clase, porque};
 use crate::repo::{Tocado, en_bruto};
+use crate::volver::copia::behind_a_link;
 
 /// Más grande que esto no se recuerda entero, y sin eso no se puede deshacer.
 const CABE: u64 = 20 * 1024 * 1024;
@@ -59,6 +61,13 @@ fn no_deja(ruta: &Path, error: std::io::Error) -> anyhow::Error {
     }
 }
 
+/// Git shows what is behind a junction as part of the project. It is not: it is neither written nor sent to the bin.
+fn not_behind_a_link(raiz: &Path, ruta: &Path) -> anyhow::Result<()> {
+    let why = t!("undo.leads_elsewhere");
+    anyhow::ensure!(!behind_a_link(ruta, raiz), t!("change.cannot_touch", name = nombre(ruta), why = why).into_owned());
+    Ok(())
+}
+
 fn nombre(ruta: &Path) -> String {
     ruta.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
@@ -87,6 +96,7 @@ fn en_el_disco(ruta: &Path) -> anyhow::Result<Option<Vec<u8>>> {
 /// Deja un trozo como estaba antes. `vista` es la huella del archivo cuando se leyó lo que se está mirando.
 pub fn quita_trozo(raiz: &Path, tocado: &Tocado, trozo: &Trozo, vista: u64) -> anyhow::Result<Quitado> {
     let ruta = raiz.join(&tocado.ruta);
+    not_behind_a_link(raiz, &ruta)?;
     let puesto = Puesto::de(raiz, tocado)?;
     // Lo que haya preparado de ese trozo se guardaría luego aunque ya no esté en el archivo. Se piensa antes de tocar
     // nada: si no se puede con las dos cosas, no se hace ninguna.
@@ -126,6 +136,7 @@ pub fn quita_archivo(
     let mut archivos = vec![];
     for ruta in std::iter::once(&tocado.ruta).chain(&tocado.antes) {
         let entera = raiz.join(ruta);
+        not_behind_a_link(raiz, &entera)?;
         let antes = en_el_disco(&entera)?;
         let es_el_visto = antes.as_ref().map_or(0, |dentro| huella(dentro)) == vista;
         anyhow::ensure!(es_el_visto || *ruta != tocado.ruta, ha_cambiado());
@@ -151,6 +162,8 @@ pub fn quita_archivo(
 /// Pone un archivo como quedó (`quita`) o como estaba, si nadie lo ha tocado desde entonces.
 fn pon(raiz: &Path, uno: &Uno, quita: bool, tira: &impl Fn(&Path, u64) -> Result<(), String>) -> anyhow::Result<()> {
     let ruta = raiz.join(&uno.ruta);
+    // Also between taking it out and putting it back.
+    not_behind_a_link(raiz, &ruta)?;
     let (hay, queda, ficha) = match quita {
         true => (&uno.antes, &uno.ahora, &uno.ficha_ahora),
         false => (&uno.ahora, &uno.antes, &uno.ficha_antes),
@@ -351,5 +364,25 @@ mod pruebas {
         pon(&base, "a.txt", "otra cosa\r\n");
         quita_archivo(&base, &archivo, "HEAD", huella_de(&base, "a.txt"), borra).unwrap();
         assert_eq!(lee_disco(&base, "a.txt"), largo(&[]));
+    }
+
+    /// Git shows what is behind a junction as new files of the project: taking one out of the review must not touch it.
+    #[test]
+    fn what_is_behind_a_link_is_not_discarded_nor_written() {
+        let base = repo_de_usar_y_tirar("quita-behind-a-link");
+        pon(&base, "a.txt", "a\n");
+        guarda_todo(&base, "base");
+        let outside = crate::repo::pruebas::Carpeta::nueva("quita-behind-a-link-outside");
+        pon(&outside, "theirs.md", "theirs\n");
+        let link = base.join("shortcut");
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&*outside).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let file = tocado("shortcut/theirs.md", Estado::Nuevo);
+        let seen = crate::cambios::leer::huella_en(&base, "shortcut/theirs.md");
+        let done = quita_archivo(&base, &file, "HEAD", seen, |_, _| panic!("sent to the bin from behind a link"));
+        let kept = lee_disco(&outside, "theirs.md");
+        std::fs::remove_dir(&link).unwrap();
+        assert!(done.unwrap_err().to_string().contains("another folder"));
+        assert_eq!(kept, "theirs\n");
     }
 }

@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- Going back and discarding a change in the review no longer reach behind a folder link: a file there is not written, deleted or sent to the Recycle Bin, also if the folder became a link after the list was shown. The list says which ones stay.
 - "Show in Discord" is off until you turn it on, also if you come from a version that had it on without asking, and its line says what others see. While it is off Lup does not connect to Discord.
 - The window where AIs are connected is now called "Agents", and has a second tab, "API keys & local models": what was "Keys and providers". Its rows say how each one is with their button or "Ready", without the round marks, and if you are signed in nowhere one line leads to the second tab.
 - `/away`: leave a chat working while you are not there. What you send next is the goal, and it goes on until that is done and checked. `/away off` or "Stop" ends it. Only on a plan, never with a key or anything paid for each use.
