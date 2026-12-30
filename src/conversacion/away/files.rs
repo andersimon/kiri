@@ -3,6 +3,8 @@
 //! `conversacion/back.rs`.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -19,11 +21,20 @@ use crate::conversacion::replace_box;
 use crate::guardado;
 use crate::handoff::away_files::{self, FirstCopy, Taken};
 use crate::handoff::named::named_in;
-use crate::handoff::prepare;
 use crate::hilo::Estado;
 use crate::piezas::{ahora, boton, nombre_de};
 use crate::sistema::de_aqui;
 use crate::tema::ConTintes as _;
+
+/// Set as it is let go of, with `/away` turned off or the chat closed: the git that is keeping its files ends, and
+/// nothing waits for that.
+pub(super) struct CutsGit(Arc<AtomicBool>);
+
+impl Drop for CutsGit {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
 
 impl Conversacion {
     /// Takes the files of the run that is on, if it has a goal and they are not taken yet. What is sent meanwhile waits.
@@ -42,16 +53,19 @@ impl Conversacion {
         if on.away.goal().is_none() || !on.copy.begins() {
             return;
         }
+        let stop = Arc::new(AtomicBool::new(false));
+        let cuts = CutsGit(stop.clone());
         let takes = cx.background_spawn(async move {
             // A script that drives the window can make the wait long enough to write or to stop during it.
             let slow = std::env::var("LUP_SLOW_COPY").ok().filter(|_| FAST).and_then(|time| time.parse().ok());
             slow.inspect(|time| std::thread::sleep(Duration::from_millis(*time)));
-            away_files::take(&folders, thread, prepare::CHECKPOINT)
+            away_files::take(&folders, thread, away_files::BUDGET, Some(&stop))
         });
-        on.taking = cx.spawn(async move |this, cx| {
+        let waits = cx.spawn(async move |this, cx| {
             let taken = takes.await;
             this.update(cx, |this, cx| this.away_has_taken(taken, again, halfway, cx)).ok();
         });
+        on.taking = Some((cuts, waits));
         cx.notify();
     }
 

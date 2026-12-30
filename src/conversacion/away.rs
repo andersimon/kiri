@@ -78,7 +78,8 @@ struct On {
     spent_credits: bool,
     /// The files kept before it starts, and what waits for that to be sent, with whether it was to stop what it does.
     copy: FirstCopy<(Recado, bool)>,
-    taking: Task<()>,
+    /// What is taking them, and what ends its git when this is let go of.
+    taking: Option<(files::CutsGit, Task<()>)>,
     _awake: Despierto,
     _looks: Task<()>,
 }
@@ -205,7 +206,7 @@ impl Conversacion {
             asked: vec![],
             spent_credits: false,
             copy: FirstCopy::Not,
-            taking: Task::ready(()),
+            taking: None,
             _awake: Despierto::nuevo(),
             _looks: looks,
         };

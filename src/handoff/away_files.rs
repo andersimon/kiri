@@ -7,6 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -19,6 +20,9 @@ use super::folded;
 use crate::gasto::fecha;
 use crate::piezas::ahora;
 
+/// How long all of them may take to be kept. A first time of tens of thousands of files is a matter of minutes where
+/// git writes each on its own; past this, `/away` does not start.
+pub const BUDGET: Duration = Duration::from_secs(600);
 /// How many runs before the latest one are kept written down.
 const EARLIER: usize = 3;
 
@@ -94,10 +98,11 @@ pub fn when(made: u64, now: u64) -> String {
     .into_owned()
 }
 
-/// Keeps the files of each of those folders as they are, giving each repository `budget`. One that is not there, has
-/// no git, or that git leaves out, is passed over and said. Of those with git, all or none: if one cannot be kept,
-/// that is an error.
-pub fn take(folders: &[PathBuf], thread: u64, budget: Duration) -> anyhow::Result<Taken> {
+/// Keeps the files of each of those folders as they are, with `budget` for all of them, and only until `stop` is set.
+/// One that is not there, has no git, or that git leaves out, is passed over and said. Of those with git, all or none:
+/// if one cannot be kept, that is an error.
+pub fn take(folders: &[PathBuf], thread: u64, budget: Duration, stop: Option<&AtomicBool>) -> anyhow::Result<Taken> {
+    let until = Instant::now() + budget;
     let mut taken = Taken::default();
     let mut made: HashMap<String, Checkpoint> = HashMap::new();
     for folder in folders {
@@ -112,7 +117,7 @@ pub fn take(folders: &[PathBuf], thread: u64, budget: Duration) -> anyhow::Resul
             taken.passed_over.push(folder.clone());
             continue;
         };
-        let git = Git { folder: &root, index: None, until: Instant::now() + budget };
+        let git = Git { folder: &root, index: None, until, stop };
         let prefix = Git { folder, ..git }.line(&["rev-parse", "--show-prefix"])?;
         // One a rule of git's leaves out, with nothing in it followed: there is nothing of it to keep. A repository
         // higher up, as one of the dotfiles in the home, can say that of the whole project.
@@ -124,7 +129,8 @@ pub fn take(folders: &[PathBuf], thread: u64, budget: Duration) -> anyhow::Resul
         let checkpoint = match made.get(&repository) {
             Some(made) => made.clone(),
             None => {
-                let one = checkpoint::take(folder, thread, Shelf::Away, 0, budget)?;
+                let left = until.saturating_duration_since(Instant::now());
+                let one = checkpoint::take_unless(folder, thread, Shelf::Away, 0, left, stop)?;
                 let one = one.context("git did not name every file")?;
                 made.entry(repository).or_insert(one).clone()
             }

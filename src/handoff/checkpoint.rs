@@ -2,16 +2,18 @@
 //! person's points at. It is made with an index of its own, so HEAD, the branch, their index, their files, the stash
 //! and the hooks are not touched, and an ordinary push does not take it.
 //!
-//! Each file goes in byte by byte (`hash-object --no-filters`), whatever `core.autocrlf` or `.gitattributes` say: it has
-//! to come back exactly as it was.
+//! Each file goes in byte by byte, past every filter (`fast-import` when written, `hash-object --no-filters` when only
+//! named), whatever `core.autocrlf` or `.gitattributes` say: it has to come back exactly as it was.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{BufWriter, ErrorKind, Write as _};
 use std::os::windows::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
 
@@ -25,6 +27,8 @@ const KEPT: usize = 10;
 const KEPT_TO_LOOK: usize = 2;
 /// What was saved before going back, and before `/away`, is not thrown away before this, however many there are.
 pub const MONTH: u64 = 30 * 86_400;
+/// How long `fast-import` has to close its pack once it is told to stop.
+const CLOSES: Duration = Duration::from_secs(5);
 
 /// Why a file is not in a checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,24 +121,26 @@ impl Checkpoint {
 /// Makes one, numbered above `after` and above those there are. Nothing, in a folder without git. It gives up, and
 /// says so, after `budget`.
 pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Duration) -> anyhow::Result<Option<Checkpoint>> {
+    take_unless(folder, thread, shelf, after, budget, None)
+}
+
+/// The same, given up also once `stop` is set, and at once.
+pub fn take_unless(
+    folder: &Path,
+    thread: u64,
+    shelf: Shelf,
+    after: u32,
+    budget: Duration,
+    stop: Option<&AtomicBool>,
+) -> anyhow::Result<Option<Checkpoint>> {
     let until = Instant::now() + budget;
     let Some(root) = git::root(folder)? else { return Ok(None) };
-    let git = Git { folder: &root, index: None, until };
+    let git = Git { folder: &root, index: None, until, stop };
     let head = git.line(&["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok().filter(|head| !head.is_empty());
-    let Listed { mut files, mut left_out, attributes } = list(&git, head.as_deref())?;
+    let Listed { files, held, mut left_out, attributes } = list(&git, head.as_deref())?;
     let ignored = git.pieces(&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?;
-    let tree = match write_tree(&git, &files) {
-        Ok(tree) => tree,
-        // It was the time that ran out: reading them all once more would only take longer.
-        Err(error) if Instant::now() >= until => return Err(error),
-        Err(_) => {
-            // One that another program has locked stops git: it is left out, and the rest are kept.
-            let (read, unread): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| can_read(&root.join(&file.0)));
-            left_out.extend(unread.into_iter().map(|file| (file.0, Why::Unread)));
-            files = read;
-            write_tree(&git, &files)?
-        }
-    };
+    let (tree, unread) = write_tree(&git, &files, held)?;
+    left_out.extend(unread.into_iter().map(|path| (path, Why::Unread)));
     let same_as_head = match &head {
         Some(head) => git.line(&["rev-parse", &format!("{head}^{{tree}}")])? == tree,
         None => false,
@@ -177,6 +183,8 @@ fn numbers(git: &Git, shelf: Shelf, thread: u64) -> anyhow::Result<Vec<(u32, u64
 struct Listed {
     /// Each with the mode git gives it.
     files: Vec<(String, String)>,
+    /// The large ones git already holds, each with its name too: nothing of them is written.
+    held: Vec<(String, String, String)>,
     left_out: Vec<(String, Why)>,
     attributes: Vec<(String, u32)>,
 }
@@ -216,6 +224,7 @@ fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
     let (mut files, mut left_out, mut attributes, mut large) = (vec![], vec![], vec![], vec![]);
     let mut folders = Folders::new(git.folder);
     for (path, mode) in followed.into_iter().chain(new) {
+        anyhow::ensure!(!git.stopped(), "git took too long");
         // Another project inside: git gives a new one as a folder, and one it follows as a single entry.
         if path.ends_with('/') || mode == "160000" {
             let folder = format!("{}/", path.trim_end_matches('/'));
@@ -258,19 +267,20 @@ fn list(git: &Git, head: Option<&str>) -> anyhow::Result<Listed> {
     }
     // A large one that git follows goes in only if git already holds just what it says: nothing that size is written.
     let paths: Vec<&str> = large.iter().map(|file| file.0.as_str()).collect();
-    let names = hashes(git, &paths, false)?;
+    let names = hashes(git, &paths)?;
+    let mut held = vec![];
     if !names.is_empty() {
         let asked: String = names.iter().map(|name| format!("{name}\n")).collect();
         let said = git.run(&["cat-file", "--batch-check"], asked.as_bytes())?;
-        for (file, answer) in large.into_iter().zip(String::from_utf8_lossy(&said).lines()) {
+        for ((file, name), answer) in large.into_iter().zip(names).zip(String::from_utf8_lossy(&said).lines()) {
             if answer.ends_with(" missing") {
                 left_out.push((file.0, Why::TooBig));
             } else {
-                files.push(file);
+                held.push((file.0, file.1, name));
             }
         }
     }
-    Ok(Listed { files, left_out, attributes })
+    Ok(Listed { files, held, left_out, attributes })
 }
 
 /// Which folders of the project are a way out to somewhere else.
@@ -312,16 +322,14 @@ pub(crate) fn looks_secret(path: &str) -> bool {
         || matches!(name.as_str(), "secrets.yml" | "secrets.toml" | ".git-credentials")
 }
 
-/// The names of the contents of each file, in the same order. `write` keeps them in git.
-pub(super) fn hashes(git: &Git, paths: &[&str], write: bool) -> anyhow::Result<Vec<String>> {
+/// The names of the contents of each file, in the same order. Nothing is written.
+pub(super) fn hashes(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<String>> {
     if paths.is_empty() {
         return Ok(vec![]);
     }
-    let how: &[&str] = if write { &["-w"] } else { &[] };
     // Byte by byte: no filter or line ending of the project's comes in between.
-    let args = [&["hash-object", "--no-filters", "--stdin-paths"][..], how].concat();
     let entries: String = paths.iter().map(|path| format!("{path}\n")).collect();
-    let said = git.run(&args, entries.as_bytes())?;
+    let said = git.run(&["hash-object", "--no-filters", "--stdin-paths"], entries.as_bytes())?;
     let names: Vec<String> = String::from_utf8_lossy(&said).lines().map(String::from).collect();
     anyhow::ensure!(names.len() == paths.len(), "git did not name every file");
     Ok(names)
@@ -336,17 +344,63 @@ impl Drop for Index {
     }
 }
 
-fn write_tree(git: &Git, files: &[(String, String)]) -> anyhow::Result<String> {
+/// Puts the contents of each file in git, byte by byte, and gives its name; one that cannot be read gets none.
+/// `fast-import` writes them into one pack, where `hash-object` makes a file of each, many times slower on Windows.
+fn store(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<Option<String>>> {
+    if paths.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut read = vec![false; paths.len()];
+    let said = git.fed(&["fast-import", "--quiet"], CLOSES, |into| {
+        let mut into = BufWriter::new(into);
+        for ((mark, path), read) in (1..).zip(paths).zip(&mut read) {
+            // What was written so far stays in git, and the next time there is less to do.
+            if git.stopped() {
+                break;
+            }
+            // One that another program has locked is left out, and the rest are kept.
+            let Ok(bytes) = fs::read(git.folder.join(path)) else { continue };
+            *read = true;
+            let sent = writeln!(into, "blob")
+                .and_then(|()| writeln!(into, "mark :{mark}"))
+                .and_then(|()| writeln!(into, "data {}", bytes.len()))
+                .and_then(|()| into.write_all(&bytes))
+                .and_then(|()| writeln!(into))
+                .and_then(|()| writeln!(into, "get-mark :{mark}"));
+            // git has gone: what it said is what counts.
+            if sent.is_err() {
+                break;
+            }
+        }
+        into.flush().ok();
+    })?;
+    let said = String::from_utf8_lossy(&said);
+    let mut names = said.lines();
+    let all = read.iter().map(|read| read.then(|| names.next().map(String::from).context("git did not name every file")));
+    all.map(Option::transpose).collect()
+}
+
+/// The tree of those files and of those already held. Also, those that could not be read.
+fn write_tree(
+    git: &Git,
+    files: &[(String, String)],
+    held: Vec<(String, String, String)>,
+) -> anyhow::Result<(String, Vec<String>)> {
     let paths: Vec<&str> = files.iter().map(|file| file.0.as_str()).collect();
-    let names = hashes(git, &paths, true)?;
+    let (mut entries, mut unread) = (String::new(), vec![]);
+    for ((path, mode), name) in files.iter().zip(store(git, &paths)?) {
+        match name {
+            Some(name) => entries += &format!("{mode} {name}\t{path}\0"),
+            None => unread.push(path.clone()),
+        }
+    }
+    entries.extend(held.iter().map(|(path, mode, name)| format!("{mode} {name}\t{path}\0")));
     let index = Index(std::env::temp_dir().join(format!("lup-index-{}", uuid::Uuid::new_v4())));
     let apart = Git { index: Some(&index.0), ..*git };
-    let entries: String =
-        files.iter().zip(names).map(|((path, mode), name)| format!("{mode} {name}\t{path}\0")).collect();
     if !entries.is_empty() {
         apart.run(&["update-index", "-z", "--add", "--index-info"], entries.as_bytes())?;
     }
-    apart.line(&["write-tree"])
+    Ok((apart.line(&["write-tree"])?, unread))
 }
 
 fn commit(git: &Git, tree: &str, shelf: Shelf) -> anyhow::Result<String> {

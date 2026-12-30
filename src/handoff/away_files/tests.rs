@@ -78,7 +78,7 @@ fn go_back(record: &Record, at: usize, bin: &Path) {
 
 /// What `/away` does before it starts: takes them and writes down what it took.
 fn kept(folders: &[PathBuf], data: &Path, again: bool) -> Taken {
-    let taken = take(folders, THREAD, PLENTY).unwrap();
+    let taken = take(folders, THREAD, PLENTY, None).unwrap();
     keep(data, THREAD, &folders[0], taken.entries.clone(), again).unwrap();
     taken
 }
@@ -161,7 +161,7 @@ fn a_folder_that_a_repository_higher_up_ignores_is_passed_over() {
     let home = home_of_dotfiles("away-files-dotfiles");
     let project = home.join("work").join("bakery");
     pon(&project, "menu.md", "bread\n");
-    let taken = take(std::slice::from_ref(&project), THREAD, PLENTY).unwrap();
+    let taken = take(std::slice::from_ref(&project), THREAD, PLENTY, None).unwrap();
     assert_eq!((taken.entries, taken.passed_over), (vec![], vec![project]));
     assert_eq!(refs(&home), 0);
 }
@@ -179,7 +179,7 @@ fn so_is_one_inside_something_ignored_or_inside_what_the_copy_leaves_out() {
     pon(&elsewhere, "page.md", "outside\n");
     junction(&base.join("web"), &elsewhere);
     let folders = [base.join("build"), base.join("build").join("out"), base.join("vendor"), base.join("web")];
-    let taken = take(&folders, THREAD, PLENTY).unwrap();
+    let taken = take(&folders, THREAD, PLENTY, None).unwrap();
     assert_eq!((taken.entries, taken.passed_over), (vec![], folders.to_vec()));
 }
 
@@ -194,7 +194,7 @@ fn a_folder_the_copy_holds_something_of_is_not() {
     pon(&base, "logs/today.log", "noise\n");
     fs::create_dir_all(base.join("new")).unwrap();
     let folders = [home.join("notes"), base.join("logs"), base.join("new"), base.join("notes")];
-    let taken = take(&folders, THREAD, PLENTY).unwrap();
+    let taken = take(&folders, THREAD, PLENTY, None).unwrap();
     assert_eq!((taken.entries.len(), taken.passed_over), (4, vec![]));
 }
 
@@ -202,7 +202,7 @@ fn a_folder_the_copy_holds_something_of_is_not() {
 fn two_folders_of_one_repository_share_one_checkpoint() {
     let base = worked_on("away-files-one-repo");
     let folders = [base.to_path_buf(), base.join("notes")];
-    let taken = take(&folders, THREAD, PLENTY).unwrap();
+    let taken = take(&folders, THREAD, PLENTY, None).unwrap();
     assert_eq!(taken.entries.len(), 2);
     assert_eq!(taken.entries[0].checkpoint, taken.entries[1].checkpoint);
     assert_eq!(taken.entries[1].folder, folders[1]);
@@ -218,11 +218,11 @@ fn if_one_that_has_git_cannot_be_kept_none_is() {
     // A file where the folder of Lup's names has to be: git cannot write them.
     pon(&other, ".git/refs/lup/away", "in the way\n");
     let folders = [base.to_path_buf(), other.to_path_buf()];
-    assert!(take(&folders, THREAD, PLENTY).is_err());
+    assert!(take(&folders, THREAD, PLENTY, None).is_err());
     // And a git that will not be read is not the same as having none.
     let broken = Carpeta::nueva("away-files-all-broken");
     pon(&broken, ".git", "gitdir: nowhere\n");
-    assert!(take(&[base.to_path_buf(), broken.to_path_buf()], THREAD, PLENTY).is_err());
+    assert!(take(&[base.to_path_buf(), broken.to_path_buf()], THREAD, PLENTY, None).is_err());
     assert_eq!(read(&data, THREAD).unwrap(), first);
 }
 
@@ -302,7 +302,7 @@ fn earlier_runs_go_after_a_month_and_those_of_another_project_at_once() {
 fn a_record_written_before_earlier_runs_were_kept_opens() {
     let base = worked_on("away-files-old-record");
     let data = Carpeta::nueva("away-files-old-record-data");
-    let taken = take(&[base.to_path_buf()], THREAD, PLENTY).unwrap();
+    let taken = take(&[base.to_path_buf()], THREAD, PLENTY, None).unwrap();
     let entry = serde_json::to_string(&taken.entries[0]).unwrap();
     let project = serde_json::to_string(&*base).unwrap();
     let json = format!(r#"{{"project":{project},"made":1798000000,"before":[{entry}],"since":[]}}"#);
@@ -389,4 +389,12 @@ fn a_run_says_when_it_was_with_the_day_if_it_is_not_today() {
     assert_eq!(when(now - 3_600 + 5 * 60, now), "before /away, 11:05");
     assert_eq!(when(now - 86_400, now), "before /away, yesterday 12:00");
     assert_eq!(when(now - 3 * 86_400, now), "before /away, on December 27, 12:00");
+}
+
+#[test]
+fn once_it_is_not_wanted_nothing_is_taken() {
+    let base = worked_on("away-files-stopped");
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    assert!(take(&[base.to_path_buf()], THREAD, PLENTY, Some(&stop)).is_err());
+    assert_eq!(refs(&base), 0);
 }

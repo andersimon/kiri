@@ -311,3 +311,49 @@ fn nothing_kept_before_away_in_the_last_month_is_thrown_away() {
     // More than the ten a refresh keeps: only those older than a month have gone.
     assert_eq!(away_numbers(&base), (4..=15).collect::<Vec<_>>());
 }
+
+/// One file of each git would make, apart from those in a pack.
+fn loose(base: &Path) -> usize {
+    let said = git(base, &["count-objects"]);
+    said.split(' ').next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn many_new_files_go_in_byte_for_byte_and_not_as_a_file_each() {
+    let base = repo_de_usar_y_tirar("handoff-many");
+    git(&base, &["config", "core.autocrlf", "true"]);
+    pon(&base, "first.md", "one\n");
+    guarda_todo(&base, "first");
+    let files: Vec<(String, Vec<u8>)> = (0..300)
+        .map(|n| (format!("lot/año {n}.txt"), format!("line {n}\r\nmixed\nand a mark \0\u{feff}{n}\r\n").into_bytes()))
+        .collect();
+    fs::create_dir_all(base.join("lot")).unwrap();
+    for (path, bytes) in &files {
+        fs::write(base.join(path), bytes).unwrap();
+    }
+    fs::write(base.join("lot/empty.txt"), b"").unwrap();
+    let before = loose(&base);
+    let checkpoint = made(&base);
+    // The tree of each folder and the commit: not one of the 300 files.
+    assert!(loose(&base) - before < 10, "{} loose objects more", loose(&base) - before);
+    for (path, bytes) in &files {
+        assert_eq!(&inside(&base, &checkpoint, path), bytes, "{path}");
+    }
+    assert_eq!(inside(&base, &checkpoint, "lot/empty.txt"), b"");
+    git(&base, &["gc", "--prune=now", "-q"]);
+    assert_eq!(&inside(&base, &checkpoint, &files[299].0), &files[299].1);
+}
+
+#[test]
+fn one_that_cannot_be_read_is_left_out_and_the_rest_are_kept() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let base = repo_de_usar_y_tirar("handoff-locked");
+    pon(&base, "a.md", "a\n");
+    pon(&base, "locked.md", "locked\n");
+    pon(&base, "z.md", "z\n");
+    let held_open = fs::OpenOptions::new().write(true).share_mode(0).open(base.join("locked.md")).unwrap();
+    let checkpoint = made(&base);
+    drop(held_open);
+    assert_eq!(held(&base, &checkpoint), ["a.md", "z.md"]);
+    assert_eq!(checkpoint.left_out, [("locked.md".to_string(), Why::Unread)]);
+}

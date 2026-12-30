@@ -131,7 +131,7 @@ fn look(project: &Path, thread: u64, target: &Checkpoint, shelf: Shelf, budget: 
     if folded(&root.to_string_lossy()) != folded(&target.root.to_string_lossy()) {
         return Err(Stop::Moved);
     }
-    let git = Git { folder: &root, index: None, until };
+    let git = Git { folder: &root, index: None, until, stop: None };
     let commit = format!("{}^{{commit}}", target.commit);
     git.run(&["cat-file", "-e", &commit], b"").map_err(|_| Stop::Gone)?;
     let prefix = Git { folder: project, ..git }.line(&["rev-parse", "--show-prefix"])?;
@@ -153,7 +153,7 @@ pub fn apply(seen: &Plan, recycle: Recycle, budget: Duration) -> Result<(), Stop
         return Err(Stop::Changed);
     }
     let root = git::root(&seen.project)?.ok_or(Stop::NoGit)?;
-    let git = Git { folder: &root, index: None, until: Instant::now() + budget };
+    let git = Git { folder: &root, index: None, until: Instant::now() + budget, stop: None };
     // All it will need is read before anything is touched.
     let names = again.steps.iter().flat_map(|step| step.from.iter().chain(&step.to)).map(String::as_str);
     let contents = blobs(&git, &names.collect())?;
@@ -335,7 +335,7 @@ fn compare(
         .copied()
         .filter(|path| !stays.contains_key(*path) && disk(&at(root, path)) == Disk::File)
         .collect();
-    let there: HashMap<&str, String> = files.iter().copied().zip(hashes(git, &files, false)?).collect();
+    let there: HashMap<&str, String> = files.iter().copied().zip(hashes(git, &files)?).collect();
 
     let mut recycled = vec![];
     for &path in &made {
