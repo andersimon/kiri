@@ -17,6 +17,7 @@ use super::{Verdict, papers, parts, paths_in, real, within, words_of, written_by
 use crate::handoff::named::{self, Never};
 use crate::motor::told::{AwayNo, not_in_away};
 
+mod bare;
 mod opencode;
 mod rules;
 mod scope;
