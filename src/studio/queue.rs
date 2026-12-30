@@ -649,13 +649,13 @@ impl Queue {
             let manifest = self.manifest();
             manifest.shots.iter().filter(|shot| halfway.contains(&shot.id) && shot.state.is_going()).map(|shot| shot.id.clone()).collect()
         };
-        for still in self.stills().into_iter().filter(|still| halfway.contains(&still.id) && still.state.is_going()) {
-            if still.remote.is_none() {
-                self.still_changes(&still.id, |still| still.state = State::Unknown);
-            } else {
-                going.push(still.id);
-            }
+        // The stills the same: all of them written once.
+        let unheard = |still: &Still| halfway.contains(&still.id) && still.state.is_going() && still.remote.is_none();
+        if self.stills().iter().any(unheard) {
+            self.stills_change(|all| all.iter_mut().filter(|still| unheard(still)).for_each(|still| still.state = State::Unknown));
         }
+        let stills = self.stills().into_iter().filter(|still| halfway.contains(&still.id) && still.state.is_going());
+        going.extend(stills.map(|still| still.id));
         going
     }
 
@@ -860,15 +860,21 @@ impl Queue {
         Some(Price { micro: said.unwrap_or(0).max(published.micro), ..published })
     }
 
-    /// Changes one in the list, as the file has it now. It has already happened out there: it is kept even if it cannot be
-    /// written.
     fn still_changes(&self, id: &str, change: impl FnOnce(&mut Still)) {
+        self.stills_change(|all| {
+            if let Some(still) = all.iter_mut().find(|still| still.id == id) {
+                change(still);
+            }
+        });
+    }
+
+    /// Changes the list, as the file has it now. What is noted has already happened out there: it is kept even if it cannot
+    /// be written.
+    fn stills_change(&self, change: impl FnOnce(&mut [Still])) {
         let _turn = hold(&TURN);
         let mut all = self.stills();
         let read = stills::read(&self.project).map(|theirs| stills::takes_in(&self.project, &mut all, theirs));
-        if let Some(still) = all.iter_mut().find(|still| still.id == id) {
-            change(still);
-        }
+        change(&mut all);
         let written = read.and_then(|()| stills::write(&self.project, &all));
         let mut live = hold(&self.live);
         live.stills = all;
