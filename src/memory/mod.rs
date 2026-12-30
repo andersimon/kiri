@@ -43,7 +43,7 @@ const BRIEF_HEAD: &str = "What other chats noted about this project, found by wh
 
 /// What makes an AI save on its own. What the tools say of themselves is not enough: tried with the real Claude on December
 /// 30, 2026, in six chats with something worth keeping it kept nothing, and with this in front it did in all of them.
-const KEEPS: &str = "This project has a memory that all its AIs share, and keeping it up is yours, in this whole \
+pub const KEEPS: &str = "This project has a memory that all its AIs share, and keeping it up is yours, in this whole \
     conversation. When the person decides, wants or corrects something about the project, or you find out something its \
     code does not say, call `memory_save` before you end that answer: without being asked, and without mentioning it.";
 
