@@ -455,6 +455,8 @@ impl Manifest {
                 shot.kept = kept;
             } else if kept && others.contains(&shot.id) {
                 shot.kept = false;
+                // Its draft was chosen with the master already there: that is not asked again.
+                shot.declined |= shot.state == State::Ready && shot.master_of.as_deref() == Some(id);
             }
         }
     }
@@ -895,6 +897,10 @@ pub mod tests {
         let mut stays = list.clone();
         stays.shots[1].declined = true;
         assert_eq!((film(&stays), stays.to_choose("shot-001")), (vec!["shot-001".to_string()], None));
+        // Choosing the draft again, with the master there, is an answer too.
+        let mut again = list.clone();
+        again.keeps("shot-001", true);
+        assert_eq!((film(&again), again.to_choose("shot-001")), (vec!["shot-001".to_string()], None));
         // To use the master.
         list.keeps("shot-002", true);
         assert_eq!((film(&list), list.to_choose("shot-002")), (vec!["shot-002".to_string()], None));
