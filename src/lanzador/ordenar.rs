@@ -84,6 +84,8 @@ impl Lanzador {
             }
             AvisoPreparador::Vuelve { texto, gusto } => {
                 if let Some(gusto) = gusto {
+                    // As from the list: a key that costs money lasts one thread.
+                    self.paga_con(gusto, cx);
                     self.elige_gusto(gusto, cx);
                 }
                 replace_box(texto, &self.entrada, window, cx);
