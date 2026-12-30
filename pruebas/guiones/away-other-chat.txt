@@ -1,0 +1,27 @@
+# Going back in a chat while another in the same folder has /away on, between turns: refused, as when it is at a turn.
+# It clicks by place: with the screen of Windows at 200%, run it with TAM=3200x2000.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1],[2]],"ias":{"1":"Claude","2":"Claude"},"nuevos":[1,2],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3500
+type /away
+key enter
+pausa 800
+type away change done done
+key enter
+pausa 27000
+screenshot 01-done.png
+# The other one: on, and waiting for its goal.
+click 1190 935
+pausa 500
+type /away
+key enter
+pausa 1500
+click label:"Go back"
+pausa 2500
+click label:"Put the files back"
+pausa 4000
+screenshot 02-refused.png
+enseña notas.txt
+cierra

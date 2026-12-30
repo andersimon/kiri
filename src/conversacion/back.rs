@@ -59,8 +59,9 @@ fn the_others(cx: &Context<Conversacion>) -> Vec<(PathBuf, bool)> {
         .filter_map(|one| one.upgrade())
         .map(|one| {
             let chat = one.read(cx);
-            // One whose files are being kept is reading them.
-            let busy = chat.ocupada() || chat.agentes.trabajando() > 0 || chat.away.is_taking();
+            // With `/away` on it is at work though no turn is: it goes on by itself, at once or when the plan's limit
+            // resets, and while its files are being kept it is reading them.
+            let busy = chat.ocupada() || chat.agentes.trabajando() > 0 || chat.away.is_on();
             (chat.hilo.proyecto.clone(), busy)
         })
         .collect()
