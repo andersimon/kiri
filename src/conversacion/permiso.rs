@@ -154,7 +154,7 @@ impl Conversacion {
     pub(super) fn responde(&mut self, permiso: Permiso, respuesta: Respuesta, cx: &App) {
         self.apunta_lo_que_se_le_deja(&permiso, &respuesta, cx);
         self.notes_what_is_allowed(&permiso, &respuesta);
-        self.clock.answered(permiso.paso.as_ref(), Instant::now());
+        self.clock.answered(&permiso.id, Instant::now());
         if let Some(motor) = &self.motor {
             motor.dice(Orden::Responder { permiso, respuesta });
         }
