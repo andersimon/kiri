@@ -112,6 +112,8 @@ pub enum Suceso {
         error: Option<String>,
     },
     Limites(Vec<Limite>),
+    /// The plan's limit has refused what it was doing, and when it resets, if it is said. The turn ends right after.
+    Refused(Option<i64>),
     /// Cuánto lleva lleno el chat.
     Lleno(Lleno),
     /// What one request read, and how much of it from the cache.

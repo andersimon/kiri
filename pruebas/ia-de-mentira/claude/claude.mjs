@@ -10,6 +10,7 @@
 //   largo 400    un chat con esos pasos, de golpe
 //   trabaja 4    da cuatro pasos de segundo y medio. Entre uno y otro lee lo que le hayan escrito, como el de verdad
 //   trabaja 1 80   the same with steps of 80 seconds
+//   limite 12    two steps, and the plan's limit cuts it. It resets after 12 seconds, and until then it refuses everything
 //   crece 44     ten steps that fill the chat up from there, 3 % each. If Lup asks it to stop, it stops. "crece 44 deaf": it does not
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
@@ -410,6 +411,17 @@ async function turno(todo) {
     contesta(`${id}-1`, 'Exit code 1')
     return manda({ type: 'result', subtype: 'success', is_error: true, result: 'You have reached the limit of your plan' })
   }
+  if (que === 'limite') {
+    await pasos(2, id)
+    limitUntil = Math.floor(Date.now() / 1000) + Number(cuanto || 12)
+  }
+  if (limitUntil > Date.now() / 1000) {
+    manda({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: limitUntil, rateLimitType: 'five_hour',
+      unifiedWindows: { five_hour: { utilization: 1, resetsAt: limitUntil } } } })
+    const result = "You've hit your 5-hour limit · resets soon"
+    manda({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', is_api_error_message: true, message: { id: `${id}-limit`, model: '<synthetic>', content: [{ type: 'text', text: result }] } })
+    return manda({ type: 'result', subtype: 'success', is_error: true, result })
+  }
   if (que === '/noisy') return skillApart()
   if (que === '/compact') return compacta()
   if (que === 'images') return conImagenes(id)
@@ -477,6 +489,7 @@ async function conImagenes(id) {
 const NOTE = '```\n## Note to myself\n\n- Tried the new price in carta.md: the shop still charges the old one.\n'
   + '- `npm run publica` failed without the VPN (a guess).\n- notas.md is the list for the mill, not for changes.\n```'
 let watched = false
+let limitUntil = 0
 
 /// The note, asked in a process apart: it tries a tool first, as the real one might.
 async function note(asked) {

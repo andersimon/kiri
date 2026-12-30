@@ -40,7 +40,7 @@ const GOES_ON: Duration = Duration::from_secs(20);
 const LOOKS_AGAIN: Duration = Duration::from_secs(3);
 
 /// What the person had chosen, of what decides who does the work and what it costs.
-type Chosen = (Option<String>, Option<String>, Option<String>, Option<String>, String);
+pub(super) type Chosen = (Option<String>, Option<String>, Option<String>, Option<String>, String);
 
 /// How the refresh stands while the chat is open.
 #[derive(Default)]
@@ -192,7 +192,7 @@ impl Conversacion {
         cx.notify();
     }
 
-    fn chosen(&self, cx: &App) -> Chosen {
+    pub(super) fn chosen(&self, cx: &App) -> Chosen {
         let (hilo, key) = (&self.hilo, self.hilo.clave_de.as_deref());
         let given = Claves::huella(hilo.ia, key, cx);
         (hilo.modelo.clone(), hilo.esfuerzo.clone(), hilo.clave_de.clone(), hilo.lock.clone(), given)
@@ -227,22 +227,11 @@ impl Conversacion {
         if !self.refresh.midway.stopped() || self.trabaja() || self.refresh.under_way.is_some() {
             return;
         }
-        let elsewhere = self.abierta_en.is_some() || self.sigue_en_el_movil();
-        if elsewhere || self.refresh.asked_with.as_ref() != Some(&self.chosen(cx)) {
+        if self.is_followed_elsewhere() || self.refresh.asked_with.as_ref() != Some(&self.chosen(cx)) {
             self.refresh.midway.cancel();
             return self.waits_to_be_told(cx);
         }
-        let busy = self.refresh.works_by_itself()
-            || !self.permisos.is_empty()
-            || !self.cola.is_empty()
-            || !self.de_camino.vacio()
-            || self.agentes.trabajando() > 0
-            || self.de_mudanza
-            // The person is looking at going back.
-            || !matches!(self.volver, Volver::Nada | Volver::Dice { .. })
-            || self.waits_for_files(cx)
-            || self.la_estan_cambiando(cx);
-        if busy {
+        if self.is_kept_from_writing(cx) || !self.cola.is_empty() || !self.de_camino.vacio() {
             self.refresh.looks_again = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(LOOKS_AGAIN).await;
                 this.update(cx, |this, cx| this.carries_on(cx)).ok();
@@ -250,6 +239,23 @@ impl Conversacion {
         } else if self.refresh.midway.carries_on() {
             self.manda(Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] }, cx);
         }
+    }
+
+    /// It is open in another program, or on the phone: there it is the person who says.
+    pub(super) fn is_followed_elsewhere(&self) -> bool {
+        self.abierta_en.is_some() || self.sigue_en_el_movil()
+    }
+
+    /// Something has to end before Lup tells it anything by itself.
+    pub(super) fn is_kept_from_writing(&self, cx: &App) -> bool {
+        self.refresh.works_by_itself()
+            || !self.permisos.is_empty()
+            || self.agentes.trabajando() > 0
+            || self.de_mudanza
+            // The person is looking at going back.
+            || !matches!(self.volver, Volver::Nada | Volver::Dice { .. })
+            || self.waits_for_files(cx)
+            || self.la_estan_cambiando(cx)
     }
 
     /// It stopped halfway because Lup asked it to, and Lup is not going to tell it to carry on: that is never left unsaid.

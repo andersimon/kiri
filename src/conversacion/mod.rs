@@ -17,6 +17,7 @@ mod ha_cambiado;
 mod hojas;
 mod images;
 mod ir;
+mod limit;
 mod lock;
 mod medidor;
 mod movil;
@@ -70,6 +71,7 @@ use crate::ias::{Habla, Ia, Instaladas};
 use crate::listas::Listas;
 use crate::marcar::{Marcado, Zona};
 use crate::memory::{self, server::Tools};
+use crate::sistema::Despierto;
 use crate::modelos::default_label;
 use crate::motor::acp::Acp;
 use crate::motor::claude::{self, Claude, Guard};
@@ -211,6 +213,10 @@ pub struct Conversacion {
     nota: Nota,
     /// The context refresh: when it happens and the wait for the fresh session.
     refresh: Refresh,
+    /// The plan's limit, and the wait until it resets.
+    limit: limit::Limit,
+    /// Never asleep while it works, also with nobody in front.
+    awake: Option<Despierto>,
     /// The next message as Claude suggests it, in grey in the empty box.
     suggestion: suggestion::Suggestion,
     /// The grey that finishes what is being typed.
@@ -363,6 +369,8 @@ impl Conversacion {
             enviado: Recado::default(),
             nota: Nota::default(),
             refresh: Refresh::default(),
+            limit: Default::default(),
+            awake: None,
             suggestion: suggestion::Suggestion::default(),
             typed: Typed::default(),
             walk: Walk::default(),
@@ -548,6 +556,9 @@ impl Conversacion {
         }
         if self.estado != estado {
             self.estado = estado;
+            // Waiting for the person does not count: that could be all night.
+            let works = self.por_fuera() == Estado::Trabaja;
+            self.awake = works.then(|| self.awake.take().unwrap_or_else(Despierto::nuevo));
             self.hebra.update(cx, |hebra, cx| hebra.pasa_a(estado, cx));
             cx.emit(AvisoHilo::Estado(estado));
             cx.notify();
@@ -737,7 +748,11 @@ impl Conversacion {
             }
             Suceso::Esfuerzo(nivel) => self.esfuerzo_en_uso = nivel,
             Suceso::Rechaza(cambio) => self.ha_dicho_que_no(&cambio, cx),
-            Suceso::Limites(limites) => cx.emit(AvisoHilo::Limites(limites)),
+            Suceso::Limites(limites) => {
+                self.limit.hears(&limites);
+                cx.emit(AvisoHilo::Limites(limites));
+            }
+            Suceso::Refused(resets) => self.limit.refuses(resets),
             Suceso::Lleno(lleno) => self.se_llena(lleno, cx),
             Suceso::Cache(read) => self.cache.request(read),
             Suceso::Tools(tools) => self.cache.tools(&tools),
@@ -756,7 +771,8 @@ impl Conversacion {
                 self.permisos.retain(|permiso| permiso.id != id);
                 self.siguiente_permiso(cx);
             }
-            Suceso::Herramienta { .. } => self.maybe_ask_to_stop(cx),
+            // Its list of things to do is no step: it can be the last thing before the answer.
+            Suceso::Herramienta { nombre, .. } if nombre != "TodoWrite" => self.maybe_ask_to_stop(cx),
             Suceso::Leido(id) => {
                 self.refresh.midway.read(&id);
                 self.ha_leido(&id, cx);
@@ -853,6 +869,7 @@ impl Conversacion {
         self.lock_takes_hold(cx);
         let ended_well = self.turn_ended(error.is_none() && !cerrado);
         // The session that had been asked has gone with the lock.
+        self.waits_for_the_limit(error.is_none() && !cerrado, cx);
         let stopped_for_nothing = stopping && ended_well && !self.refresh.midway.stopped();
         if ya_no_esta {
             // Si era de volver a un punto que ya no encuentra, lo hablado sigue estando en el suyo.
@@ -892,6 +909,9 @@ impl Conversacion {
             self.de_camino.entre_turnos = true;
             (self.desde, self.tardo) = (Some(Instant::now()), None);
             self.pasa_a(self.en_marcha(), cx);
+        } else if self.limit.waits() {
+            // There is nothing to put right: it carries on by itself.
+            self.pasa_a(Estado::Quieta, cx);
         } else if error.is_some() {
             self.pasa_a(self.como_se_queda(), cx);
         } else if let Some(recado) = self.cola.pop_front() {
@@ -1015,6 +1035,7 @@ impl Conversacion {
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
         self.refresh.midway.person_writes();
+        self.limit.person_writes();
         // What makes it drop what it is doing changes what is next.
         if ya {
             self.no_carrying_on();
@@ -1053,6 +1074,7 @@ impl Conversacion {
             return self.pasa_a(self.como_se_queda(), cx);
         }
         self.refresh.is_told();
+        self.limit.no_longer();
         self.suelta_si_paga_de_otra_manera(cx);
         self.drop_if_locked_otherwise();
         self.suggestion.forget();

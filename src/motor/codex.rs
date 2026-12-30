@@ -477,6 +477,9 @@ impl Lengua for Codex {
                 let error = (texto(turno, "status") == "failed")
                     .then(|| texto(&turno["error"], "message").to_string());
                 let mut sucesos = self.se_queda_sin_leer(texto(turno, "status"));
+                if turno["error"]["codexErrorInfo"] == "usageLimitExceeded" {
+                    sucesos.push(Suceso::Refused(None));
+                }
                 sucesos.push(Suceso::FinTurno { error });
                 sucesos
             }
@@ -898,6 +901,9 @@ mod pruebas {
         assert!(c.oye(&json!({"method":"error","params":{"error":{"message":"Reconnecting... 2/5"},"willRetry":true}})).0.is_empty());
         let (s, _) = c.oye(&json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed","error":{"message":"sin red"}}}}));
         assert_eq!(s, [Suceso::FinTurno { error: Some("sin red".into()) }]);
+        let cut = json!({"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"});
+        let (s, _) = c.oye(&json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed","error":cut}}}));
+        assert_eq!(s, [Suceso::Refused(None), Suceso::FinTurno { error: Some("You've hit your usage limit.".into()) }]);
     }
 
     #[test]
