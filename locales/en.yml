@@ -523,6 +523,7 @@ sidebar:
   theme_system: "Same as Windows"
   text_size: "Text size %{size}"
   show_in_discord: "Show in Discord"
+  discord_shows: "Others see your AI, threads and time"
 phone:
   on_empty: "Lup on your phone: on, and nobody is connected"
   one_inside: "Lup on your phone: one is connected"

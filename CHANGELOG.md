@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- "Show in Discord" is off until you turn it on, also if you come from a version that had it on without asking, and its line says what others see. While it is off Lup does not connect to Discord.
 - The window where AIs are connected is now called "Agents", and has a second tab, "API keys & local models": what was "Keys and providers". Its rows say how each one is with their button or "Ready", without the round marks, and if you are signed in nowhere one line leads to the second tab.
 - `/away`: leave a chat working while you are not there. What you send next is the goal, and it goes on until that is done and checked. `/away off` or "Stop" ends it. Only on a plan, never with a key or anything paid for each use.
 - Before `/away` sends anything, it saves the files of the project as they are, also what is not committed and what is new, in the project's own git, without touching your branch, your changes or your stash. Once it is off, "Go back" shows what would change and puts the files back, also from the runs before, for a month at least. The chat names what it could not save, and if it cannot save them it does not start. Without git it starts, and says that there is no way back.

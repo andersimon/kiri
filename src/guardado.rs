@@ -70,8 +70,9 @@ pub struct Memoria {
     pub lateral: bool,
     /// Of each turn, only what was asked and what came of it.
     pub focus_view: bool,
-    /// Que en el perfil de Discord salga que se está con Lup.
-    pub discord: bool,
+    /// Whether the Discord profile shows that Lup is in use. Off until chosen: 0.4.0 saved `discord: true` for everyone
+    /// without asking, so that name is not read.
+    pub show_in_discord: bool,
     /// La última vez que se empezó con varias se quitó lo de darle a cada una su copia del proyecto.
     pub sin_copias: bool,
     /// Los proyectos en los que cada copia lleva sus archivos de claves.
@@ -117,7 +118,7 @@ impl Default for Memoria {
             borrador: String::new(),
             lateral: true,
             focus_view: false,
-            discord: true,
+            show_in_discord: false,
             sin_copias: false,
             con_claves: vec![],
             flows: vec![],
@@ -493,6 +494,17 @@ mod pruebas {
     fn apartados(sitio: &Path) -> Vec<PathBuf> {
         let todos = fs::read_dir(sitio).unwrap().map(|archivo| archivo.unwrap().path());
         todos.filter(|ruta| ruta.to_string_lossy().contains(".roto")).collect()
+    }
+
+    #[test]
+    fn discord_starts_off_and_a_yes_of_before_does_not_count() {
+        assert!(!Memoria::default().show_in_discord);
+        // 0.4.0 saved `true` for everyone, without asking.
+        let before: Memoria = serde_json::from_str(r#"{"discord": true}"#).unwrap();
+        assert!(!before.show_in_discord);
+        let chosen: Memoria = serde_json::from_str(r#"{"show_in_discord": true}"#).unwrap();
+        assert!(chosen.show_in_discord);
+        assert!(serde_json::to_string(&chosen).unwrap().contains(r#""show_in_discord":true"#));
     }
 
     #[test]

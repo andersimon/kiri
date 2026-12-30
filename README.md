@@ -45,7 +45,7 @@ Did you use it when it was called Llop? Close it and open this one: your threads
 You need Windows 11.
 
 ## What it saves
-Your threads and preferences, on your computer. If you enter a key, Windows stores it, encrypted, not Lup. If Discord is open, your profile shows that you are using Lup, with which AI and how many threads; never which folder or what it is about. You can turn this off in Settings.
+Your threads and preferences, on your computer. If you enter a key, Windows stores it, encrypted, not Lup. Only if you turn on "Show in Discord" in Settings, your profile shows that you are using Lup, with which AI, how many threads and for how long; never which folder or what it is about.
 
 ## The code, and how to contribute
 Lup is written in Rust. You need Windows 11, [Rust](https://rustup.rs) and the Visual Studio C++ tools.

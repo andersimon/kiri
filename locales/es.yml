@@ -522,6 +522,7 @@ sidebar:
   theme_system: "El que tenga Windows"
   text_size: "Letra a %{size}"
   show_in_discord: "Que se vea en Discord"
+  discord_shows: "Otros ven tu IA, tus hilos y desde cuándo"
 phone:
   on_empty: "Lup en el móvil: encendido, y no hay ninguno dentro"
   one_inside: "Lup en el móvil: hay uno dentro"
