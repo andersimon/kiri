@@ -159,6 +159,7 @@ fn lo_hecho(piezas: &[Pieza]) -> Vec<String> {
 fn como_ha_ido(fin: Option<&Fin>) -> String {
     match fin {
         Some(fin) if fin.outside_lock().is_some() => " (outside the folder the chat is locked to)".into(),
+        Some(fin) if fin.not_in_away() => " (not allowed while the person was away)".into(),
         Some(fin) if fin.es_un_no() => " (the person said no)".into(),
         // Lo que explica un fallo suele estar al final.
         Some(fin) if fin.error => {

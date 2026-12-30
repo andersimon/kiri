@@ -95,6 +95,7 @@ impl Conversacion {
     pub(super) fn ha_escrito_fuera(&mut self, texto: String, imagenes: usize, cx: &mut Context<Self>) {
         self.limit.person_writes();
         self.away_hears(&texto, imagenes > 0);
+        self.away_tells_folders(cx);
         if !self.trabaja() {
             self.empieza_su_turno(cx);
         }

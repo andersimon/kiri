@@ -4,6 +4,7 @@ mod a_mitad;
 mod al_dia;
 mod antes;
 mod away;
+mod away_limits;
 mod back;
 mod cache_readout;
 mod conectar;
@@ -641,6 +642,7 @@ impl Conversacion {
         }
         let esfuerzo = self.hilo.esfuerzo.as_deref();
         let (proyecto, modo) = (self.hilo.proyecto.to_string_lossy().into_owned(), self.hilo.modo.as_str());
+        let mut away_held = false;
         let memory = Tools::new(&self.hilo.proyecto, ia.nombre(), self.hilo.id);
         let (argumentos, lengua): (Vec<String>, Box<dyn Lengua>) = match self.hilo.ia.ficha().habla {
             Habla::Claude => {
@@ -650,7 +652,11 @@ impl Conversacion {
                 arguments.extend(memory.iter().flat_map(Tools::for_claude));
                 match aside {
                     true => (learned::aside(arguments), Box::new(claude.guarded(Guard::NoTools))),
-                    false => (arguments, Box::new(claude.guarded(self.guard()))),
+                    false => {
+                        let guard = self.guard();
+                        away_held = matches!(guard, Guard::Away(..));
+                        (arguments, Box::new(claude.guarded(guard)))
+                    }
                 }
             }
             Habla::Codex => {
@@ -668,7 +674,7 @@ impl Conversacion {
         entorno.retain(|one| !aside || *one != claude::CON_PUNTOS);
         let arranque =
             Arranque { programa: encontrada.programa, argumentos, entorno, paga, carpeta: self.hilo.proyecto.clone() };
-        let (motor, sucesos) = match Motor::arranca(&arranque, lengua) {
+        let (mut motor, sucesos) = match Motor::arranca(&arranque, lengua) {
             Ok(motor) => motor,
             Err(error) => {
                 let carpeta = &self.hilo.proyecto;
@@ -680,6 +686,7 @@ impl Conversacion {
                 return Some(Err(porque));
             }
         };
+        motor.away_held = away_held;
         // Claude ya lo lleva en sus argumentos; las demás se lo guardan hasta que están listas.
         if self.hilo.ia != Ia::Claude {
             let modelo = self.hilo.modelo.clone().map(Orden::Modelo);
@@ -1110,8 +1117,10 @@ impl Conversacion {
         self.suggestion.forget();
         self.remembers_sent(&recado.texto, cx);
         // Lo que se le escriba a mitad lo pagaría lo de antes: si se ha elegido otra cosa, espera a que acabe.
-        if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) && !self.locked_otherwise() {
-            return self.le_escribe(recado, ya, cx);
+        let unheld = self.locked_otherwise() || self.lacks_away_limits();
+        if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) && !unheld {
+            self.le_escribe(recado, ya, cx);
+            return self.away_tells_folders(cx);
         }
         // Si algo ha fallado puede quedar cola: lo que se escribió antes sale antes.
         self.cola.push_back(recado);
@@ -1120,6 +1129,7 @@ impl Conversacion {
         } else if let Some(primero) = self.cola.pop_front() {
             self.manda(primero, cx);
         }
+        self.away_tells_folders(cx);
     }
 
     /// What the person writes here is offered again the next time they begin the same way.
@@ -1263,6 +1273,7 @@ impl Conversacion {
         if modo == SIN_PREGUNTAR && !self.permisos.is_empty() {
             self.contesta_lo_pendiente(cx);
         }
+        self.away_says_no_limits(cx);
         // Codex lleva el modo en cada mensaje: el que está contestando sigue con el que tenía.
         let despues = t!("chat.mode_next");
         let ya_dicho = matches!(self.charla.piezas.last(), Some(Pieza::Aviso(aviso)) if *aviso == despues);

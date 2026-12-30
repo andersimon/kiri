@@ -12,6 +12,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::piezas::ANCHO;
+use super::away_limits::AwayLimits;
 use super::volver::{Volver, juntas};
 use super::{AvisoHilo, Conversacion, Recado, SIN_PREGUNTAR, nota};
 use crate::charla::Pieza;
@@ -33,6 +34,8 @@ const ANSWERS_AFTER: Duration = Duration::from_secs(if FAST { 4 } else { 120 });
 
 #[derive(Default)]
 pub(super) struct AwayMode {
+    /// What it is not let to do while it is on.
+    pub(super) limits: AwayLimits,
     on: Option<On>,
     /// The last thing the person wrote here that asks for something, and whether it had images: the goal, if it is turned
     /// on halfway.
@@ -100,6 +103,11 @@ impl AwayMode {
         if let Some(on) = &mut self.on {
             on.heard = Instant::now();
         }
+    }
+
+    /// What it is working to get done.
+    pub fn goal(&self) -> Option<&str> {
+        self.on.as_ref()?.away.goal()
     }
 
     pub fn spent_credits(&self) -> bool {
@@ -176,6 +184,7 @@ impl Conversacion {
         if self.hilo.modo != SIN_PREGUNTAR {
             self.say_of_away(t!("away.asks").into_owned(), cx);
         }
+        self.away_limits_start(cx);
         cx.emit(AvisoHilo::Cambia);
     }
 
@@ -184,6 +193,7 @@ impl Conversacion {
         if self.away.on.take().is_none() {
             return;
         }
+        self.away.limits.end();
         self.limit.away_off(ahora());
         self.say_of_away(why, cx);
         cx.emit(AvisoHilo::Cambia);
@@ -208,6 +218,7 @@ impl Conversacion {
         {
             on.keep(self.hilo.id);
             (on.note, on.told) = (Some((away::rules().into(), true)), None);
+            self.away_limits_follow();
         }
     }
 

@@ -270,6 +270,7 @@ impl Conversacion {
             fin if fin.outside_lock().is_some() => {
                 (t!("step.outside_lock", folder = fin.outside_lock().unwrap_or_default()), t.lana_tenue())
             }
+            fin if fin.not_in_away() => (t!("step.not_in_away"), t.lana_tenue()),
             fin if fin.es_un_no() => (t!("step.you_said_no"), t.lana_tenue()),
             fin if fin.error => (t!("status.failed"), t.grana()),
             _ => return None,

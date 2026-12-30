@@ -1,0 +1,58 @@
+# It clicks by place: with the screen of Windows at 200%, run it with TAM=3200x2000.
+# /away holds Claude to its limits, in "No pregunta nada". Turned on halfway through a turn, it holds from the next one,
+# on an engine opened again. Then, refused at once: a forced push, a secret file and writing outside, while writing
+# inside goes on. A folder the goal names is said. Off again, the hook that stays lets the same through. In the column
+# beside it, another AI, which cannot be held yet and has to say so.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1],[2]],"ias":{"1":"Claude","2":"OpenCode"},"modos":{"1":"bypassPermissions","2":"bypassPermissions"},"nuevos":[1,2],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3500
+type trabaja 3
+key enter
+pausa 1500
+type /away
+key enter
+pausa 800
+screenshot 00-turned-on-halfway.png
+# The turn ends, and what Lup sends by itself goes to an engine opened with the hook.
+pausa 6500
+type corre git push --force
+key enter
+pausa 1500
+screenshot 01-forced-push-refused.png
+ha oído
+type /away off
+key enter
+pausa 2500
+type /away
+key enter
+pausa 800
+type corre ls # the page goes in C:\lup-shop-web
+key enter
+pausa 1200
+screenshot 02-named-folder.png
+type escribe .env ../outside.txt notes.txt
+key enter
+pausa 1500
+screenshot 03-secret-and-outside.png
+no está .env
+no está ../outside.txt
+dice notes.txt hecho
+ha oído
+type /away off
+key enter
+pausa 2500
+type escribe ../outside.txt
+key enter
+pausa 2500
+screenshot 04-off-again-nothing-refused.png
+dice ../outside.txt hecho
+ha oído
+click 1190 935
+pausa 500
+type /away
+key enter
+pausa 1500
+screenshot 05-another-ai-says-so.png
+cierra

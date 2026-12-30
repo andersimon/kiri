@@ -484,6 +484,8 @@ pub struct Motor {
     hijo: Arc<Mutex<Child>>,
     /// Él y todo lo que haya abierto.
     atadura: Arc<Atadura>,
+    /// It was opened with the hook that refuses things for `/away`. A hook can only be put on opening.
+    pub away_held: bool,
 }
 
 impl Motor {
@@ -592,6 +594,7 @@ impl Motor {
                 salida: a_escribir,
                 hijo,
                 atadura: Arc::new(atadura),
+                away_held: false,
             },
             sucesos,
         ))

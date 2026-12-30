@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::handoff::Line;
 use crate::historial::Pasado;
 use crate::motor::herramienta::describe;
-use crate::motor::told::{after_hook_name, refused_folder};
+use crate::motor::told::{after_hook_name, refused_folder, refused_in_away};
 use crate::motor::{Aparte, DICHO_QUE_NO, DICHO_QUE_NO_BEFORE, Suceso, VACIA, texto};
 use crate::piezas::ahora;
 
@@ -91,7 +91,12 @@ impl Fin {
         // The lock asks through a hook where Claude would ask nobody, and the no then comes back with its name.
         let dicho = after_hook_name(&self.texto);
         let refused = [DICHO_QUE_NO, DICHO_QUE_NO_BEFORE].iter().any(|no| dicho.starts_with(no));
-        self.error && (refused || self.outside_lock().is_some())
+        self.error && (refused || self.outside_lock().is_some() || self.not_in_away())
+    }
+
+    /// `/away` did not let it run: a no said beforehand too.
+    pub fn not_in_away(&self) -> bool {
+        self.error && refused_in_away(&self.texto)
     }
 
     /// The folder the chat is locked to, if the lock is why it did not run: the person's no, said beforehand.
@@ -560,6 +565,8 @@ mod pruebas {
         assert!(fin("La persona ha dicho que no. Mejor en otra carpeta", true).es_un_no());
         assert!(!fin("No existe el archivo", true).es_un_no());
         assert!(!fin(DICHO_QUE_NO, false).es_un_no());
+        let away = fin("Not allowed in /away: forcing a push; go on without it.", true);
+        assert!(away.es_un_no() && away.not_in_away());
     }
 
     #[test]
