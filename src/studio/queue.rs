@@ -872,7 +872,8 @@ impl Queue {
         let written = read.and_then(|()| stills::write(&self.project, &all));
         let mut live = hold(&self.live);
         live.stills = all;
-        live.unwritten = written.err();
+        // Only the shots' own list says that all is well again.
+        live.unwritten = written.err().or(live.unwritten.take());
         drop(live);
         self.says();
     }
@@ -911,7 +912,8 @@ impl Queue {
         // fal is asked what it would cost at the person's own prices, with nothing of theirs in the question.
         let blank = StillOrder { prompt: "still".into(), ..order.clone() };
         let (endpoint, input) = stills::request(model, &blank, &vec![DOT.to_string(); pictures.len()]);
-        if let Some(said) = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key) {
+        // Only a figure it calls exact: a guess would not be the price to the thousandth that the button says.
+        if let Some(said) = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key).filter(|said| !said.about) {
             hold(&self.live).still_prices.insert((model.id, order.resolution, pictures.len()), said.micro);
         }
         let price = self.still_price(&order).ok_or(NotShot::NoPrice)?;
@@ -1819,6 +1821,19 @@ mod tests {
         let cheap = StillOrder { model: "flux-3.1-fast", ..order };
         assert!(matches!(make(&queue, cheap).unwrap().state, State::Failed { .. }));
         assert_eq!(left(&queue, &video), 20_000);
+    }
+
+    #[test]
+    fn stills_and_shots_take_from_the_same_limit() {
+        let project = Project::new("stillshared");
+        let fal = still_fal(TAKEN);
+        let queue = queue(&project, &fal);
+        // Room for the shot alone, or for the still, and not for both.
+        let video = queue.starts_video("harbour", 270_000).unwrap();
+        make(&queue, StillOrder { video: Some(video.clone()), ..still_order() }).unwrap();
+        let shot = block_on(queue.write_down(Order { video: Some(video.clone()), ..order() }, AGREED));
+        assert!(matches!(shot.map(|written| written.id), Err(NotShot::OverLimit(_))));
+        assert_eq!((left(&queue, &video), fal.count("POST /alibaba")), (240_000, 0));
     }
 
     #[test]

@@ -115,9 +115,6 @@ impl StillsView {
                     NotShot::PriceUp(price) => t!("studio.wrong.price_up", price = exactly(price.micro)).into_owned().into(),
                     why => why_not(&why, Provider::Fal),
                 });
-                if this.wrong.is_none() {
-                    this.scroll.scroll_to_bottom();
-                }
                 cx.notify();
             })
             .ok();

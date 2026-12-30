@@ -18,8 +18,9 @@ pub struct Video {
     pub name: String,
     /// The most it may cost, in millionths of a dollar.
     pub limit_micro_usd: u64,
-    /// What each job cost that the person has taken off the list: the money does not come back with that. By their names, so
-    /// that those of two computers are put together without losing one nor counting one twice.
+    /// What each job cost that is not in the list of shots: those the person has taken off it, as the money does not come
+    /// back with that, and the still pictures, which have their own list. By their names, so that those of two computers are
+    /// put together without losing one nor counting one twice.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub forgotten_micro_usd: BTreeMap<String, u64>,
     /// In seconds since 1970.

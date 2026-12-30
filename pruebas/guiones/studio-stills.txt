@@ -1,0 +1,31 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
+# Run it with a tall window, so that each picture's buttons are in sight: TAM=1600x2100
+# The stills panel: make a picture with its price on the button, iterate it, add it to the cast and start a shot from it.
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"looks":0}
+pausa 1500
+key secondary-shift-m
+pausa 1200
+click label:"Stills and keyframes…"
+pausa 800
+type a lighthouse at dusk
+hasta label:"Make it, $0.03"
+screenshot 01-form.png
+click label:"Make it, $0.03"
+hasta label:"Edit / Iterate"
+pausa 1500
+screenshot 02-made.png
+click label:"Edit / Iterate"
+pausa 800
+screenshot 03-iterate.png
+click label:"Make it, $0.03"
+pausa 2500
+screenshot 04-iterated.png
+click label:"Add to cast" nth=0
+pausa 1500
+screenshot 05-cast.png
+click label:"Use as first frame" nth=0
+pausa 2000
+screenshot 06-first-frame.png
+studio heard
+cierra

@@ -183,6 +183,9 @@ pub fn takes_in(project: &Path, ours: &mut Vec<Still>, theirs: Vec<Still>) {
 pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (String, Value) {
     let endpoint = format!("{}/{}", model.app, if pictures.is_empty() { model.from_words } else { model.from_pictures });
     let prompt = order.prompt.trim();
+    let transparent = order.transparent && model.transparent();
+    // At 2K a PNG can pass the 10 MB that a picture to start from may weigh. See-through needs it.
+    let format = if order.resolution == Resolution::Two && !transparent { "jpeg" } else { "png" };
     // Both can rewrite the words by themselves: they are told not to, as they are the person's.
     let mut body = match model.family {
         Family::Flux => json!({
@@ -190,7 +193,7 @@ pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (
             "resolution": order.resolution.name(),
             "aspect_ratio": order.aspect.name(),
             "enable_prompt_expansion": false,
-            "output_format": "png",
+            "output_format": format,
         }),
         Family::Qwen => {
             let (width, height) = order.aspect.pixels(order.resolution);
@@ -199,11 +202,11 @@ pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (
                 "image_size": {"width": width, "height": height},
                 "enable_prompt_expansion": false,
                 "num_images": 1,
-                "output_format": "png",
+                "output_format": format,
             })
         }
     };
-    if order.transparent && model.transparent() {
+    if transparent {
         body["background"] = "transparent".into();
     }
     if !pictures.is_empty() {
@@ -335,13 +338,13 @@ mod tests {
         let ask = |id, pictures: &[String]| request(StillModel::of(id).unwrap(), &order("x"), pictures);
         let (endpoint, body) = ask("flux-3.1", &[]);
         assert_eq!(endpoint, "blackforestlabs/flux-3.1/text-to-image");
-        assert_eq!(body, json!({"prompt": "a harbour", "resolution": "2k", "aspect_ratio": "9:16", "enable_prompt_expansion": false, "output_format": "png"}));
+        assert_eq!(body, json!({"prompt": "a harbour", "resolution": "2k", "aspect_ratio": "9:16", "enable_prompt_expansion": false, "output_format": "jpeg"}));
         let one = ["data:1".to_string()];
         assert_eq!(ask("flux-3.1-fast", &one).0, "blackforestlabs/flux-3.1/fast/edit-image");
         let (endpoint, body) = ask("qwen-image-3.5", &one);
         assert_eq!(endpoint, "alibaba/qwen-image-3.5/edit");
         assert_eq!(body["image_size"], json!({"width": 1152, "height": 2048}));
-        assert_eq!((&body["background"], &body["image_urls"]), (&json!("transparent"), &json!(["data:1"])));
+        assert_eq!((&body["background"], &body["image_urls"], &body["output_format"]), (&json!("transparent"), &json!(["data:1"]), &json!("png")));
         // Over the size where it costs the 2K price, and never a side that cannot be given back to it.
         for aspect in Aspect::ALL {
             let (width, height) = aspect.pixels(Resolution::Two);
