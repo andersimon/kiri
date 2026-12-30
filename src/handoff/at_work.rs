@@ -19,6 +19,8 @@ use crate::startup;
 const FILE: &str = "at-work.json";
 /// The times in a row it goes on by itself without a turn that ends well in between.
 pub const IN_A_ROW: u8 = 2;
+/// Left longer ago than this, in seconds, the person has gone on without it: work that starts by itself would surprise them.
+const A_DAY: u64 = 86_400;
 
 /// Where one chat was.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -114,6 +116,10 @@ pub fn next(left: &Left, facts: Facts) -> Next {
     }
     if !facts.goal_there {
         return button(Why::NoGoal);
+    }
+    // A limit is waited for however long it takes, so it counts from there.
+    if facts.now.saturating_sub(left.used.max(left.limit.unwrap_or_default())) > A_DAY {
+        return button(Why::Cut);
     }
     if left.tries >= IN_A_ROW {
         return button(Why::TooOften);

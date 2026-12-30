@@ -17,30 +17,36 @@ fn crashed() -> Facts {
     Facts { goal_there: true, now: NOW, ..Facts::default() }
 }
 
+/// Left a minute ago.
+fn left() -> Left {
+    Left { used: NOW - 60, ..Left::default() }
+}
+
 fn button(why: Why, away: bool) -> Next {
     Next::Offer(Offer { why, away })
 }
 
 #[test]
 fn what_is_done_with_each_as_lup_opens() {
-    let turn = Left { turn: true, ..Left::default() };
-    let working = Left { turn: true, away: away(true), ..Left::default() };
+    let turn = Left { turn: true, ..left() };
+    let working = Left { turn: true, away: away(true), ..left() };
     // Between two turns of `/away`, and waiting for the plan's limit.
-    let between = Left { away: away(true), ..Left::default() };
-    let waiting = Left { away: away(true), limit: Some(NOW + 100), ..Left::default() };
-    let waited = Left { away: away(true), limit: Some(NOW - 100), ..Left::default() };
-    let plain_waiting = Left { limit: Some(NOW + 100), ..Left::default() };
+    let between = Left { away: away(true), ..left() };
+    let waiting = Left { away: away(true), limit: Some(NOW + 100), ..left() };
+    let waited = Left { away: away(true), limit: Some(NOW - 100), ..left() };
+    let waited_for_days = waited.clone();
+    let plain_waiting = Left { limit: Some(NOW + 100), ..left() };
     let once = Left { tries: 1, ..working.clone() };
     let twice = Left { tries: IN_A_ROW, ..working.clone() };
-    let no_goal_yet = Left { away: away(false), ..Left::default() };
-    let offered = Left { offer: Some(Offer { why: Why::TooOften, away: true }), ..Left::default() };
+    let no_goal_yet = Left { away: away(false), ..left() };
+    let offered = Left { offer: Some(Offer { why: Why::TooOften, away: true }), ..left() };
     let go = Next::GoOn { until: None };
     let (paid, closed) = (Facts { paid: true, ..crashed() }, Facts { closed_by_person: true, ..crashed() });
     let named = Facts { named: true, ..crashed() };
     let used = Facts { used_since: true, ..crashed() };
     let no_file = Facts { goal_there: false, ..crashed() };
     let cases = [
-        ("nothing was left", Left::default(), crashed(), Next::Nothing),
+        ("nothing was left", left(), crashed(), Next::Nothing),
         ("a turn, on a plan, without /away", turn.clone(), crashed(), button(Why::Cut, false)),
         ("a turn, paid", turn.clone(), paid, button(Why::Cut, false)),
         ("a turn, closed by the person", turn.clone(), closed, button(Why::Cut, false)),
@@ -58,6 +64,8 @@ fn what_is_done_with_each_as_lup_opens() {
         ("the limit is over", waited, crashed(), go),
         ("the limit, without /away", plain_waiting.clone(), crashed(), button(Why::Cut, false)),
         ("the limit, paid", waiting, paid, button(Why::Cut, true)),
+        ("/away, left yesterday", Left { used: NOW - 86_401, ..working.clone() }, crashed(), button(Why::Cut, true)),
+        ("a limit of days, over a while ago", Left { used: NOW - 400_000, ..waited_for_days }, crashed(), go),
         ("the goal's file is missing", working.clone(), no_file, button(Why::NoGoal, true)),
         ("/away with no goal yet, nothing under way", no_goal_yet.clone(), crashed(), Next::Nothing),
         ("/away with no goal yet, and a turn", Left { turn: true, ..no_goal_yet }, crashed(), button(Why::Cut, true)),
