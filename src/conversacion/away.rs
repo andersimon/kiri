@@ -230,7 +230,7 @@ impl Conversacion {
     }
 
     /// Goes off, and says why. What only `/away` would have waited for goes with it.
-    fn away_off(&mut self, why: String, cx: &mut Context<Self>) {
+    pub(super) fn away_off(&mut self, why: String, cx: &mut Context<Self>) {
         let Some(mut on) = self.away.on.take() else { return };
         let was_taking = on.copy.is_taking();
         self.away.limits.end();

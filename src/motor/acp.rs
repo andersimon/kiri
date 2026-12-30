@@ -5,20 +5,27 @@
 
 use crate::kept::Picture;
 use crate::motor::with_images;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::discriminant;
 use std::time::Duration;
 
 use rust_i18n::t;
 use serde_json::{Value, json};
 
+use super::herramienta::{a_la_vista, recorta};
+use super::told::{AwayNo, not_in_away};
 use super::{
     Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, Lengua, Modelo, OpcionPermiso, Orden, OrdenDeIa,
     ONLY_IF_RISKY, PACIENCIA, Permiso, RESUME, Respuesta, SIN_PREGUNTAR, Suceso, cae_fuera, fuera, texto,
 };
 use crate::lleno::Lleno;
+use crate::lock::away;
 use crate::memory::server::Tools;
 use crate::sistema;
+
+/// What a client says for OpenCode to tell it what helpers do also after the turn, and how it then tells it.
+const ASKS_FOR_HELPERS: &str = "opencode/child-session-updates";
+const OF_A_HELPER: &str = "opencode/session/child_update";
 
 /// Qué se estaba esperando con cada número de petición.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +62,20 @@ pub struct Acp {
     left_some: bool,
     /// The tools it has opened by itself, outside any turn, and has not finished.
     open_by_itself: Vec<String>,
+    /// What `/away` refuses, for one that is held to it (OpenCode, `lock/away/opencode.rs`).
+    away: Option<away::Shared>,
+    /// The steps refused, and why: of them it only says that the person declined.
+    refused: HashMap<String, AwayNo>,
+    /// Why, of what has been refused and it has not been told of yet.
+    to_tell: Vec<AwayNo>,
+    /// It was opened to ask Lup about everything (`hold_opencode`): what runs without Lup's yes cannot be held.
+    asks_all: bool,
+    /// The calls Lup has let run.
+    let_through: HashSet<String>,
+    /// The commands seen under way once.
+    started: HashSet<String>,
+    /// That something ran unasked has been said.
+    sounded: bool,
 }
 
 /// A command left running. OpenCode says which process it is, and says nothing to Lup when it ends: it only goes on by
@@ -137,6 +158,13 @@ impl Acp {
             behind: vec![],
             left_some: false,
             open_by_itself: vec![],
+            away: None,
+            refused: HashMap::new(),
+            to_tell: vec![],
+            asks_all: false,
+            let_through: HashSet::new(),
+            started: HashSet::new(),
+            sounded: false,
         }
     }
 
@@ -144,7 +172,8 @@ impl Acp {
         match linea.get("method").and_then(Value::as_str) {
             None => self.contesta(linea),
             Some("session/update") => (self.novedad(&linea["params"]["update"]), vec![]),
-            Some("session/request_permission") => (self.permiso(linea), vec![]),
+            Some("session/request_permission") => self.asks(linea),
+            Some(OF_A_HELPER) => (self.helper(&linea["params"]), vec![]),
             Some(_) if linea.get("id").is_some() => {
                 let no = json!({"jsonrpc": "2.0", "id": linea["id"],
                     "error": {"code": -32601, "message": "Lup does not do this"}});
@@ -191,6 +220,87 @@ impl Acp {
 
     pub fn with_memory(self, memory: Option<Tools>) -> Self {
         Self { memory, ..self }
+    }
+
+    /// What it asks to run is judged by those limits while there are any, and what they refuse is answered no.
+    /// `asks_all`: it has been opened to ask about everything.
+    pub fn held_to(self, limits: away::Shared, asks_all: bool) -> Self {
+        Self { away: Some(limits), asks_all, ..self }
+    }
+
+    /// What a helper does. With the turn on it is shown, as when this was not asked for; after it, it is only watched.
+    fn helper(&mut self, said: &Value) -> Vec<Suceso> {
+        if texto(said, "type") != "update" {
+            return vec![];
+        }
+        let update = &said["update"];
+        if self.esperas.values().any(|waits| *waits == Espera::Turno) {
+            return self.novedad(update);
+        }
+        if !matches!(texto(update, "sessionUpdate"), "tool_call" | "tool_call_update") {
+            return vec![];
+        }
+        self.junta(update);
+        self.ran_unasked(update).into_iter().collect()
+    }
+
+    /// Opened to ask about everything, a tool that runs without Lup's yes cannot be held: said once, with what it ran.
+    fn ran_unasked(&mut self, update: &Value) -> Option<Suceso> {
+        let watched = self.asks_all && !self.sounded && self.away.as_ref().is_some_and(away::Shared::is_set);
+        let id = texto(update, "toolCallId");
+        if !watched || texto(update, "sessionUpdate") != "tool_call_update" || self.let_through.contains(id) {
+            return None;
+        }
+        let call = self.herramientas.get(id)?;
+        let tool = texto(call, "name");
+        let ran = match texto(update, "status") {
+            "completed" => true,
+            // A command is said to be under way as it is called, before it asks, and again once it has started.
+            "in_progress" => tool == "shell" && !self.started.insert(id.into()),
+            _ => false,
+        };
+        if !ran || away::runs_without_asking(tool, &call["rawInput"], update) {
+            return None;
+        }
+        self.sounded = true;
+        Some(Suceso::RanUnasked(what_ran(tool, &call["rawInput"])))
+    }
+
+    /// A request to run something. One `/away` does not let through is answered here, and nobody is asked.
+    fn asks(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        let call = &linea["params"]["toolCall"];
+        let why = self.away.as_ref().and_then(|limits| limits.refuses_request(call, &self.carpeta));
+        let mut events = self.permiso(linea);
+        let Some(why) = why else { return (events, vec![]) };
+        let Some(Suceso::Permiso(permit)) = events.pop() else { return (events, vec![]) };
+        self.refused.extend(permit.paso.clone().map(|step| (step, why)));
+        if !self.to_tell.contains(&why) {
+            self.to_tell.push(why);
+        }
+        let reject = permit.opciones.iter().find(|one| one.clase == ClaseOpcion::Negar).map(|one| one.id.clone());
+        (events, vec![self.answered(&linea["id"], reject)])
+    }
+
+    /// The answer to a request: that option of it, or none.
+    fn answered(&mut self, id: &Value, chosen: Option<String>) -> Value {
+        self.pendientes.retain(|waiting| waiting != id);
+        let outcome = match chosen {
+            Some(option) => json!({"outcome": "selected", "optionId": option}),
+            None => json!({"outcome": "cancelled"}),
+        };
+        json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": outcome}})
+    }
+
+    /// Of a step `/away` refused, why it did not run, in place of what the program says.
+    fn saying_why(&self, mut events: Vec<Suceso>) -> Vec<Suceso> {
+        for event in &mut events {
+            if let Suceso::Resultado { id, texto, error: true } = event
+                && let Some(why) = self.refused.get(id)
+            {
+                *texto = not_in_away(*why).into();
+            }
+        }
+        events
     }
 
     fn pide(&mut self, metodo: &str, datos: Value, espera: Espera) -> Value {
@@ -404,7 +514,8 @@ impl Acp {
             "tool_call_update" => {
                 let (_, input, shown) = self.junta(novedad);
                 let mut sucesos: Vec<Suceso> = shown.into_iter().collect();
-                sucesos.extend(resultado(novedad));
+                sucesos.extend(self.saying_why(resultado(novedad)));
+                sucesos.extend(self.ran_unasked(novedad));
                 self.left_some |= Behind::said(novedad).is_some();
                 if let Some(one) = Behind::from_result(novedad, texto(&input, "command"))
                     && !self.behind.iter().any(|known| (known.pid, known.born) == (one.pid, one.born))
@@ -458,7 +569,7 @@ impl Acp {
         }
         let antes = self.herramientas.get(&id).map(traduce);
         let junto = self.herramientas.entry(id.clone()).or_insert_with(|| json!({}));
-        for clave in ["title", "kind", "rawInput", "locations", "content"] {
+        for clave in ["name", "title", "kind", "rawInput", "locations", "content"] {
             let nuevo = &llamada[clave];
             // Lo que va escribiendo no se guarda, ni borra los cambios de archivos que ya había dicho.
             if !nuevo.is_null() && (clave != "content" || diferencias(nuevo).next().is_some()) {
@@ -520,19 +631,24 @@ impl Lengua for Acp {
     }
 
     fn saludo(&mut self) -> Vec<Value> {
-        let datos = json!({
+        let mut datos = json!({
             "protocolVersion": 1,
             // Leer y escribir lo hace ella por su cuenta: aquí no se promete lo que no se hace.
             "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
             "clientInfo": {"name": "lup", "title": "Lup", "version": env!("CARGO_PKG_VERSION")},
         });
+        if self.asks_all {
+            datos["clientCapabilities"]["_meta"] = json!({ASKS_FOR_HELPERS: true});
+        }
         vec![self.pide("initialize", datos, Espera::Saludo)]
     }
 
     fn oye(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
         // Before anything else: at the end of a turn it decides whether the chat can be refreshed.
         let ended = self.some_ended();
-        let by_itself = self.goes_on_by_itself(&linea["params"]["update"]);
+        // What a helper does is not this one going on by itself.
+        let update = if linea["method"] == OF_A_HELPER { &Value::Null } else { &linea["params"]["update"] };
+        let by_itself = self.goes_on_by_itself(update);
         let (events, asks) = self.hears(linea);
         (ended.into_iter().chain(by_itself).chain(events).collect(), asks)
     }
@@ -569,6 +685,11 @@ impl Acp {
                     .iter()
                     .map(|i| json!({"type": "image", "mimeType": i.tipo, "data": i.base64}))
                     .collect();
+                // Before what is sent, why what was refused did not run. An order goes alone.
+                if !texto.starts_with('/') {
+                    let told = self.to_tell.drain(..).map(|why| json!({"type": "text", "text": not_in_away(why)}));
+                    partes.extend(told);
+                }
                 if !texto.is_empty() {
                     partes.push(json!({"type": "text", "text": texto}));
                 }
@@ -577,7 +698,6 @@ impl Acp {
             }
             Orden::Responder { permiso, respuesta } => {
                 let id: Value = serde_json::from_str(&permiso.id).unwrap_or(Value::Null);
-                self.pendientes.retain(|p| *p != id);
                 let elegida = match respuesta {
                     Respuesta::Opcion(opcion) => Some(opcion),
                     _ => permiso
@@ -586,11 +706,14 @@ impl Acp {
                         .find(|o| o.clase == ClaseOpcion::Negar)
                         .map(|o| o.id.clone()),
                 };
-                let final_ = match elegida {
-                    Some(opcion) => json!({"outcome": "selected", "optionId": opcion}),
-                    None => json!({"outcome": "cancelled"}),
-                };
-                vec![json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": final_}})]
+                let lets = permiso.opciones.iter().any(|one| {
+                    Some(&one.id) == elegida.as_ref()
+                        && matches!(one.clase, ClaseOpcion::Permitir | ClaseOpcion::PermitirSiempre)
+                });
+                if lets {
+                    self.let_through.extend(permiso.paso.clone());
+                }
+                vec![self.answered(&id, elegida)]
             }
             Orden::Interrumpir => {
                 let mut salen = self.adelanta_el_mensaje();
@@ -802,6 +925,17 @@ fn traduce(llamada: &Value) -> (String, Value) {
     (nombre.to_string(), entrada)
 }
 
+/// What a call ran, short: its command, or its tool and file.
+fn what_ran(tool: &str, input: &Value) -> String {
+    let path = input["path"].as_str().or(input["filePath"].as_str());
+    let what = match (input["command"].as_str(), path) {
+        (Some(command), _) => command.lines().next().unwrap_or_default().to_string(),
+        (None, Some(path)) => format!("{tool} {path}"),
+        (None, None) => tool.to_string(),
+    };
+    recorta(&a_la_vista(&what), 100)
+}
+
 /// How it ended, and the images it answered with.
 fn resultado(novedad: &Value) -> Vec<Suceso> {
     let estado = texto(novedad, "status");
@@ -885,6 +1019,203 @@ mod pruebas {
         let mut acp = lista();
         assert_eq!(told(&acp.oye(&update("c3", result("completed", "running", watches.id()))).0), None);
         assert_eq!(acp.oye(&says).0[0], Suceso::ByItself(false));
+    }
+
+    /// The request and the rest as OpenCode 2.6.7 sends them (seen on 2026-12-30).
+    fn wants_to_run(id: u64, step: &str, command: &str) -> Value {
+        json!({"jsonrpc":"2.0","id":id,"method":"session/request_permission","params":{"sessionId":"s1",
+            "toolCall":{"toolCallId":step,"title":command,"kind":"execute","name":"shell","status":"pending",
+                "rawInput":{"command":command,"cwd":"C:\\x"},"locations":[{"path":"C:\\x"}]},
+            "options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}})
+    }
+
+    fn step_says(id: &str, update: Value) -> Value {
+        let mut all = json!({"toolCallId":id,"kind":"execute"});
+        all.as_object_mut().unwrap().extend(update.as_object().unwrap().clone());
+        json!({"method":"session/update","params":{"update":all}})
+    }
+
+    fn held_in_away() -> (Acp, crate::lock::away::Shared) {
+        let limits = crate::lock::away::Shared::default();
+        let folder = std::env::temp_dir().join(format!("lup-acp-{}", uuid::Uuid::new_v4()));
+        let mut acp = Acp::nueva(&folder.to_string_lossy(), None).held_to(limits.clone(), true);
+        acp.saludo();
+        acp.oye(&json!({"id":1,"result":{"protocolVersion":1}}));
+        acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
+        limits.set(Some(crate::lock::away::Limits::new(&folder, None).for_opencode()));
+        (acp, limits)
+    }
+
+    fn parts_of(sent: &[Value]) -> Vec<String> {
+        sent[0]["params"]["prompt"].as_array().unwrap().iter().map(|part| texto(part, "text").to_string()).collect()
+    }
+
+    #[test]
+    fn what_away_refuses_is_answered_no_at_once_and_the_ai_is_told_why_with_the_next_message() {
+        let why = crate::motor::told::not_in_away(crate::motor::told::AwayNo::Push);
+        let (mut acp, _limits) = held_in_away();
+        acp.oye(&step_says("c1", json!({"sessionUpdate":"tool_call","status":"pending","rawInput":{}})));
+        let (events, answers) = acp.oye(&wants_to_run(7, "c1", "git push --force"));
+        assert_eq!(answers, [json!({"jsonrpc":"2.0","id":7,"result":{"outcome":{"outcome":"selected","optionId":"reject"}}})]);
+        assert!(!events.iter().any(|event| matches!(event, Suceso::Permiso(_))), "nobody is asked: {events:?}");
+        assert!(events.iter().any(|event| matches!(event, Suceso::Herramienta { entrada, .. } if entrada["command"] == "git push --force")));
+        // OpenCode only says the person declined, which is not so.
+        let failed = step_says("c1", json!({"sessionUpdate":"tool_call_update","status":"failed",
+            "content":[{"type":"content","content":{"type":"text","text":"The user declined this tool call"}}]}));
+        let (events, _) = acp.oye(&failed);
+        assert!(events.contains(&Suceso::Resultado { id: "c1".into(), texto: why.into(), error: true }), "{events:?}");
+        // Once, before what is sent; an order goes alone.
+        assert_eq!(acp.dice(Orden::Resume)[0]["params"]["prompt"].as_array().unwrap().len(), 1);
+        assert_eq!(parts_of(&acp.dice(di("go on"))), [why, "go on"]);
+        assert_eq!(parts_of(&acp.dice(di("and then"))), ["and then"]);
+    }
+
+    #[test]
+    fn what_away_lets_through_and_everything_with_it_off_goes_on_as_before() {
+        let (mut acp, limits) = held_in_away();
+        let asked = |acp: &mut Acp, command: &str| {
+            let (events, answers) = acp.oye(&wants_to_run(8, "c2", command));
+            assert_eq!(answers, Vec::<Value>::new(), "{command}");
+            assert!(matches!(events.last(), Some(Suceso::Permiso(_))), "{command}: {events:?}");
+        };
+        asked(&mut acp, "git status");
+        limits.set(None);
+        asked(&mut acp, "git push --force");
+        assert_eq!(parts_of(&acp.dice(di("go on"))), ["go on"]);
+        // One of another AI of the same language is never held.
+        let (events, answers) = lista().oye(&wants_to_run(9, "c3", "git push --force"));
+        assert!(answers.is_empty() && matches!(events.last(), Some(Suceso::Permiso(_))));
+    }
+
+    /// A call as it is announced, and as it then goes. The order is the one the real program sends: announced, under way,
+    /// asked about, and then how it ended.
+    fn announced(id: &str, name: &str, input: Value) -> Value {
+        json!({"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":id,"name":name,
+            "kind":"other","title":name,"status":"pending","rawInput":input}}})
+    }
+
+    fn goes(id: &str, status: &str) -> Value {
+        json!({"method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":id,"status":status}}})
+    }
+
+    fn sounded(events: &[Suceso]) -> Vec<String> {
+        events.iter().filter_map(|event| if let Suceso::RanUnasked(what) = event { Some(what.clone()) } else { None }).collect()
+    }
+
+    fn all_heard(acp: &mut Acp, lines: &[Value]) -> Vec<Suceso> {
+        lines.iter().flat_map(|line| acp.oye(line).0).collect()
+    }
+
+    /// A request answered yes, as the chat does in "Never ask".
+    fn let_through(acp: &mut Acp, request: Value) {
+        let (mut events, answers) = acp.oye(&request);
+        assert!(answers.is_empty());
+        let Some(Suceso::Permiso(permiso)) = events.pop() else { panic!("{events:?}") };
+        acp.dice(Orden::Responder { permiso, respuesta: Respuesta::Opcion("once".into()) });
+    }
+
+    #[test]
+    fn a_tool_that_runs_without_lups_yes_is_said_once() {
+        let (mut acp, _limits) = held_in_away();
+        let start = [announced("c1", "shell", json!({"command":"git status\n# more"})), goes("c1", "in_progress")];
+        assert_eq!(sounded(&all_heard(&mut acp, &start)), [""; 0], "it has not run yet: the request comes after this");
+        assert_eq!(sounded(&all_heard(&mut acp, &[goes("c1", "completed")])), ["git status"]);
+        let next = [announced("c2", "write", json!({"path":"a.txt"})), goes("c2", "completed")];
+        assert_eq!(sounded(&all_heard(&mut acp, &next)), [""; 0], "once");
+        let (mut acp, _limits) = held_in_away();
+        assert_eq!(sounded(&all_heard(&mut acp, &[announced("c3", "write", json!({"path":"a.txt"})), goes("c3", "completed")])), ["write a.txt"]);
+        let (mut acp, _limits) = held_in_away();
+        assert_eq!(sounded(&all_heard(&mut acp, &[announced("c4", "a_plugins_tool", json!({})), goes("c4", "completed")])), ["a_plugins_tool"]);
+        // One refused that runs all the same.
+        let (mut acp, _limits) = held_in_away();
+        acp.oye(&announced("c5", "shell", json!({"command":"git push --force"})));
+        acp.oye(&wants_to_run(7, "c5", "git push --force"));
+        assert_eq!(sounded(&all_heard(&mut acp, &[goes("c5", "completed")])), ["git push --force"]);
+    }
+
+    #[test]
+    fn what_was_asked_about_or_never_asks_or_did_not_run_says_nothing() {
+        let (mut acp, _limits) = held_in_away();
+        let quiet = |acp: &mut Acp, lines: &[Value]| assert_eq!(sounded(&all_heard(acp, lines)), [""; 0], "{lines:?}");
+        quiet(&mut acp, &[announced("c1", "shell", json!({"command":"git status"})), goes("c1", "in_progress")]);
+        let_through(&mut acp, wants_to_run(1, "c1", "git status"));
+        quiet(&mut acp, &[goes("c1", "in_progress"), goes("c1", "completed")]);
+        // Refused, or one that could not run: it failed.
+        quiet(&mut acp, &[announced("c2", "shell", json!({"command":"git push --force"})), goes("c2", "in_progress")]);
+        acp.oye(&wants_to_run(2, "c2", "git push --force"));
+        quiet(&mut acp, &[goes("c2", "failed"), announced("c3", "nonexistent_tool", json!({})), goes("c3", "in_progress"), goes("c3", "failed")]);
+        // Those that ask nothing in OpenCode 2.6.7.
+        for (id, name, input) in [("c4", "opencode_models", json!({})), ("c5", "shell", json!({"command":"cd src"}))] {
+            quiet(&mut acp, &[announced(id, name, input), goes(id, "in_progress"), goes(id, "completed")]);
+        }
+        let mut ended = goes("c6", "completed");
+        ended["params"]["update"]["rawOutput"] = json!({"metadata":{"toolCalls":[]}});
+        quiet(&mut acp, &[announced("c6", "execute", json!({"code":"return 1"})), goes("c6", "in_progress"), ended]);
+    }
+
+    #[test]
+    fn a_command_that_reports_again_that_it_is_under_way_has_started() {
+        let (mut acp, _limits) = held_in_away();
+        // A script of Code Mode reports its calls before they are asked about, and others may yet.
+        for (id, name) in [("c1", "execute"), ("c2", "subagent")] {
+            let lines = [announced(id, name, json!({})), goes(id, "in_progress"), goes(id, "in_progress")];
+            assert_eq!(sounded(&all_heard(&mut acp, &lines)), [""; 0], "{name}");
+        }
+        let lines = [announced("c3", "shell", json!({"command":"sleep 600"})), goes("c3", "in_progress")];
+        assert_eq!(sounded(&all_heard(&mut acp, &lines)), [""; 0]);
+        assert_eq!(sounded(&all_heard(&mut acp, &[goes("c3", "in_progress")])), ["sleep 600"]);
+    }
+
+    #[test]
+    fn it_is_watched_only_while_held_with_away_on_and_never_what_is_told_again() {
+        let ran = [announced("c1", "shell", json!({"command":"ls"})), goes("c1", "completed")];
+        let (mut acp, limits) = held_in_away();
+        limits.set(None);
+        assert_eq!(sounded(&all_heard(&mut acp, &ran)), [""; 0], "away is off");
+        // Opened before `/away` was on, as for the turn that was on then: nothing made it ask.
+        let limits = crate::lock::away::Shared::default();
+        limits.set(Some(crate::lock::away::Limits::new(std::path::Path::new("C:\\x"), None).for_opencode()));
+        let mut acp = Acp::nueva("C:\\x", None).held_to(limits.clone(), false);
+        acp.saludo();
+        acp.oye(&json!({"id":1,"result":{"protocolVersion":1}}));
+        acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
+        assert_eq!(sounded(&all_heard(&mut acp, &ran)), [""; 0], "not held");
+        // Taken up again, it tells the whole chat before it answers.
+        let mut acp = Acp::nueva("C:\\x", Some("s1".into())).held_to(limits, true);
+        acp.saludo();
+        acp.oye(&json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}));
+        assert_eq!(sounded(&all_heard(&mut acp, &ran)), [""; 0], "told again");
+        acp.oye(&json!({"id":2,"result":{}}));
+        let new = [announced("c2", "shell", json!({"command":"ls -a"})), goes("c2", "completed")];
+        assert_eq!(sounded(&all_heard(&mut acp, &new)), ["ls -a"]);
+    }
+
+    #[test]
+    fn held_it_asks_for_what_its_helpers_do_and_watches_that_too() {
+        let meta = |mut acp: Acp| acp.saludo()[0]["params"]["clientCapabilities"]["_meta"].clone();
+        let held = Acp::nueva("C:\\x", None).held_to(Default::default(), true);
+        assert_eq!(meta(held), json!({"opencode/child-session-updates": true}));
+        assert_eq!(meta(Acp::nueva("C:\\x", None).held_to(Default::default(), false)), Value::Null);
+        // As OpenCode 2.6.7 sends them once asked to.
+        let childs = |line: Value| json!({"method":"opencode/session/child_update","params":{"rootSessionId":"s1",
+            "childSessionId":"ses_a","type":"update","update":line["params"]["update"]}});
+        let step = |events: &[Suceso]| events.iter().any(|event| matches!(event, Suceso::Herramienta { .. }));
+        // While the turn is on they are shown, as they were.
+        let (mut acp, _limits) = held_in_away();
+        acp.dice(di("go on"));
+        let events = all_heard(&mut acp, &[childs(announced("ses_a:c1", "shell", json!({"command":"ls"})))]);
+        assert!(step(&events), "{events:?}");
+        let_through(&mut acp, wants_to_run(3, "ses_a:c1", "ls"));
+        assert_eq!(sounded(&all_heard(&mut acp, &[childs(goes("ses_a:c1", "completed"))])), [""; 0]);
+        // After it, a helper left at work is not shown, but it is watched.
+        acp.oye(&json!({"id":3,"result":{"stopReason":"end_turn"}}));
+        let events = all_heard(&mut acp, &[childs(announced("ses_a:c2", "shell", json!({"command":"rm a"}))), childs(goes("ses_a:c2", "completed"))]);
+        assert!(!step(&events), "{events:?}");
+        assert_eq!(sounded(&events), ["rm a"]);
+        assert!(!events.iter().any(|event| matches!(event, Suceso::ByItself(_))), "{events:?}");
+        // What says how a helper stands is no step.
+        let stands = json!({"method":"opencode/session/child_update","params":{"type":"status","status":"completed"}});
+        assert!(acp.oye(&stands).0.is_empty());
     }
 
     #[test]

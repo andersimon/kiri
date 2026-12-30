@@ -631,7 +631,7 @@ impl Conversacion {
     ) -> Option<Result<(Motor, smol::channel::Receiver<Suceso>), String>> {
         let Some(encontrada) = Instaladas::de(self.hilo.ia, cx) else { return Some(Err(FALTA_PROGRAMA.into())) };
         let (ia, clave_de) = (self.hilo.ia, self.hilo.clave_de.as_deref());
-        let Lleva { paga, delante, modelo } = match Claves::que_lleva(ia, clave_de, self.hilo.modelo.as_deref(), cx) {
+        let Lleva { mut paga, delante, modelo } = match Claves::que_lleva(ia, clave_de, self.hilo.modelo.as_deref(), cx) {
             Ok(lleva) => lleva,
             Err(porque) => return Some(Err(porque)),
         };
@@ -664,7 +664,13 @@ impl Conversacion {
                 (argumentos, Box::new(Codex::nueva(&proyecto, retoma, modelo.map(Into::into), modo).with_memory(memory)))
             }
             Habla::Comun(argumentos) => {
-                (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into())).with_memory(memory)))
+                let mut acp = Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into())).with_memory(memory);
+                // Of these, only OpenCode can be opened to ask Lup about everything, for `/away`.
+                if ia == Ia::OpenCode {
+                    let (limits, asks) = self.holds_opencode(&mut paga);
+                    (acp, away_held) = (acp.held_to(limits, asks), asks);
+                }
+                (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(acp))
             }
             Habla::SoloTerminal => return None,
         };
@@ -793,6 +799,7 @@ impl Conversacion {
             Suceso::Movil(como) => self.va_el_movil(como, cx),
             Suceso::Conexiones(dicho) => self.dice_sus_conexiones(dicho, cx),
             Suceso::Permiso(permiso) => self.pide_permiso(permiso, cx),
+            Suceso::RanUnasked(what) => self.away_ran_unasked(what, cx),
             Suceso::PermisoRetirado(id) => {
                 self.permisos.retain(|permiso| permiso.id != id);
                 self.siguiente_permiso(cx);

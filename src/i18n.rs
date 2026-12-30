@@ -332,6 +332,8 @@ mod tests {
         "timed out",
         "Output is being written to: ",
         // The headers of a patch.
+        "*** Add File: ",
+        "*** Delete File: ",
         "*** Update File: ",
         "*** Move to: ",
         "nnMoved to: ",
@@ -714,6 +716,9 @@ mod tests {
         "APPDATA",
         "USERPROFILE",
         "ProgramFiles",
+        // Folders where Git is put.
+        "Programs",
+        "Git",
         "Path",
         // Parts of a request.
         "Authorization",
