@@ -44,6 +44,8 @@ pub struct Hebras {
     /// The seconds with nothing going on.
     calm_for: f32,
     raton: Option<Point<f32>>,
+    /// There is something to send.
+    something: bool,
     elegidas: Vec<bool>,
     lobo: Asomado,
 }
@@ -193,6 +195,7 @@ impl Hebras {
             brio: CALMA,
             calm_for: 0.,
             raton: None,
+            something: false,
             elegidas: vec![],
             lobo: Asomado::nuevo(0),
         }
@@ -240,8 +243,20 @@ impl Hebras {
     }
 
     /// Si ya hay algo que mandar, el lobo abre el ojo y se asoma más.
-    pub fn hay_algo(&mut self, algo: bool) {
-        self.lobo.pon(if algo { Moment::Attentive } else { Moment::Calm });
+    pub fn hay_algo(&mut self, algo: bool, cx: &mut Context<Self>) {
+        if self.is_there_something(algo) {
+            reloj::mueve(cx);
+        }
+    }
+
+    /// Whether that is new: the wolf moves for it even if everything had come to rest.
+    fn is_there_something(&mut self, something: bool) -> bool {
+        self.lobo.pon(if something { Moment::Attentive } else { Moment::Calm });
+        let new = std::mem::replace(&mut self.something, something) != something;
+        if new {
+            self.calm_for = 0.;
+        }
+        new
     }
 
     pub fn corren(&mut self, brio: f32, cx: &mut Context<Self>) {
@@ -386,7 +401,20 @@ mod pruebas {
     }
 
     #[test]
-    fn with_nothing_going_on_they_stop_and_the_mouse_sets_them_off_again() {
+    fn something_to_send_sets_them_off_again_once() {
+        let mut hebras = Hebras::nuevas();
+        while hebras.calm_for < 1. || hebras.brio > 0. {
+            hebras.paso(0.083);
+        }
+        // An image pasted with the lines at rest, and what is drawn afterwards with it still there.
+        assert!(hebras.is_there_something(true) && !hebras.is_there_something(true));
+        (0..20).for_each(|_| _ = hebras.paso(0.033));
+        assert!(hebras.brio > 0.);
+        assert!(hebras.is_there_something(false));
+    }
+
+    #[test]
+    fn with_nothing_going_on_they_stop_and_go_on_from_there() {
         let mut hebras = Hebras::nuevas();
         (0..300).for_each(|_| _ = hebras.paso(0.083));
         assert!(hebras.brio == CALMA && hebras.postura.corrido > 0.);

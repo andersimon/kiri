@@ -7,7 +7,7 @@
 //! Al reaprovechar lo quieto, el motor gráfico se olvida de los mandos de la ventana: dónde se agranda, se
 //! minimiza, se cierra y se coge para moverla. Por eso se los vuelve a decir la capa de encima, a cada paso.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -36,7 +36,9 @@ struct Encima {
     kept: HashMap<EntityId, Vec<Moves>>,
     /// The window has something new of its own, which the panes may show too.
     of_its_own: bool,
-    /// The last two times a chat changed.
+    /// The panes with a chat that were in sight the last time everything was placed.
+    in_sight: HashSet<EntityId>,
+    /// The last two times one of those chats changed.
     chat_changed: [Option<Instant>; 2],
     /// When all the panes were last made, and whether in this frame only those that have changed are.
     all_made: Option<Instant>,
@@ -47,6 +49,21 @@ struct Encima {
 
 impl Global for Encima {}
 
+impl Encima {
+    /// One that is not in sight changes nothing of what is painted.
+    fn chat_changed(&mut self, chat: EntityId, now: Instant) {
+        if self.in_sight.contains(&chat) {
+            self.chat_changed = [Some(now), self.chat_changed[0]];
+        }
+    }
+
+    fn in_parts(&self, now: Instant) -> bool {
+        // Once is not enough: the piece that is kept would be lost for nothing.
+        let lately = |changed: Option<Instant>| changed.is_some_and(|changed| now.duration_since(changed) < IN_PARTS);
+        self.chat_changed.into_iter().all(lately)
+    }
+}
+
 /// Lo quieto empieza a rehacerse: lo que siga a la vista volverá a guardar su sitio.
 pub fn empieza(cx: &mut App) {
     let encima = cx.default_global::<Encima>();
@@ -56,6 +73,7 @@ pub fn empieza(cx: &mut App) {
     if !encima.only_changed {
         encima.all_made = Some(now);
     }
+    encima.in_sight.clear();
     encima.kept.clear();
     for one in std::mem::take(&mut encima.pintan) {
         if let Some(pane) = one.0 {
@@ -70,16 +88,13 @@ pub fn all_again(cx: &mut App) {
     cx.default_global::<Encima>().of_its_own = true;
 }
 
-/// A chat has changed: until it stops, the window goes in parts.
-pub fn chat_changed(cx: &mut App) {
-    let encima = cx.default_global::<Encima>();
-    encima.chat_changed = [Some(Instant::now()), encima.chat_changed[0]];
+/// A chat has changed: if it is in sight, until it stops the window goes in parts.
+pub fn chat_changed(chat: EntityId, cx: &mut App) {
+    cx.default_global::<Encima>().chat_changed(chat, Instant::now());
 }
 
 fn in_parts(cx: &App) -> bool {
-    // Once is not enough: the piece that is kept would be lost for nothing.
-    let lately = |changed: Option<Instant>| changed.is_some_and(|changed| changed.elapsed() < IN_PARTS);
-    cx.try_global::<Encima>().is_some_and(|encima| encima.chat_changed.into_iter().all(lately))
+    cx.try_global::<Encima>().is_some_and(|encima| encima.in_parts(Instant::now()))
 }
 
 /// A pane is being made: what moved in it before no longer counts.
@@ -90,7 +105,9 @@ pub fn made(pane: EntityId, cx: &mut App) {
 /// A chat in its place. While only another one changes it is not made again, and what moves in it goes on moving.
 pub fn pane<V: Render>(view: &Entity<V>, window: &Window, cx: &mut App) -> AnyElement {
     let id = view.entity_id();
-    let content = match cx.default_global::<Encima>().only_changed {
+    let encima = cx.default_global::<Encima>();
+    encima.in_sight.insert(id);
+    let content = match encima.only_changed {
         true => cached_unless_a11y(view.clone().into(), StyleRefinement::default().size_full(), window),
         false => view.clone().into_any_element(),
     };
@@ -181,7 +198,7 @@ impl Render for Capas {
 mod pruebas {
     use gpui_kit::{Bounds, WindowControlArea, point, px, size};
 
-    use super::mandos;
+    use super::{Duration, Encima, EntityId, HashSet, Instant, mandos};
 
     #[test]
     fn los_botones_se_reparten_lo_que_deja_la_barra() {
@@ -196,5 +213,21 @@ mod pruebas {
             assert_eq!(cual(1584. - desde_la_derecha), Some(boton));
         }
         assert_eq!(cual(1583.5), Some(WindowControlArea::Close));
+    }
+
+    #[test]
+    fn only_a_chat_in_sight_that_goes_on_changing_puts_the_window_in_parts() {
+        let (seen, hidden) = (EntityId::from(1), EntityId::from(2));
+        let (start, ms) = (Instant::now(), Duration::from_millis);
+        let mut encima = Encima { in_sight: HashSet::from([seen]), ..Default::default() };
+        for step in 0..10 {
+            encima.chat_changed(hidden, start + ms(66 * step));
+        }
+        assert!(!encima.in_parts(start + ms(600)));
+        encima.chat_changed(seen, start + ms(700));
+        assert!(!encima.in_parts(start + ms(700)));
+        encima.chat_changed(seen, start + ms(766));
+        assert!(encima.in_parts(start + ms(800)));
+        assert!(!encima.in_parts(start + ms(1_200)));
     }
 }

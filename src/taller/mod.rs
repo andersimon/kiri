@@ -533,7 +533,7 @@ impl Taller {
         let Some(hilo) = self.guardado(id).cloned() else { return false };
         if hilo.ia.conversa() {
             let charla = cx.new(|cx| Conversacion::nueva(hilo, window, cx));
-            cx.observe(&charla, |_, _, cx| capas::chat_changed(cx)).detach();
+            cx.observe(&charla, |_, charla, cx| capas::chat_changed(charla.entity_id(), cx)).detach();
             cx.subscribe_in(&charla, window, move |este, charla, aviso, window, cx| {
                 este.oye_la_charla(id, charla, aviso, window, cx);
             })
