@@ -451,6 +451,13 @@ impl Conversacion {
             1 => list = list.child(line(t!("back.commands_ignored_one").into_owned())),
             count => list = list.child(line(t!("back.commands_ignored", count = count).into_owned())),
         }
+        if found.outside > 0 {
+            let outside = match found.outside {
+                1 => t!("handoff.back.outside_one"),
+                count => t!("handoff.back.outside", count = count),
+            };
+            list = list.child(line(outside.into_owned()));
+        }
         list
     }
 

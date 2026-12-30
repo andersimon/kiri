@@ -104,6 +104,8 @@ pub struct Commands {
     pub left: Vec<(String, Why)>,
     /// And how many more git ignores, a whole folder as one.
     pub ignored: usize,
+    /// How many differ outside the folder of the project: those are left.
+    pub outside: usize,
     /// There have been commits or a change of branch since.
     pub head_moved: bool,
 }
@@ -180,8 +182,8 @@ pub fn changed(
         !matches!(why, Stays::NotInIt(Why::Secret | Why::TooBig | Why::Unread | Why::OwnGit)) && !mine(path)
     });
     let stays = stays.cloned().collect();
-    let (left, ignored, head_moved) = (plan.left.clone(), plan.ignored, plan.head_moved);
-    Ok(Some(Commands { plan, rows, stays, left, ignored, head_moved }))
+    let (left, ignored, outside, head_moved) = (plan.left.clone(), plan.ignored, plan.outside, plan.head_moved);
+    Ok(Some(Commands { plan, rows, stays, left, ignored, outside, head_moved }))
 }
 
 /// Puts the ticked ones back as they were before the turn.
