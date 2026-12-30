@@ -59,7 +59,7 @@ pub fn save(address: &str, to: &Path, progress: impl FnMut(u64, Option<u64>)) ->
 }
 
 /// The address comes in an answer. Out on the internet and encrypted, so that it cannot be used to knock on doors at home.
-fn may_be_fetched(a: &Direccion) -> bool {
+pub(super) fn may_be_fetched(a: &Direccion) -> bool {
     if cfg!(test) { true } else { a.cifrada && !a.es_de_casa() }
 }
 

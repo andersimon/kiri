@@ -1,0 +1,358 @@
+//! Still pictures of a project: keyframes, pictures to work from and portraits for the cast, made with image models at
+//! fal.ai. This file is what is kept of each one and how it is asked for. Who sends it, and so who pays, is `queue`, as
+//! with every shot.
+//!
+//! They are in `.lup/studio/stills/`, with their list in `stills.json` beside them. That list may come from someone else's
+//! project: nothing is written where it says, and a picture is only shown or used under the name its own number gives it.
+
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::clip::{NotSaved, may_be_fetched};
+use super::manifest::{State, place, to_write};
+use super::models::{Aspect, Family, Resolution, StillModel};
+use crate::claves::direccion::Direccion;
+use crate::claves::red::{self, Fallo, Peticion};
+use crate::guardado::{Lectura, escribe_json, lee_json};
+
+pub const FOLDER: &str = ".lup/studio/stills";
+const VERSION: u32 = 1;
+/// Far more than a picture of two thousand pixels a side.
+const HEAVIEST: usize = 64 << 20;
+const PATIENCE: Duration = Duration::from_secs(10 * 60);
+const SILENCE: Duration = Duration::from_secs(60);
+
+/// What the person asks for. The references are paths of the project, inside the studio's folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StillOrder {
+    pub model: &'static str,
+    pub prompt: String,
+    pub references: Vec<String>,
+    pub resolution: Resolution,
+    pub aspect: Aspect,
+    pub transparent: bool,
+    /// The video whose limit it counts for. None is a loose one.
+    pub video: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Still {
+    /// "still-007", which is also how its file is called.
+    pub id: String,
+    /// The name Lup gave the job before sending it.
+    pub job: String,
+    /// fal's name for it, once it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    pub state: State,
+    pub model: String,
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<String>,
+    pub resolution: Resolution,
+    pub aspect: Aspect,
+    #[serde(default)]
+    pub transparent: bool,
+    /// What the person said yes to, in millionths of a dollar.
+    pub micro_usd: u64,
+    /// The person has looked at their panel, and it was not charged.
+    #[serde(default)]
+    pub not_charged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
+    /// In seconds since 1970.
+    pub created: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+impl Still {
+    /// What it takes out of its video's limit, by the same rule as a shot: when in doubt, it counts.
+    pub fn costs(&self) -> u64 {
+        let may_be_charged = match self.state {
+            // One that never left, or was turned away at the door, has no name there.
+            State::Failed { .. } => self.remote.is_some() && !self.not_charged,
+            State::Unknown | State::Cancelled => !self.not_charged,
+            _ => true,
+        };
+        if may_be_charged { self.micro_usd } else { 0 }
+    }
+
+    pub fn is_in_doubt(&self) -> bool {
+        matches!(self.state, State::Failed { .. } | State::Unknown | State::Cancelled) && self.costs() > 0
+    }
+
+    /// Where its picture is, if what the list says is the name its number gives it. Before it is opened it is still looked
+    /// at with `existing`, so that a link leads nowhere else.
+    pub fn picture(&self) -> Option<&str> {
+        let file = self.file.as_deref()?;
+        let kind = file.strip_prefix(FOLDER)?.strip_prefix('/')?.strip_prefix(self.id.as_str())?.strip_prefix('.')?;
+        (is_id(&self.id) && matches!(kind, "png" | "jpg" | "webp")).then_some(file)
+    }
+}
+
+fn is_id(id: &str) -> bool {
+    id.strip_prefix("still-").is_some_and(|n| (1..=9).contains(&n.len()) && n.bytes().all(|letter| letter.is_ascii_digit()))
+}
+
+#[derive(Serialize, Deserialize)]
+struct List {
+    version: u32,
+    #[serde(default)]
+    stills: Vec<Still>,
+}
+
+fn list() -> String {
+    format!("{FOLDER}/stills.json")
+}
+
+/// Those of the project. An error if the list is there and must not be written over.
+pub fn read(project: &Path) -> Result<Vec<Still>, String> {
+    // Asked first, so that looking at a project with none makes no folder in it.
+    if !place(project, &list()).is_some_and(|file| file.exists()) {
+        return Ok(vec![]);
+    }
+    // A broken one is put aside by changing its name: through a link that would be somebody else's file.
+    let file = to_write(project, &list()).map_err(|error| error.to_string())?;
+    #[derive(Deserialize)]
+    struct Head {
+        version: u32,
+    }
+    let head = fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Head>(&bytes).ok());
+    if head.is_some_and(|head| head.version > VERSION) {
+        return Err(rust_i18n::t!("studio.newer").into_owned());
+    }
+    match lee_json::<List>(&file) {
+        Lectura::Bien(all) => Ok(all.stills.into_iter().filter(|still| is_id(&still.id)).collect()),
+        Lectura::NoHay | Lectura::Rota(_) => Ok(vec![]),
+        Lectura::Cogida(error) => Err(error.to_string()),
+    }
+}
+
+/// It is whole on the disk when this returns.
+pub fn write(project: &Path, stills: &[Still]) -> Result<(), String> {
+    let disk = |error: io::Error| error.to_string();
+    let file = to_write(project, &list()).map_err(disk)?;
+    // It is written here first, and then takes the other's name.
+    to_write(project, &format!("{FOLDER}/stills.nuevo")).map_err(disk)?;
+    let ignore = to_write(project, &format!("{FOLDER}/.gitignore")).map_err(disk)?;
+    if !ignore.exists() {
+        // Pictures weigh too much for git. The list does go in.
+        fs::write(ignore, "*.png\n*.jpg\n*.webp\n*.part\n*.nuevo\n*.roto-*\n").map_err(disk)?;
+    }
+    escribe_json(&file, &List { version: VERSION, stills: stills.to_vec() }).map_err(|error| error.to_string())
+}
+
+/// One that no still has nor any file on the disk, so that nothing is written over.
+pub fn next_id(project: &Path, stills: &[Still]) -> String {
+    let taken: HashSet<&str> = stills.iter().map(|still| still.id.as_str()).collect();
+    let used = |id: &String| {
+        taken.contains(id.as_str())
+            || ["png", "jpg", "webp"].iter().any(|kind| place(project, &format!("{FOLDER}/{id}.{kind}")).is_some_and(|file| file.exists()))
+    };
+    (stills.len() + 1..).map(|n| format!("still-{n:03}")).find(|id| !used(id)).expect("endless")
+}
+
+/// Takes in those that somebody else has written in the list meanwhile. What is here stays as it is here.
+pub fn takes_in(project: &Path, ours: &mut Vec<Still>, theirs: Vec<Still>) {
+    let known: HashSet<String> = ours.iter().map(|still| still.job.clone()).collect();
+    for mut still in theirs.into_iter().filter(|still| !known.contains(&still.job)) {
+        if ours.iter().any(|one| one.id == still.id) {
+            // The file with that name is that of the one that is here.
+            (still.id, still.file) = (next_id(project, ours), None);
+        }
+        if still.state.is_going() {
+            // Nobody is asking for it here.
+            still.state = State::Unknown;
+        }
+        ours.push(still);
+    }
+}
+
+/// Where it goes under fal and what it is sent. `pictures` are the references as `data:` addresses.
+pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (String, Value) {
+    let endpoint = format!("{}/{}", model.app, if pictures.is_empty() { model.from_words } else { model.from_pictures });
+    let prompt = order.prompt.trim();
+    // Both can rewrite the words by themselves: they are told not to, as they are the person's.
+    let mut body = match model.family {
+        Family::Flux => json!({
+            "prompt": prompt,
+            "resolution": order.resolution.name(),
+            "aspect_ratio": order.aspect.name(),
+            "enable_prompt_expansion": false,
+            "output_format": "png",
+        }),
+        Family::Qwen => {
+            let (width, height) = order.aspect.pixels(order.resolution);
+            json!({
+                "prompt": prompt,
+                "image_size": {"width": width, "height": height},
+                "enable_prompt_expansion": false,
+                "num_images": 1,
+                "output_format": "png",
+            })
+        }
+    };
+    if order.transparent && model.transparent() {
+        body["background"] = "transparent".into();
+    }
+    if !pictures.is_empty() {
+        body["image_urls"] = json!(pictures);
+    }
+    (endpoint, body)
+}
+
+/// The kind of a picture that is there whole, by what is in it.
+fn kind_of(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] if bytes.ends_with(b"IEND\xAE\x42\x60\x82") => Some("png"),
+        [0xFF, 0xD8, 0xFF, ..] if bytes.ends_with(&[0xFF, 0xD9]) => Some("jpg"),
+        [b'R', b'I', b'F', b'F', a, b, c, d, b'W', b'E', b'B', b'P', ..] => {
+            let says = u64::from(u32::from_le_bytes([*a, *b, *c, *d])) + 8;
+            (says == bytes.len() as u64).then_some("webp")
+        }
+        _ => None,
+    }
+}
+
+/// Brings the picture of a still into its folder, and gives its path. It takes a while: never on the window's thread.
+pub fn save(address: &str, project: &Path, id: &str) -> Result<String, NotSaved> {
+    let a = Direccion::de(address).ok().filter(may_be_fetched).ok_or(NotSaved::Lost)?;
+    let disk = |error: io::Error| NotSaved::Disk(error.to_string());
+    if !is_id(id) {
+        return Err(NotSaved::Lost);
+    }
+    let part = to_write(project, &format!("{FOLDER}/{id}.part")).map_err(disk)?;
+    fs::remove_file(&part).ok();
+    let mut file = File::create_new(&part).map_err(disk)?;
+    // No key goes with it: whoever has the address can open it.
+    let request = Peticion { a, cabeceras: vec![("accept", "image/*".into())], cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
+    let brought = red::downloads(&request, SILENCE, &mut file, |_, _| {});
+    let written = file.sync_all().map_err(disk);
+    drop(file);
+    let saved = match brought {
+        Ok((200, _)) => written.and_then(|()| {
+            let kind = kind_of(&fs::read(&part).map_err(disk)?).ok_or(NotSaved::Lost)?;
+            let path = format!("{FOLDER}/{id}.{kind}");
+            let to = to_write(project, &path).map_err(disk)?;
+            fs::rename(&part, to).map_err(disk)?;
+            Ok(path)
+        }),
+        Ok((403 | 404 | 410, _)) => Err(NotSaved::Gone),
+        Err(Fallo::NoCabe) => Err(NotSaved::Disk(io::Error::from(io::ErrorKind::StorageFull).to_string())),
+        _ => Err(NotSaved::Lost),
+    };
+    if saved.is_err() {
+        fs::remove_file(&part).ok();
+    }
+    saved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::manifest::existing;
+    use super::super::manifest::tests::Project;
+    use super::*;
+
+    fn still(id: &str, file: Option<&str>) -> Still {
+        Still {
+            id: id.into(),
+            job: "3f2b8c1a-1111-4222-8333-444455556666".into(),
+            remote: None,
+            state: State::Ready,
+            model: "flux-3.1".into(),
+            prompt: "a harbour".into(),
+            references: vec![],
+            resolution: Resolution::One,
+            aspect: Aspect::Wide,
+            transparent: false,
+            micro_usd: 30_000,
+            not_charged: false,
+            video: None,
+            created: 1,
+            file: file.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_path_that_would_leave_the_folder_is_refused() {
+        let inside = ".lup/studio/stills/still-001.png";
+        assert_eq!(still("still-001", Some(inside)).picture(), Some(inside));
+        for bad in [
+            "../../secret.png",
+            "C:/Windows/x.png",
+            ".lup/studio/stills/../../../x.png",
+            ".lup/studio/stills/still-001.exe",
+            ".lup/studio/stills/still-002.png",
+            ".lup/studio/cast/mira.png",
+        ] {
+            assert_eq!(still("still-001", Some(bad)).picture(), None, "{bad}");
+        }
+        let odd = still("still-..", Some(".lup/studio/stills/still-...png"));
+        assert_eq!(odd.picture(), None, "a made up name is nobody's");
+        assert!(save("http://127.0.0.1:9/a.png", Project::new("stillname").0.as_path(), "../../x").is_err());
+    }
+
+    #[test]
+    fn the_list_is_kept_beside_the_pictures_and_reading_nothing_makes_nothing() {
+        let project = Project::new("stilllist");
+        assert_eq!(read(&project.0), Ok(vec![]));
+        assert!(!project.0.join(".lup").exists());
+        let all = vec![still("still-001", None)];
+        write(&project.0, &all).unwrap();
+        assert_eq!(read(&project.0), Ok(all.clone()));
+        assert!(existing(&project.0, ".lup/studio/stills/stills.json").is_some());
+        assert_eq!(next_id(&project.0, &all), "still-002");
+        project.put(".lup/studio/stills/still-002.png", b"mine");
+        assert_eq!(next_id(&project.0, &all), "still-003", "a file that is there is not written over");
+        // One from a newer Lup is left as it is.
+        project.put(".lup/studio/stills/stills.json", br#"{"version":99,"stills":[]}"#);
+        assert!(read(&project.0).is_err());
+    }
+
+    #[test]
+    fn each_model_is_asked_in_its_own_fields() {
+        let order = |model| StillOrder {
+            model,
+            prompt: " a harbour ".into(),
+            references: vec![],
+            resolution: Resolution::Two,
+            aspect: Aspect::Tall,
+            transparent: true,
+            video: None,
+        };
+        let ask = |id, pictures: &[String]| request(StillModel::of(id).unwrap(), &order("x"), pictures);
+        let (endpoint, body) = ask("flux-3.1", &[]);
+        assert_eq!(endpoint, "blackforestlabs/flux-3.1/text-to-image");
+        assert_eq!(body, json!({"prompt": "a harbour", "resolution": "2k", "aspect_ratio": "9:16", "enable_prompt_expansion": false, "output_format": "png"}));
+        let one = ["data:1".to_string()];
+        assert_eq!(ask("flux-3.1-fast", &one).0, "blackforestlabs/flux-3.1/fast/edit-image");
+        let (endpoint, body) = ask("qwen-image-3.5", &one);
+        assert_eq!(endpoint, "alibaba/qwen-image-3.5/edit");
+        assert_eq!(body["image_size"], json!({"width": 1152, "height": 2048}));
+        assert_eq!((&body["background"], &body["image_urls"]), (&json!("transparent"), &json!(["data:1"])));
+        // Over the size where it costs the 2K price, and never a side that cannot be given back to it.
+        for aspect in Aspect::ALL {
+            let (width, height) = aspect.pixels(Resolution::Two);
+            assert!(width * height > 2_250_000 && width.max(height) <= 2048, "{aspect:?}");
+            let (width, height) = aspect.pixels(Resolution::One);
+            assert!(width * height <= 2_250_000 && width.min(height) >= 384, "{aspect:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_whole_picture_is_one() {
+        let png = b"\x89PNG\r\n\x1a\n....IEND\xAE\x42\x60\x82";
+        assert_eq!(kind_of(png), Some("png"));
+        assert_eq!(kind_of(&png[..png.len() - 2]), None);
+        assert_eq!(kind_of(b"RIFF\x0c\0\0\0WEBPVP8 \0\0\0\0"), Some("webp"));
+        assert_eq!(kind_of(b"RIFF\xff\0\0\0WEBPVP8 "), None);
+        assert_eq!(kind_of(b"<!doctype html>"), None);
+    }
+}

@@ -7,6 +7,8 @@
 //! 4. It is asked for until it is over, also after closing Lup. Asking costs nothing.
 //! 5. The clip is brought, looked at and saved. If something fails here it can be tried again, and it costs nothing.
 //!
+//! A still picture is paid work too, and goes the same way: see "Still pictures" below.
+//!
 //! There is no window here: it all goes on in the background, and says when something has changed.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -27,9 +29,10 @@ use super::clip::{self, NotSaved};
 use super::fal;
 use super::ffmpeg::{FRAMES, Ffmpeg};
 use super::manifest::{Manifest, Shot, State, Unusable, clip_at, clip_of, existing, frame_of, to_write};
-use super::models::{Model, Provider, Quality, Route, Shape};
+use super::models::{MOST_REFERENCES, Model, Provider, Quality, Resolution, Route, Shape, StillModel};
 use super::price::{self, Price};
 use super::provider::{Addresses, Kind, Look, Pictures, Request, Sent, Stopped, Trouble};
+use super::stills::{self, Still, StillOrder};
 use super::cast;
 use crate::claves::almacen;
 use crate::claves::clave::Clave;
@@ -47,6 +50,9 @@ const UNCLEAR: u32 = 20;
 const AT_ONCE: usize = 8;
 /// In seconds, how long a provider keeps a clip. Of an older shot, no answer is an answer.
 const KEPT: u64 = 7 * 24 * 60 * 60;
+
+/// The smallest PNG there is: it stands for the person's pictures where only the price is asked.
+const DOT: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 /// What the person asks for. The paths are the manifest's.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +148,10 @@ struct Live {
     aside: Option<PathBuf>,
     /// The jobs the person has taken off the list, so that they do not come back from the file.
     gone: HashSet<String>,
+    /// The still pictures, as their own list in the project has them.
+    stills: Vec<Still>,
+    /// What fal has said that a still costs, by model, size and how many pictures go with it.
+    still_prices: HashMap<(&'static str, Resolution, usize), u64>,
 }
 
 /// The shots of one project. Its copies are all the same one.
@@ -164,6 +174,14 @@ static TURN: Mutex<()> = Mutex::new(());
 pub struct Written {
     pub id: String,
     request: Request,
+    key: Clave,
+}
+
+/// A still that is written down and has not left yet.
+pub struct WrittenStill {
+    pub id: String,
+    endpoint: String,
+    body: Value,
     key: Clave,
 }
 
@@ -212,8 +230,6 @@ impl Order {
     /// The same request with nothing of the person's in it, to ask what it costs: what the words say and what is in the
     /// pictures does not change that, and they have no reason to leave before the button is pressed.
     fn without_the_persons(&self) -> Option<Request> {
-        /// The smallest PNG there is.
-        const DOT: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
         let (model, route) = self.route()?;
         let pictures = match self.with() {
             With::Nothing => Pictures::None,
@@ -306,10 +322,12 @@ impl Order {
 
 impl Queue {
     pub fn new(project: PathBuf, manifest: Manifest, changed: Sender<()>) -> Self {
+        // One that cannot be read is shown as none, and every change reads it again before writing.
+        let live = Live { stills: stills::read(&project).unwrap_or_default(), ..Live::default() };
         Self {
             project,
             manifest: Arc::new(Mutex::new(manifest)),
-            live: Arc::default(),
+            live: Arc::new(Mutex::new(live)),
             asking: Arc::new(Semaphore::new(AT_ONCE)),
             addresses: Addresses::default(),
             pace: Pace::default(),
@@ -357,6 +375,7 @@ impl Queue {
         live.account.remove(&provider);
         // Each account has its own prices.
         live.estimates.clear();
+        live.still_prices.clear();
         drop(live);
         self.says();
     }
@@ -572,17 +591,25 @@ impl Queue {
         let Written { id, request, key } = written;
         let (addresses, provider) = (self.addresses.clone(), request.route.provider);
         let sent = unblock(move || addresses.send(&request, &key)).await;
-        let over = |kind, said: &str| State::Failed { why: Trouble { kind, said: said.into() } };
-        let state = match sent {
-            Sent::Taken(remote) => {
+        // Its name is known, so it can be looked for.
+        if sent == Sent::Unknown && provider.finds_lost_shots() {
+            self.changes(&id, |shot| shot.remote = Some(shot.job.clone()));
+            return self.follow(&id).await;
+        }
+        match self.how_it_left(sent, provider) {
+            Ok(remote) => {
                 self.changes(&id, |shot| (shot.remote, shot.state) = (Some(remote), State::Waiting { ahead: None }));
-                return self.follow(&id).await;
+                self.follow(&id).await;
             }
-            // Its name is known, so it can be looked for.
-            Sent::Unknown if provider.finds_lost_shots() => {
-                self.changes(&id, |shot| shot.remote = Some(shot.job.clone()));
-                return self.follow(&id).await;
-            }
+            Err(state) => self.becomes(&id, state),
+        }
+    }
+
+    /// What an answer to something that was sent means: the provider's name for it, or how it is left.
+    fn how_it_left(&self, sent: Sent, provider: Provider) -> Result<String, State> {
+        let over = |kind, said: &str| State::Failed { why: Trouble { kind, said: said.into() } };
+        Err(match sent {
+            Sent::Taken(remote) => return Ok(remote),
             Sent::Unknown => State::Unknown,
             Sent::Refused(why) => {
                 if matches!(why.kind, Kind::Key | Kind::Balance) {
@@ -592,13 +619,14 @@ impl Queue {
             }
             Sent::Busy => over(Kind::Busy, ""),
             Sent::NotSent(why) => over(Kind::Offline, &why.dicho(provider.name())),
-        };
-        self.becomes(&id, state);
+        })
     }
 
     /// What was left halfway when Lup was closed. It has to be asked before anything new is sent.
     pub fn halfway(&self) -> HashSet<String> {
-        self.manifest().shots.iter().filter(|shot| shot.state.is_going()).map(|shot| shot.id.clone()).collect()
+        let shots: Vec<String> = self.manifest().shots.iter().filter(|shot| shot.state.is_going()).map(|shot| shot.id.clone()).collect();
+        let stills = self.stills().into_iter().filter(|still| still.state.is_going()).map(|still| still.id);
+        shots.into_iter().chain(stills).collect()
     }
 
     /// Goes on with those. Nothing here sends anything that costs money. Returns those to follow. It writes on the disk, once:
@@ -617,8 +645,18 @@ impl Queue {
                 }
             });
         }
-        let manifest = self.manifest();
-        manifest.shots.iter().filter(|shot| halfway.contains(&shot.id) && shot.state.is_going()).map(|shot| shot.id.clone()).collect()
+        let mut going: Vec<String> = {
+            let manifest = self.manifest();
+            manifest.shots.iter().filter(|shot| halfway.contains(&shot.id) && shot.state.is_going()).map(|shot| shot.id.clone()).collect()
+        };
+        for still in self.stills().into_iter().filter(|still| halfway.contains(&still.id) && still.state.is_going()) {
+            if still.remote.is_none() {
+                self.still_changes(&still.id, |still| still.state = State::Unknown);
+            } else {
+                going.push(still.id);
+            }
+        }
+        going
     }
 
     /// The same, and follows them all until they are over.
@@ -627,7 +665,9 @@ impl Queue {
         let going = unblock(move || this.picks_up(&halfway)).await;
         let follows = |id: String| {
             let this = self.clone();
-            smol::spawn(async move { this.follow(&id).await })
+            smol::spawn(async move {
+                if id.starts_with("still-") { this.follow_still(&id).await } else { this.follow(&id).await }
+            })
         };
         let all: Vec<_> = going.into_iter().map(follows).collect();
         for one in all {
@@ -796,6 +836,251 @@ impl Queue {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Still pictures. The same order as a shot: the price is looked at again, it is written down whole, with what it takes out
+// of its video, it is sent once, what is not a clear answer is `Unknown`, and it is asked for until it is over.
+//
+// What a still takes out of a video is kept in the video itself, under the still's job, where the money of what is not in
+// the list of shots goes: so the limit counts both, whichever is made first.
+
+impl Queue {
+    pub fn stills(&self) -> Vec<Still> {
+        hold(&self.live).stills.clone()
+    }
+
+    pub fn still(&self, id: &str) -> Option<Still> {
+        hold(&self.live).stills.iter().find(|still| still.id == id).cloned()
+    }
+
+    /// What one would cost: fal's published price, or what fal has said since if that is more.
+    pub fn still_price(&self, order: &StillOrder) -> Option<Price> {
+        let model = StillModel::of(order.model)?;
+        let published = price::still(model, order.resolution, order.references.len());
+        let said = hold(&self.live).still_prices.get(&(model.id, order.resolution, order.references.len())).copied();
+        Some(Price { micro: said.unwrap_or(0).max(published.micro), ..published })
+    }
+
+    /// Changes one in the list, as the file has it now. It has already happened out there: it is kept even if it cannot be
+    /// written.
+    fn still_changes(&self, id: &str, change: impl FnOnce(&mut Still)) {
+        let _turn = hold(&TURN);
+        let mut all = self.stills();
+        let read = stills::read(&self.project).map(|theirs| stills::takes_in(&self.project, &mut all, theirs));
+        if let Some(still) = all.iter_mut().find(|still| still.id == id) {
+            change(still);
+        }
+        let written = read.and_then(|()| stills::write(&self.project, &all));
+        let mut live = hold(&self.live);
+        live.stills = all;
+        live.unwritten = written.err();
+        drop(live);
+        self.says();
+    }
+
+    /// Puts in its video what a still takes out of it, as it stands now.
+    fn counts_still(&self, id: &str) {
+        let Some(Still { video: Some(video), job, .. }) = self.still(id) else { return };
+        let costs = self.still(id).map_or(0, |still| still.costs());
+        self.notes(|manifest| {
+            if let Some(video) = manifest.video_mut(&video) {
+                video.forgotten_micro_usd.insert(job, costs);
+            }
+        });
+    }
+
+    /// Everything up to the moment before paying: the still is on the disk when this returns.
+    pub async fn write_down_still(&self, order: StillOrder, agreed: Price) -> Result<WrittenStill, NotShot> {
+        let this = self.clone();
+        unblock(move || this.writes_down_still(order, agreed)).await
+    }
+
+    fn writes_down_still(&self, order: StillOrder, agreed: Price) -> Result<WrittenStill, NotShot> {
+        let model = StillModel::of(order.model).ok_or(NotShot::NotOffered)?;
+        let prompt = order.prompt.trim().to_string();
+        if prompt.is_empty() {
+            return Err(NotShot::Empty);
+        }
+        if let Some(over) = model.longest_prompt.and_then(|longest| prompt.chars().count().checked_sub(longest)).filter(|over| *over > 0) {
+            return Err(NotShot::TooLong(over));
+        }
+        if order.references.len() > MOST_REFERENCES || order.transparent && !model.transparent() {
+            return Err(NotShot::NotOffered);
+        }
+        let pictures = order.references.iter().map(|path| as_data(&self.project, path)).collect::<Result<Vec<_>, _>>()?;
+        let key = almacen::lee(Provider::Fal.key_id()).ok_or(NotShot::NoKey)?;
+        // fal is asked what it would cost at the person's own prices, with nothing of theirs in the question.
+        let blank = StillOrder { prompt: "still".into(), ..order.clone() };
+        let (endpoint, input) = stills::request(model, &blank, &vec![DOT.to_string(); pictures.len()]);
+        if let Some(said) = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key) {
+            hold(&self.live).still_prices.insert((model.id, order.resolution, pictures.len()), said.micro);
+        }
+        let price = self.still_price(&order).ok_or(NotShot::NoPrice)?;
+        // To the thousandth, as it was read on the button.
+        if price.micro > agreed.micro {
+            self.says();
+            return Err(NotShot::PriceUp(price));
+        }
+        let (endpoint, body) = stills::request(model, &order, &pictures);
+        let job = uuid::Uuid::new_v4().to_string();
+        let mut listed = None;
+        // With the list held: two at once do not both take what is left.
+        let written = self.writes(|manifest| {
+            if let Some(video) = &order.video {
+                let purse = manifest.purse(video).ok_or(NotShot::NoVideo)?;
+                if !purse.fits(price) {
+                    return Err(NotShot::OverLimit(purse));
+                }
+            }
+            let mut all = self.stills();
+            let theirs = stills::read(&self.project).map_err(NotShot::Disk)?;
+            stills::takes_in(&self.project, &mut all, theirs);
+            let id = stills::next_id(&self.project, &all);
+            all.push(Still {
+                id: id.clone(),
+                job: job.clone(),
+                remote: None,
+                state: State::Sending,
+                model: model.id.into(),
+                prompt: prompt.clone(),
+                references: order.references.clone(),
+                resolution: order.resolution,
+                aspect: order.aspect,
+                transparent: order.transparent,
+                micro_usd: price.micro,
+                not_charged: false,
+                video: order.video.clone(),
+                created: ahora(),
+                file: None,
+            });
+            stills::write(&self.project, &all).map_err(NotShot::Disk)?;
+            hold(&self.live).stills = all;
+            listed = Some(id.clone());
+            if let Some(video) = order.video.as_ref().and_then(|video| manifest.video_mut(video)) {
+                video.forgotten_micro_usd.insert(job.clone(), price.micro);
+            }
+            Ok(id)
+        });
+        match written {
+            Ok(id) => Ok(WrittenStill { id: id?, endpoint, body, key }),
+            Err(why) => {
+                // It is not going to leave, and the list says so instead of showing one that nobody knows about.
+                if let Some(id) = listed {
+                    let why = Trouble { kind: Kind::Offline, said: String::new() };
+                    self.still_changes(&id, |still| still.state = State::Failed { why });
+                }
+                Err(NotShot::Disk(why))
+            }
+        }
+    }
+
+    /// Sends it, once, and goes with it until the end. It can only be called with what `write_down_still` gave.
+    pub async fn shoot_still(&self, written: WrittenStill) {
+        let WrittenStill { id, endpoint, body, key } = written;
+        let at = self.addresses.fal.clone();
+        let sent = unblock(move || fal::send_still(&at, &endpoint, &body, &key)).await;
+        match self.how_it_left(sent, Provider::Fal) {
+            Ok(remote) => {
+                self.still_changes(&id, |still| (still.remote, still.state) = (Some(remote), State::Waiting { ahead: None }));
+                self.follow_still(&id).await;
+            }
+            Err(state) => {
+                self.still_changes(&id, |still| still.state = state);
+                self.counts_still(&id);
+            }
+        }
+    }
+
+    /// Asks for a still until it is over. Asking costs nothing.
+    pub async fn follow_still(&self, id: &str) {
+        if !hold(&self.live).followed.insert(id.to_string()) {
+            return;
+        }
+        self.asks_for_still(id).await;
+        hold(&self.live).followed.remove(id);
+        self.says();
+    }
+
+    async fn asks_for_still(&self, id: &str) {
+        let (mut wait, mut not_found, mut unclear, mut lost) = (self.pace.shortest, 0, 0, 0);
+        let becomes = |state: State| {
+            // It is said at each look, and most say the same.
+            if self.still(id).is_some_and(|still| still.state != state) {
+                self.still_changes(id, |still| still.state = state);
+            }
+        };
+        loop {
+            let Some(still) = self.still(id).filter(|still| still.state.is_going()) else { return };
+            let (Some(model), Some(remote)) = (StillModel::of(&still.model), still.remote.clone()) else { return becomes(State::Unknown) };
+            let at = self.addresses.fal.clone();
+            let look = {
+                let _turn = self.asking.acquire().await;
+                unblock(move || Some(fal::look_still(&at, model.app, &remote, &almacen::lee(Provider::Fal.key_id())?))).await
+            };
+            wait = (wait + wait / 4).min(self.pace.longest);
+            if !matches!(look, Some(Look::Account(_)) | None) {
+                hold(&self.live).account.remove(&Provider::Fal);
+            }
+            // By the same measure as a shot.
+            not_found = if look == Some(Look::NoRecord) { not_found + 1 } else { 0 };
+            let age = ahora().checked_sub(still.created).unwrap_or(u64::MAX);
+            let nothing_said = matches!(look, None | Some(Look::NoAnswer | Look::Account(_)));
+            unclear = if look == Some(Look::Unclear) || nothing_said && age > KEPT { unclear + 1 } else { 0 };
+            if unclear >= UNCLEAR {
+                return becomes(State::Unknown);
+            }
+            match look {
+                None | Some(Look::Unclear | Look::NoAnswer) => {}
+                Some(Look::Waiting(ahead)) => becomes(State::Waiting { ahead }),
+                Some(Look::Making) => becomes(State::Making),
+                Some(Look::Account(why)) => {
+                    hold(&self.live).account.insert(Provider::Fal, why);
+                    self.says();
+                }
+                // It was taken, so it may have been charged: it goes on counting.
+                Some(Look::Failed(why)) => return becomes(State::Failed { why }),
+                Some(Look::NoRecord) => {
+                    if not_found >= NOT_FOUND && age >= self.pace.settles {
+                        return becomes(State::Unknown);
+                    }
+                }
+                Some(Look::Done(output)) => {
+                    becomes(State::Saving);
+                    let (project, name) = (self.project.clone(), id.to_string());
+                    match unblock(move || stills::save(&output.address, &project, &name)).await {
+                        Ok(file) => return self.still_changes(id, |still| (still.state, still.file) = (State::Ready, Some(file))),
+                        // The line may have been cut. It is asked again where the picture is.
+                        Err(NotSaved::Lost) if lost < 3 => lost += 1,
+                        Err(why) => return becomes(State::NotSaved { why }),
+                    }
+                }
+            }
+            Timer::after(wait).await;
+        }
+    }
+
+    /// Brings again one that is made there and did not get here, or asks once more for one nobody knows how it ended. It
+    /// costs nothing.
+    pub async fn look_for_still(&self, id: &str) {
+        let there = |still: &Still| {
+            matches!(still.state, State::NotSaved { .. }) || still.state == State::Unknown && still.remote.is_some()
+        };
+        if self.still(id).is_some_and(|still| there(&still)) {
+            self.still_changes(id, |still| {
+                if there(still) {
+                    still.state = State::Waiting { ahead: None };
+                }
+            });
+            self.follow_still(id).await;
+        }
+    }
+
+    /// The person has looked at their panel, and one that gave no picture was not charged.
+    pub fn still_was_not_charged(&self, id: &str) {
+        self.still_changes(id, |still| still.not_charged |= still.is_in_doubt());
+        self.counts_still(id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read as _, Write as _};
@@ -878,7 +1163,8 @@ mod tests {
                     } else if first.contains("/requests/") && *hold(&ends) != 200 {
                         (*hold(&ends), String::new())
                     } else if first.contains("/requests/") {
-                        (200, json!({"video": {"url": format!("{own}/clip.mp4")}, "seed": 99}).to_string())
+                        let made = format!("{own}/clip.mp4");
+                        (200, json!({"video": {"url": made}, "images": [{"url": made}], "seed": 99}).to_string())
                     } else {
                         brought += 1;
                         clips[(brought - 1).min(clips.len() - 1)].clone()
@@ -1423,5 +1709,137 @@ mod tests {
         let (written, _) = Manifest::read(&project.0).unwrap();
         assert_eq!(written.shots.iter().map(|shot| shot.id.as_str()).collect::<Vec<_>>(), ["shot-001", "shot-002"]);
         assert_ne!(written.shots[0].job, written.shots[1].job);
+    }
+
+    /// Whole by what it says of itself, and all of it letters, so that the fake can give it out.
+    const PICTURE: &str = "RIFF\x0c\0\0\0WEBPVP8 \0\0\0\0";
+
+    fn still_order() -> StillOrder {
+        StillOrder {
+            model: "flux-3.1",
+            prompt: " a harbour at dawn ".into(),
+            references: vec![],
+            resolution: Resolution::One,
+            aspect: super::super::models::Aspect::Wide,
+            transparent: false,
+            video: None,
+        }
+    }
+
+    const A_STILL: Price = Price { micro: 30_000, about: false };
+    const SENT: &str = "POST /blackforestlabs";
+
+    fn still_fal(sends: Sends) -> Fal {
+        Fal::that(sends, vec![MAKING, DONE], vec![(200, PICTURE.into())])
+    }
+
+    fn make(queue: &Queue, order: StillOrder) -> Result<Still, NotShot> {
+        block_on(async {
+            let written = queue.write_down_still(order, A_STILL).await?;
+            let id = written.id.clone();
+            queue.shoot_still(written).await;
+            Ok(queue.still(&id).unwrap())
+        })
+    }
+
+    fn left(queue: &Queue, video: &str) -> u64 {
+        queue.manifest().purse(video).unwrap().left()
+    }
+
+    #[test]
+    fn a_still_is_on_the_disk_before_it_leaves_and_leaves_once() {
+        let project = Project::new("stillonce");
+        let fal = still_fal(TAKEN);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("harbour", 1_000_000).unwrap();
+        let order = StillOrder { video: Some(video.clone()), ..still_order() };
+        let written = block_on(queue.write_down_still(order, A_STILL)).unwrap();
+        // On the disk, counted, and nothing has been sent yet.
+        let listed = stills::read(&project.0).unwrap();
+        assert_eq!((listed.len(), &listed[0].state, listed[0].prompt.as_str()), (1, &State::Sending, "a harbour at dawn"));
+        assert_eq!(left(&queue, &video), 970_000);
+        assert_eq!(fal.count(SENT), 0);
+        block_on(queue.shoot_still(written));
+        block_on(queue.follow_still("still-001"));
+        assert_eq!(fal.count(SENT), 1);
+        let still = queue.still("still-001").unwrap();
+        assert_eq!((&still.state, still.picture()), (&State::Ready, Some(".lup/studio/stills/still-001.webp")));
+        assert_eq!(std::fs::read_to_string(project.0.join(".lup/studio/stills/still-001.webp")).unwrap(), PICTURE);
+        assert_eq!(left(&queue, &video), 970_000);
+        let written = std::fs::read_to_string(project.0.join(".lup/studio/stills/stills.json")).unwrap();
+        assert!(!written.contains("invented-key") && !written.contains("clip.mp4"));
+    }
+
+    #[test]
+    fn a_still_with_an_unclear_answer_is_unknown_and_never_sent_again() {
+        for sends in [Sends::HangsUp, Sends::Says(502, "<html>"), Sends::Says(200, "{}")] {
+            let project = Project::new("stilllost");
+            let fal = still_fal(sends);
+            let queue = queue(&project, &fal);
+            let video = queue.starts_video("harbour", 1_000_000).unwrap();
+            let still = make(&queue, StillOrder { video: Some(video.clone()), ..still_order() }).unwrap();
+            assert_eq!(still.state, State::Unknown);
+            // It may have been charged, until the person says it was not.
+            assert_eq!(left(&queue, &video), 970_000);
+            // Nor when Lup is opened again, nor if it is looked for.
+            let again = self::queue(&project, &fal);
+            block_on(again.goes_on_with(again.halfway()));
+            block_on(again.look_for_still(&still.id));
+            assert_eq!((fal.count(SENT), again.still(&still.id).unwrap().state), (1, State::Unknown));
+            again.still_was_not_charged(&still.id);
+            assert_eq!(left(&again, &video), 1_000_000);
+        }
+    }
+
+    #[test]
+    fn one_that_was_leaving_when_lup_closed_is_not_sent_again() {
+        let project = Project::new("stillleaving");
+        let fal = still_fal(TAKEN);
+        let first = queue(&project, &fal);
+        // Written down, and the light goes out before the answer.
+        drop(block_on(first.write_down_still(still_order(), A_STILL)).unwrap());
+        let again = queue(&project, &fal);
+        block_on(again.goes_on_with(again.halfway()));
+        assert_eq!((fal.count(SENT), again.still("still-001").unwrap().state), (0, State::Unknown));
+    }
+
+    #[test]
+    fn a_still_over_the_limit_is_refused_and_a_no_gives_the_money_back() {
+        let project = Project::new("stillover");
+        let fal = still_fal(TAKEN);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("harbour", 50_000).unwrap();
+        let order = StillOrder { video: Some(video.clone()), ..still_order() };
+        make(&queue, order.clone()).unwrap();
+        assert!(matches!(make(&queue, order.clone()), Err(NotShot::OverLimit(_))));
+        assert_eq!((fal.count(SENT), queue.stills().len(), left(&queue, &video)), (1, 1, 20_000));
+        // One that is turned away at the door costs nothing.
+        let fal = still_fal(Sends::Says(422, r#"{"detail":"no"}"#));
+        let queue = self::queue(&project, &fal);
+        let cheap = StillOrder { model: "flux-3.1-fast", ..order };
+        assert!(matches!(make(&queue, cheap).unwrap().state, State::Failed { .. }));
+        assert_eq!(left(&queue, &video), 20_000);
+    }
+
+    #[test]
+    fn a_still_is_not_sent_dearer_than_read_nor_unwritten_nor_with_a_picture_from_outside() {
+        let project = Project::new("stillno");
+        let fal = Fal::pricing(Some("0.09"), TAKEN, vec![DONE], vec![(200, PICTURE.into())]);
+        let queue = queue(&project, &fal);
+        assert!(matches!(make(&queue, still_order()), Err(NotShot::PriceUp(Price { micro: 90_000, .. }))));
+        assert_eq!(queue.still_price(&still_order()).unwrap().micro, 90_000, "the button says the new one");
+        project.put("secret.png", b"\x89PNG mine");
+        for outside in ["secret.png", "../secret.png", ".lup/studio/../../secret.png"] {
+            let order = StillOrder { references: vec![outside.into()], ..still_order() };
+            assert!(matches!(make(&queue, order), Err(NotShot::Picture(_))), "{outside}");
+        }
+        assert!(queue.stills().is_empty());
+        let project = Project::new("stillnowhere");
+        // A file where the folder should go.
+        project.put(".lup", b"in the way");
+        let fal = still_fal(TAKEN);
+        let queue = self::queue(&project, &fal);
+        assert!(matches!(make(&queue, still_order()), Err(NotShot::Disk(_))));
+        assert_eq!(fal.count(SENT), 0);
     }
 }
