@@ -1669,6 +1669,7 @@ keep:
   unreadable: "\"%{path}\" can't be read. Another program may have it open: close it and try again."
   changed_meanwhile: "Something changed while it was being prepared. Try again."
   link: "\"%{path}\" is a link to somewhere else, so it can't be brought into your folder."
+  behind_link: "\"%{path}\" is behind a link to another folder, so nothing was changed."
   not_read: "Couldn't read \"%{path}\""
   no_folder: "A file with no folder"
   not_prepared: "Couldn't prepare \"%{path}\""

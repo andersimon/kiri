@@ -1668,6 +1668,7 @@ keep:
   unreadable: "«%{path}» no se deja leer. Puede que lo tenga abierto otro programa: ciérralo y vuelve a probar."
   changed_meanwhile: "Algo ha cambiado mientras se preparaba. Vuelve a intentarlo."
   link: "«%{path}» es un enlace a otro sitio, y así no se puede llevar."
+  behind_link: "«%{path}» está tras un enlace a otra carpeta, así que no se ha cambiado nada."
   not_read: "No se ha podido leer «%{path}»"
   no_folder: "Un archivo sin carpeta"
   not_prepared: "No se ha podido preparar «%{path}»"
