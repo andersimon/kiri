@@ -894,6 +894,9 @@ mod tests {
         "MiniMax H3 Max Turbo",
         "Seedance 2.6 Flash",
         "Veo 3.1 Fast",
+        "FLUX 3.1 Image",
+        "FLUX 3.1 Image Fast",
+        "Qwen Image 3.5",
         // How Runware's rate cards and answers call things.
         "Text/Image to Video · 720p",
         "Text/Image to Video · 1080p",

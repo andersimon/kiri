@@ -5,6 +5,8 @@
 //! They are in `.lup/studio/stills/`, with their list in `stills.json` beside them. That list may come from someone else's
 //! project: nothing is written where it says, and a picture is only shown or used under the name its own number gives it.
 
+mod view;
+
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io;
@@ -20,6 +22,8 @@ use super::models::{Aspect, Family, Resolution, StillModel};
 use crate::claves::direccion::Direccion;
 use crate::claves::red::{self, Fallo, Peticion};
 use crate::guardado::{Lectura, escribe_json, lee_json};
+
+pub use view::{StillsEvent, StillsView};
 
 pub const FOLDER: &str = ".lup/studio/stills";
 const VERSION: u32 = 1;
@@ -211,7 +215,8 @@ pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (
 /// The kind of a picture that is there whole, by what is in it.
 fn kind_of(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
-        [0x89, b'P', b'N', b'G', ..] if bytes.ends_with(b"IEND\xAE\x42\x60\x82") => Some("png"),
+        // Its last chunk, which is always the same.
+        [0x89, b'P', b'N', b'G', ..] if bytes.ends_with(&[b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]) => Some("png"),
         [0xFF, 0xD8, 0xFF, ..] if bytes.ends_with(&[0xFF, 0xD9]) => Some("jpg"),
         [b'R', b'I', b'F', b'F', a, b, c, d, b'W', b'E', b'B', b'P', ..] => {
             let says = u64::from(u32::from_le_bytes([*a, *b, *c, *d])) + 8;
