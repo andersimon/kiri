@@ -590,3 +590,82 @@ fn symbolic_links_in_a_copy_are_only_taken_away() {
     assert_eq!(quita_de(&sitio, &copy, &que_lleva(&copy).unwrap()).unwrap(), None);
     untouched(&base, &outside);
 }
+
+/// A project whose `web` is a way out to another folder, tracked through it, and one copy of it where `web` is its own.
+fn with_web_elsewhere(name: &str) -> (Carpeta, Carpeta, Carpeta, Links, Copia) {
+    let (base, sitio) = (repo_de_usar_y_tirar(name), otro_sitio(name));
+    let outside = Carpeta::nueva(&format!("{name}-outside"));
+    for file in ["a.txt", "b.txt", "c.txt"] {
+        pon(&outside, file, "theirs\n");
+    }
+    let links = Links(vec![base.join("web")]);
+    enlaza(&base.join("web"), &outside);
+    pon(&base, "pan.txt", "one\n");
+    guarda_todo(&base, "first");
+    let copy = copias(&sitio, &base, &["Claude"]).remove(0);
+    (base, sitio, outside, links, copy)
+}
+
+/// Nothing taken out of the folder behind the link, nothing put in it, and the link still there.
+fn all_as_it_was(base: &Path, outside: &Path) {
+    for file in ["a.txt", "b.txt", "c.txt"] {
+        assert_eq!(lee(outside, file), "theirs\n", "{file}");
+    }
+    assert_eq!(std::fs::read_dir(outside).unwrap().count(), 3);
+    assert!(base.join("web").symlink_metadata().unwrap().is_symlink(), "the link has gone");
+    assert_eq!(lee(base, "pan.txt"), "one\n");
+}
+
+#[test]
+fn keeping_a_copy_touches_nothing_when_a_change_is_behind_a_link() {
+    for (name, gone) in [("keep-link-one", &["a.txt"][..]), ("keep-link-two", &["a.txt", "b.txt"])] {
+        let (base, _sitio, outside, _links, copy) = with_web_elsewhere(name);
+        for file in gone {
+            fs::remove_file(copy.raiz.join("web").join(file)).unwrap();
+        }
+        pon(&copy.raiz, "web/new.txt", "new\n");
+        pon(&copy.raiz, "pan.txt", "two\n");
+        let said = porque(super::lleva(&copy, None));
+        assert!(said.contains("web/a.txt") && said.contains("another folder"), "{said}");
+        all_as_it_was(&base, &outside);
+    }
+}
+
+#[test]
+fn an_ignored_link_as_what_is_installed_does_not_stop_keeping() {
+    let (base, sitio) = (repo_de_usar_y_tirar("keep-ignored-link"), otro_sitio("keep-ignored-link"));
+    let outside = Carpeta::nueva("keep-ignored-link-outside");
+    pon(&outside, "tool/index.js", "1\n");
+    pon(&base, ".gitignore", "node_modules/\n");
+    pon(&base, "pan.txt", "one\n");
+    guarda_todo(&base, "first");
+    let _links = Links(vec![base.join("node_modules")]);
+    enlaza(&base.join("node_modules"), &outside);
+    let copy = copias(&sitio, &base, &["Claude"]).remove(0);
+    pon(&copy.raiz, "pan.txt", "two\n");
+    super::lleva(&copy, None).unwrap();
+    assert_eq!(lee(&base, "pan.txt"), "two\n");
+    assert_eq!(lee(&outside, "tool/index.js"), "1\n");
+}
+
+#[test]
+fn taking_a_copy_out_touches_nothing_when_its_folder_has_become_a_link() {
+    let (base, sitio) = (repo_de_usar_y_tirar("take-out-link"), otro_sitio("take-out-link"));
+    let outside = Carpeta::nueva("take-out-link-outside");
+    pon(&base, "web/a.txt", "one\n");
+    guarda_todo(&base, "first");
+    let mut copy = copias(&sitio, &base, &["Claude"]).remove(0);
+    pon(&copy.raiz, "web/a.txt", "two\n");
+    pon(&copy.raiz, "web/new.txt", "new\n");
+    copy.llevada = super::lleva(&copy, None).unwrap().llevada;
+    // Since then `web` leads elsewhere, where the same names say the same.
+    pon(&outside, "a.txt", "two\n");
+    pon(&outside, "new.txt", "new\n");
+    fs::rename(base.join("web"), base.join("web-before")).unwrap();
+    let _links = Links(vec![base.join("web")]);
+    enlaza(&base.join("web"), &outside);
+    let said = porque(devuelve(&copy));
+    assert!(said.contains("another folder"), "{said}");
+    assert_eq!([lee(&outside, "a.txt"), lee(&outside, "new.txt")], ["two\n", "new\n"]);
+    assert!(base.join("web").symlink_metadata().unwrap().is_symlink());
+}

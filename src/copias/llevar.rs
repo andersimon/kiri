@@ -21,6 +21,7 @@ use super::{
 };
 use crate::guardado::{Lectura, escribe_json, insiste, lee_json};
 use crate::repo;
+use crate::volver::copia::behind_a_link;
 
 /// Lo que hay que recordar de una copia con la que la persona se ha quedado, para poder deshacerlo. Lo guarda git,
 /// aparte de las ramas.
@@ -383,6 +384,12 @@ impl Mudanza {
         sigue_igual: impl Fn() -> anyhow::Result<bool>,
     ) -> Result<Hecho, NoSePuede> {
         let pasos = self.pasos(&ahora.arbol, quiere)?;
+        // Git goes through a junction as through any folder of the project. Nothing is moved through one, so with one step
+        // behind a link nothing at all is done.
+        let linked = || pasos.iter().find(|paso| behind_a_link(&dentro(&self.raiz, &paso.ruta), &self.raiz));
+        if let Some(paso) = linked() {
+            return Err(NoSePuede::Porque(t!("keep.behind_link", path = paso.ruta).into_owned()));
+        }
         if let Some(paso) = pasos.iter().find(|paso| ahora.sin_leer.contains(&paso.ruta)) {
             return Err(NoSePuede::Porque(t!("keep.unreadable", path = paso.ruta).into_owned()));
         }
@@ -401,7 +408,7 @@ impl Mudanza {
             let sellos = plan.salen.iter().filter_map(|ruta| Some((ruta, sello(ruta)?)));
             let sellos: HashMap<&String, Sello> = sellos.collect();
             let otra_vez = || instantanea(&self.raiz, &self.conocidos, "The folder as it was");
-            let igual = sigue_igual()? && otra_vez()?.arbol == ahora.arbol;
+            let igual = sigue_igual()? && otra_vez()?.arbol == ahora.arbol && linked().is_none();
             anyhow::ensure!(igual, t!("keep.changed_meanwhile").into_owned());
             escribe_json(&self.plan(), &plan)?;
             self.ejecuta(&plan, &sellos)?;
@@ -538,22 +545,27 @@ impl Mudanza {
         };
         let (aparte, nuevos) = (self.en_marcha().join("apartado"), self.en_marcha().join("nuevo"));
         let mut faltan = vec![];
+        // A folder may be a link by now: nothing is moved or removed through it. It is said, and left for another time.
+        let linked = |path: &Path| behind_a_link(path, &self.raiz);
         for ruta in plan.entran.iter().rev() {
             let (hay, nuevo) = (dentro(&self.raiz, ruta), dentro(&nuevos, ruta));
             // Si ya no está entre los nuevos, es el que hay en la carpeta. Pero si el de antes no se ha llegado a
             // apartar, el que hay es ese: el nuevo se lo habrá llevado un antivirus.
             let es_el_nuevo = !nuevo.exists() && (!plan.salen.contains(ruta) || dentro(&aparte, ruta).exists());
-            if es_el_nuevo && hay.exists() && mueve(&hay, &nuevo).is_err() {
+            if es_el_nuevo && (linked(&hay) || (hay.exists() && mueve(&hay, &nuevo).is_err())) {
                 faltan.push(ruta.clone());
             }
         }
         // Las de dentro primero, y solo si están vacías.
         for carpeta in plan.carpetas.iter().rev() {
-            fs::remove_dir(dentro(&self.raiz, carpeta)).ok();
+            let folder = dentro(&self.raiz, carpeta);
+            if !linked(&folder) {
+                fs::remove_dir(folder).ok();
+            }
         }
         for ruta in &plan.salen {
             let (hay, apartado) = (dentro(&self.raiz, ruta), dentro(&aparte, ruta));
-            if apartado.exists() && (hay.exists() || mueve(&apartado, &hay).is_err()) {
+            if apartado.exists() && (linked(&hay) || hay.exists() || mueve(&apartado, &hay).is_err()) {
                 faltan.push(ruta.clone());
             }
         }
@@ -591,7 +603,9 @@ fn mueve(de: &Path, a: &Path) -> anyhow::Result<()> {
 fn quita_las_vacias(raiz: &Path, ruta: &str) {
     let mut carpeta = ruta;
     while let Some((fuera, _)) = carpeta.rsplit_once('/') {
-        if fs::remove_dir(dentro(raiz, fuera)).is_err() {
+        let folder = dentro(raiz, fuera);
+        // A link is the person's, and what is under it is somewhere else.
+        if behind_a_link(&folder, raiz) || fs::remove_dir(folder).is_err() {
             return;
         }
         carpeta = fuera;
@@ -673,5 +687,55 @@ mod pruebas {
         fs::remove_file(base.join("se va.txt")).unwrap();
         recupera(&base).unwrap();
         como_al_principio(&base);
+    }
+
+    /// A junction, taken away with `remove_dir` before the folders go.
+    fn junction(link: &Path, to: &Path) {
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(to).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+
+    /// Lup closed halfway and, by the time it opens, a folder is a link: nothing is moved through it, and what was set
+    /// aside is kept.
+    #[test]
+    fn going_back_from_halfway_does_not_go_through_a_folder_that_is_now_a_link() {
+        let base = repo::pruebas::repo_de_usar_y_tirar("mitad-link");
+        let outside = repo::pruebas::Carpeta::nueva("mitad-link-outside");
+        let mudanza = Mudanza { raiz: base.to_path_buf(), sitio: base.join(".git/lup/claude-1"), conocidos: vec![] };
+        let aside = mudanza.en_marcha().join("apartado");
+        repo::pruebas::pon(&aside, "web/a.txt", "before");
+        repo::pruebas::pon(&outside, "new.txt", "theirs");
+        let plan = Plan {
+            salen: vec!["web/a.txt".into()],
+            entran: vec!["web/new.txt".into()],
+            carpetas: vec!["web".into()],
+            hecho: None,
+        };
+        escribe_json(&mudanza.plan(), &plan).unwrap();
+        junction(&base.join("web"), &outside);
+        let said = mudanza.vuelve().map_err(|error| error.to_string());
+        let still_a_link = base.join("web").symlink_metadata().is_ok_and(|about| about.is_symlink());
+        let there: Vec<_> = fs::read_dir(&*outside).unwrap().map(|one| one.unwrap().file_name()).collect();
+        fs::remove_dir(base.join("web")).ok();
+        assert!(still_a_link, "the link was taken away");
+        assert_eq!(there, ["new.txt"]);
+        assert!(said.is_err_and(|why| why.contains("web/a.txt")));
+        assert_eq!(fs::read_to_string(aside.join("web/a.txt")).unwrap(), "before");
+        assert!(mudanza.plan().exists(), "it is tried again next time");
+    }
+
+    #[test]
+    fn a_folder_left_empty_that_is_a_link_stays() {
+        let base = repo::pruebas::Carpeta::nueva("empty-link");
+        let outside = repo::pruebas::Carpeta::nueva("empty-link-outside");
+        fs::create_dir_all(outside.join("sub")).unwrap();
+        junction(&base.join("web"), &outside);
+        quita_las_vacias(&base, "web/sub/gone.txt");
+        let behind = outside.join("sub").is_dir();
+        quita_las_vacias(&base, "web/gone.txt");
+        let link = base.join("web").symlink_metadata().is_ok();
+        fs::remove_dir(base.join("web")).ok();
+        assert!(behind, "an empty folder behind the link was removed");
+        assert!(link, "the link was removed");
     }
 }
