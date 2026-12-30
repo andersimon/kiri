@@ -1074,6 +1074,7 @@ chat:
     now: "Drops everything and answers"
     when_you_answer: "It reads it when you answer"
     after_step: "It reads it after this step"
+    after_step_time: "It reads it after this step, %{time} so far"
     remove_if_unread: "Remove it, if it hasn't read it yet"
     when_done: "It reads it as soon as it finishes"
     with_next: "Goes out with your next message"

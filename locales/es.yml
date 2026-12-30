@@ -1073,6 +1073,7 @@ chat:
     now: "Lo deja todo y contesta"
     when_you_answer: "Lo lee cuando le contestes"
     after_step: "Lo lee al acabar este paso"
+    after_step_time: "Lo lee al acabar este paso, que ya lleva %{time}"
     remove_if_unread: "Quitarlo, si aún no lo ha leído"
     when_done: "Lo lee en cuanto acabe"
     with_next: "Sale con lo próximo que mandes"

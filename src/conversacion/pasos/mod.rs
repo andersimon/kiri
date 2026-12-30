@@ -5,6 +5,7 @@
 //! imágenes en `imagen`. Aquí, en qué orden se dibuja y lo que tienen en común.
 
 mod buscado;
+mod clock;
 mod codigo;
 mod colores;
 pub mod imagen;
@@ -29,6 +30,7 @@ use crate::motor::herramienta::{Clase, describe};
 use crate::motor::texto;
 use crate::piezas::{Pulsable as _, boton, ruta_corta};
 use crate::tema::ConTintes as _;
+pub(super) use clock::Clock;
 pub use imagen::{DeDonde, abre as open_picture};
 use crate::viewer::openable;
 pub(super) use imagen::Miniaturas;
@@ -257,6 +259,7 @@ impl Conversacion {
             .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(t.lana()).child(nombre))
             .children(detras.map(|detras| div().min_w_0().flex_shrink(4.).truncate().text_color(t.lana_tenue()).child(detras)))
             .child(div().flex_1())
+            .children(self.step_time(paso).map(|time| div().flex_none().text_color(t.lana_tenue()).child(time)))
             .children(self.como_ha_ido(paso, cx))
     }
 
@@ -420,6 +423,8 @@ impl Conversacion {
                 div().min_w_0().truncate().text_color(if fin.is_some() { t.lana_tenue() } else { t.lana() }).child(objeto),
             )
             .children(self.como_ha_ido(paso, cx))
+            // An agent has its own clock, where what it does is seen.
+            .children(self.step_time(paso).filter(|_| !lleva_a).map(|time| div().flex_none().text_color(t.lana_tenue()).child(time)))
             .when_some(paso.ayudante.last().filter(|_| fin.is_none() && !lleva_a), |fila, ultimo| {
                 fila.child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(ultimo.clone()))
             })

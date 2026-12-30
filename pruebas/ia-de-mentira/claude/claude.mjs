@@ -9,6 +9,7 @@
 //   de todo      busca, lee, escribe, pasa las pruebas y dibuja: un paso de cada, y muchas lecturas seguidas
 //   largo 400    un chat con esos pasos, de golpe
 //   trabaja 4    da cuatro pasos de segundo y medio. Entre uno y otro lee lo que le hayan escrito, como el de verdad
+//   trabaja 1 80   the same with steps of 80 seconds
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
 //   cache 74490 5608   reads that much from the provider's cache and that much not, and says its tools. "cache 9000
@@ -169,12 +170,12 @@ async function atiende() {
 }
 
 /// Los pasos de «trabaja». Devuelve lo que ha leído por el camino, o nada si lo ha dejado.
-async function pasos(cuantos, id) {
+async function pasos(cuantos, id, long = 1.5) {
   const leido = []
   for (let n = 1; n <= cuantos; n++) {
     const paso = `${id}-${n}`
     dePrincipal([{ type: 'tool_use', id: paso, name: 'Bash', input: { command: `npm run paso-${n}`, description: `Paso ${n}` } }])
-    const seguir = await Promise.race([pausa(1500).then(() => true), new Promise(sigue => { corta = () => sigue(false) })])
+    const seguir = await Promise.race([pausa(1000 * long).then(() => true), new Promise(sigue => { corta = () => sigue(false) })])
     corta = () => {}
     contesta(paso, `Paso ${n}, hecho`)
     if (!seguir) return
@@ -418,7 +419,7 @@ async function turno(todo) {
   if (que === 'agentes') await reparte(Number(cuanto || 3), id, mas === 'permiso')
   if (que === 'de') await haz(DE_TODO, id, Number(mas || 250))
   if (que === 'largo') await haz(largo(Number(cuanto || 400)), id, 0)
-  const leido = que === 'trabaja' ? await pasos(Number(cuanto || 4), id) : []
+  const leido = que === 'trabaja' ? await pasos(Number(cuanto || 4), id, Number(mas) || undefined) : []
   if (!leido) return manda({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'aborted_tools' })
   const dicho = `Hecho **${texto.slice(0, 30)}**.${leido.map(uno => ` Y también lo que me has dicho: ${uno}.`).join('')}`
   suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text: dicho } })
