@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- A chat with Claude or Codex that fills up in the middle of a long turn no longer waits for its end to have a fresh context. From two minutes on, past your limit, Lup asks it to finish what it is on and stop at a good place, without cutting anything; the context is refreshed as always, and Lup tells it to carry on. It is said in the chat each time. What you write goes first, and it happens three times at most until you write again. Only with "Refresh the context" on "By itself".
 - A step that takes more than five seconds says how long it has been going, on its own line, so that a long command no longer looks like a chat that has got stuck. What you write meanwhile says it too: "It reads it after this step, 2 min 10 s so far", beside "Right now", which interrupts it.
 - Lup spends less of the processor. While an AI writes, only its chat is made again and not all the ones in sight. With nothing going on for half a minute the moving lines slow down until they stop, and set off again as soon as something happens. With another window in front, everything moves more slowly.
 - A chat with OpenCode is no longer given a fresh context while a command it left in the background is still running: that closed the command. The chat now says that it goes on, and its button stops it.

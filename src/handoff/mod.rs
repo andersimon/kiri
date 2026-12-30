@@ -7,6 +7,7 @@ pub mod busy;
 pub mod checkpoint;
 pub mod gather;
 pub mod git;
+pub mod midway;
 pub mod note;
 pub mod prepare;
 pub mod when;

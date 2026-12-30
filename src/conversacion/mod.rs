@@ -756,7 +756,10 @@ impl Conversacion {
                 self.permisos.retain(|permiso| permiso.id != id);
                 self.siguiente_permiso(cx);
             }
-            Suceso::Leido(id) => self.ha_leido(&id, cx),
+            Suceso::Leido(id) => {
+                self.refresh.midway.read(&id);
+                self.ha_leido(&id, cx);
+            }
             Suceso::Devuelto(id) => self.ha_devuelto(&id, cx),
             Suceso::Empieza => {
                 self.refresh.begins();
@@ -894,6 +897,9 @@ impl Conversacion {
         } else if self.agentes.en_corto().is_some() {
             // Aún no ha terminado: cuando acaben sus agentes sigue ella sola.
             self.pasa_a(Estado::Quieta, cx);
+        } else if self.refresh.midway.stopped() {
+            // Nor has it now: it is about to be told to carry on, and nobody has to be called.
+            self.pasa_a(Estado::Quieta, cx);
         } else {
             self.pasa_a(Estado::Lista, cx);
         }
@@ -1001,6 +1007,7 @@ impl Conversacion {
 
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
+        self.refresh.midway.person_writes();
         self.stops_writing(cx);
         self.suggestion.forget();
         self.remembers_sent(&recado.texto, cx);
@@ -1034,6 +1041,7 @@ impl Conversacion {
             self.held = true;
             return self.pasa_a(self.como_se_queda(), cx);
         }
+        self.refresh.midway.told_something_else();
         self.suelta_si_paga_de_otra_manera(cx);
         self.drop_if_locked_otherwise();
         self.suggestion.forget();

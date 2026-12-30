@@ -142,6 +142,7 @@ impl Conversacion {
     pub(super) fn ha_leido(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(recado) = self.de_camino.leido(id) else { return };
         self.de_camino.entre_turnos = false;
+        self.refresh.midway.told_something_else();
         self.cuenta_un_mensaje(&recado.texto);
         let toque = self.charla.persona(recado.texto.clone(), recado.adjuntos.len());
         self.keep_sent(toque, &recado.adjuntos);

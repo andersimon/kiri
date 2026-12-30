@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const LIMITS: [u8; 4] = [30, 40, 50, 60];
 /// How much a session that was just opened or taken up again has to grow, from its first reading, before it happens
 /// again. With many tools a fresh one can start at 25 %, and it would go round and round.
-const GROWTH: u8 = 15;
+pub(super) const GROWTH: u8 = 15;
 /// And the turns it has to have done.
 const TURNS: u32 = 2;
 
@@ -83,6 +83,8 @@ pub struct Moment {
     pub moving: bool,
     /// The conversation is open in another program.
     pub elsewhere: bool,
+    /// It ended its turn because Lup asked it to: that turn was a long one, and counts for all that are needed.
+    pub on_request: bool,
     pub since: Option<Since>,
     /// How full it was when the person said "not now".
     pub dismissed: Option<u8>,
@@ -119,7 +121,8 @@ pub fn what(setting: Setting, now: &Moment) -> What {
     }
     let fill = now.fill.unwrap_or_default();
     let grown = |from: u8| fill >= from.saturating_add(GROWTH);
-    if now.since.is_some_and(|since| since.turns < TURNS || !since.first.is_some_and(grown)) {
+    let enough = |since: Since| (now.on_request || since.turns >= TURNS) && since.first.is_some_and(grown);
+    if !now.since.is_none_or(enough) {
         return What::Nothing;
     }
     match setting.mode {
@@ -128,6 +131,13 @@ pub fn what(setting: Setting, now: &Moment) -> What {
         Mode::AskMe if now.dismissed.is_some_and(|at| !grown(at)) => What::Nothing,
         Mode::AskMe => What::Ask,
     }
+}
+
+/// Whether an AI in the middle of a long turn is asked to stop at a good place: when, with its turn ended, it would be
+/// refreshed by itself.
+pub fn asks_midway(setting: Setting, now: &Moment) -> bool {
+    let ended = Moment { working: false, ended_well: true, on_request: true, ..*now };
+    now.working && what(setting, &ended) == What::Refresh
 }
 
 #[cfg(test)]

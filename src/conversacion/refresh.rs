@@ -19,12 +19,13 @@ use crate::charla::{Pieza, Toque};
 use crate::claves::Claves;
 use crate::copias::Copias;
 use crate::guardado;
+use crate::handoff::midway::{self, Midway};
 use crate::handoff::prepare::{Job, Prepared, prepare};
 use crate::handoff::when::{self, Moment, Setting, Since, What};
 use crate::handoff::{Before, History, Line, note};
 use crate::ias::{Habla, Ia};
 use crate::memory;
-use crate::motor::{ClaseOpcion, Motor, Permiso, Respuesta, Suceso};
+use crate::motor::{ClaseOpcion, Motor, Orden, Permiso, Respuesta, Suceso, lee_a_mitad};
 use crate::piezas::boton;
 use crate::tema::ConTintes as _;
 use crate::volver::Tramo;
@@ -48,6 +49,8 @@ pub(super) struct Refresh {
     /// The session that is open was allowed something that a new one would not know.
     allowed: bool,
     under_way: Option<UnderWay>,
+    /// What it has been asked in the middle of a long turn.
+    pub midway: Midway,
     /// Why it cannot be done has been said: by itself it is not said again until it works.
     told_why: bool,
 }
@@ -70,6 +73,7 @@ impl Refresh {
     pub fn session_gone(&mut self) {
         (self.allowed, self.ended_well, self.under_way) = (false, false, None);
         (self.ended_behind, self.by_itself) = (false, None);
+        self.midway.session_gone();
     }
 
     /// It does something without a turn: nothing is refreshed under it, and what the last turn left no longer counts.
@@ -139,6 +143,7 @@ impl Conversacion {
                 || self.la_estan_cambiando(cx),
             // In Claude's app on the phone it is that session that is followed.
             elsewhere: self.abierta_en.is_some() || self.sigue_en_el_movil(),
+            on_request: self.refresh.midway.stopped(),
             since: self.hilo.handoff.since,
             dismissed: self.hilo.handoff.dismissed,
         }
@@ -146,7 +151,13 @@ impl Conversacion {
 
     /// A turn has ended.
     pub(super) fn turn_ended(&mut self, well: bool) {
-        if self.refresh.ends(well)
+        let well = self.refresh.ends(well);
+        if let Some(unread) = self.refresh.midway.turn_ends(well)
+            && let Some(motor) = &self.motor
+        {
+            motor.dice(Orden::Retira(unread));
+        }
+        if well
             && let Some(since) = &mut self.hilo.handoff.since
         {
             since.turns += 1;
@@ -158,7 +169,46 @@ impl Conversacion {
         if self.refresh.under_way.is_none() && when::what(Setting::get(cx), &self.moment(cx)) == What::Refresh {
             self.start_refresh(false, cx);
         }
+        self.carries_on(cx);
         cx.notify();
+    }
+
+    /// It has said how full it is in the middle of a turn. From the limit on, if the turn is a long one, it is asked to
+    /// stop at a good place: it reads it after the step it is on.
+    pub(super) fn maybe_ask_to_stop(&mut self, cx: &mut Context<Self>) {
+        let Some(fill) = self.hilo.lleno.map(|fill| fill.tanto()) else { return };
+        let long = self.desde.is_some_and(|since| since.elapsed() >= midway::LONG);
+        let reads = lee_a_mitad(self.hilo.ia) && !self.de_camino.entre_turnos && !self.refresh.stopped;
+        // What it reads now is paid and allowed as what it is doing.
+        let as_chosen = !self.paga_de_otra_manera(cx) && !self.locked_otherwise() && !self.la_estan_cambiando(cx);
+        if !long || !reads || !as_chosen || !self.refresh.midway.may_ask(fill) {
+            return;
+        }
+        let Some(motor) = self.motor.as_ref().filter(|_| when::asks_midway(Setting::get(cx), &self.moment(cx))) else { return };
+        let id = uuid::Uuid::new_v4().to_string();
+        let texto = nota::by_itself(&midway::request(fill), self.hilo.ia);
+        motor.dice(Orden::AMitad { id: id.clone(), texto, imagenes: vec![], ya: false });
+        self.refresh.midway.asked(id, fill);
+        self.nueva_pieza(Pieza::Aviso(t!("handoff.asked_to_stop").into_owned()), cx);
+    }
+
+    /// If it stopped because it was asked to, it is told to carry on: in its fresh context, or in the one it had if in the
+    /// end it was not refreshed, so that its work is never left there.
+    fn carries_on(&mut self, cx: &mut Context<Self>) {
+        let busy = self.trabaja()
+            || self.refresh.under_way.is_some()
+            || self.refresh.works_by_itself()
+            || !self.permisos.is_empty()
+            || !self.cola.is_empty()
+            || !self.de_camino.vacio()
+            // When they end it goes on by itself.
+            || self.agentes.trabajando() > 0
+            || self.de_mudanza
+            || self.waits_for_files(cx)
+            || self.la_estan_cambiando(cx);
+        if !busy && self.refresh.midway.carries_on() {
+            self.manda(Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] }, cx);
+        }
     }
 
     /// The person asks for it, from the ring, its panel or the line.
@@ -210,6 +260,7 @@ impl Conversacion {
                 }
             });
             if matches!(swapped, Ok(true)) {
+                this.update(cx, |this, cx| this.carries_on(cx)).ok();
                 Self::hear(this, events, cx).await;
             }
         });
@@ -230,6 +281,7 @@ impl Conversacion {
         }
         if !self.still_goes_ahead(stamp, cx) {
             self.refresh.stop();
+            self.carries_on(cx);
             cx.notify();
             return None;
         }
@@ -254,6 +306,7 @@ impl Conversacion {
     fn swap(&mut self, motor: Motor, prepared: Prepared, held: Vec<Suceso>, stamp: &Stamp, cx: &mut Context<Self>) -> bool {
         if !self.still_goes_ahead(stamp, cx) {
             self.refresh.stop();
+            self.carries_on(cx);
             cx.notify();
             return false;
         }
@@ -309,6 +362,7 @@ impl Conversacion {
         self.se_resiste = false;
         self.refresh.told_why = false;
         self.refresh.ended_well = false;
+        self.refresh.midway.fresh();
         self.escucha = under_way._task;
         self.medidor_al_dia(false);
         self.cache.forget();
@@ -351,6 +405,7 @@ impl Conversacion {
             self.nueva_pieza(Pieza::Aviso(t!("handoff.failed", why = why).into_owned()), cx);
             self.guarda(cx);
         }
+        self.carries_on(cx);
         cx.notify();
     }
 
@@ -373,13 +428,14 @@ impl Conversacion {
         cx.notify();
     }
 
-    /// Above the box: with "Ask me", the question, and while one asked for by hand is under way, that it is.
+    /// Above the box: with "Ask me", the question, and while one asked for by hand or halfway through its work is under way,
+    /// that it is.
     pub(super) fn refresh_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = cx.t();
         let row = || div().h_flex().flex_wrap().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().pb_1().text_sm();
         if let Some(under_way) = &self.refresh.under_way {
             let said = row().text_color(t.lana_tenue()).child(t!("handoff.under_way"));
-            return under_way.by_hand.then(|| said.into_any_element());
+            return (under_way.by_hand || self.refresh.midway.stopped()).then(|| said.into_any_element());
         }
         let setting = Setting::get(cx);
         if when::what(setting, &self.moment(cx)) != What::Ask {

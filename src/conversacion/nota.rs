@@ -41,10 +41,15 @@ const THEIR_LANGUAGE: &str = "Keep answering in the language the person writes i
 fn con_la_nota(nota: Option<&str>, texto: &str, ia: Ia) -> String {
     match nota {
         None => texto.to_string(),
-        Some(nota) if ia == Ia::Claude => {
-            format!("<system-reminder>\n{nota} {THEIR_LANGUAGE}\n</system-reminder>\n\n{texto}")
-        }
-        Some(nota) => format!("(Note from Lup: {nota} {THEIR_LANGUAGE})\n\n{texto}"),
+        Some(nota) => format!("{}\n\n{texto}", by_itself(nota, ia)),
+    }
+}
+
+/// The note alone, with no message behind.
+pub(super) fn by_itself(nota: &str, ia: Ia) -> String {
+    match ia {
+        Ia::Claude => format!("<system-reminder>\n{nota} {THEIR_LANGUAGE}\n</system-reminder>"),
+        _ => format!("(Note from Lup: {nota} {THEIR_LANGUAGE})"),
     }
 }
 

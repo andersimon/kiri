@@ -193,12 +193,13 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 12] = [
+    const FOR_AN_AI: [&str; 13] = [
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
         "tu_sistema/peticion.rs",
         "handoff/note.rs",
+        "handoff/midway.rs",
         "handoff/gather.rs",
         "memory/mod.rs",
         "memory/capture.rs",
@@ -366,8 +367,8 @@ mod tests {
         "Desde tu próximo mensaje, ",
         "Otra vía: ",
         // What an AI is told, in English for every language: a note in front of a message.
-        "<system-reminder>n{nota} {THEIR_LANGUAGE}n</system-reminder>nn{texto}",
-        "(Note from Lup: {nota} {THEIR_LANGUAGE})nn{texto}",
+        "<system-reminder>n{nota} {THEIR_LANGUAGE}n</system-reminder>",
+        "(Note from Lup: {nota} {THEIR_LANGUAGE})",
         "Keep answering in the language the person writes in.",
         "You are working in a copy of the project that Lup made for you: {}, on branch {}. The real folder is {}, \
          and do not change anything there: the person decides later whether to take your changes. Do not use \

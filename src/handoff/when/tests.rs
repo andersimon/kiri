@@ -1,6 +1,6 @@
 //! Every condition of the refresh, one by one.
 
-use super::{LIMITS, Mode, Moment, Setting, Since, What, goes_ahead, possible, what};
+use super::{LIMITS, Mode, Moment, Setting, Since, What, asks_midway, goes_ahead, possible, what};
 
 fn ready() -> Moment {
     Moment { can: true, fill: Some(50), talked: true, ended_well: true, ..Moment::default() }
@@ -132,4 +132,39 @@ fn an_older_memory_file_still_loads_and_an_unknown_choice_is_the_default() {
     assert_eq!((memory.refresh, memory.letra), (Setting::default(), 17.));
     let newer: crate::guardado::Memoria = serde_json::from_str(r#"{"refresh": {"mode": "Sometimes"}, "letra": 16.0}"#).unwrap();
     assert_eq!((newer.refresh, newer.letra), (Setting::default(), 16.));
+}
+
+#[test]
+fn in_the_middle_of_a_turn_it_is_asked_when_it_would_be_refreshed_at_its_end() {
+    let long = Moment { working: true, ended_well: false, ..ready() };
+    assert!(asks_midway(Setting::default(), &long));
+    assert!(!asks_midway(Setting::default(), &ready()), "with no turn there is nothing to stop");
+    assert!(!asks_midway(Setting::default(), &Moment { fill: Some(49), ..long }));
+    for mode in [Mode::AskMe, Mode::Never] {
+        assert!(!asks_midway(by(mode), &long));
+    }
+    let under_way: [fn(&mut Moment); 6] = [
+        |now| now.waiting = true,
+        |now| now.asking = true,
+        |now| now.background = true,
+        |now| now.helpers = true,
+        |now| now.moving = true,
+        |now| now.elsewhere = true,
+    ];
+    for set in under_way {
+        let mut now = long;
+        set(&mut now);
+        assert!(!asks_midway(Setting::default(), &now));
+    }
+}
+
+#[test]
+fn a_turn_ended_on_request_needs_no_other_but_it_does_need_to_have_grown() {
+    let after = |first, fill| Moment { on_request: true, since: Some(Since { turns: 1, first }), fill: Some(fill), ..ready() };
+    assert_eq!(does(after(Some(20), 50)), What::Refresh);
+    assert_eq!(does(after(Some(45), 59)), What::Nothing);
+    assert_eq!(does(after(None, 90)), What::Nothing);
+    // The same that is asked of it before asking.
+    let long = |first, fill| Moment { working: true, on_request: false, ..after(first, fill) };
+    assert!(asks_midway(Setting::default(), &long(Some(20), 50)) && !asks_midway(Setting::default(), &long(Some(45), 59)));
 }

@@ -1319,6 +1319,8 @@ handoff:
     half: "%{why} These could not be put as they were: %{files}. How they were is in commit %{commit}."
     changed_file: "%{path} has changed again."
   under_way: "Refreshing the context…"
+  asked_to_stop: "This chat is filling up. Lup has asked it to stop at a good place, to carry on with a fresh context."
+  carry_on: "Carry on where you left off."
   see_note: "See the note"
   note_gone: "That note is no longer in the project."
   ask_again: "What you had allowed for good in the session before may be asked for again."
