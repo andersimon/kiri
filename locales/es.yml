@@ -1328,7 +1328,7 @@ handoff:
   from: "Desde (aquí, %{tokens} fichas)"
   room: "Lo que le cabe a Claude en OpenCode"
   whole_room: "Todo"
-  room_explained: "Con todo, el contexto se renueva más tarde y, con una clave de pago, cada paso cuesta más. Va por delante de un límite menor de los archivos de OpenCode. Desde la próxima vez que se renueve."
+  room_explained: "Con todo, el contexto se renueva más tarde y, con una clave de pago, cada paso cuesta más. Va por delante de un límite menor de los archivos de OpenCode. Desde la próxima vez que se renueve o al volver a abrir Lup."
 cache:
   rate: "Caché %{percent}"
   tokens: "Leído de la caché: %{cached} · No de la caché: %{fresh}"

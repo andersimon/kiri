@@ -20,5 +20,5 @@ pausa 9000
 screenshot 04-went-on-by-itself.png
 type llena 56
 key enter
-pausa 7000
+pausa 12000
 screenshot 05-refreshed.png

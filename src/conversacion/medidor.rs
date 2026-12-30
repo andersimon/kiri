@@ -179,7 +179,7 @@ impl Conversacion {
     }
 
     fn para_el_globo(&self, cx: &App) -> Option<Datos> {
-        let momento = if self.no_se_toca(cx) {
+        let momento = if self.no_se_toca(cx) || self.refresh.works_by_itself() {
             Momento::Ocupada
         } else if self.charla.se_ha_hablado() {
             Momento::Quieta

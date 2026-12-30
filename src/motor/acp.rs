@@ -69,13 +69,16 @@ struct Behind {
 impl Behind {
     /// What a tool leaves running, if it says so.
     fn from_result(update: &Value, command: &str) -> Option<Self> {
-        // One that is waited for says it is running too, while it is.
-        if texto(update, "status") != "completed" {
-            return None;
-        }
-        let about = &update["rawOutput"]["metadata"];
-        let pid = about["pid"].as_u64().filter(|_| texto(about, "status") == "running")?.try_into().ok()?;
+        let pid = Self::said(update)?;
         Some(Self { what: command.into(), pid, born: sistema::nacio(pid)? })
+    }
+
+    /// The process of a command that it says it leaves running, which may have ended by now.
+    fn said(update: &Value) -> Option<u32> {
+        let about = &update["rawOutput"]["metadata"];
+        // One that is waited for says it is running too, while it is.
+        let left = texto(update, "status") == "completed" && texto(about, "status") == "running";
+        about["pid"].as_u64().filter(|_| left)?.try_into().ok()
     }
 
     fn runs(&self) -> bool {
@@ -402,11 +405,11 @@ impl Acp {
                 let (_, input, shown) = self.junta(novedad);
                 let mut sucesos: Vec<Suceso> = shown.into_iter().collect();
                 sucesos.extend(resultado(novedad));
+                self.left_some |= Behind::said(novedad).is_some();
                 if let Some(one) = Behind::from_result(novedad, texto(&input, "command"))
                     && !self.behind.iter().any(|known| (known.pid, known.born) == (one.pid, one.born))
                 {
                     self.behind.push(one);
-                    self.left_some = true;
                     sucesos.push(self.left_behind());
                 }
                 sucesos
@@ -878,6 +881,10 @@ mod pruebas {
         serves.wait().unwrap();
         assert_eq!(told(&acp.oye(&says).0), Some(vec![]));
         assert_eq!(told(&acp.oye(&says).0), None, "said once");
+        // One that has ended before it is told is not said to go on, but what comes because of it is still its work.
+        let mut acp = lista();
+        assert_eq!(told(&acp.oye(&update("c3", result("completed", "running", watches.id()))).0), None);
+        assert_eq!(acp.oye(&says).0[0], Suceso::ByItself(false));
     }
 
     #[test]

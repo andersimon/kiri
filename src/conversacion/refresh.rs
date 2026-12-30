@@ -82,7 +82,7 @@ impl Refresh {
         self.ended_behind = true;
     }
 
-    fn works_by_itself(&self) -> bool {
+    pub fn works_by_itself(&self) -> bool {
         self.by_itself.is_some_and(|(heard, tool_open)| tool_open || heard.elapsed() < GOES_ON)
     }
 
