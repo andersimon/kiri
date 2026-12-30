@@ -454,6 +454,7 @@ mod tests {
         "--format=%(refname) %(committerdate:unix)",
         // Variables of the environment, names in git and the folder of older copies.
         "LUP_DATOS",
+        "LUP_SLOW_COPY",
         "LOCALAPPDATA",
         "Llop",
         "DIR",

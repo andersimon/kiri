@@ -2,6 +2,8 @@
 //! box. What is decided is in `handoff/away.rs`. With it on, only the clock here sends anything by itself: what would
 //! otherwise carry the work on (`midway`, `limit`) leaves it to it, so that one message goes for each turn that ends.
 
+mod files;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -18,6 +20,7 @@ use crate::charla::Pieza;
 use crate::guardado;
 use crate::handoff::after_restart::{Order, RESTARTED, still_cut};
 use crate::handoff::away::{self, Away, Ended, Off, Says};
+use crate::handoff::away_files::{self, FirstCopy, Record};
 use crate::hilo::Estado;
 use crate::motor::{Respuesta, Suceso};
 use crate::piezas::{ahora, duracion};
@@ -37,6 +40,12 @@ pub(super) struct AwayMode {
     /// The last thing the person wrote here that asks for something, and whether it had images: the goal, if it is turned
     /// on halfway.
     said: Option<(String, bool)>,
+    /// What was kept of the files before it started, to go back to them.
+    pub(super) kept: Option<Record>,
+    /// The line that offers it has been put away, until Lup is opened again or something new is kept.
+    pub(super) hidden: bool,
+    /// What was written and did not go, on its way back to the box.
+    unsent: Vec<Recado>,
 }
 
 struct On {
@@ -62,6 +71,9 @@ struct On {
     asked: Vec<(String, Instant)>,
     /// Lup has stopped the turn that is on, for spending usage credits.
     spent_credits: bool,
+    /// The files kept before it starts, and what waits for that to be sent, with whether it was to stop what it does.
+    copy: FirstCopy<(Recado, bool)>,
+    taking: Task<()>,
     _awake: Despierto,
     _looks: Task<()>,
 }
@@ -86,6 +98,22 @@ impl On {
 }
 
 impl AwayMode {
+    /// As a chat is opened: what was kept of its files is still there to go back to.
+    pub fn opened(thread: u64) -> Self {
+        Self { kept: away_files::read(&guardado::sitio(), thread), ..Self::default() }
+    }
+
+    /// The files are being taken: nothing goes to its AI meanwhile.
+    pub fn is_taking(&self) -> bool {
+        self.on.as_ref().is_some_and(|on| on.copy.is_taking())
+    }
+
+    /// What was written and has not gone, apart from what is in line.
+    pub fn not_sent(&self) -> impl Iterator<Item = &Recado> {
+        let waiting = self.on.iter().flat_map(|on| on.copy.held().map(|one| &one.0));
+        waiting.chain(&self.unsent)
+    }
+
     pub fn is_on(&self) -> bool {
         self.on.is_some()
     }
@@ -135,8 +163,7 @@ impl Conversacion {
         if self.is_paid_per_use(cx) {
             return self.say_of_away(t!("away.keys").into_owned(), cx);
         }
-        // A command left running, as a server, is no turn under way.
-        let halfway = self.trabaja() || self.limit.waits() || self.refresh.midway.stopped() || self.agentes.en_corto().is_some();
+        let halfway = self.is_halfway();
         let mut away = Away::default();
         if let Some((text, images)) = self.away.said.as_ref().filter(|_| halfway) {
             away.person_writes(text, *images);
@@ -167,6 +194,8 @@ impl Conversacion {
             over_at: None,
             asked: vec![],
             spent_credits: false,
+            copy: FirstCopy::Not,
+            taking: Task::ready(()),
             _awake: Despierto::nuevo(),
             _looks: looks,
         };
@@ -177,15 +206,24 @@ impl Conversacion {
             self.say_of_away(t!("away.asks").into_owned(), cx);
         }
         cx.emit(AvisoHilo::Cambia);
+        // Halfway through, what it was asked for has gone already: the files are taken at once, as they are now.
+        if halfway {
+            self.away_keeps_files(false, cx);
+        }
+    }
+
+    /// Whether what it was asked for is under way. A command left running, as a server, is no turn under way.
+    fn is_halfway(&self) -> bool {
+        self.trabaja() || self.limit.waits() || self.refresh.midway.stopped() || self.agentes.en_corto().is_some()
     }
 
     /// Goes off, and says why. What only `/away` would have waited for goes with it.
     fn away_off(&mut self, why: String, cx: &mut Context<Self>) {
-        if self.away.on.take().is_none() {
-            return;
-        }
+        let Some(mut on) = self.away.on.take() else { return };
         self.limit.away_off(ahora());
         self.say_of_away(why, cx);
+        // Turned off while the files were being taken: what waited for that does not go by itself.
+        self.away_gives_back(on.copy.unmade(), cx);
         cx.emit(AvisoHilo::Cambia);
     }
 
@@ -397,6 +435,7 @@ impl Conversacion {
         let running = !self.de_fondo.is_empty() || self.agentes.trabajando() > 0;
         let since_over = on.over_at.map(|at| at.elapsed());
         let in_the_way = [
+            on.copy.is_taking(),
             self.trabaja(),
             self.refresh.is_under_way(),
             self.refresh.midway.stopped(),
@@ -483,6 +522,9 @@ impl Conversacion {
     pub(super) fn away_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let on = self.away.on.as_ref()?;
         let said = match (on.away.goal().is_some(), on.away.rounds) {
+            // Said so that what was written is not taken for lost: it shows nowhere else meanwhile.
+            _ if on.copy.held().next().is_some() => t!("away.line_saving_held"),
+            _ if on.copy.is_taking() => t!("away.line_saving"),
             (false, _) => t!("away.line_waits"),
             (true, 0) => t!("away.line_start"),
             (true, 1) => t!("away.line_one"),
