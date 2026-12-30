@@ -1,6 +1,7 @@
 //! La copia de cómo estaban los archivos justo antes de volver atrás. Es lo que deja deshacerlo, y de donde salen los
 //! que la persona ha pedido que se queden como están.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -10,6 +11,8 @@ use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 use crate::guardado::{escribe_json, insiste};
+use crate::handoff::back::remove_bare;
+use crate::handoff::folded;
 use super::punto::mismo;
 use crate::piezas::ahora;
 
@@ -41,6 +44,34 @@ struct Copiado {
 impl Copiado {
     fn leads_where_it_did(&self) -> bool {
         self.place.as_ref().is_none_or(|place| mismo(place, &real_place(&self.ruta)))
+    }
+
+    /// The file it is a note of, however its name is written.
+    fn of_file(&self) -> String {
+        let place = self.place.clone().unwrap_or_else(|| real_place(&self.ruta));
+        folded(&place.to_string_lossy())
+    }
+
+    /// Leaves the file saying that, under the name it had then: a rename that only changed capitals is taken back too.
+    /// If it cannot be written it keeps the name it has.
+    fn put_under_its_name(&self, como: Option<&[u8]>) -> io::Result<()> {
+        let same = |one: &str, other: &str| folded(one) == folded(other);
+        let had = self.place.as_deref().and_then(Path::file_name).filter(|had| {
+            self.ruta.file_name().is_some_and(|name| same(&name.to_string_lossy(), &had.to_string_lossy()))
+        });
+        let (Some(had), Some(como)) = (had, como) else { return deja(&self.ruta, como) };
+        let named = self.ruta.with_file_name(had);
+        let has = real_place(&self.ruta).file_name().filter(|has| *has != had && self.ruta.exists()).map(|has| {
+            self.ruta.with_file_name(has)
+        });
+        if let Some(has) = &has {
+            insiste(10, || fs::rename(has, &named))?;
+        }
+        deja(&named, Some(como)).inspect_err(|_| {
+            if let Some(has) = &has {
+                fs::rename(&named, has).ok();
+            }
+        })
     }
 }
 
@@ -108,19 +139,40 @@ impl Copia {
             let place = Some(real_place(ruta));
             more.push(Copiado { ruta: ruta.clone(), antes: habia.map(|_| nombre), despues: None, place });
         }
-        // Undone in this order: those that were not there go first, so that a folder can take a file's place again.
-        more.sort_by_key(|one| one.antes.is_some());
         self.archivos.extend(more);
+        // Undone in this order, the ones noted before among them: all that were not there go first, so that a folder can
+        // take a file's place again, and a file a folder's.
+        self.archivos.sort_by_key(|one| one.antes.is_some());
         self.apunta()
     }
 
     /// Si ese archivo sigue como quedó al volver. Nada, si no es de los que volvieron.
     pub fn sigue_igual(&self, ruta: &Path) -> Option<bool> {
-        let suyo = self.archivos.iter().find(|uno| uno.ruta == ruta)?;
-        if !suyo.leads_where_it_did() {
-            return Some(false);
+        let notes = self.by_file().into_iter().find(|notes| notes.iter().any(|uno| uno.ruta == ruta))?;
+        Some(self.unchanged(&notes))
+    }
+
+    /// The notes, those of one file together, in the order they have. Windows takes two names that differ only in
+    /// capitals for one file, and a rename of that kind leaves a note under each.
+    fn by_file(&self) -> Vec<Vec<&Copiado>> {
+        let mut at = HashMap::new();
+        let mut files: Vec<Vec<&Copiado>> = vec![];
+        for uno in &self.archivos {
+            let ix = *at.entry(uno.of_file()).or_insert(files.len());
+            if ix == files.len() {
+                files.push(vec![]);
+            }
+            files[ix].push(uno);
         }
-        Some(matches!((file(ruta), self.dentro(&suyo.despues)), (Ok(hay), Ok(quedo)) if hay == quedo))
+        files
+    }
+
+    /// Whether the file those notes are of is still as going back left it. Of two names, the one it was written under
+    /// says what is there.
+    fn unchanged(&self, notes: &[&Copiado]) -> bool {
+        let left = notes.iter().find_map(|uno| uno.despues.clone());
+        notes.iter().all(|uno| uno.leads_where_it_did())
+            && matches!((file(&notes[0].ruta), self.dentro(&left)), (Ok(hay), Ok(quedo)) if hay == quedo)
     }
 
     /// Deja ese archivo como estaba.
@@ -148,6 +200,26 @@ impl Copia {
         self.apunta()
     }
 
+    /// As `han_vuelto`, for those added with `also`: each is noted as what was written there, not as the disk has it by
+    /// now, so that what has been saved there since is the person's and stays. Those noted `before` are left as they
+    /// were noted, and of those added only the ones written stay.
+    pub fn wrote(&mut self, before: &[PathBuf], written: &[(PathBuf, Option<Vec<u8>>)]) -> anyhow::Result<()> {
+        let of = |ruta: &PathBuf| written.iter().find(|(path, _)| path == ruta);
+        self.archivos.retain(|uno| before.contains(&uno.ruta) || of(&uno.ruta).is_some());
+        for (ix, uno) in self.archivos.iter_mut().enumerate() {
+            let Some((_, says)) = of(&uno.ruta) else { continue };
+            uno.despues = match says {
+                Some(says) => {
+                    let nombre = format!("{ix}-wrote");
+                    fs::write(self.carpeta.join(&nombre), says)?;
+                    Some(nombre)
+                }
+                None => None,
+            };
+        }
+        self.apunta()
+    }
+
     /// Lo que cambió al volver: cómo estaba cada uno y cómo quedó.
     pub fn lo_vuelto(&self) -> Vec<Cambiado> {
         let suyos = self.archivos.iter().filter_map(|uno| {
@@ -159,16 +231,19 @@ impl Copia {
     /// Los devuelve a como estaban antes de volver, menos los que hayan cambiado desde entonces.
     pub fn deshace(&self) -> Deshecho {
         let mut fin = Deshecho::default();
-        for uno in &self.archivos {
-            if self.sigue_igual(&uno.ruta) != Some(true) {
+        for notes in self.by_file() {
+            let uno = notes[0];
+            if !self.unchanged(&notes) {
                 fin.tocados.push(uno.ruta.clone());
                 continue;
             }
-            // A folder left empty where the file was: only an empty one can be taken away this way.
-            if uno.antes.is_some() && uno.ruta.is_dir() {
-                fs::remove_dir(&uno.ruta).ok();
+            let antes = notes.iter().find_map(|uno| uno.antes.clone());
+            // Folders left where the file was. Only a tree with no file and no way out anywhere in it is taken away, and
+            // nothing is looked for behind a link that is there instead.
+            if antes.is_some() && fs::symlink_metadata(&uno.ruta).is_ok_and(|about| about.is_dir()) {
+                remove_bare(&uno.ruta).ok();
             }
-            if self.dentro(&uno.antes).and_then(|habia| deja(&uno.ruta, habia.as_deref())).is_ok() {
+            if self.dentro(&antes).and_then(|habia| uno.put_under_its_name(habia.as_deref())).is_ok() {
                 fin.archivos += 1;
             } else {
                 fin.no.push(uno.ruta.clone());
@@ -334,6 +409,73 @@ mod pruebas {
         assert_eq!([&ais, &gone, &renamed, &was, &inside].map(|one| dice(one)), [
             Some("after".to_string()), None, Some("the recipe".into()), None, Some("a folder now".into()),
         ]);
+    }
+
+    #[test]
+    fn what_went_back_another_way_is_noted_as_written_not_as_the_disk_has_it() {
+        let casa = Casa::nueva("copia-wrote");
+        let [ais, written, recycled, left] = ["ai.md", "written.md", "made.md", "left.md"].map(|one| casa.sitio().join(one));
+        let pon = |ruta: &Path, dice: &str| deja(ruta, Some(dice.as_bytes())).unwrap();
+        let dice = |ruta: &Path| fs::read_to_string(ruta).ok();
+        for one in [&ais, &written, &recycled, &left] {
+            pon(one, "after");
+        }
+        let mut copia = Copia::haz(sitio_para(casa.sitio(), 7), std::slice::from_ref(&ais)).unwrap();
+        pon(&ais, "before");
+        copia.han_vuelto(std::slice::from_ref(&ais)).unwrap();
+        copia.also(&[written.clone(), recycled.clone(), left.clone()]).unwrap();
+        // The person saves all of them after they were written and before that is noted.
+        for one in [&ais, &written, &recycled, &left] {
+            pon(one, "mine");
+        }
+        let wrote = [(written.clone(), Some(b"before".to_vec())), (recycled.clone(), None)];
+        copia.wrote(std::slice::from_ref(&ais), &wrote).unwrap();
+        let abierta = Copia::abre(copia.carpeta()).unwrap();
+        assert_eq!(abierta.sigue_igual(&left), None);
+        let undone = abierta.deshace();
+        assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (0, 3, 0));
+        assert_eq!([&ais, &written, &recycled].map(|one| dice(one)), [(); 3].map(|()| Some("mine".to_string())));
+    }
+
+    /// The checkpoint had `docs/sub/x.md` and there was a file called `docs`: that has gone back, and is noted.
+    fn a_file_swapped_for_two_folders(name: &str) -> (Casa, Copia, PathBuf, PathBuf) {
+        let casa = Casa::nueva(name);
+        let (docs, inside) = (casa.sitio().join("docs"), casa.sitio().join("docs").join("sub").join("x.md"));
+        fs::write(&docs, "a file").unwrap();
+        let mut copia = Copia::haz(sitio_para(casa.sitio(), 7), &[]).unwrap();
+        copia.also(&[inside.clone(), docs.clone()]).unwrap();
+        fs::remove_file(&docs).unwrap();
+        deja(&inside, Some(b"inside")).unwrap();
+        copia.wrote(&[], &[(docs.clone(), None), (inside.clone(), Some(b"inside".to_vec()))]).unwrap();
+        (casa, copia, docs, inside)
+    }
+
+    #[test]
+    fn a_file_that_had_taken_the_place_of_two_folders_comes_back_on_undo() {
+        let (_casa, copia, docs, _) = a_file_swapped_for_two_folders("copia-nested");
+        assert_eq!(copia.deshace(), Deshecho { archivos: 2, ..Deshecho::default() });
+        assert_eq!(fs::read_to_string(&docs).unwrap(), "a file");
+    }
+
+    #[test]
+    fn undo_takes_away_no_folder_that_holds_a_file_or_a_way_out() {
+        let (_casa, copia, docs, inside) = a_file_swapped_for_two_folders("copia-nested-file");
+        let mine = inside.with_file_name("mine.md");
+        fs::write(&mine, "mine").unwrap();
+        assert_eq!(copia.deshace(), Deshecho { archivos: 1, no: vec![docs.clone()], ..Deshecho::default() });
+        assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+
+        let (casa, copia, docs, inside) = a_file_swapped_for_two_folders("copia-nested-way");
+        let (outside, way) = (casa.sitio().join("outside"), inside.with_file_name("way"));
+        fs::create_dir_all(outside.join("empty")).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&way).arg(&outside).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let undone = copia.deshace();
+        let stands = (fs::symlink_metadata(&way).is_ok_and(|about| about.is_symlink()), outside.join("empty").is_dir());
+        // Taken away before anything can fail: removing the throwaway folder must not go through it.
+        fs::remove_dir(&way).ok();
+        assert_eq!(undone, Deshecho { archivos: 1, no: vec![docs], ..Deshecho::default() });
+        assert_eq!(stands, (true, true));
     }
 
     #[test]

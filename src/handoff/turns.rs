@@ -89,8 +89,15 @@ pub struct Row {
     pub what: What,
     /// It is not as the last turn left it either: it changed with no AI at work.
     pub since_the_turn: bool,
-    /// Every file that goes back with it, itself too.
-    paths: Vec<String>,
+    /// Every file that goes back with it, itself too, and what happens to each.
+    paths: Vec<(String, Change)>,
+}
+
+impl Row {
+    /// Every file that ticking it touches, whether the row names it or not.
+    pub fn paths(&self) -> &[(String, Change)] {
+        &self.paths
+    }
 }
 
 /// What differs from before a turn and is not among what the AI is known to have edited.
@@ -126,7 +133,8 @@ impl Commands {
     }
 
     fn chosen(&self, ticked: &BTreeSet<usize>) -> BTreeSet<String> {
-        ticked.iter().filter_map(|ix| self.rows.get(*ix)).flat_map(|row| row.paths.clone()).collect()
+        let rows = ticked.iter().filter_map(|ix| self.rows.get(*ix));
+        rows.flat_map(|row| &row.paths).map(|(path, _)| path.clone()).collect()
     }
 }
 
@@ -160,7 +168,8 @@ pub fn changed(
     let mut rows: Vec<Row> = back::lots(&steps)
         .into_iter()
         .map(|lot| {
-            let paths: Vec<String> = lot.steps.iter().map(|ix| steps[*ix].path.clone()).collect();
+            let paths: Vec<(String, Change)> =
+                lot.steps.iter().map(|ix| (steps[*ix].path.clone(), steps[*ix].change)).collect();
             let (path, what) = match (lot.renamed, lot.steps.as_slice()) {
                 (Some((old, new)), _) => (steps[new].path.clone(), What::Renamed(steps[old].path.clone())),
                 (None, &[one]) => {
@@ -171,9 +180,9 @@ pub fn changed(
                     };
                     (steps[one].path.clone(), what)
                 }
-                (None, _) => (paths[0].clone(), What::Swapped),
+                (None, _) => (paths[0].0.clone(), What::Swapped),
             };
-            let since_the_turn = paths.iter().any(|path| since.contains(path));
+            let since_the_turn = paths.iter().any(|(path, _)| since.contains(path));
             Row { path, what, since_the_turn, paths }
         })
         .collect();
@@ -186,13 +195,22 @@ pub fn changed(
     Ok(Some(Commands { plan, rows, stays, left, ignored, outside, head_moved }))
 }
 
+/// Each file that was put back, and what was written there: nothing, for one that went.
+pub type PutBack = Vec<(PathBuf, Option<Vec<u8>>)>;
+
 /// Puts the ticked ones back as they were before the turn.
-pub fn put_back(found: &Commands, ticked: &BTreeSet<usize>, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
+pub fn put_back(
+    found: &Commands,
+    ticked: &BTreeSet<usize>,
+    recycle: Recycle,
+    budget: Duration,
+) -> Result<PutBack, Stop> {
     let chosen = found.chosen(ticked);
     if chosen.is_empty() {
-        return Ok(());
+        return Ok(vec![]);
     }
-    back::apply_only(&found.plan, &chosen, recycle, budget)
+    let written = back::apply_only(&found.plan, &chosen, recycle, budget)?;
+    Ok(written.into_iter().map(|(path, says)| (back::at(found.plan.root(), &path), says)).collect())
 }
 
 #[cfg(test)]

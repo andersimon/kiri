@@ -211,17 +211,16 @@ pub(super) fn files_back(
         Ok(()) => turns::put_back(found, ticked, recycle, DOES).map_err(said),
         Err(error) => Err(t!("undo.no_backup", error = error).into_owned()),
     };
-    let failed = match done {
-        Ok(()) => {
-            back.archivos.extend(files);
-            None
-        }
+    let (written, failed) = match done {
+        Ok(written) => (written, None),
         // With nothing of the AI's gone back, nothing has: the chat stays as it was.
         Err(why) if back.archivos.is_empty() => return Err(why),
-        Err(why) => Some(t!("back.commands_failed", why = why).into_owned()),
+        Err(why) => (vec![], Some(t!("back.commands_failed", why = why).into_owned())),
     };
-    copy.han_vuelto(&back.archivos)
+    // The disk is not looked at again: this has taken a while, and what was saved meanwhile is not Lup's to undo.
+    copy.wrote(&back.archivos, &written)
         .map_err(|error| t!("undo.no_undo", saved = copy.carpeta().display(), error = error).into_owned())?;
+    back.archivos.extend(written.into_iter().map(|(path, _)| path));
     Ok((back, failed))
 }
 
@@ -262,9 +261,172 @@ mod tests {
     use super::{ByCommand, LOOKS, TAKES, files_back};
     use super::super::plan::Plan;
     use crate::handoff::turns;
-    use crate::volver::copia::Copia;
+    use crate::volver::copia::{Copia, Deshecho};
+    use crate::repo::en_bruto;
     use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
     use crate::volver::Corte;
+    use crate::volver::punto::Tocado;
+    use crate::volver::vuelve::{Quien, los_de_lup};
+
+    /// The card for going back to "m1" in that repository, with every row ticked. `edited` are the AI's own files, with
+    /// what each said before it (nothing, if it was not there) and what it left in it.
+    fn card(base: &Path, data: &Path, edited: &[(&str, Option<&str>, &str)]) -> Plan {
+        let touched: Vec<Tocado> = edited
+            .iter()
+            .enumerate()
+            .map(|(ix, (name, was, left))| {
+                let copy = was.map(|was| {
+                    pon(data, &format!("{ix}@v1"), was);
+                    format!("{ix}@v1")
+                });
+                let (dejo, exacto, con, parecidos) = (Some(left.to_string()), None, vec![], vec![]);
+                Tocado { ruta: base.join(name), copia: copy, dejo, exacto, borro: false, cuando: None, otra_mano: false, con, parecidos }
+            })
+            .collect();
+        let (files, unknown) = los_de_lup(&touched, &[], data, base);
+        assert!(unknown.is_empty() && files.len() == edited.len(), "{unknown:?}");
+        let known: Vec<_> = touched.iter().map(|one| one.ruta.clone()).collect();
+        let found = turns::changed(base, 7, data, "m1", &known, LOOKS).unwrap().unwrap();
+        let ticked = (0..found.rows.len()).collect();
+        let chat = serde_json::json!({"id": 7, "ia": "Claude", "proyecto": base, "titulo": "", "modo": "", "cuando": 0});
+        let chat = serde_json::from_value(chat).unwrap();
+        let mut plan = Plan::sin_archivos("m1".into(), "go".into(), 1, Corte::default(), &chat);
+        (plan.archivos, plan.quien) = (files, Some(Quien::Lup));
+        plan.commands = ByCommand::Found(Box::new(found), ticked);
+        plan
+    }
+
+    /// The AI edits `a.md`, and a command changes `menu.md` and makes `made.md`.
+    fn a_turn(name: &str) -> (Carpeta, Carpeta, Plan) {
+        let base = repo_de_usar_y_tirar(name);
+        pon(&base, "a.md", "before\n");
+        pon(&base, "menu.md", "bread\n");
+        guarda_todo(&base, "first");
+        let data = Carpeta::nueva(&format!("{name}-data"));
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        pon(&base, "a.md", "after\n");
+        pon(&base, "menu.md", "rye\n");
+        pon(&base, "made.md", "by a command\n");
+        let plan = card(&base, &data, &[("a.md", Some("before\n"), "after\n")]);
+        (base, data, plan)
+    }
+
+    #[test]
+    fn undo_gives_back_the_ais_file_in_a_folder_that_a_ticked_file_replaced() {
+        let base = repo_de_usar_y_tirar("turn-undo-file-for-folder");
+        pon(&base, "one", "a file\n");
+        guarda_todo(&base, "first");
+        let data = Carpeta::nueva("turn-undo-file-for-folder-data");
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        // A command deletes the file, and the AI then writes inside a folder of that name.
+        fs::remove_file(base.join("one")).unwrap();
+        pon(&base, "one/x.md", "by the AI\n");
+        let plan = card(&base, &data, &[("one/x.md", None, "by the AI\n")]);
+        let (back, failed) = files_back(&plan, data.join("copy"), &|_, _| unreachable!()).unwrap();
+        assert_eq!((failed, fs::read_to_string(base.join("one")).unwrap()), (None, "a file\n".into()));
+        let undone = Copia::abre(&back.copia).unwrap().deshace();
+        assert_eq!(undone, Deshecho { archivos: 2, ..Deshecho::default() });
+        assert_eq!(fs::read_to_string(base.join("one/x.md")).unwrap(), "by the AI\n");
+    }
+
+    /// `readme.md`, added and not committed, is renamed with `git mv` to `README.md`, and that has gone back.
+    fn a_rename_of_capitals_gone_back(name: &str, then: &str, now: &str) -> (Carpeta, Carpeta, Copia) {
+        let base = repo_de_usar_y_tirar(name);
+        pon(&base, "menu.md", "bread\n");
+        guarda_todo(&base, "first");
+        pon(&base, "readme.md", then);
+        en_bruto(&base, &["add", "readme.md"], b"").unwrap();
+        let data = Carpeta::nueva(&format!("{name}-data"));
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        en_bruto(&base, &["mv", "readme.md", "README.md"], b"").unwrap();
+        pon(&base, "README.md", now);
+        let plan = card(&base, &data, &[]);
+        let recycle = |path: &Path, _| fs::remove_file(path).map_err(|error| error.to_string());
+        let (back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        assert_eq!((failed, texts(&base)), (None, both(("menu.md", "bread\n"), ("readme.md", then))));
+        let copy = Copia::abre(&back.copia).unwrap();
+        (base, data, copy)
+    }
+
+    /// The files of a folder, by name and capitals as the disk has them, with what each says.
+    fn texts(base: &Path) -> Vec<(String, String)> {
+        let entries = fs::read_dir(base).unwrap().flatten().filter(|entry| entry.path().is_file());
+        let read = |entry: fs::DirEntry| {
+            (entry.file_name().to_string_lossy().into_owned(), fs::read_to_string(entry.path()).unwrap())
+        };
+        let mut texts: Vec<_> = entries.map(read).collect();
+        texts.sort();
+        texts
+    }
+
+    fn both(one: (&str, &str), other: (&str, &str)) -> Vec<(String, String)> {
+        let mut both: Vec<_> = [one, other].map(|(name, says)| (name.to_string(), says.to_string())).into();
+        both.sort();
+        both
+    }
+
+    #[test]
+    fn undo_gives_a_renamed_file_its_capitals_back() {
+        for (name, then, now) in [("turn-capitals", "same\n", "same\n"), ("turn-capitals-changed", "then\n", "now\n")] {
+            let (base, _data, copy) = a_rename_of_capitals_gone_back(name, then, now);
+            assert_eq!(copy.deshace(), Deshecho { archivos: 1, ..Deshecho::default() });
+            assert_eq!(texts(&base), both(("menu.md", "bread\n"), ("README.md", now)));
+        }
+    }
+
+    #[test]
+    fn a_renamed_file_that_undo_cannot_give_back_keeps_its_name_and_is_said_once() {
+        // Saved since it went back: it is the person's.
+        let (base, _data, copy) = a_rename_of_capitals_gone_back("turn-capitals-mine", "then\n", "now\n");
+        pon(&base, "readme.md", "mine\n");
+        let undone = copy.deshace();
+        assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (0, 1, 0));
+        assert_eq!(texts(&base), both(("menu.md", "bread\n"), ("readme.md", "mine\n")));
+        // Read-only since: it cannot be written, and nor is its name left changed.
+        let (base, _data, copy) = a_rename_of_capitals_gone_back("turn-capitals-locked", "then\n", "now\n");
+        let locked = |locked| {
+            let mut may = fs::metadata(base.join("readme.md")).unwrap().permissions();
+            may.set_readonly(locked);
+            fs::set_permissions(base.join("readme.md"), may).unwrap();
+        };
+        locked(true);
+        let undone = copy.deshace();
+        locked(false);
+        assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (0, 0, 1));
+        assert_eq!(texts(&base), both(("menu.md", "bread\n"), ("readme.md", "then\n")));
+    }
+
+    #[test]
+    fn what_is_saved_while_the_files_go_back_is_not_written_over_by_undo() {
+        let (base, data, plan) = a_turn("turn-undo-meanwhile");
+        // The person saves while the ticked ones are going back: the AI's, written by then, and the one just recycled.
+        let recycle = |path: &Path, _| {
+            fs::remove_file(path).unwrap();
+            pon(&base, "a.md", "mine\n");
+            pon(&base, "made.md", "mine too\n");
+            Ok(())
+        };
+        let (back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        assert_eq!((failed, back.archivos.len()), (None, 3));
+        let undone = Copia::abre(&back.copia).unwrap().deshace();
+        let says = |name: &str| fs::read_to_string(base.join(name)).unwrap();
+        assert_eq!(["a.md", "made.md", "menu.md"].map(says), ["mine\n", "mine too\n", "rye\n"]);
+        assert_eq!(undone, Deshecho { archivos: 1, tocados: vec![base.join("a.md"), base.join("made.md")], no: vec![] });
+    }
+
+    #[test]
+    fn what_is_saved_while_ticked_files_fail_to_go_back_is_not_written_over_either() {
+        let (base, data, plan) = a_turn("turn-undo-meanwhile-failed");
+        let recycle = |_: &Path, _| {
+            pon(&base, "a.md", "mine\n");
+            Err("the Recycle Bin is off".to_string())
+        };
+        let (back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        assert!(failed.is_some() && back.archivos == [base.join("a.md")], "{failed:?}");
+        let undone = Copia::abre(&back.copia).unwrap().deshace();
+        assert_eq!(fs::read_to_string(base.join("a.md")).unwrap(), "mine\n");
+        assert_eq!(undone, Deshecho { tocados: vec![base.join("a.md")], ..Deshecho::default() });
+    }
 
     #[test]
     fn the_ticked_files_go_back_and_undo_leaves_them_as_they_were() {

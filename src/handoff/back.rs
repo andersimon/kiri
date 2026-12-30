@@ -172,15 +172,29 @@ fn left_out(then: &Checkpoint, now: &Checkpoint, prefix: &str) -> (Vec<(String, 
 /// Does what was said. It looks again first, and if anything differs from what was said nothing is touched. If one
 /// thing fails, what had been done is undone.
 pub fn apply(seen: &Plan, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
-    does(seen, None, recycle, budget)
+    does(seen, None, recycle, budget).map(drop)
 }
 
-/// The same for those files alone. Only they have to be as they were shown: the rest is not touched.
-pub fn apply_only(seen: &Plan, chosen: &BTreeSet<String>, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
+/// A file, from the top of the repository, and what was written there: nothing, if it went to the Recycle Bin.
+pub type Written = (String, Option<Vec<u8>>);
+
+/// The same for those files alone. Only they have to be as they were shown: the rest is not touched. It says what each
+/// one was left saying.
+pub fn apply_only(
+    seen: &Plan,
+    chosen: &BTreeSet<String>,
+    recycle: Recycle,
+    budget: Duration,
+) -> Result<Vec<Written>, Stop> {
     does(seen, Some(chosen), recycle, budget)
 }
 
-fn does(seen: &Plan, chosen: Option<&BTreeSet<String>>, recycle: Recycle, budget: Duration) -> Result<(), Stop> {
+fn does(
+    seen: &Plan,
+    chosen: Option<&BTreeSet<String>>,
+    recycle: Recycle,
+    budget: Duration,
+) -> Result<Vec<Written>, Stop> {
     // How they are now is saved first, where it is kept: it is what "halfway" names.
     let again = look(&seen.project, seen.thread, &seen.target, Shelf::BeforeBack, budget)?;
     let of_these = |steps: &[Step]| -> Vec<Step> {
@@ -209,7 +223,8 @@ fn does(seen: &Plan, chosen: Option<&BTreeSet<String>>, recycle: Recycle, budget
     for step in steps.iter().filter(|step| step.change == Change::Recycled) {
         remove_emptied(&at(&root, &step.path), &top);
     }
-    Ok(())
+    let said = |step: Step| (step.path, step.to.map(|to| contents[&to].clone()));
+    Ok(steps.into_iter().map(said).collect())
 }
 
 /// Each file of a commit, with git's name for its contents.
@@ -585,7 +600,7 @@ fn put(path: &Path, bytes: &[u8], marks: u32) -> io::Result<()> {
 }
 
 /// Takes away a folder that holds nothing but folders. With a file anywhere inside, it is an error.
-fn remove_bare(folder: &Path) -> io::Result<()> {
+pub fn remove_bare(folder: &Path) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
