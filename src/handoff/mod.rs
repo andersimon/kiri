@@ -254,5 +254,9 @@ mod tests {
         assert!(!thread.note_unread());
         thread.moved("and now back".into());
         assert_eq!(thread.mudado.as_deref(), Some("and now back"));
+        // Nor is it lost that saving is up to the AI, if that was still to be told.
+        thread.mudado = Some(format!("{}\n\nwhat was known there", crate::memory::KEEPS));
+        thread.moved("in a copy".into());
+        assert_eq!(thread.mudado, Some(format!("{}\n\nin a copy", crate::memory::KEEPS)));
     }
 }
