@@ -1220,6 +1220,37 @@ fn a_git_file_that_points_to_another_repository_opens_nothing_of_it() {
     assert_eq!(said(&limits, &fresh, "fresh-two/a.rs"), Verdict::GoOn);
 }
 
+#[test]
+fn git_sent_elsewhere_by_an_exported_variable_is_refused() {
+    let stage = Stage::new();
+    let limits = stage.limits("");
+    all_refused(&stage, &limits, "Bash", AwayNo::Outside, &[
+        "export GIT_WORK_TREE=../other; git checkout -- .",
+        "export GIT_DIR=../other/.git; git checkout -- .",
+        "export -- GIT_WORK_TREE=../other && git reset --hard",
+        "declare -x GIT_WORK_TREE=../other; git clean -fd",
+        "typeset -x GIT_DIR=../other/.git; git reset --hard",
+        "GIT_WORK_TREE=../other; export GIT_WORK_TREE; git checkout -- .",
+        "cmd /c \"set GIT_WORK_TREE=..\\other&& git checkout -- .\"",
+    ]);
+    all_refused(&stage, &limits, "PowerShell", AwayNo::Outside, &[
+        "$env:GIT_WORK_TREE='..\\other'; git checkout -- .",
+        "$env:GIT_DIR = \"..\\other\\.git\"; git reset --hard",
+    ]);
+    all_go_on(&stage, &limits, "Bash", &[
+        "export GIT_DIR=.git; git status",
+        "export GIT_WORK_TREE=\"$PWD\" && git add -A",
+        "export GIT_PAGER=cat; git log",
+        "export PATH=\"$PATH:../other\"; git status",
+    ]);
+    all_go_on(&stage, &limits, "PowerShell", &["$env:GIT_DIR = '.git'; git status", "$env:GIT_PAGER='cat'; git log"]);
+    // The folder lock answers as it did.
+    let lock = crate::lock::Lock::new(&stage.project, "src").unwrap();
+    for command in ["export GIT_WORK_TREE=../other; git status", "export GIT_DIR=../other/.git"] {
+        assert_eq!(lock.judge("Bash", &json!({ "command": command }), &stage.cwd()), Verdict::GoOn, "{command}");
+    }
+}
+
 // OpenCode. The requests are written as the real 2.6.7 sends them to Lup (seen on 2026-12-30).
 
 /// A request to run a tool, as it comes: its name, what it was given and where OpenCode says it goes.

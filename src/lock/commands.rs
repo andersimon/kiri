@@ -34,6 +34,11 @@ pub(super) trait Holds {
         None
     }
 
+    /// Whether setting that variable of the environment in PowerShell, for what follows, is to be stopped.
+    fn sets(&self, _name: &str, _value: &Word, _shell: Shell, _at: Option<&str>) -> bool {
+        false
+    }
+
     /// Whether what the lock lets by is followed too: what `xargs` and `iex` run, `$x=command`, `popd`...
     fn follows(&self) -> bool {
         false
@@ -824,6 +829,10 @@ impl Net<'_> {
         if simple.writes.iter().any(writes) {
             return true;
         }
+        // `$env:NAME = value`, however it is spaced.
+        if follows && shell == Shell::Power && self.sets_variable(&simple.words, at.as_deref()) {
+            return true;
+        }
         let mut typed = Cow::Borrowed(&simple.words[..]);
         // `$x=git push`, with no spaces around it.
         if follows
@@ -1164,6 +1173,25 @@ impl Net<'_> {
         from_a_file
             && writes.into_iter().all(|to| self.kept(&to, under, false))
             && files.first().is_none_or(|file| self.kept(file, under, false))
+    }
+
+    /// Whether those words of PowerShell set a variable of the environment that is not to be.
+    fn sets_variable(&self, words: &[Word], at: Option<&str>) -> bool {
+        let env = |word: &Word| word.text.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("$env:"));
+        if !words.first().is_some_and(env) {
+            return false;
+        }
+        let mut said = String::new();
+        for word in words.iter().take(3) {
+            said.push_str(&word.text);
+            if let Some((name, value)) = said[5..].split_once('=')
+                && !value.is_empty()
+            {
+                let value = Word { text: value.into(), glob: None, ..word.clone() };
+                return self.holds.sets(name, &value, self.shell, at);
+            }
+        }
+        false
     }
 
     /// What comes before the command of `git`, and the command. Nothing, if there is none.

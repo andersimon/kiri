@@ -17,6 +17,20 @@ pub(super) fn sees(judging: &Judging, run: &Run) -> Option<bool> {
     if run.reads.iter().any(|word| opens(judging, word, run, false)) {
         return stop(judging, AwayNo::Secret);
     }
+    // What gives git a folder for the commands that follow is held as what gives it one in front of the command.
+    let sets = matches!(
+        (run.shell, run.name),
+        (Shell::Bash, "" | "export" | "declare" | "typeset" | "readonly" | "local") | (Shell::Cmd, "set")
+    );
+    let may = |word: &Word| {
+        word.text.split_once('=').is_none_or(|(name, folder)| {
+            let folder = Word { text: folder.into(), glob: None, ..word.clone() };
+            may_send_git(judging, name, &folder, run.shell, run.at)
+        })
+    };
+    if sets && !run.before.iter().chain(run.args).all(may) {
+        return Some(true);
+    }
     if let Some(git) = &run.git {
         return Some(!git_may(judging, git, run));
     }
@@ -72,6 +86,19 @@ pub(super) fn sees(judging: &Judging, run: &Run) -> Option<bool> {
         }
     }
     None
+}
+
+/// Whether that variable may be set to that: if it gives git a folder to work in, only one that may be changed.
+pub(super) fn may_send_git(judging: &Judging, name: &str, folder: &Word, shell: Shell, at: Option<&str>) -> bool {
+    // Windows does not mind the case of these, and Bash does.
+    let of_git = |one: &str| if shell == Shell::Bash { name == one } else { name.eq_ignore_ascii_case(one) };
+    if !(of_git("GIT_DIR") || of_git("GIT_WORK_TREE")) || folder.text.is_empty() && !folder.opaque {
+        return true;
+    }
+    match judging.spelled(folder, shell, at) {
+        Some(path) => judging.may_write(&path, at.unwrap_or_default()),
+        None => judging.no(AwayNo::Untold),
+    }
 }
 
 /// What a method of .NET does with each of the paths it is given first.

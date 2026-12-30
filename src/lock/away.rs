@@ -497,6 +497,10 @@ impl Holds for Judging<'_> {
         rules::sees(self, run)
     }
 
+    fn sets(&self, name: &str, value: &Word, shell: Shell, at: Option<&str>) -> bool {
+        !rules::may_send_git(self, name, value, shell, at)
+    }
+
     fn follows(&self) -> bool {
         true
     }
