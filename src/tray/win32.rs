@@ -210,9 +210,11 @@ impl WindowsDesk {
             let mut wanted = self.shared.wanted.lock().unwrap();
             (wanted.hidden, wanted.leaving) = (None, true);
         }
-        self.writes("icon-gone");
+        let mut removed = 0;
         // SAFETY: a window that has gone takes nothing; one that does not answer is not waited for long.
-        unsafe { SendMessageTimeoutW(self.helper as HWND, CHANGED, 0, 0, SMTO_ABORTIFHUNG, 2000, std::ptr::null_mut()) };
+        unsafe { SendMessageTimeoutW(self.helper as HWND, CHANGED, 0, 0, SMTO_ABORTIFHUNG, 2000, &raw mut removed) };
+        // Whether Windows says there was one and it has taken it, which a script with the real icon looks for.
+        self.writes(if removed == 0 { "icon-gone" } else { "icon-removed" });
     }
 
     fn writes(&self, line: &str) {
@@ -331,7 +333,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
             WM_CONTEXTMENU => menu(window, there, i32::from(wparam as i16), i32::from((wparam >> 16) as i16)),
             _ => {}
         },
-        CHANGED => shows(window, there),
+        CHANGED => return LRESULT::from(shows(window, there)),
         // What is chosen in the menu.
         WM_COMMAND => match wparam & 0xffff {
             OPEN => says(Event::Open),
@@ -341,7 +343,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
         WM_CLOSE => says(Event::CloseAsked),
         #[cfg(any(test, feature = "manejo"))]
         CLICKED => says(Event::Clicked(if wparam == 0 { super::FIRST_TIME.into() } else { wparam.to_string() })),
-        again if again == taskbar_created() => shows(window, there),
+        again if again == taskbar_created() => _ = shows(window, there),
         asked if asked == shows_yourself() => says(Event::Open),
         // SAFETY: passed on as it came.
         _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
@@ -349,22 +351,21 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
     0
 }
 
-/// The icon's place, and its window, as they are wanted now.
-fn shows(window: HWND, there: &There) {
+/// The icon's place, and its window, as they are wanted now. Whether an icon has been taken away.
+fn shows(window: HWND, there: &There) -> bool {
     let tip = there.shared.wanted.lock().unwrap().hidden.clone();
     // SAFETY: the window is this thread's own; the structure says how long it is, and its texts end in zero.
     unsafe {
         ShowWindow(window, if tip.is_some() { SW_SHOWNA } else { SW_HIDE });
         if !there.shared.with_icon {
-            return;
+            return false;
         }
         let mut icon: NOTIFYICONDATAW = std::mem::zeroed();
         icon.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
         icon.hWnd = window;
         icon.uID = ICON;
         let Some(tip) = tip else {
-            Shell_NotifyIconW(NIM_DELETE, &icon);
-            return;
+            return Shell_NotifyIconW(NIM_DELETE, &icon) != 0;
         };
         icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
         icon.uCallbackMessage = ON_ICON;
@@ -382,6 +383,7 @@ fn shows(window: HWND, there: &There) {
         // Explorer keeps a copy. Windows' own one, used if Lup's cannot be read, is not let go of by this.
         DestroyIcon(icon.hIcon);
     }
+    false
 }
 
 /// Lup's icon at the size the taskbar draws them on that screen.

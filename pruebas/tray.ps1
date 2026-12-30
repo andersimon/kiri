@@ -72,6 +72,13 @@ function Get-Which {
     $which.id = 1
     return $which
 }
+function Remove-Icon {
+    $data = New-Object Win+Data
+    $data.size = [System.Runtime.InteropServices.Marshal]::SizeOf($data)
+    $data.window = Find-Window 'lup.tray'
+    $data.id = 1
+    return [Win]::Shell_NotifyIconW(2, [ref]$data)
+}
 
 switch ($do) {
     # The window Lup is seen in, the small one of the icon, and the one `CloseMainWindow` would ask.
@@ -96,22 +103,18 @@ switch ($do) {
     }
     # As when Explorer starts again: the icon is gone, and every window is told that there is a taskbar.
     'explorer' {
-        $data = New-Object Win+Data
-        $data.size = [System.Runtime.InteropServices.Marshal]::SizeOf($data)
-        $data.window = Find-Window 'lup.tray'
-        $data.id = 1
-        "taken=$([Win]::Shell_NotifyIconW(2, [ref]$data))"
+        "taken=$(Remove-Icon)"
         $which = Get-Which
         $place = New-Object Win+Rect
         "then icon=$([Win]::Shell_NotifyIconGetRect([ref]$which, [ref]$place) -eq 0)"
-        [void][Win]::PostMessage($data.window, [Win]::RegisterWindowMessage('TaskbarCreated'), [IntPtr]::Zero, [IntPtr]::Zero)
+        [void][Win]::PostMessage((Find-Window 'lup.tray'), [Win]::RegisterWindowMessage('TaskbarCreated'), [IntPtr]::Zero, [IntPtr]::Zero)
         Start-Sleep -Milliseconds 700
         "and back icon=$([Win]::Shell_NotifyIconGetRect([ref]$which, [ref]$place) -eq 0)"
     }
     # Opens the icon's menu as a right click would, reads it and closes it. It is on screen for a moment.
     'menu' {
         $tray = Find-Window 'lup.tray'
-        # WM_APP + 1 with WM_CONTEXTMENU, over the clock.
+        # WM_APP + 1 with WM_CONTEXTMENU, near the corner of the screen.
         [void][Win]::PostMessage($tray, 0x8001, [IntPtr](200 * 65536 + 200), [IntPtr]0x7b)
         $menu = [IntPtr]::Zero
         for ($n = 0; $n -lt 40 -and $menu -eq [IntPtr]::Zero; $n++) {

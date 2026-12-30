@@ -15,7 +15,7 @@
 //   left-by-person    what Lup wrote down says that the person closed it: nothing goes on by itself next time
 //   cpu <ms>          how much processor Lup takes in that long
 //   menu | explorer   the real icon (LUP_TRAY_ICON): its menu is read | Explorer starts again
-//   icon yes|no       whether the real icon is there
+//   icon yes|no       whether Explorer has the real icon on the screen
 //   shutdown          Windows ends the session: Lup goes, and it was not the person who closed it
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
