@@ -61,6 +61,8 @@ pub enum AwayNo {
     Secret,
     /// What it would change cannot be told.
     Untold,
+    /// The settings of the AI's own program, which could lift these limits.
+    Settings,
 }
 
 /// How all of those start, to tell them apart in what a step answered.
@@ -85,6 +87,9 @@ pub fn not_in_away(why: AwayNo) -> &'static str {
         AwayNo::Untold => {
             "Not allowed in /away: Lup cannot tell what this would change; write the paths out in full, or go on without it."
         }
+        AwayNo::Settings => {
+            "Not allowed in /away: changing OpenCode's settings or plugins, which could lift these limits; go on without it."
+        }
     }
 }
 
@@ -105,7 +110,7 @@ mod tests {
 
     #[test]
     fn a_step_that_away_refused_is_known_by_what_it_answered() {
-        for why in [AwayNo::Push, AwayNo::NoWayBack, AwayNo::Outside, AwayNo::Secret, AwayNo::Untold] {
+        for why in [AwayNo::Push, AwayNo::NoWayBack, AwayNo::Outside, AwayNo::Secret, AwayNo::Untold, AwayNo::Settings] {
             assert!(refused_in_away(not_in_away(why)), "{why:?}");
             assert!(refused_in_away(&format!("PreToolUse:Write hook error: {}", not_in_away(why))), "{why:?}");
         }

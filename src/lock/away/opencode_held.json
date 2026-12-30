@@ -1,0 +1,9 @@
+{
+  "shell": "pwsh",
+  "policies": [{ "action": "experimental.tool.auto", "resource": "*", "effect": "deny" }],
+  "permissions": [
+    { "action": "execute", "resource": "*", "effect": "deny" },
+    { "action": "automation_*", "resource": "*", "effect": "deny" },
+    { "action": "opencode_session_*", "resource": "*", "effect": "deny" }
+  ]
+}

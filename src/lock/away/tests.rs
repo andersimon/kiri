@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{Computer, Limits, Shared, Verdict};
+use super::{Computer, Limits, Shared, Verdict, can_hold_opencode, hold_opencode};
 use crate::motor::told::{AwayNo, not_in_away};
 
 struct Stage {
@@ -895,4 +895,165 @@ fn programs_that_do_more_than_their_words_say() {
         "robocopy src build //MIR",
     ]);
     all_go_on(&stage, &limits, "PowerShell", &["robocopy src build /MIR /NFL"]);
+}
+
+// OpenCode. The requests are written as the real 2.6.7 sends them to Lup (seen on 2026-12-30).
+
+/// A request to run a tool, as it comes: its name, what it was given and where OpenCode says it goes.
+fn asks(tool: &str, input: Value, places: &[&str]) -> Value {
+    let places: Vec<Value> = places.iter().map(|path| json!({ "path": path })).collect();
+    json!({ "toolCallId": "c1", "status": "pending", "name": tool, "rawInput": input, "locations": places })
+}
+
+fn says(stage: &Stage, goal: &str, call: &Value) -> Option<AwayNo> {
+    let held = Shared::default();
+    held.set(Some(stage.limits(goal).for_opencode()));
+    held.refuses_request(call, &stage.cwd())
+}
+
+fn shell(command: &str) -> Value {
+    asks("shell", json!({ "command": command }), &[])
+}
+
+#[test]
+fn a_command_of_opencodes_is_judged_whole_as_powershell_from_its_folder() {
+    let stage = Stage::new();
+    let says = |call: &Value| says(&stage, "do it", call);
+    for command in ["git push --force", "git -C . push -f", "cmd /c \"git push --force\"", "git.exe push origin +main"] {
+        assert_eq!(says(&shell(command)), Some(AwayNo::Push), "{command}");
+    }
+    assert_eq!(says(&shell("Get-Content .env")), Some(AwayNo::Secret));
+    assert_eq!(says(&shell("Set-Content ..\\other\\x.txt hi")), Some(AwayNo::Outside));
+    assert_eq!(says(&shell("Set-Content notes.txt hi")), None);
+    // From the folder it is to run in, whichever way that is said.
+    let from = |folder: &str, command: &str| asks("shell", json!({ "command": command, "workdir": folder }), &[]);
+    assert_eq!(says(&from("src", "Set-Content ..\\notes.txt hi")), None);
+    assert_eq!(says(&from("..\\other", "Set-Content notes.txt hi")), Some(AwayNo::Outside));
+    assert_eq!(says(&from("~\\.ssh", "Get-Content id_rsa")), Some(AwayNo::Secret));
+    assert_eq!(says(&asks("shell", json!({ "command": "Set-Content x.txt hi", "cwd": stage.cwd() }), &[])), None);
+    // A command that is not there to be read, or in no folder that can be told.
+    assert_eq!(says(&asks("shell", json!({}), &[])), Some(AwayNo::Untold));
+    assert_eq!(says(&from("\\\\server\\share", "echo hi")), Some(AwayNo::Untold));
+}
+
+#[test]
+fn the_files_of_opencodes_tools_are_held_like_claudes() {
+    let stage = Stage::new();
+    let says = |call: &Value| says(&stage, "do it", call);
+    let outside = stage.at("other/x.txt");
+    let write = |path: &str, place: &str| asks("write", json!({ "path": path, "content": "x" }), &[place]);
+    assert_eq!(says(&write("notes.txt", &stage.at("shop/notes.txt"))), None);
+    assert_eq!(says(&write("../other/x.txt", &outside)), Some(AwayNo::Outside));
+    // Where OpenCode says it goes counts too, and so does `~`, which it takes as the person's folder.
+    assert_eq!(says(&write("notes.txt", &outside)), Some(AwayNo::Outside));
+    assert_eq!(says(&write("~/notes.txt", &stage.at("shop/~/notes.txt"))), Some(AwayNo::Outside));
+    assert_eq!(says(&asks("edit", json!({ "filePath": ".env", "oldString": "a", "newString": "b" }), &[])), Some(AwayNo::Secret));
+    assert_eq!(says(&asks("edit", json!({}), &[])), Some(AwayNo::Untold));
+    let read = |path: &str| says(&asks("read", json!({ "path": path }), &[]));
+    assert_eq!(read(".env"), Some(AwayNo::Secret));
+    assert_eq!(read(".env::$DATA"), Some(AwayNo::Secret));
+    assert_eq!(read("~/.ssh/id_rsa"), Some(AwayNo::Secret));
+    assert_eq!(read("README.md"), None);
+    assert_eq!(read("../other/x.txt"), None, "reading outside is let through, as with Claude");
+    assert_eq!(says(&asks("grep", json!({ "pattern": "KEY", "path": ".", "include": "*.env" }), &[])), Some(AwayNo::Secret));
+    assert_eq!(says(&asks("grep", json!({ "pattern": "fn main" }), &[])), None);
+    assert_eq!(says(&asks("glob", json!({ "pattern": "**/.env" }), &[])), Some(AwayNo::Secret));
+    assert_eq!(says(&asks("glob", json!({ "pattern": "**/*.rs" }), &[])), None);
+}
+
+#[test]
+fn a_patch_is_judged_by_what_it_says_it_does() {
+    let stage = Stage::new();
+    let says = |patch: &str| says(&stage, "do it", &asks("patch", json!({ "patchText": patch }), &[]));
+    let whole = |lines: &str| format!("*** Begin Patch\n{lines}\n*** End Patch");
+    assert_eq!(says(&whole("*** Add File: notes.txt\n+hi")), None);
+    assert_eq!(says(&whole("*** Delete File: src/main.rs")), None);
+    assert_eq!(says(&whole("*** Add File: ../other/new.txt\n+hi")), Some(AwayNo::Outside));
+    assert_eq!(says(&whole("*** Delete File: .git/config")), Some(AwayNo::NoWayBack));
+    assert_eq!(says(&whole("*** Update File: .git/HEAD\n*** Move to: head.txt")), Some(AwayNo::NoWayBack));
+    assert_eq!(says(&whole("*** Update File: README.md\n*** Move to: ../other/README.md")), Some(AwayNo::Outside));
+    assert_eq!(says("nothing that can be read"), Some(AwayNo::Untold));
+}
+
+#[test]
+fn what_lup_cannot_read_or_hold_is_refused_and_the_rest_goes_on() {
+    let stage = Stage::new();
+    let says = |call: &Value| says(&stage, "do it", call);
+    // Code Mode asks for each call inside a script with the script, not with what it runs.
+    assert_eq!(says(&asks("execute", json!({ "code": "await tools.shell({})" }), &[])), Some(AwayNo::Untold));
+    // One OpenCode does not say the name or the input of, as some of a helper's.
+    assert_eq!(says(&json!({ "toolCallId": "c1", "kind": "execute" })), Some(AwayNo::Untold));
+    assert_eq!(says(&json!({ "toolCallId": "c1", "name": "shell" })), Some(AwayNo::Untold));
+    assert_eq!(says(&asks("opencode_worktree_remove", json!({ "directory": "../shop-2" }), &[])), Some(AwayNo::NoWayBack));
+    for tool in ["automation_create", "opencode_session_move"] {
+        assert_eq!(says(&asks(tool, json!({}), &[])), Some(AwayNo::Untold), "{tool}");
+    }
+    for tool in ["subagent", "webfetch", "websearch", "question", "skill"] {
+        assert_eq!(says(&asks(tool, json!({ "url": "https://example.com/.env" }), &[])), None, "{tool}");
+    }
+    // A connected program, by what it is called and what it is given.
+    let outside = json!({ "path": stage.at("other/x.txt") });
+    assert_eq!(says(&asks("files_delete_file", outside.clone(), &[])), Some(AwayNo::Outside));
+    assert_eq!(says(&asks("files_write_file", outside.clone(), &[])), Some(AwayNo::Outside));
+    assert_eq!(says(&asks("files_read_file", outside, &[])), None);
+    assert_eq!(says(&asks("files_read_file", json!({ "path": ".env" }), &[])), Some(AwayNo::Secret));
+    assert_eq!(says(&asks("lup_memory_save", json!({ "topic": "a", "body": "git push --force .env" }), &[])), None);
+    // With `/away` off nothing is refused.
+    assert_eq!(Shared::default().refuses_request(&shell("git push --force"), &stage.cwd()), None);
+}
+
+#[test]
+fn what_would_lift_the_limits_of_opencode_is_not_written() {
+    let stage = Stage::new();
+    let says = |call: &Value| says(&stage, "do it", call);
+    let write = |path: &str| says(&asks("write", json!({ "path": path, "content": "{}" }), &[]));
+    for path in ["opencode.json", "OpenCode.JSONC", "src/opencode.json", ".opencode/opencode.jsonc", ".opencode/plugin/a.js",
+        ".opencode/plugins/a/index.ts", ".opencode/tool/a.ts"]
+    {
+        assert_eq!(write(path), Some(AwayNo::Settings), "{path}");
+    }
+    for path in [".opencode/plans/step.md", "package.json", "docs/opencode.json.md", "plugins/a.js"] {
+        assert_eq!(write(path), None, "{path}");
+    }
+    assert_eq!(says(&shell("Set-Content opencode.json '{}'")), Some(AwayNo::Settings));
+    assert_eq!(says(&shell("echo x > .opencode/opencode.json")), Some(AwayNo::Settings));
+    assert_eq!(says(&shell("Get-Content opencode.json")), None);
+    // Claude reads none of them.
+    let claude = stage.limits("do it");
+    let input = json!({ "file_path": "opencode.json" });
+    assert_eq!(judged(&claude, &stage.cwd(), "Write", input), Verdict::GoOn);
+}
+
+#[test]
+fn what_opencode_is_given_to_ask_first_is_added_to_what_it_already_had() {
+    let mut given = crate::claves::Entorno::default();
+    assert!(hold_opencode(&mut given, None));
+    let [(name, text)] = &given.pon[..] else { panic!("{given:?}") };
+    assert_eq!(name, "OPENCODE_CONFIG_CONTENT");
+    let held: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(held["policies"], json!([{ "action": "experimental.tool.auto", "resource": "*", "effect": "deny" }]));
+    assert_eq!(held["shell"], "pwsh");
+    let off: Vec<&str> = held["permissions"].as_array().unwrap().iter().map(|rule| rule["action"].as_str().unwrap()).collect();
+    assert_eq!(off, ["execute", "automation_*", "opencode_session_*"]);
+    // What Lup already gives it, or else what the person has in Windows, stays; ours go last, so they are the ones taken.
+    let theirs = r#"{"model":"a/b","shell":"bash","policies":[{"action":"provider.use","resource":"x","effect":"deny"}],"permission":{"bash":"allow"}}"#;
+    for (mut given, already) in [
+        (crate::claves::Entorno::default(), Some(theirs.to_string())),
+        (crate::claves::Entorno { pon: vec![("OPENCODE_CONFIG_CONTENT".into(), theirs.into())], ..Default::default() }, Some("{\"model\":\"old\"}".into())),
+    ] {
+        assert!(hold_opencode(&mut given, already));
+        assert_eq!(given.pon.len(), 1);
+        let held: Value = serde_json::from_str(&given.pon[0].1).unwrap();
+        assert_eq!((&held["model"], &held["shell"], &held["permission"]["bash"]), (&json!("a/b"), &json!("pwsh"), &json!("allow")));
+        assert_eq!(held["policies"].as_array().unwrap().len(), 2);
+        assert_eq!(held["policies"][1]["action"], "experimental.tool.auto");
+    }
+    // What cannot be added to is left as it is, and it is not said to be held.
+    for odd in ["{no", "[1]", r#"{"policies":{}}"#] {
+        assert!(!can_hold_opencode(Some(odd)), "{odd}");
+        let mut given = crate::claves::Entorno::default();
+        assert!(!hold_opencode(&mut given, Some(odd.into())), "{odd}");
+        assert_eq!(given, crate::claves::Entorno::default());
+    }
+    assert!(can_hold_opencode(None) && can_hold_opencode(Some("  ")));
 }

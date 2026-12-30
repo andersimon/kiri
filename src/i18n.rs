@@ -332,6 +332,8 @@ mod tests {
         "timed out",
         "Output is being written to: ",
         // The headers of a patch.
+        "*** Add File: ",
+        "*** Delete File: ",
         "*** Update File: ",
         "*** Move to: ",
         "nnMoved to: ",
