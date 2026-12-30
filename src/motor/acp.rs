@@ -18,6 +18,7 @@ use super::{
 };
 use crate::lleno::Lleno;
 use crate::memory::server::Tools;
+use crate::sistema;
 
 /// Qué se estaba esperando con cada número de petición.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +49,34 @@ pub struct Acp {
     elegibles: Elegibles,
     /// The tools of the project's memory.
     memory: Option<Tools>,
+    /// The commands it has left running, which go on when the turn ends.
+    behind: Vec<Behind>,
+}
+
+/// A command left running. OpenCode says which process it is, and says nothing to Lup when it ends: it only goes on by
+/// itself. So the process is looked at.
+struct Behind {
+    what: String,
+    pid: u32,
+    /// Windows gives the numbers out again: this tells it from another one.
+    born: u64,
+}
+
+impl Behind {
+    /// What a tool leaves running, if it says so.
+    fn from_result(update: &Value, command: &str) -> Option<Self> {
+        // One that is waited for says it is running too, while it is.
+        if texto(update, "status") != "completed" {
+            return None;
+        }
+        let about = &update["rawOutput"]["metadata"];
+        let pid = about["pid"].as_u64().filter(|_| texto(about, "status") == "running")?.try_into().ok()?;
+        Some(Self { what: command.into(), pid, born: sistema::nacio(pid)? })
+    }
+
+    fn runs(&self) -> bool {
+        sistema::nacio(self.pid) == Some(self.born)
+    }
 }
 
 /// Con qué nombre se cambia el modelo, el modo y cuánto piensa: cada IA lo llama a su manera.
@@ -98,7 +127,33 @@ impl Acp {
             herramientas: HashMap::new(),
             elegibles: Elegibles::default(),
             memory: None,
+            behind: vec![],
         }
+    }
+
+    fn hears(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        match linea.get("method").and_then(Value::as_str) {
+            None => self.contesta(linea),
+            Some("session/update") => (self.novedad(&linea["params"]["update"]), vec![]),
+            Some("session/request_permission") => (self.permiso(linea), vec![]),
+            Some(_) if linea.get("id").is_some() => {
+                let no = json!({"jsonrpc": "2.0", "id": linea["id"],
+                    "error": {"code": -32601, "message": "Lup does not do this"}});
+                (vec![], vec![no])
+            }
+            Some(_) => (vec![], vec![]),
+        }
+    }
+
+    /// What is still running, if any of it has ended.
+    fn some_ended(&mut self) -> Option<Suceso> {
+        let before = self.behind.len();
+        self.behind.retain(Behind::runs);
+        (self.behind.len() < before).then(|| self.left_behind())
+    }
+
+    fn left_behind(&self) -> Suceso {
+        Suceso::DeFondo(self.behind.iter().map(|one| one.what.clone()).collect())
     }
 
     pub fn with_memory(self, memory: Option<Tools>) -> Self {
@@ -314,8 +369,15 @@ impl Acp {
                 sucesos
             }
             "tool_call_update" => {
-                let mut sucesos: Vec<Suceso> = self.junta(novedad).2.into_iter().collect();
+                let (_, input, shown) = self.junta(novedad);
+                let mut sucesos: Vec<Suceso> = shown.into_iter().collect();
                 sucesos.extend(resultado(novedad));
+                if let Some(one) = Behind::from_result(novedad, texto(&input, "command"))
+                    && !self.behind.iter().any(|known| (known.pid, known.born) == (one.pid, one.born))
+                {
+                    self.behind.push(one);
+                    sucesos.push(self.left_behind());
+                }
                 sucesos
             }
             "plan" => {
@@ -434,17 +496,10 @@ impl Lengua for Acp {
     }
 
     fn oye(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
-        match linea.get("method").and_then(Value::as_str) {
-            None => self.contesta(linea),
-            Some("session/update") => (self.novedad(&linea["params"]["update"]), vec![]),
-            Some("session/request_permission") => (self.permiso(linea), vec![]),
-            Some(_) if linea.get("id").is_some() => {
-                let no = json!({"jsonrpc": "2.0", "id": linea["id"],
-                    "error": {"code": -32601, "message": "Lup does not do this"}});
-                (vec![], vec![no])
-            }
-            Some(_) => (vec![], vec![]),
-        }
+        // Before anything else: at the end of a turn it decides whether the chat can be refreshed.
+        let ended = self.some_ended();
+        let (events, asks) = self.hears(linea);
+        (ended.into_iter().chain(events).collect(), asks)
     }
 
     fn dice(&mut self, orden: Orden) -> Vec<Value> {
@@ -513,7 +568,12 @@ impl Acp {
                 salen
             }
             // El protocolo no cuenta si algo se queda de fondo, ni deja escribir a mitad de un turno.
-            Orden::PararFondo | Orden::ParaUno(_) | Orden::Movil(_) | Orden::Conexiones(_) | Orden::AMitad { .. } | Orden::Retira(_) => vec![],
+            // It has no way to be asked, so they are closed: OpenCode sees that they have ended.
+            Orden::PararFondo => {
+                self.behind.iter().filter(|one| one.runs()).for_each(|one| sistema::closes_with_its_own(one.pid));
+                vec![]
+            }
+            Orden::ParaUno(_) | Orden::Movil(_) | Orden::Conexiones(_) | Orden::AMitad { .. } | Orden::Retira(_) => vec![],
             Orden::Resume => self.en_su_lengua(Orden::Mensaje { texto: RESUME.into(), imagenes: vec![] }),
             Orden::Modelo(modelo) => {
                 let (metodo, datos) = match &self.elegibles.modelo {
@@ -743,6 +803,49 @@ mod pruebas {
         assert_eq!(pide[0]["method"], "session/new");
         acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
         acp
+    }
+
+    /// As OpenCode 2.6.7 says it (heard on 2026-12-30).
+    #[test]
+    fn a_command_left_running_is_told_until_it_ends() {
+        let opens = || {
+            let mut order = crate::motor::orden_sin_ventana("ping".as_ref());
+            order.args(["-n", "60", "127.0.0.1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
+            order.spawn().unwrap()
+        };
+        let update = |id: &str, said: Value| {
+            let mut update = json!({"sessionUpdate":"tool_call_update","toolCallId":id,"kind":"execute"});
+            update.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+            json!({"method":"session/update","params":{"update":update}})
+        };
+        let result = |status: &str, about: &str, pid: u32| {
+            json!({"status":status,"rawOutput":{"metadata":{"status":about,"truncated":false,"shellID":"sh_1","pid":pid}}})
+        };
+        let told = |events: &[Suceso]| events.iter().find_map(|event| if let Suceso::DeFondo(what) = event { Some(what.clone()) } else { None });
+        let (mut watches, mut serves) = (opens(), opens());
+        let mut acp = lista();
+        acp.oye(&update("c1", json!({"status":"in_progress","rawInput":{"command":"watch the batch","background":true}})));
+        // One that is waited for, and one that has already ended, leave nothing behind.
+        assert_eq!(told(&acp.oye(&update("c0", result("in_progress", "running", watches.id()))).0), None);
+        assert_eq!(told(&acp.oye(&update("c0", result("completed", "completed", watches.id()))).0), None);
+        assert_eq!(told(&acp.oye(&update("c1", result("completed", "running", watches.id()))).0), Some(vec!["watch the batch".into()]));
+        acp.oye(&update("c2", json!({"status":"in_progress","rawInput":{"command":"npm run dev"}})));
+        assert_eq!(
+            told(&acp.oye(&update("c2", result("completed", "running", serves.id()))).0),
+            Some(vec!["watch the batch".into(), "npm run dev".into()])
+        );
+        let says = json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"It ended."}}}});
+        assert_eq!(told(&acp.oye(&says).0), None, "both go on");
+        watches.kill().unwrap();
+        watches.wait().unwrap();
+        // It goes on by itself when one ends, and that comes before what it says.
+        let (events, _) = acp.oye(&says);
+        assert_eq!((&events[0], told(&events)), (&Suceso::DeFondo(vec!["npm run dev".into()]), Some(vec!["npm run dev".into()])));
+        // The button stops what is left.
+        acp.dice(Orden::PararFondo);
+        serves.wait().unwrap();
+        assert_eq!(told(&acp.oye(&says).0), Some(vec![]));
+        assert_eq!(told(&acp.oye(&says).0), None, "said once");
     }
 
     #[test]

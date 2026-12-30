@@ -207,6 +207,14 @@ pub fn cierra(pid: u32) {
     }
 }
 
+/// Closes a process and everything it has opened, and what those have opened.
+pub fn closes_with_its_own(pid: u32) {
+    // Asked for before it goes: afterwards nobody knows whose they were.
+    let its_own = hijos(pid);
+    cierra(pid);
+    its_own.into_iter().for_each(|child| closes_with_its_own(child.pid));
+}
+
 /// Cuándo arrancó ese proceso, como lo cuenta Windows, si sigue en marcha.
 pub fn nacio(numero: u32) -> Option<u64> {
     // SAFETY: el identificador se cierra aquí mismo y los números que se rellenan son de esta función.
