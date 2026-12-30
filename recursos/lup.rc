@@ -2,17 +2,17 @@
 1 ICON "marca/lup.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,4,0,0
-PRODUCTVERSION 0,4,0,0
+FILEVERSION 0,5,0,0
+PRODUCTVERSION 0,5,0,0
 {
     BLOCK "StringFileInfo"
     {
         BLOCK "040904B0"
         {
             VALUE "FileDescription", "Lup"
-            VALUE "FileVersion", "0.4.0"
+            VALUE "FileVersion", "0.5.0"
             VALUE "ProductName", "Lup"
-            VALUE "ProductVersion", "0.4.0"
+            VALUE "ProductVersion", "0.5.0"
             VALUE "InternalName", "lup"
             VALUE "OriginalFilename", "lup.exe"
         }

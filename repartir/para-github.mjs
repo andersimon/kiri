@@ -1,10 +1,13 @@
-// Pone al día la página de GitHub que va en este mismo repositorio: el README, los dibujos y el zip.
+// Updates the GitHub page that lives in this same repository: the README and its pictures.
 //
-//   node repartir/hacer.mjs && node repartir/para-github.mjs "qué cambia"
+//   node repartir/para-github.mjs "what changes"
+//
+// The zip is not committed: `node repartir/hacer.mjs` leaves it in repartir/salida/Lup.zip, and a person attaches it to
+// the GitHub release of that version, named Lup.zip, which is where the download link of the README points.
 //
 // Firma con el correo que da GitHub para no enseñar el de verdad. Subirlo lo hace una persona.
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +22,6 @@ const git = (carpeta, ...orden) => execFileSync('git', ['-C', carpeta, ...orden]
 const van = ['README.md', 'lup.png', 'lup-hilos.png', 'lup-editor.png', 'lup-comparar.png', 'discord/trabaja.gif', 'discord/piensa.gif']
 mkdirSync(join(sitio, 'discord'), { recursive: true })
 for (const cual of van) copyFileSync(join(aqui, cual), join(sitio, cual))
-copyFileSync(join(aqui, 'salida', 'Lup.zip'), join(sitio, 'Lup.zip'))
 
 // Ni el nombre de usuario de este ordenador ni el correo de quien lo sube. En el programa ya lo mira hacer.mjs.
 const suyo = (que) => { try { return git(aqui, 'config', '--global', que) } catch { return '' } }
@@ -29,12 +31,9 @@ for (const cual of van) {
   const sale = prohibido.find((que) => dentro.includes(que.toLowerCase()))
   if (sale) throw new Error(`en ${cual} sale «${sale}»`)
 }
-const megas = statSync(join(sitio, 'Lup.zip')).size / 1e6
-if (megas > 95) throw new Error(`Lup.zip ocupa ${megas.toFixed(0)} MB y GitHub no deja pasar de 100`)
 
 git(sitio, 'config', 'user.name', QUIEN)
 git(sitio, 'config', 'user.email', CORREO)
 git(sitio, 'add', '--all')
 if (git(sitio, 'status', '--porcelain')) git(sitio, 'commit', '--quiet', '-m', process.argv[2] ?? 'Lup')
 console.log(git(sitio, 'log', '-1', '--stat', '--format=%h %an <%ae>%n%s'))
-console.log(`${sitio}: ${megas.toFixed(1)} MB`)
