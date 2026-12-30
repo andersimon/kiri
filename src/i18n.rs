@@ -716,6 +716,9 @@ mod tests {
         "APPDATA",
         "USERPROFILE",
         "ProgramFiles",
+        // Folders where Git is put.
+        "Programs",
+        "Git",
         "Path",
         // Parts of a request.
         "Authorization",

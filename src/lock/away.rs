@@ -23,7 +23,9 @@ mod secrets;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use opencode::{can_hold_opencode, hold_opencode};
+pub(crate) use opencode::{can_hold_opencode, hold_opencode, runs_without_asking};
+#[cfg(test)]
+use opencode::{bash_beside, git_bash};
 pub(crate) use secrets::Secrets;
 use secrets::Kept;
 
@@ -467,6 +469,11 @@ impl Shared {
 
     pub fn set(&self, limits: Option<Limits>) {
         *self.held() = limits.map(Arc::new);
+    }
+
+    /// Whether there are limits now: `/away` is on.
+    pub fn is_set(&self) -> bool {
+        self.held().is_some()
     }
 
     pub fn judge(&self, tool: &str, input: &Value, cwd: &str) -> Verdict {

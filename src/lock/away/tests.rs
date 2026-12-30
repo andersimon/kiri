@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{Computer, Limits, Shared, Verdict, can_hold_opencode, hold_opencode};
+use super::{Computer, Limits, Shared, Verdict, bash_beside, can_hold_opencode, git_bash, hold_opencode, runs_without_asking};
 use crate::motor::told::{AwayNo, not_in_away};
 
 struct Stage {
@@ -916,21 +916,23 @@ fn shell(command: &str) -> Value {
 }
 
 #[test]
-fn a_command_of_opencodes_is_judged_whole_as_powershell_from_its_folder() {
+fn a_command_of_opencodes_is_judged_whole_as_git_bash_from_its_folder() {
     let stage = Stage::new();
     let says = |call: &Value| says(&stage, "do it", call);
-    for command in ["git push --force", "git -C . push -f", "cmd /c \"git push --force\"", "git.exe push origin +main"] {
+    for command in ["git push --force", "git -C . push -f", "cmd //c \"git push --force\"", "git.exe push origin +main"] {
         assert_eq!(says(&shell(command)), Some(AwayNo::Push), "{command}");
     }
-    assert_eq!(says(&shell("Get-Content .env")), Some(AwayNo::Secret));
-    assert_eq!(says(&shell("Set-Content ..\\other\\x.txt hi")), Some(AwayNo::Outside));
-    assert_eq!(says(&shell("Set-Content notes.txt hi")), None);
+    assert_eq!(says(&shell("cat .env")), Some(AwayNo::Secret));
+    // As Bash reads it, and no other shell.
+    assert_eq!(says(&shell(r"cat .e\nv")), Some(AwayNo::Secret));
+    assert_eq!(says(&shell("echo hi > ../other/x.txt")), Some(AwayNo::Outside));
+    assert_eq!(says(&shell("echo hi > notes.txt")), None);
     // From the folder it is to run in, whichever way that is said.
     let from = |folder: &str, command: &str| asks("shell", json!({ "command": command, "workdir": folder }), &[]);
-    assert_eq!(says(&from("src", "Set-Content ..\\notes.txt hi")), None);
-    assert_eq!(says(&from("..\\other", "Set-Content notes.txt hi")), Some(AwayNo::Outside));
-    assert_eq!(says(&from("~\\.ssh", "Get-Content id_rsa")), Some(AwayNo::Secret));
-    assert_eq!(says(&asks("shell", json!({ "command": "Set-Content x.txt hi", "cwd": stage.cwd() }), &[])), None);
+    assert_eq!(says(&from("src", "echo hi > ../notes.txt")), None);
+    assert_eq!(says(&from("..\\other", "echo hi > notes.txt")), Some(AwayNo::Outside));
+    assert_eq!(says(&from("~\\.ssh", "cat id_rsa")), Some(AwayNo::Secret));
+    assert_eq!(says(&asks("shell", json!({ "command": "echo hi > x.txt", "cwd": stage.cwd() }), &[])), None);
     // A command that is not there to be read, or in no folder that can be told.
     assert_eq!(says(&asks("shell", json!({}), &[])), Some(AwayNo::Untold));
     assert_eq!(says(&from("\\\\server\\share", "echo hi")), Some(AwayNo::Untold));
@@ -1015,9 +1017,9 @@ fn what_would_lift_the_limits_of_opencode_is_not_written() {
     for path in [".opencode/plans/step.md", "package.json", "docs/opencode.json.md", "plugins/a.js"] {
         assert_eq!(write(path), None, "{path}");
     }
-    assert_eq!(says(&shell("Set-Content opencode.json '{}'")), Some(AwayNo::Settings));
+    assert_eq!(says(&shell("echo '{}' > opencode.json")), Some(AwayNo::Settings));
     assert_eq!(says(&shell("echo x > .opencode/opencode.json")), Some(AwayNo::Settings));
-    assert_eq!(says(&shell("Get-Content opencode.json")), None);
+    assert_eq!(says(&shell("cat opencode.json")), None);
     // Claude reads none of them.
     let claude = stage.limits("do it");
     let input = json!({ "file_path": "opencode.json" });
@@ -1032,7 +1034,10 @@ fn what_opencode_is_given_to_ask_first_is_added_to_what_it_already_had() {
     assert_eq!(name, "OPENCODE_CONFIG_CONTENT");
     let held: Value = serde_json::from_str(text).unwrap();
     assert_eq!(held["policies"], json!([{ "action": "experimental.tool.auto", "resource": "*", "effect": "deny" }]));
-    assert_eq!(held["shell"], "pwsh");
+    // Git Bash, by its whole path: in it, a script with no command in it can change nothing.
+    let bash = git_bash().expect("Git for Windows");
+    assert!(bash.is_absolute() && bash.ends_with("bin/bash.exe"), "{bash:?}");
+    assert_eq!(held["shell"], bash.to_str().unwrap());
     let off: Vec<&str> = held["permissions"].as_array().unwrap().iter().map(|rule| rule["action"].as_str().unwrap()).collect();
     assert_eq!(off, ["execute", "automation_*", "opencode_session_*"]);
     // What Lup already gives it, or else what the person has in Windows, stays; ours go last, so they are the ones taken.
@@ -1044,7 +1049,8 @@ fn what_opencode_is_given_to_ask_first_is_added_to_what_it_already_had() {
         assert!(hold_opencode(&mut given, already));
         assert_eq!(given.pon.len(), 1);
         let held: Value = serde_json::from_str(&given.pon[0].1).unwrap();
-        assert_eq!((&held["model"], &held["shell"], &held["permission"]["bash"]), (&json!("a/b"), &json!("pwsh"), &json!("allow")));
+        let bash = git_bash().unwrap();
+        assert_eq!((&held["model"], &held["shell"], &held["permission"]["bash"]), (&json!("a/b"), &json!(bash.to_str().unwrap()), &json!("allow")));
         assert_eq!(held["policies"].as_array().unwrap().len(), 2);
         assert_eq!(held["policies"][1]["action"], "experimental.tool.auto");
     }
@@ -1056,4 +1062,62 @@ fn what_opencode_is_given_to_ask_first_is_added_to_what_it_already_had() {
         assert_eq!(given, crate::claves::Entorno::default());
     }
     assert!(can_hold_opencode(None) && can_hold_opencode(Some("  ")));
+}
+
+#[test]
+fn what_opencode_runs_without_asking_is_told_apart() {
+    let done = json!({});
+    let unasked = |tool: &str, input: Value| runs_without_asking(tool, &input, &done);
+    for tool in ["opencode_models", "opencode_worktree_list", "opencode_worktree_create"] {
+        assert!(unasked(tool, json!({})), "{tool}");
+    }
+    for tool in ["read", "write", "edit", "patch", "grep", "glob", "webfetch", "websearch", "skill", "subagent", "question",
+        "files_read_file", "a_plugins_tool", "opencode_worktree_remove", "opencode_session_rename", ""]
+    {
+        assert!(!unasked(tool, json!({ "command": "cd src" })), "{tool}");
+    }
+    // A command with no command in it: it only moves, sets, counts or tests.
+    let shell = |command: &str| unasked("shell", json!({ "command": command }));
+    for command in ["cd src", "cd", "x=1", "x+=2; y=\"a b\"", "export A=1", "readonly y=$x", "declare -i i=1", "(( 1 + 1 ))",
+        "[[ -f a.txt ]]", "cd src && x='a b'", "# only a note", "x=1\ncd 'my folder'"]
+    {
+        assert!(shell(command), "{command}");
+    }
+    for command in ["git push --force", "ls", "x=1 rm a", "cd a; rm b", "x=$(rm a)", "echo > a", "x=`rm a`", "x=1 > f",
+        "(( x = 1 )) && rm a", "export A=1 && curl x", "cd a | tee b", "x=\"a\" y", "exit 3"]
+    {
+        assert!(!shell(command), "{command}");
+    }
+    // Code Mode asks nothing of itself: it asks for what it calls, but for those same tools.
+    let called = |calls: Value| runs_without_asking("execute", &json!({}), &json!({ "rawOutput": { "metadata": { "toolCalls": calls } } }));
+    assert!(called(json!([])) && called(json!([{ "tool": "opencode.models" }, { "tool": "opencode.worktree_list" }])));
+    assert!(!called(json!([{ "tool": "opencode.models" }, { "tool": "shell" }])) && !called(json!([{}])));
+}
+
+#[test]
+fn git_bash_is_the_one_beside_git_and_no_other_bash() {
+    let folder = crate::repo::pruebas::Carpeta::nueva("git-bash");
+    let put = |file: &str| {
+        let path = folder.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "").unwrap();
+        path
+    };
+    // Windows may have a `bash.exe` of another system first on the way.
+    put("system/bash.exe");
+    let bash = put("Git/bin/bash.exe");
+    // One further in starts with none of Git's tools on the way: the one of Git's own `bin` is the one.
+    put("Git/mingw64/bin/bash.exe");
+    put("Git/cmd/git.exe");
+    let found = |folders: &[&str], usual: &[PathBuf]| {
+        let path = std::env::join_paths(folders.iter().map(|one| folder.join(one))).unwrap();
+        bash_beside(&path, usual)
+    };
+    for git in ["Git/cmd/git.exe", "Git/mingw64/bin/git.exe"] {
+        let git = put(git);
+        let at = git.parent().unwrap().to_str().unwrap().to_string();
+        assert_eq!(bash_beside(&std::env::join_paths([folder.join("system").to_str().unwrap(), &at]).unwrap(), &[]), Some(bash.clone()), "{at}");
+    }
+    assert_eq!(found(&["system"], &[]), None);
+    assert_eq!(found(&["system"], &[folder.join("nothing"), folder.join("Git")]), Some(bash.clone()));
 }
