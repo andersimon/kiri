@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{AwayLeft, Book, Facts, IN_A_ROW, Left, Next, Offer, Why, goal_of, next};
+use super::{AwayLeft, Book, Facts, IN_A_ROW, Left, Next, Offer, Why, goal_of, may_go_on_alone, next};
+use crate::claves::Cobro;
 use crate::handoff::away::Counted;
 use crate::startup::tests::Pretend;
 
@@ -265,4 +266,15 @@ fn a_start_up_list_that_refuses_stops_nothing() {
     assert!(book.change(1, at_away));
     assert!(!book.opens_at_sign_in() && list.holds().is_none());
     assert_eq!(first_look(&mut site.open(&list)), [1]);
+}
+
+#[test]
+fn it_goes_on_alone_only_where_nothing_is_known_to_be_paid_for_each_use() {
+    for billed in [Cobro::Cuenta, Cobro::Gratis, Cobro::EnCasa] {
+        assert!(may_go_on_alone(billed), "{billed:?}");
+    }
+    // What may charge, and what has not been said yet: the person is asked.
+    for billed in [Cobro::PorUso, Cobro::PuedeCobrar, Cobro::NoSeSabe] {
+        assert!(!may_go_on_alone(billed), "{billed:?}");
+    }
 }

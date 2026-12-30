@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::after_restart::still_cut;
 use super::away::Counted;
+use crate::claves::Cobro;
 use crate::guardado::{self, Lectura};
 use crate::startup;
 
@@ -85,6 +86,12 @@ pub enum Next {
     /// `/away` comes back on and it is told to go on, once the limit allows.
     GoOn { until: Option<u64> },
     Offer(Offer),
+}
+
+/// Whether Lup may go on by itself with a chat billed like that: only where it knows that nothing is paid for each use.
+/// Stricter than what `/away` asks, as with nobody there a doubt is not to cost anyone.
+pub fn may_go_on_alone(billed: Cobro) -> bool {
+    matches!(billed, Cobro::Cuenta | Cobro::Gratis | Cobro::EnCasa)
 }
 
 /// What is done with a chat that was left like this.
