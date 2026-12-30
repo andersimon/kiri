@@ -93,6 +93,12 @@ pub struct Shot {
     /// The draft this one is the master of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master_of: Option<String>,
+    /// The first take of the shot this is another take of. None for a first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take_of: Option<String>,
+    /// A master that the person has passed over, to stay with its draft.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub declined: bool,
     /// The chat it was asked from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<u64>,
@@ -253,6 +259,8 @@ impl Manifest {
         let known: HashMap<String, usize> = self.shots.iter().enumerate().map(|(n, shot)| (shot.job.clone(), n)).collect();
         let mut names: HashSet<String> = self.shots.iter().map(|shot| shot.id.clone()).collect();
         let mut free = self.free_ids(project);
+        // A first take that has to change its name takes its other takes with it.
+        let mut renamed: HashMap<String, String> = HashMap::new();
         for mut shot in theirs.shots {
             if let Some(ours) = known.get(&shot.job).map(|n| &mut self.shots[*n]) {
                 if ours.state == State::Unknown && shot.state.is_over() {
@@ -275,9 +283,16 @@ impl Manifest {
             if gone.contains(&shot.job) {
                 continue;
             }
+            let called = shot.id.clone();
             while names.contains(&shot.id) {
                 // The files with that name are those of the one that is here.
                 (shot.id, shot.clip, shot.frames) = (free(), None, vec![]);
+            }
+            if shot.id != called {
+                renamed.insert(called, shot.id.clone());
+            }
+            if let Some(now) = shot.take_of.as_ref().and_then(|of| renamed.get(of)) {
+                shot.take_of = Some(now.clone());
             }
             names.insert(shot.id.clone());
             if shot.state.is_going() {
@@ -305,7 +320,9 @@ impl Manifest {
 
     /// One after another, each different, without looking through all the shots for each.
     fn free_ids(&self, project: &Path) -> impl FnMut() -> String + use<> {
-        let (taken, project) = (self.shots.iter().map(|shot| shot.id.clone()).collect::<HashSet<_>>(), project.to_path_buf());
+        // The name of a first take that is gone stays taken: its other takes still say it.
+        let names = self.shots.iter().flat_map(|shot| [Some(&shot.id), shot.take_of.as_ref()]).flatten().cloned();
+        let (taken, project) = (names.collect::<HashSet<_>>(), project.to_path_buf());
         let mut ids = (self.shots.len() + 1..).map(|n| format!("shot-{n:03}"));
         let used = move |id: &String| taken.contains(id) || place(&project, &clip_of(id)).is_some_and(|path| path.exists());
         move || ids.find(|id| !used(id)).expect("endless")
@@ -359,9 +376,58 @@ impl Manifest {
         }
     }
 
-    /// Those chosen for a film, in the order they were made.
+    /// Those chosen for a film. Another take goes where the first take of its shot was, however late it was made.
     pub fn kept<'a>(&'a self, video: Option<&'a str>) -> impl Iterator<Item = &'a Shot> {
-        self.shots_of(video).filter(|shot| shot.kept && shot.state == State::Ready)
+        let mut kept: Vec<&Shot> = self.shots_of(video).filter(|shot| shot.kept && shot.state == State::Ready).collect();
+        kept.sort_by_cached_key(|shot| {
+            let root = self.root(shot);
+            self.shots.iter().position(|one| self.root(one) == root)
+        });
+        kept.into_iter()
+    }
+
+    /// The name of the first take of the shot this one is of. A master from before there were takes is one of its draft's.
+    pub fn root<'a>(&'a self, shot: &'a Shot) -> &'a str {
+        let mut at = shot;
+        // So many steps and no more: the list may be somebody else's, and go in a circle.
+        for _ in 0..8 {
+            if let Some(first) = &at.take_of {
+                return first;
+            }
+            match at.master_of.as_deref().and_then(|draft| self.shot(draft)) {
+                Some(draft) => at = draft,
+                None => break,
+            }
+        }
+        &at.id
+    }
+
+    /// All the takes of the shot that one is of, in the order they were made.
+    pub fn takes(&self, id: &str) -> Vec<&Shot> {
+        let Some(shot) = self.shot(id) else { return vec![] };
+        let root = self.root(shot);
+        self.shots.iter().filter(|one| one.video == shot.video && self.root(one) == root).collect()
+    }
+
+    /// Chooses a take for the film, or leaves it out. Only one take of a shot is in it.
+    pub fn keeps(&mut self, id: &str, kept: bool) {
+        let others: Vec<String> = self.takes(id).iter().map(|one| one.id.clone()).filter(|one| one != id).collect();
+        for shot in &mut self.shots {
+            if shot.id == id {
+                shot.kept = kept;
+            } else if kept && others.contains(&shot.id) {
+                shot.kept = false;
+            }
+        }
+    }
+
+    /// The draft and the master between which the person has yet to choose, seen from either: the draft was approved, and its
+    /// master has arrived. Until they choose, the film has the draft.
+    pub fn to_choose(&self, id: &str) -> Option<(String, String)> {
+        self.shots.iter().rev().filter(|master| master.state == State::Ready && !master.kept && !master.declined).find_map(|master| {
+            let draft = self.shot(master.master_of.as_deref()?)?;
+            (draft.kept && (master.id == id || draft.id == id)).then(|| (draft.id.clone(), master.id.clone()))
+        })
     }
 }
 
@@ -510,6 +576,8 @@ pub mod tests {
             cast: vec![Member { name: "mira".into(), picture: ".lup/studio/cast/mira.png".into() }],
             follows: None,
             master_of: None,
+            take_of: None,
+            declined: false,
             thread: Some(3),
             estimate_micro_usd: 250_000,
             estimate_is_approximate: true,
@@ -747,6 +815,46 @@ pub mod tests {
         assert_eq!(manifest.next_id(&project.0), "shot-002");
         manifest.shots.push(shot("shot-002", State::Ready));
         assert_eq!(manifest.next_id(&project.0), "shot-003");
+    }
+
+    #[test]
+    fn a_list_from_before_takes_loads_and_another_take_removes_none() {
+        let old: Manifest = serde_json::from_str(r#"{"version":2,"shots":[{"id":"shot-001","job":"a","state":{"at":"ready"},"model":"wan-3.0","provider":"fal","quality":"draft","size":"480p","seconds":5,"shape":"wide","prompt":"x","seed":7,"estimate_micro_usd":1,"created":1,"kept":true}]}"#).unwrap();
+        assert_eq!((old.shots[0].take_of.as_deref(), old.takes("shot-001").len()), (None, 1));
+        let project = Project::new("takes");
+        let mut list = old.clone();
+        let second = Shot { take_of: Some("shot-001".into()), ..shot("shot-003", State::Ready) };
+        list.shots.extend([shot("shot-002", State::Ready), second]);
+        list.write(&project.0).unwrap();
+        let mut list = Manifest::read(&project.0).unwrap().0;
+        let names = |shots: Vec<&Shot>| shots.iter().map(|shot| shot.id.clone()).collect::<Vec<_>>();
+        assert_eq!(names(list.takes("shot-003")), ["shot-001", "shot-003"]);
+        // The other take goes in the film instead of the first, and where the first was.
+        list.shots[1].kept = true;
+        list.keeps("shot-003", true);
+        assert_eq!(names(list.kept(None).collect()), ["shot-003", "shot-002"]);
+        assert_eq!(list.shots.len(), 3);
+        // The name of a first take that is taken off is not given to another shot.
+        list.shots.remove(0);
+        list.shots.remove(0);
+        assert_eq!(list.next_id(&project.0), "shot-002");
+    }
+
+    #[test]
+    fn a_master_does_not_replace_an_approved_draft_until_the_person_chooses() {
+        let draft = Shot { kept: true, ..shot("shot-001", State::Ready) };
+        let master = Shot { quality: Quality::Master, master_of: Some("shot-001".into()), ..shot("shot-002", State::Ready) };
+        let mut list = Manifest { shots: vec![draft, master], ..Manifest::default() };
+        let film = |list: &Manifest| list.kept(None).map(|shot| shot.id.clone()).collect::<Vec<_>>();
+        let both = Some(("shot-001".to_string(), "shot-002".to_string()));
+        assert_eq!((film(&list), list.to_choose("shot-001"), list.to_choose("shot-002")), (vec!["shot-001".to_string()], both.clone(), both));
+        // To stay with the draft.
+        let mut stays = list.clone();
+        stays.shots[1].declined = true;
+        assert_eq!((film(&stays), stays.to_choose("shot-001")), (vec!["shot-001".to_string()], None));
+        // To use the master.
+        list.keeps("shot-002", true);
+        assert_eq!((film(&list), list.to_choose("shot-002")), (vec!["shot-002".to_string()], None));
     }
 
     #[test]

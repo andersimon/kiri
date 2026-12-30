@@ -2865,6 +2865,16 @@ studio:
     first: "Primer fotograma"
     last: "Último fotograma"
     cast: "Imagen %{n}: @%{name}"
+  take:
+    another: "Otra versión"
+    another_tip: "Prepara la misma toma con una semilla nueva. Verás su precio antes de hacerla."
+    of: "Otra versión de %{shot}. Es una toma nueva, que se paga aparte."
+    all: "Versiones"
+    seed: "Semilla de esta versión: %{seed}"
+    next_seed: "Próxima semilla: %{seed}"
+    choose: "Ha llegado el máster %{master}. La película conserva el borrador %{draft} hasta que elijas."
+    keep_draft: "Quedarme el borrador"
+    use_master: "Usar el máster"
   key:
     needed: "Hace falta tu clave de %{who}."
     why: "Para hacer vídeos con %{who} hace falta una clave tuya. Les pagas a ellos, por lo que uses. La guarda Windows, cifrada."

@@ -322,13 +322,35 @@ impl Reel {
     pub fn keeps(&self, id: &str, kept: bool, cx: &mut Context<Self>) {
         let (queue, id) = (self.queue.clone(), id.to_string());
         let keeps = async move {
+            queue.notes(|manifest| manifest.keeps(&id, kept));
+        };
+        cx.background_spawn(keeps).detach();
+    }
+
+    /// The person stays with the draft: its master stays among the takes and is not asked about again.
+    pub fn keeps_draft(&self, master: &str, cx: &mut Context<Self>) {
+        let (queue, id) = (self.queue.clone(), master.to_string());
+        let keeps = async move {
             queue.notes(|manifest| {
                 if let Some(shot) = manifest.shot_mut(&id) {
-                    shot.kept = kept;
+                    shot.declined = true;
                 }
             });
         };
         cx.background_spawn(keeps).detach();
+    }
+
+    /// The name of the first take of that shot.
+    pub fn root(&self, shot: &Shot) -> String {
+        self.queue.manifest().root(shot).to_string()
+    }
+
+    pub fn takes(&self, id: &str) -> Vec<Shot> {
+        self.queue.manifest().takes(id).into_iter().cloned().collect()
+    }
+
+    pub fn to_choose(&self, id: &str) -> Option<(String, String)> {
+        self.queue.manifest().to_choose(id)
     }
 
     // -----------------------------------------------------------------------------------------

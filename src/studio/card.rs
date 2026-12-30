@@ -101,6 +101,7 @@ fn like_the_last(reel: &Reel, video: Option<String>, thread: Option<u64>) -> Ord
         last_frame: None,
         follows: None,
         master_of: None,
+        take_of: None,
         video,
         thread,
     };
@@ -228,6 +229,8 @@ impl ShotCard {
     /// From now on its shots are for that video. What is being written stays, and one that is shown is of another.
     pub fn is_for(&mut self, video: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         (self.video, self.order.video, self.wrong, self.elsewhere) = (video.clone(), video, None, None);
+        // Takes of one shot are of one video.
+        self.order.take_of = None;
         if self.shot.is_some() {
             self.writes("", window, cx);
         }
@@ -353,7 +356,8 @@ impl ShotCard {
     /// The same shot at full size, with its seed and its pictures. It is only made ready: its price is another.
     fn makes_master(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
-        let order = Order { quality: Quality::Master, seed: Some(shot.seed), master_of: Some(shot.id.clone()), ..order };
+        let take_of = Some(self.reel.read(cx).root(shot));
+        let order = Order { quality: Quality::Master, seed: Some(shot.seed), master_of: Some(shot.id.clone()), take_of, ..order };
         self.starts(order, &shot.prompt, window, cx);
     }
 
@@ -366,7 +370,16 @@ impl ShotCard {
 
     fn makes_again(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
-        self.starts(Order { master_of: shot.master_of.clone(), ..order }, &shot.prompt, window, cx);
+        let take_of = Some(self.reel.read(cx).root(shot));
+        self.starts(Order { master_of: shot.master_of.clone(), take_of, ..order }, &shot.prompt, window, cx);
+    }
+
+    /// Another take of the same shot, with a new seed. It is only made ready: it is another shot to pay for, and it is its
+    /// button, with its price, that sends it.
+    fn makes_take(&mut self, shot: &Shot, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(order) = again(shot, self.video.clone(), self.order.thread) else { return };
+        let take_of = Some(self.reel.read(cx).root(shot));
+        self.starts(Order { take_of, ..order }, &shot.prompt, window, cx);
     }
 
     fn starts_from(&mut self, shot: &Shot, cx: &mut Context<Self>) {
@@ -467,6 +480,7 @@ fn again(shot: &Shot, video: Option<String>, thread: Option<u64>) -> Option<Orde
         last_frame: shot.last_frame.clone(),
         follows: shot.follows.clone(),
         master_of: None,
+        take_of: None,
         video,
         thread,
     })
@@ -827,6 +841,8 @@ impl ShotCard {
             div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(shoot).into_any_element()
         };
         let master_of = self.order.master_of.as_ref().map(|id| quiet(t!("studio.master_of", shot = id), cx));
+        let take_of = self.order.take_of.as_ref().map(|id| quiet(t!("studio.take.of", shot = id), cx));
+        let next_seed = self.order.seed.map(|seed| quiet(t!("studio.take.next_seed", seed = seed), cx));
         let rewrites = Model::of(self.order.model).filter(|model| model.rewrites);
         let rewrites = rewrites.map(|model| quiet(t!("studio.rewrites", model = model.name), cx));
         let elsewhere = self.elsewhere.clone().map(|told| quiet(told, cx));
@@ -855,7 +871,9 @@ impl ShotCard {
                     .py_1()
                     .child(Textarea::new(&self.prompt).appearance(false)),
             )
+            .children(take_of)
             .children(master_of)
+            .children(next_seed)
             .children(rewrites)
             .child(self.pictures(cx))
             .child(self.sent(price, cx));
@@ -912,6 +930,10 @@ impl ShotCard {
                 move |this, _, window, cx| this.makes_master(&shot, window, cx),
             )));
         }
+        let take = shot.clone();
+        row = row.child(button("take", t!("studio.take.another")).tooltip(t!("studio.take.another_tip")).on_click(cx.listener(
+            move |this, _, window, cx| this.makes_take(&take, window, cx),
+        )));
         let next = shot.clone();
         row = row
             .child(button("next", t!("studio.next")).tooltip(t!("studio.next_tip")).disabled(!has_frames).on_click(cx.listener(
@@ -938,8 +960,42 @@ impl ShotCard {
         // What can be done goes beside the picture, where there is room: under it, on a low window, it would not be seen.
         let (wide, tall) = if self.in_studio && !self.low { (px(480.), px(270.)) } else { (px(256.), px(144.)) };
         let picture = has_frames.then(|| div().flex_none().w(wide).max_w_full().h(tall).child(self.preview.clone()));
-        let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(row);
+        let takes = self.takes(shot, cx);
+        let rest = div().v_flex().gap_3().min_w(px(200.)).flex_1().children(no_frames).child(takes).child(row);
         div().flex().flex_row().flex_wrap().items_start().gap_3().children(picture).child(rest)
+    }
+
+    /// The takes of a shot that has one here: which one is seen, which one is in the film and, when the master of an approved
+    /// draft has arrived, the choice between them.
+    fn takes(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {
+        let (takes, choose) = (self.reel.read(cx).takes(&shot.id), self.reel.read(cx).to_choose(&shot.id));
+        let mut row = div().h_flex().flex_wrap().gap_1p5();
+        if takes.len() > 1 {
+            row = row.child(quiet(t!("studio.take.all"), cx));
+            for (n, take) in takes.iter().enumerate() {
+                let id = take.id.clone();
+                let button = Button::new(("take-of", n)).xsmall().label(format!("{} · {}", n + 1, take.size));
+                let button = if take.id == shot.id { button.outline() } else { button.ghost() };
+                let button = button.when(take.kept, |button| button.icon(Icon::new(IconName::CircleCheck)));
+                row = row.child(button.on_click(cx.listener(move |this, _, window, cx| this.shows(&id, window, cx))));
+            }
+        }
+        let (id, kept) = (shot.id.clone(), shot.kept);
+        let label = if kept { t!("studio.film.unkeep") } else { t!("studio.film.keep") };
+        row = row.child(Button::new("keep-take").xsmall().ghost().label(label).on_click(cx.listener(move |this, _, _, cx| {
+            this.reel.update(cx, |reel, cx| reel.keeps(&id, !kept, cx));
+        })));
+        let seed = quiet(t!("studio.take.seed", seed = shot.seed), cx);
+        let choice = choose.map(|(draft, master)| {
+            let line = quiet(t!("studio.take.choose", draft = draft, master = master), cx);
+            let declines = master.clone();
+            let keep = Button::new("keep-draft").small().outline().label(t!("studio.take.keep_draft"));
+            let keep = keep.on_click(cx.listener(move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.keeps_draft(&declines, cx))));
+            let uses = Button::new("use-master").small().outline().label(t!("studio.take.use_master"));
+            let uses = uses.on_click(cx.listener(move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.keeps(&master, true, cx))));
+            div().v_flex().gap_1().child(line).child(div().h_flex().flex_wrap().gap_2().child(keep).child(uses))
+        });
+        div().v_flex().gap_1p5().child(seed).child(row).children(choice)
     }
 
     fn told(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {

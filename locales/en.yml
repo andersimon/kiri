@@ -2866,6 +2866,16 @@ studio:
     first: "First frame"
     last: "Last frame"
     cast: "Picture %{n}: @%{name}"
+  take:
+    another: "Another take"
+    another_tip: "Prepares the same shot again with a new seed. You see its price before it is made."
+    of: "Another take of %{shot}. It is a new shot, paid on its own."
+    all: "Takes"
+    seed: "Seed of this take: %{seed}"
+    next_seed: "Next seed: %{seed}"
+    choose: "The master %{master} has arrived. The film keeps the draft %{draft} until you choose."
+    keep_draft: "Keep draft"
+    use_master: "Use master"
   key:
     needed: "It needs your key from %{who}."
     why: "To make videos with %{who} you need a key of your own. You pay them directly, for what you use. Windows stores it, encrypted."

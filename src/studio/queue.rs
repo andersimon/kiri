@@ -65,6 +65,8 @@ pub struct Order {
     pub last_frame: Option<String>,
     pub follows: Option<String>,
     pub master_of: Option<String>,
+    /// The first take of the shot this is another take of.
+    pub take_of: Option<String>,
     /// The video it is for, if it is for one.
     pub video: Option<String>,
     pub thread: Option<u64>,
@@ -282,6 +284,8 @@ impl Order {
             cast: named,
             follows: self.follows.clone(),
             master_of: self.master_of.clone(),
+            take_of: self.take_of.clone(),
+            declined: false,
             thread: self.thread,
             estimate_micro_usd: agreed.micro,
             estimate_is_approximate: agreed.about,
@@ -933,6 +937,7 @@ mod tests {
             last_frame: None,
             follows: None,
             master_of: None,
+            take_of: None,
             video: None,
             thread: None,
         }
