@@ -144,8 +144,20 @@ pub(super) fn casas(fuentes: &[Fuente], mira: &Mira, cobro: impl Fn(&Fuente, Opt
     let mut vistas: Vec<(i32, Grupo)> = casas.into_iter().filter_map(|casa| a_la_vista(casa, mira)).collect();
     if !mira.pide.is_empty() {
         vistas.sort_by_key(|(puntos, _)| Reverse(*puntos));
+        never_a_paid_one_first(&mut vistas);
     }
     vistas.into_iter().map(|(_, grupo)| grupo).collect()
+}
+
+/// Searching, one you pay for does not go first when one of the account matches too: that one's house comes up, with
+/// the account's ahead in it.
+fn never_a_paid_one_first(groups: &mut [(i32, Grupo)]) {
+    let first_is_paid = groups.first().and_then(|group| group.1.filas.first()).is_some_and(|row| row.paid);
+    let accounts = groups.iter().position(|group| group.1.filas.iter().any(|row| row.account));
+    if let Some(at) = accounts.filter(|_| first_is_paid) {
+        groups[..=at].rotate_right(1);
+        groups[0].1.filas.sort_by_key(|row| (!row.account, row.paid));
+    }
 }
 
 /// Cada casa con todo lo suyo, antes de decidir qué se ve.
@@ -155,8 +167,11 @@ fn juntadas(fuentes: &[Fuente], mira: &Mira, cobro: &impl Fn(&Fuente, Option<&st
     // OpenCode lleva los de muchos: con los de una casa que ya está, los suyos van detrás.
     las_que_van.sort_by_key(|fuente| fuente.ia() == Ia::OpenCode);
     let with_own_key = las_que_van.iter().any(|fuente| fuente.route.own_key);
+    // The AIs whose account has not said its models yet: what it has cannot be put ahead of what is paid for.
+    let unsaid = |fuente: &&Fuente| fuente.uso.gusto.clave_de.is_none() && fuente.sabe.modelos.is_empty();
+    let unsaid: Vec<Ia> = fuentes.iter().filter(unsaid).map(Fuente::ia).collect();
     for fuente in las_que_van {
-        pon_los_de(fuente, mira, cobro, with_own_key, &mut casas);
+        pon_los_de(fuente, mira, cobro, with_own_key, &unsaid, &mut casas);
     }
     casas
 }
@@ -190,12 +205,14 @@ fn la_casa<'a>(casas: &'a mut Vec<Casa>, nombre: &str) -> &'a mut Casa {
     &mut casas[sitio]
 }
 
-/// Añade a cada casa lo que da esta IA. `with_own_key`: Claude's are also there with your Anthropic key.
+/// Añade a cada casa lo que da esta IA. `with_own_key`: Claude's are also there with your Anthropic key. `unsaid`:
+/// the AIs whose account has not said its models.
 fn pon_los_de(
     fuente: &Fuente,
     mira: &Mira,
     cobro: &impl Fn(&Fuente, Option<&str>) -> Cobro,
     with_own_key: bool,
+    unsaid: &[Ia],
     casas: &mut Vec<Casa>,
 ) {
     let (ia, nombre, sabe) = (fuente.ia(), fuente.ia().nombre(), &fuente.sabe);
@@ -209,8 +226,13 @@ fn pon_los_de(
         let hace = logos::Casa::de_un_renglon(ia, es.as_deref(), cual, de_otro);
         let pide = AvisoSelector::Modelo(fuente.uso.con_modelo(valor, sabe));
         let fila = Fila::nueva(icono, cual.to_string(), detalle, Some(pide)).marcada(marcada).con_valor(paga.dicho()).que_es(es);
-        let fila = fila.hecho_por(hace);
+        let mut fila = fila.hecho_por(hace);
         let own_key = fuente.route.own_key;
+        let with_account = fuente.uso.gusto.clave_de.is_none();
+        fila.account = with_account && matches!(paga, Cobro::Cuenta | Cobro::NoSeSabe);
+        fila.paid = paga.puede_costar();
+        // Of the same AI, or made by the same house: it may be the very model the account has.
+        fila.waits = fila.paid && unsaid.iter().any(|unsaid| *unsaid == ia || casa_de(*unsaid) == quien);
         la_casa(casas, if paga == Cobro::EnCasa { HERE } else { quien }).unos.push(Uno { fila, antiguo, own_key });
     };
     // "With Claude", and with your key, that too: it is what tells the two rows of a model apart.
@@ -662,6 +684,44 @@ mod pruebas {
             _ => None,
         };
         vistos[0].filas.iter().filter_map(asked).collect()
+    }
+
+    /// The row Enter would choose while searching, as it reads.
+    fn enter_chooses(vistos: &[Grupo]) -> Option<String> {
+        let at = por_cual_va(vistos, el_de_salida(vistos, true, true).as_ref(), true)?;
+        let (_, fila) = con_sus_senas(vistos).nth(at)?;
+        Some(format!("{} {}", fila.renglon.nombre, fila.renglon.valor))
+    }
+
+    #[test]
+    fn enter_never_starts_on_one_you_pay_for_while_the_account_has_not_said_its_models() {
+        // Claude has not said them in this folder; your key's are known all the same.
+        let mut fuentes = with_your_key(fuente(Ia::Claude, "", &[]));
+        fuentes[1].sabe = claude().sabe;
+        let vistos = cambiando(Ia::Claude, &fuentes, "opus");
+        assert_eq!(se_ve(&vistos), ["Anthropic: Opus 5.6 (Pay per use)"]);
+        assert_eq!(enter_chooses(&vistos), None);
+        // Nor on OpenCode's, which runs the same model and is paid too.
+        fuentes.push(opencode());
+        assert_eq!(enter_chooses(&cambiando(Ia::Claude, &fuentes, "opus")), None);
+        // Once it says them, the account's.
+        fuentes[0].sabe = claude().sabe;
+        assert_eq!(enter_chooses(&cambiando(Ia::Claude, &fuentes, "opus")).as_deref(), Some("Opus 5.6 Your account"));
+        // Of an AI that has no other way of being paid, nothing changes.
+        let vistos = cambiando(Ia::Claude, &[claude(), opencode()], "deepseek");
+        assert_eq!(enter_chooses(&vistos).as_deref(), Some("DeepSeek V4.1 Flash Pay per use"));
+    }
+
+    #[test]
+    fn one_you_pay_for_is_not_put_first_when_one_of_the_account_matches_too() {
+        let mut fuentes = with_your_key(claude());
+        fuentes.push(opencode());
+        // The paid one carries both words in its name; the account's only in what is said of it.
+        let vistos = cambiando(Ia::Claude, &fuentes, "claude opus");
+        assert_eq!(enter_chooses(&vistos).as_deref(), Some("Opus 5.6 Your account"));
+        assert!(se_ve(&vistos)[0].starts_with("Anthropic: Opus 5.6* (Your account), "), "{:?}", se_ve(&vistos));
+        // With nothing of the account that matches, the paid one is first, as before.
+        assert_eq!(enter_chooses(&cambiando(Ia::Claude, &fuentes, "glm")).as_deref(), Some("Z.ai: GLM 5 Pay per use"));
     }
 
     fn details(grupo: &Grupo) -> Vec<&str> {
