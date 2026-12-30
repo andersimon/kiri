@@ -48,6 +48,7 @@ use crate::capas;
 use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
 use crate::copias::{Copia, Copias};
 use crate::cuentas::Panel;
+use crate::efectos;
 use crate::dicho::Leido;
 use crate::discord::Discord;
 use crate::esquema::Esquema;
@@ -263,6 +264,9 @@ impl Taller {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Whatever is new in the window itself can be seen in its panes too: then they are all made again.
+        let itself = cx.entity();
+        cx.observe(&itself, |_, _, cx| capas::all_again(cx)).detach();
         // Un terminal suelto no se puede retomar: lo que tenía dentro se fue con él.
         memoria.hilos.retain(|hilo| hilo.ia != Ia::Terminal);
         // Un Lup de antes no sabe de copias, y las apunta como una carpeta más.
@@ -529,6 +533,7 @@ impl Taller {
         let Some(hilo) = self.guardado(id).cloned() else { return false };
         if hilo.ia.conversa() {
             let charla = cx.new(|cx| Conversacion::nueva(hilo, window, cx));
+            cx.observe(&charla, |_, _, cx| capas::chat_changed(cx)).detach();
             cx.subscribe_in(&charla, window, move |este, charla, aviso, window, cx| {
                 este.oye_la_charla(id, charla, aviso, window, cx);
             })
@@ -1436,8 +1441,14 @@ impl Taller {
 
     fn ventana_activa(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.activa = esta_delante(window);
+        efectos::in_front(self.activa);
         if !self.activa {
             return;
+        }
+        for alive in self.vivos.values() {
+            if let Vivo::Charla(charla) = alive {
+                charla.update(cx, |charla, cx| charla.wakes(cx));
+            }
         }
         if let Some(Puesto::Hilo(id)) = self.mesa.delante().map(|hueco| hueco.cosa.clone()) {
             self.vuelve_a_ver(id, cx);

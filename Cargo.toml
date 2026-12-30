@@ -9,6 +9,8 @@ license = "Apache-2.0"
 [features]
 # Solo para las pruebas: deja manejar la ventana desde un programa y sacarle fotos.
 manejo = ["gpui-kit/driver"]
+# The same in a release build, to measure what the window spends (`pruebas/weighs.py`).
+measure = ["manejo", "gpui-kit/driver-in-release"]
 
 [dependencies]
 gpui-kit = { version = "=1.1.0", features = ["syntect"] }

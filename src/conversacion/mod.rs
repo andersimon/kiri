@@ -56,11 +56,12 @@ use crate::agentes::Agentes;
 use crate::archivo::Punto;
 use crate::ayuda::{Ayuda, Preparador, Tidy};
 use crate::cambios::Turnos;
+use crate::capas;
 use crate::charla::{Charla, Pieza, Toque};
 use crate::claves::{Claves, Lleva};
 use crate::copias::Copias;
 use crate::cuentas::{Cuentas, Paso};
-use crate::efectos::Viva;
+use crate::efectos::{self, Viva};
 use crate::guardado::{self, Gusto, HiloGuardado};
 use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
@@ -681,7 +682,8 @@ impl Conversacion {
             if sigue.is_err() {
                 return;
             }
-            cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+            // At the pace of the lines: more is not seen, and each time the chat is made again.
+            cx.background_executor().timer(efectos::WORKING).await;
         }
     }
 
@@ -1228,6 +1230,7 @@ impl Conversacion {
 
 impl Render for Conversacion {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        capas::made(cx.entity_id(), cx);
         self.marcado.empieza();
         let este = cx.entity().downgrade();
         let mide = move |hueco: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
@@ -1281,6 +1284,11 @@ impl Render for Conversacion {
 }
 
 impl Conversacion {
+    /// The person is back in the window.
+    pub fn wakes(&mut self, cx: &mut Context<Self>) {
+        self.hebra.update(cx, |hebra, cx| hebra.wakes(cx));
+    }
+
     /// Lo que mide el hueco se sabe al colocarlo: si pasa a ser bajo o estrecho, se nota en la pasada siguiente.
     fn mide(&mut self, hueco: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let antes = self.es_bajo();

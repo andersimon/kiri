@@ -13,6 +13,7 @@ use gpui_kit::*;
 
 use super::borde::junto_al_raton;
 use super::lobo::{Asomado, Moment};
+use super::viva::{STOPPING, STOPS};
 use super::reloj::{self, SeMueve};
 use super::{EN_CALMA, Fibra, Trazo, acerca, frena, suave};
 use crate::tema::{ConTintes as _, Tintes};
@@ -40,6 +41,8 @@ pub struct Hebras {
     entrando: bool,
     /// Con cuántas ganas corren, de 0 a 1.
     brio: f32,
+    /// The seconds with nothing going on.
+    calm_for: f32,
     raton: Option<Point<f32>>,
     elegidas: Vec<bool>,
     lobo: Asomado,
@@ -188,6 +191,7 @@ impl Hebras {
             postura,
             entrando: false,
             brio: CALMA,
+            calm_for: 0.,
             raton: None,
             elegidas: vec![],
             lobo: Asomado::nuevo(0),
@@ -241,7 +245,7 @@ impl Hebras {
     }
 
     pub fn corren(&mut self, brio: f32, cx: &mut Context<Self>) {
-        self.brio = self.brio.max(brio);
+        (self.brio, self.calm_for) = (self.brio.max(brio), 0.);
         reloj::mueve(cx);
     }
 
@@ -253,12 +257,15 @@ impl Hebras {
     }
 
     /// Un paso más. Dice si ya solo queda la calma.
-    fn paso(&mut self, pasa: f32) -> bool {
+    fn paso(&mut self, waited: f32) -> bool {
+        let pasa = waited.min(0.1);
+        self.calm_for += waited;
+        let stops = self.calm_for > STOPS;
         let p = &mut self.postura;
         p.corrido += pasa * self.brio;
         p.entrado = (p.entrado + pasa / ENTRA).min(1.);
         let mut quieto = p.entrado == 1.;
-        quieto &= acerca(&mut self.brio, CALMA, pasa, 0.7);
+        quieto &= acerca(&mut self.brio, if stops { 0. } else { CALMA }, pasa, if stops { STOPPING } else { 0.7 });
         quieto &= !self.lobo.pasa(pasa);
         for (luz, elegida) in p.luces.iter_mut().zip(&self.elegidas) {
             quieto &= acerca(luz, f32::from(*elegida), pasa, 0.22);
@@ -310,7 +317,9 @@ impl SeMueve for Hebras {
         let quieto = self.paso(segundos);
         match (self.entrando, quieto) {
             (true, _) => Duration::from_millis(16),
-            (_, false) => Duration::from_millis(30),
+            (_, false) => Duration::from_millis(33),
+            // It has stopped: until something happens there is nothing to paint.
+            _ if self.brio == 0. => Duration::from_secs(3600),
             _ => EN_CALMA,
         }
     }
@@ -374,6 +383,22 @@ mod pruebas {
         let antes = hebras.postura.corrido;
         hebras.paso(0.03);
         assert!(hebras.brio == CALMA && hebras.postura.corrido > antes);
+    }
+
+    #[test]
+    fn with_nothing_going_on_they_stop_and_the_mouse_sets_them_off_again() {
+        let mut hebras = Hebras::nuevas();
+        (0..300).for_each(|_| _ = hebras.paso(0.083));
+        assert!(hebras.brio == CALMA && hebras.postura.corrido > 0.);
+        while hebras.brio > 0. {
+            hebras.paso(0.083);
+        }
+        let still = hebras.postura.corrido;
+        hebras.paso(3600.);
+        assert_eq!(hebras.postura.corrido, still);
+        (hebras.brio, hebras.calm_for) = (0.45, 0.);
+        hebras.paso(0.083);
+        assert!(hebras.postura.corrido > still);
     }
 
     #[test]

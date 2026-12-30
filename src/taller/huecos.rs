@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use super::pestanas::boton_de_guardar;
 use super::{Puesto, Taller, Vivo};
+use crate::capas;
 use crate::copias::Copias;
 use crate::hilo::glifo;
 use crate::ias::Ia;
@@ -40,7 +41,7 @@ impl Taller {
             .iter()
             .map(|columna| {
                 let huecos: Vec<AnyElement> =
-                    columna.huecos.iter().map(|hueco| self.hueco(hueco.id, &hueco.cosa, solo, cx)).collect();
+                    columna.huecos.iter().map(|hueco| self.hueco(hueco.id, &hueco.cosa, solo, window, cx)).collect();
                 v_resizable(("columna", columna.id))
                     // El número de huecos va en la clave: al cambiar, se vuelven a repartir.
                     .with_state(&self.altos[&columna.id])
@@ -97,7 +98,7 @@ impl Taller {
         vec![px(COLUMNA).max(self.corre.bounds().size.width / cuantas as f32); cuantas]
     }
 
-    fn hueco(&self, id: u64, puesto: &Puesto, solo: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn hueco(&self, id: u64, puesto: &Puesto, solo: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let activo = self.mesa.activo().is_some_and(|hueco| hueco.id == id);
         let dentro = match puesto {
@@ -107,7 +108,7 @@ impl Taller {
             Puesto::Studio(_, studio) => studio.clone().into_any_element(),
             Puesto::Esquema(_, esquema) => esquema.clone().into_any_element(),
             Puesto::Hilo(hilo) => match self.vivos.get(hilo) {
-                Some(Vivo::Charla(charla)) => charla.clone().into_any_element(),
+                Some(Vivo::Charla(charla)) => capas::pane(charla, window, cx),
                 Some(Vivo::Terminal { ventana, .. }) => {
                     let acabado = ventana.read(cx).acabado;
                     div()

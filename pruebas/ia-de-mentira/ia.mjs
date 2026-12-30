@@ -124,7 +124,8 @@ async function trabaja(segundos) {
   const palabras = FRASE.split(/(?<= )/)
   for (let ix = 0; Date.now() < fin && !parada; ix++) {
     dice(palabras[ix % palabras.length] + (ix % palabras.length === palabras.length - 1 ? '\n\n' : ''))
-    await pausa(60)
+    // How often a bit of text comes: LUP_PACE, in milliseconds.
+    await pausa(Number(process.env.LUP_PACE) || 60)
   }
 }
 

@@ -14,7 +14,7 @@ use super::lobo::{Asomado, Moment};
 use super::luces::{De, Luz, Pellizcos};
 use super::nudo::{Corte, Nudo};
 use super::reloj::{self, SeMueve};
-use super::{Curva, EN_CALMA, Fibra, Trazo, acerca, frena, suave};
+use super::{Curva, EN_CALMA, WORKING, Fibra, Trazo, acerca, frena, suave};
 use crate::hilo::Estado;
 use crate::tema::{ConTintes as _, Tintes};
 
@@ -27,12 +27,18 @@ const LOBO: f32 = 66.;
 const DESDE_EL_BORDE: f32 = 22.;
 const HASTA_EL_NUDO: f32 = 56.;
 
-/// Lo deprisa que corre cuando la IA trabaja, en radianes por segundo.
-const CORRE: f32 = 2.3;
+/// Lo deprisa que corre cuando la IA trabaja, en radianes por segundo: con `WORKING`, no más por pasada de lo que se ve
+/// seguido.
+const CORRE: f32 = 1.5;
 /// Lo que tarda en entrar un chat nuevo, en segundos.
 const ENTRA: f32 = 0.85;
 /// Si pasa este rato sin nada que hacer, el lobo se duerme.
 const SE_DUERME: f32 = 120.;
+/// With nothing going on for this long the lines slow down until they stop, and nothing is painted. Anything that happens
+/// sets them going again.
+pub(super) const STOPS: f32 = 30.;
+/// How gently, in seconds.
+pub(super) const STOPPING: f32 = 1.4;
 /// Si la IA lleva este rato callada, su hebra late.
 const CALLADA: f32 = 1.2;
 /// Entre una luz de las que llegan y la siguiente hay por lo menos esto.
@@ -66,6 +72,7 @@ pub struct Viva {
 /// Cada cuánto hay que pintar según lo deprisa que se mueva lo que se mueve.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Ritmo {
+    Still,
     Calma,
     Corre,
     Deprisa,
@@ -150,6 +157,11 @@ impl Viva {
         self.luces.push(Luz::nueva(de, sale, llega));
     }
 
+    /// The person is back: it moves again.
+    pub fn wakes(&mut self, cx: &mut Context<Self>) {
+        self.ha_pasado_algo(cx);
+    }
+
     fn ha_pasado_algo(&mut self, cx: &mut Context<Self>) {
         self.parada = 0.;
         reloj::mueve(cx);
@@ -181,15 +193,18 @@ impl Viva {
         self.lobo.de_golpe();
     }
 
-    fn paso(&mut self, pasa: f32) -> Ritmo {
+    fn paso(&mut self, waited: f32) -> Ritmo {
+        // After being still it goes on from where it was.
+        let pasa = waited.min(0.1);
         self.segundos += pasa;
         self.callada += pasa;
         let atenta = self.trabaja() || self.escribes || self.estado == Estado::Espera;
-        self.parada = if atenta { 0. } else { self.parada + pasa };
+        self.parada = if atenta { 0. } else { self.parada + waited };
         self.lobo.pon(if self.parada > SE_DUERME { Moment::Asleep } else { self.moment() });
 
-        let corre = if self.trabaja() { CORRE } else { CALMA };
-        let quieta = acerca(&mut self.brio, corre, pasa, 0.45);
+        let stops = self.parada > STOPS;
+        let corre = if self.trabaja() { CORRE } else if stops { 0. } else { CALMA };
+        let quieta = acerca(&mut self.brio, corre, pasa, if stops { STOPPING } else { 0.45 });
         self.corrido += self.brio * pasa;
         self.pellizcos.pasa(pasa);
         self.luces.retain_mut(|luz| luz.pasa(pasa));
@@ -204,6 +219,8 @@ impl Viva {
         let nada_corre = quieta && !self.trabaja() && self.luces.is_empty();
         if !asentado {
             Ritmo::Deprisa
+        } else if self.brio == 0. && nada_corre && sin_latir && self.pellizcos.quietos() && lobo_quieto {
+            Ritmo::Still
         } else if nada_corre && sin_latir && self.pellizcos.quietos() && lobo_quieto {
             Ritmo::Calma
         } else {
@@ -221,8 +238,11 @@ fn llega_a(ahora: &mut f32, fin: f32, avanza: f32) -> bool {
 impl SeMueve for Viva {
     fn pasa(&mut self, segundos: f32) -> Duration {
         match self.paso(segundos) {
+            // Until the wolf goes to sleep, and after that until something happens.
+            Ritmo::Still if self.parada <= SE_DUERME => Duration::from_secs_f32(SE_DUERME - self.parada + 0.1),
+            Ritmo::Still => Duration::from_secs(3600),
             Ritmo::Calma => EN_CALMA,
-            Ritmo::Corre => Duration::from_millis(33),
+            Ritmo::Corre => WORKING,
             Ritmo::Deprisa => Duration::from_millis(16),
         }
     }
@@ -472,7 +492,7 @@ impl Dibujo<'_> {
 mod pruebas {
     use gpui_kit::{Bounds, point, px, size};
 
-    use super::{CALLADA, De, EN_CALMA, Luz, Ritmo, SE_DUERME, Viva};
+    use super::{CALLADA, CALMA, De, EN_CALMA, Luz, Ritmo, SE_DUERME, Viva};
     use crate::hilo::Estado;
 
     fn viva(id: u64) -> Viva {
@@ -488,7 +508,9 @@ mod pruebas {
         while quedan > 0. {
             let espera = match pasadas.last() {
                 Some(Ritmo::Deprisa) => 0.016,
-                Some(Ritmo::Corre) => 0.033,
+                Some(Ritmo::Corre) => super::super::WORKING.as_secs_f32(),
+                Some(Ritmo::Still) if viva.parada <= SE_DUERME => SE_DUERME - viva.parada + 0.1,
+                Some(Ritmo::Still) => quedan,
                 _ => EN_CALMA.as_secs_f32(),
             };
             pasadas.push(viva.paso(espera));
@@ -498,13 +520,26 @@ mod pruebas {
     }
 
     #[test]
-    fn en_calma_se_mueve_siempre_pero_gasta_poco() {
+    fn in_calm_it_moves_and_with_nothing_going_on_it_stops_and_spends_nothing() {
         let mut viva = viva(3);
         let antes = viva.corrido;
-        let pasadas = vive(&mut viva, 60.).len() as f32 / 60.;
-        assert!(viva.corrido > antes + 10.);
+        let pasadas = vive(&mut viva, 25.).len() as f32 / 25.;
+        assert!(viva.corrido > antes + 25. * CALMA * 0.95);
         // Las de calma y alguna más, cuando el lobo parpadea.
         assert!((12. ..14.5).contains(&pasadas), "{pasadas}");
+        // It slows down without a jerk, and stops.
+        let speeds: Vec<f32> = (0..200).map(|_| (viva.paso(0.083), viva.brio).1).collect();
+        assert!(speeds.windows(2).all(|two| two[1] <= two[0] && two[0] - two[1] < 0.03));
+        assert_eq!(viva.brio, 0.);
+        let still = viva.corrido;
+        // Only the wolf going to sleep is painted from here on: an hour takes what a few seconds did.
+        let painted = vive(&mut viva, 3600.).len();
+        assert!(viva.corrido == still && painted < 120, "{painted}");
+        assert!(viva.parada > SE_DUERME);
+        // With something to do it sets off again from there.
+        viva.estado = Estado::Trabaja;
+        vive(&mut viva, 2.);
+        assert!(viva.corrido > still + 1.);
     }
 
     #[test]
@@ -544,7 +579,8 @@ mod pruebas {
         viva.estado = Estado::Quieta;
         vive(&mut viva, SE_DUERME + 5.);
         assert!(viva.parada > SE_DUERME);
-        // Dormido gasta aún menos: solo la calma del haz.
-        assert!(vive(&mut viva, 20.).iter().skip(1).all(|ritmo| *ritmo == Ritmo::Calma));
+        // Asleep it spends nothing.
+        vive(&mut viva, 5.);
+        assert!(vive(&mut viva, 20.).iter().skip(1).all(|ritmo| *ritmo == Ritmo::Still));
     }
 }
