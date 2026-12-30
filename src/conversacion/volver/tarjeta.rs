@@ -59,11 +59,16 @@ fn lo_que_no_se_deshace(hecho: &Hecho) -> String {
         1 => t!("back.unknown_one"),
         count => t!("back.unknown", count = count),
     };
+    let linked = match hecho.linked.len() {
+        1 => t!("back.linked_one"),
+        count => t!("back.linked", count = count),
+    };
     let cosas = [
         (hecho.ordenes.len(), ordenes),
         (hecho.agentes.len(), agentes),
         (hecho.fuera.len(), fuera),
         (hecho.archivos.len(), archivos),
+        (hecho.linked.len(), linked),
     ];
     let dichas: Vec<String> = cosas.into_iter().filter(|cosa| cosa.0 > 0).map(|cosa| cosa.1.into_owned()).collect();
     crate::i18n::and(&dichas, &crate::i18n::current()).into_owned()
@@ -375,7 +380,7 @@ impl Conversacion {
                     .text_color(t.lana_media())
                     .children(plan.hecho.ordenes.iter().map(de_maquina))
                     .children(plan.hecho.agentes.iter().chain(&plan.hecho.fuera).map(llano))
-                    .children(plan.hecho.archivos.iter().map(|ruta| llano(&ruta_corta(&ruta.to_string_lossy(), &self.hilo.proyecto)))),
+                    .children(plan.hecho.archivos.iter().chain(&plan.hecho.linked).map(|ruta| llano(&ruta_corta(&ruta.to_string_lossy(), &self.hilo.proyecto)))),
             )
         })
     }
@@ -431,6 +436,8 @@ mod pruebas {
         assert_eq!(lo_que_no_se_deshace(&hecho), "2 console commands, 1 agent and 1 thing in other programs");
         let hecho = Hecho { archivos: vec!["a.md".into()], ..Hecho::default() };
         assert_eq!(lo_que_no_se_deshace(&hecho), "1 file, because it isn't known how it was");
+        let hecho = Hecho { linked: vec!["way/a.md".into(), "way/b.md".into()], ..Hecho::default() };
+        assert_eq!(lo_que_no_se_deshace(&hecho), "2 files behind a link to another folder");
     }
 
     #[test]

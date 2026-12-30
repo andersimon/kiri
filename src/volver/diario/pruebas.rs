@@ -60,7 +60,7 @@ impl Obra {
     /// Vuelve como lo haría la persona sin mirar mucho: lo que sale marcado se queda. Devuelve los que han vuelto.
     fn vuelve(&self, diario: &mut Diario, numero: &str) -> Vec<PathBuf> {
         let punto = diario.punto(numero).unwrap();
-        let (vistos, _) = los_de_lup(&punto.archivos, &punto.hecho.archivos, diario.carpeta());
+        let (vistos, _) = los_de_lup(&punto.archivos, &punto.hecho.archivos, diario.carpeta(), &self.sitio());
         let se_quedan: Vec<PathBuf> = vistos.iter().filter(|uno| uno.otra_mano).map(|uno| uno.ruta.clone()).collect();
         if vistos.len() == se_quedan.len() {
             return vec![];
@@ -1048,7 +1048,7 @@ impl Historia {
         let antes = self.foto();
         let punto = self.diario.punto(numero).unwrap();
         // Lo mismo que enseña la tarjeta.
-        let (vistos, sin_saber) = los_de_lup(&punto.archivos, &punto.hecho.archivos, self.diario.carpeta());
+        let (vistos, sin_saber) = los_de_lup(&punto.archivos, &punto.hecho.archivos, self.diario.carpeta(), &self.obra.sitio());
         let marcados: Vec<_> = vistos.iter().filter(|uno| uno.otra_mano).map(|uno| uno.ruta.clone()).collect();
         let vueltos = self.obra.vuelve(&mut self.diario, numero);
         self.di(format!("vuelve a {numero}: {vueltos:?}"));
@@ -1260,6 +1260,7 @@ fn se_apunta_lo_que_no_se_puede_deshacer() {
         agentes: vec!["Mira los precios".into()],
         fuera: vec!["supabase_run_sql".into()],
         archivos: vec![],
+        linked: vec![],
     });
 }
 

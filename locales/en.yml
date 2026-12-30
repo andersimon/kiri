@@ -1579,6 +1579,7 @@ back:
   another_way: "Another way: %{title}"
   message_gone: "That message is no longer in what Claude keeps: you can't carry on from there."
   files:
+    linked: "What changed is behind a link to another folder: it stays as it is."
     no_copies: "The files stay as they are: Claude didn't keep how they were at that message."
     not_noted: "The files stay as they are: Lup didn't note how they were at that message."
     already: "The files are already as they were then."
@@ -1601,6 +1602,8 @@ back:
   outside: "%{count} things in other programs"
   unknown_one: "1 file, because it isn't known how it was"
   unknown: "%{count} files, because it isn't known how they were"
+  linked_one: "1 file behind a link to another folder"
+  linked: "%{count} files behind a link to another folder"
   went_unchanged: "You went back to %{message}. The files haven't changed."
   went_one: "You went back to %{message}. One file is as it was then."
   went_many: "You went back to %{message}. %{count} files are as they were then."
@@ -1869,6 +1872,7 @@ remove:
   in_use: "Something has that copy open: a terminal, a program or a file. Close it and try again"
   left_at: "The copy was left in %{folder}"
 undo:
+  leads_elsewhere: "It now leads to another folder."
   claude_not_opened: "Claude couldn't be opened: %{error}"
   claude_closed: "Claude closed, or it's taking too long to answer."
   no_reason: "It didn't say why."

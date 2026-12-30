@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use rust_i18n::t;
-use super::copia::{self, Copia};
+use super::copia::{self, Copia, behind_a_link, real_place};
 use super::programa::{AQuien, NoVuelve};
 use super::punto::{Tocado, mismo, sin_vuelta};
 use crate::motor::herramienta::{Cambio, Como, Signo, compara, resume};
@@ -38,6 +38,8 @@ pub struct Archivo {
     pub por: Option<PathBuf>,
     /// Cómo estaba al mirarlo. Si cambia antes de que la persona diga que sí, hay que mirarlo otra vez.
     huella: Option<u64>,
+    /// Where it really was then. A link put on the way since makes it another place.
+    place: PathBuf,
     /// Cómo tiene que quedar, si se sabe.
     era: Era,
 }
@@ -57,6 +59,9 @@ impl Archivo {
             Era::NoEstaba => None,
             Era::NoSeSabe => return Ok(()),
         };
+        if !self.leads_where_it_did() {
+            return Err(t!("undo.changed_meanwhile").into_owned());
+        }
         copia::deja(&self.ruta, como).map_err(|error| t!("undo.not_written", path = self.ruta.display(), error = error).into_owned())
     }
 }
@@ -65,7 +70,14 @@ impl Archivo {
 impl Archivo {
     pub fn de_mentira(ruta: &str, otra_mano: bool) -> Self {
         let cambio = Cambio { ruta: ruta.into(), como: Como::Cambia, lineas: vec![] };
-        Self { ruta: ruta.into(), cambio, otra_mano, con: vec![], por: None, huella: None, era: Era::NoSeSabe }
+        let place = real_place(Path::new(ruta));
+        Self { ruta: ruta.into(), cambio, otra_mano, con: vec![], por: None, huella: None, place, era: Era::NoSeSabe }
+    }
+}
+
+impl Archivo {
+    fn leads_where_it_did(&self) -> bool {
+        mismo(&self.place, &real_place(&self.ruta))
     }
 }
 
@@ -77,17 +89,25 @@ fn huella(bytes: &Option<Vec<u8>>) -> Option<u64> {
     })
 }
 
-/// Los archivos que volverían, cada uno con sus líneas. `copias` es la carpeta donde Claude guarda cómo estaban.
-pub fn que_volveria(a_quien: &AQuien, tocados: &[Tocado], copias: &Path) -> Result<Vec<Archivo>, NoVuelve> {
-    let rutas = a_quien.que_volveria()?;
-    rutas.into_iter().map(|ruta| mira(ruta, tocados, copias)).collect()
+/// Los archivos que volverían, cada uno con sus líneas. `copias` es la carpeta donde Claude guarda cómo estaban. Apart,
+/// those behind a link, which stay as they are.
+pub fn que_volveria(a_quien: &AQuien, tocados: &[Tocado], copias: &Path) -> Result<(Vec<Archivo>, Vec<PathBuf>), NoVuelve> {
+    let rutas = a_quien.que_volveria()?.into_iter();
+    let (linked, ours): (Vec<_>, Vec<_>) = rutas.partition(|ruta| behind_a_link(ruta, &a_quien.proyecto));
+    let files = ours.into_iter().map(|ruta| mira(ruta, tocados, copias)).collect::<Result<_, _>>()?;
+    Ok((files, linked))
 }
 
 /// Lo mismo, con las copias de Lup: los que no están ya como entonces. Aparte, todos los que no se sabe cómo estaban, con
-/// los que ya venían en `sin_saber`.
-pub fn los_de_lup(tocados: &[Tocado], sin_saber: &[PathBuf], copias: &Path) -> (Vec<Archivo>, Vec<PathBuf>) {
+/// los que ya venían en `sin_saber` and those behind a link in `project`.
+pub fn los_de_lup(tocados: &[Tocado], sin_saber: &[PathBuf], copias: &Path, project: &Path) -> (Vec<Archivo>, Vec<PathBuf>) {
     let (mut vuelven, mut no, mut marcados) = (vec![], sin_saber.to_vec(), vec![]);
     for tocado in tocados {
+        // What is behind a link is not even read. Being in `no`, its other ends stay too.
+        if behind_a_link(&tocado.ruta, project) {
+            no.push(tocado.ruta.clone());
+            continue;
+        }
         match mira(tocado.ruta.clone(), tocados, copias) {
             Ok(archivo) if archivo.era == Era::NoSeSabe => no.push(archivo.ruta),
             Ok(archivo) => {
@@ -177,7 +197,8 @@ fn mira(ruta: PathBuf, tocados: &[Tocado], copias: &Path) -> Result<Archivo, NoV
     });
     let (como, lineas) = que_le_pasa(&hay, &era);
     let cambio = Cambio { ruta: ruta.to_string_lossy().into_owned(), como, lineas };
-    Ok(Archivo { cambio, otra_mano, con: vec![], por: None, huella: huella(&hay), era, ruta })
+    let place = real_place(&ruta);
+    Ok(Archivo { cambio, otra_mano, con: vec![], por: None, huella: huella(&hay), place, era, ruta })
 }
 
 fn no_es_texto(bytes: &[u8]) -> bool {
@@ -225,12 +246,16 @@ pub fn vuelve(quien: &Quien, vistos: &[Archivo], se_quedan: &[PathBuf], copias: 
         NoVuelve::SinCopias => t!("undo.copies_gone").into_owned(),
         NoVuelve::Falla(porque) => porque,
     };
-    let ahora = match quien {
-        Quien::Claude(a_quien) => a_quien.que_volveria().map_err(en_claro)?,
-        Quien::Lup => vistos.iter().map(|visto| visto.ruta.clone()).collect(),
+    // Claude names all it would put back, also what is behind a link: that is left out here as when it was looked at.
+    let (linked, ahora): (Vec<PathBuf>, Vec<PathBuf>) = match quien {
+        Quien::Claude(a_quien) => {
+            a_quien.que_volveria().map_err(en_claro)?.into_iter().partition(|ruta| behind_a_link(ruta, &a_quien.proyecto))
+        }
+        Quien::Lup => (vec![], vistos.iter().map(|visto| visto.ruta.clone()).collect()),
     };
     let los_mismos = ahora.len() == vistos.len() && ahora.iter().all(|ruta| vistos.iter().any(|visto| visto.ruta == *ruta));
-    let sin_cambiar = |visto: &Archivo| copia::lee(&visto.ruta).is_ok_and(|hay| huella(&hay) == visto.huella);
+    // A link first: what is behind it is not read to compare.
+    let sin_cambiar = |visto: &Archivo| visto.leads_where_it_did() && copia::lee(&visto.ruta).is_ok_and(|hay| huella(&hay) == visto.huella);
     if !los_mismos || !vistos.iter().all(sin_cambiar) {
         return Err(t!("undo.changed_meanwhile").into_owned());
     }
@@ -239,6 +264,8 @@ pub fn vuelve(quien: &Quien, vistos: &[Archivo], se_quedan: &[PathBuf], copias: 
     // Claude los devuelve todos. Si alguno se tiene que quedar se hace aquí, uno a uno, para no tocarlo ni un momento.
     let van: Vec<&Archivo> = vistos.iter().filter(|visto| !se_quedan.contains(&visto.ruta)).collect();
     let a_claude = match quien {
+        // It would put back what is behind the link too.
+        Quien::Claude(_) if !linked.is_empty() => None,
         Quien::Claude(a_quien) if se_quedan.is_empty() || van.iter().any(|visto| visto.era == Era::NoSeSabe) => Some(a_quien),
         _ => None,
     };
@@ -334,7 +361,7 @@ mod pruebas {
             // Lo borró ella, y así sigue: nadie más lo ha tocado.
             Tocado { borro: true, ..tocado(&ruta("borrado.md"), Some("a@v1"), None) },
         ];
-        let (vuelven, no) = los_de_lup(&tocados, &[], casa.sitio());
+        let (vuelven, no) = los_de_lup(&tocados, &[], casa.sitio(), casa.sitio());
         let vistos: Vec<_> = vuelven.iter().map(|uno| (uno.ruta.clone(), uno.otra_mano)).collect();
         assert_eq!(vistos, [
             (ruta("a.md"), false), (ruta("nuevo.md"), false), (ruta("a mano.md"), true), (ruta("borrado.md"), false),
@@ -347,7 +374,7 @@ mod pruebas {
         assert_eq!([hay("otro.md"), hay("a mano.md")], [Some(del_otro.to_vec()), Some(b"tres".to_vec())]);
         // Si algo cambia entre que se enseña y se dice que sí, no se toca nada.
         std::fs::write(ruta("a.md"), "dos\r\n").unwrap();
-        let (vuelven, _) = los_de_lup(&tocados[..1], &[], casa.sitio());
+        let (vuelven, _) = los_de_lup(&tocados[..1], &[], casa.sitio(), casa.sitio());
         std::fs::write(ruta("a.md"), "recién escrito").unwrap();
         assert!(vuelve(&Quien::Lup, &vuelven, &[], ruta("copia 2")).unwrap_err().contains("Nothing was touched"));
         assert_eq!(hay("a.md"), Some(b"reci\xc3\xa9n escrito".to_vec()));
@@ -367,5 +394,205 @@ mod pruebas {
         assert!(!ha_vuelto(&visto));
         visto.vuelve().unwrap();
         assert!(ha_vuelto(&visto));
+    }
+}
+
+/// Ways out to somewhere else. Nothing behind one is read into a deletion, deleted or written over.
+#[cfg(test)]
+mod links {
+    use std::fs;
+    use std::process::Command;
+
+    use super::super::copia::behind_a_link;
+    use super::*;
+    use crate::repo::pruebas::Carpeta;
+
+    /// A project and a folder that is not its own. The links are taken away first, so that removing the throwaway folders
+    /// cannot go through them.
+    struct Stage {
+        links: Vec<PathBuf>,
+        project: PathBuf,
+        outside: PathBuf,
+        base: Carpeta,
+    }
+
+    impl Stage {
+        fn new(name: &str) -> Self {
+            let base = Carpeta::nueva(&format!("volver-links-{name}"));
+            let (project, outside) = (base.join("project"), base.join("outside"));
+            fs::create_dir_all(&project).unwrap();
+            fs::create_dir_all(&outside).unwrap();
+            Self { links: vec![], project, outside, base }
+        }
+
+        fn junction(&mut self, link: &str, to: &Path) {
+            let link = self.path(link);
+            let made = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(to).output().unwrap();
+            assert!(made.status.success(), "{made:?}");
+            self.links.push(link);
+        }
+
+        /// From the project, with the separators of Windows.
+        fn path(&self, name: &str) -> PathBuf {
+            name.split('/').fold(self.project.clone(), |path, part| path.join(part))
+        }
+
+        fn write(&self, name: &str, says: &str) -> PathBuf {
+            let path = self.path(name);
+            copia::deja(&path, Some(says.as_bytes())).unwrap();
+            path
+        }
+
+        fn theirs(&self, name: &str) -> Option<String> {
+            fs::read_to_string(self.outside.join(name)).ok()
+        }
+
+        /// The folder is moved aside and a way out takes its place.
+        fn swap(&mut self, folder: &str) {
+            let path = self.path(folder);
+            fs::rename(&path, self.base.join("aside")).unwrap();
+            let outside = self.outside.clone();
+            self.junction(folder, &outside);
+        }
+
+        /// What the AI touched: a copy of how it was, and how it left it.
+        fn touched(&self, name: &str, was: Option<&str>, left: &str) -> Tocado {
+            let copy = was.map(|was| {
+                let copy = format!("{}@v1", name.replace('/', "-"));
+                fs::write(self.base.join(&copy), was).unwrap();
+                copy
+            });
+            let left = Some(left.to_string());
+            Tocado { ruta: self.path(name), copia: copy, dejo: left, exacto: None, borro: false, cuando: None, otra_mano: false, con: vec![], parecidos: vec![] }
+        }
+
+        fn look(&self, touched: &[Tocado]) -> (Vec<Archivo>, Vec<PathBuf>) {
+            los_de_lup(touched, &[], &self.base, &self.project)
+        }
+
+        fn go_back(&self, files: &[Archivo]) -> Result<Vuelto, String> {
+            vuelve(&Quien::Lup, files, &[], self.base.join("copies"))
+        }
+    }
+
+    impl Drop for Stage {
+        fn drop(&mut self) {
+            for link in self.links.drain(..).rev() {
+                fs::remove_dir(link).ok();
+            }
+        }
+    }
+
+    #[test]
+    fn a_link_in_the_project_or_on_the_way_outside_it_is_seen() {
+        let mut stage = Stage::new("seen");
+        let outside = stage.outside.clone();
+        stage.junction("way", &outside);
+        stage.write("real/a.md", "a");
+        let behind = |name: &str| behind_a_link(&stage.path(name), &stage.project);
+        assert!(behind("way") && behind("way/a.md") && behind("WAY/deep/not yet.md"));
+        assert!(!behind("real/a.md") && !behind("not yet/at all.md"));
+        // How the project itself is reached is the person's own: a link to it changes nothing inside.
+        let through = stage.base.join("through");
+        let made = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&through).arg(&stage.project).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        assert!(!behind_a_link(&through.join("real").join("a.md"), &through));
+        // Reached from outside the project, it is a way out as any other.
+        assert!(behind_a_link(&through.join("real").join("a.md"), &stage.project));
+        fs::remove_dir(&through).unwrap();
+    }
+
+    #[test]
+    fn a_folder_replaced_by_a_link_since_is_neither_read_nor_written() {
+        let mut stage = Stage::new("since");
+        stage.write("web/page.md", "after\n");
+        stage.write("web/new.md", "new\n");
+        stage.write("menu.md", "after\n");
+        let touched = [
+            stage.touched("web/page.md", Some("before\n"), "after\n"),
+            stage.touched("web/new.md", None, "new\n"),
+            stage.touched("menu.md", Some("before\n"), "after\n"),
+        ];
+        // Since then `web` leads somewhere else, where the same names say the same.
+        fs::write(stage.outside.join("page.md"), "after\n").unwrap();
+        fs::write(stage.outside.join("new.md"), "new\n").unwrap();
+        stage.swap("web");
+        let (files, not) = stage.look(&touched);
+        assert_eq!(files.iter().map(|file| file.ruta.clone()).collect::<Vec<_>>(), [stage.path("menu.md")]);
+        assert_eq!(not, [stage.path("web/page.md"), stage.path("web/new.md")]);
+        stage.go_back(&files).unwrap();
+        assert_eq!([stage.theirs("page.md"), stage.theirs("new.md")], [Some("after\n".into()), Some("new\n".into())]);
+    }
+
+    #[test]
+    fn links_inside_leading_up_or_where_a_file_was_are_left() {
+        let mut stage = Stage::new("kinds");
+        fs::write(stage.outside.join("theirs.md"), "theirs\n").unwrap();
+        let (outside, project) = (stage.outside.clone(), stage.project.clone());
+        stage.junction("shortcut", &outside);
+        // One that leads back up, and one where a file was.
+        stage.junction("up", &project);
+        stage.junction("was-a-file", &outside);
+        let touched = [
+            stage.touched("shortcut/theirs.md", None, "theirs\n"),
+            stage.touched("up/shortcut/theirs.md", Some("mine\n"), "theirs\n"),
+            stage.touched("was-a-file", Some("a file\n"), "a file\n"),
+        ];
+        let (files, not) = stage.look(&touched);
+        assert_eq!((files.len(), not.len()), (0, 3));
+        assert_eq!(stage.theirs("theirs.md").as_deref(), Some("theirs\n"));
+    }
+
+    #[test]
+    fn a_file_moved_into_a_link_takes_its_other_end_with_it() {
+        let mut stage = Stage::new("moved");
+        stage.write("from/a.md", "moved\n");
+        fs::remove_file(stage.path("from/a.md")).unwrap();
+        fs::write(stage.outside.join("a.md"), "moved\n").unwrap();
+        let outside = stage.outside.clone();
+        stage.junction("to", &outside);
+        let mut there = stage.touched("to/a.md", None, "moved\n");
+        let mut gone = stage.touched("from/a.md", Some("moved\n"), "");
+        (gone.borro, gone.dejo) = (true, None);
+        (there.con, gone.con) = (vec![gone.ruta.clone()], vec![there.ruta.clone()]);
+        let (files, not) = stage.look(&[gone, there]);
+        assert_eq!((files.len(), not.len()), (0, 2), "taking it from there would lose it");
+        assert_eq!(stage.theirs("a.md").as_deref(), Some("moved\n"));
+    }
+
+    #[test]
+    fn a_folder_that_becomes_a_link_after_looking_stops_it_and_nothing_is_touched() {
+        let mut stage = Stage::new("after-looking");
+        stage.write("web/page.md", "after\n");
+        stage.write("web/new.md", "new\n");
+        let touched = [stage.touched("web/page.md", Some("before\n"), "after\n"), stage.touched("web/new.md", None, "new\n")];
+        let (files, not) = stage.look(&touched);
+        assert_eq!((files.len(), not.len()), (2, 0));
+        fs::write(stage.outside.join("page.md"), "after\n").unwrap();
+        fs::write(stage.outside.join("new.md"), "new\n").unwrap();
+        stage.swap("web");
+        assert!(stage.go_back(&files).unwrap_err().contains("Nothing was touched"));
+        assert_eq!([stage.theirs("page.md"), stage.theirs("new.md")], [Some("after\n".into()), Some("new\n".into())]);
+    }
+
+    #[test]
+    fn undoing_does_not_go_through_a_folder_that_has_become_a_link() {
+        let mut stage = Stage::new("undo");
+        stage.write("web/page.md", "after\n");
+        stage.write("web/new.md", "new\n");
+        stage.write("web/kept.md", "by hand\n");
+        let touched = [stage.touched("web/page.md", Some("before\n"), "after\n"), stage.touched("web/new.md", None, "new\n")];
+        let (files, _) = stage.look(&touched);
+        let done = stage.go_back(&files).unwrap();
+        assert_eq!(done.archivos.len(), 2);
+        // Outside it is just as going back left it, which is what undoing looks at.
+        fs::write(stage.outside.join("page.md"), "before\n").unwrap();
+        stage.swap("web");
+        let copy = Copia::abre(&done.copia).unwrap();
+        assert_eq!(copy.sigue_igual(&stage.path("web/page.md")), Some(false));
+        let undone = copy.deshace();
+        assert_eq!((undone.archivos, undone.tocados.len()), (0, 2));
+        copy.repone(&stage.path("web/page.md")).unwrap_err();
+        assert_eq!([stage.theirs("page.md"), stage.theirs("new.md")], [Some("before\n".into()), None]);
     }
 }

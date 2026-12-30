@@ -1578,6 +1578,7 @@ back:
   another_way: "Otra vía: %{title}"
   message_gone: "Ese mensaje ya no está en lo que guarda Claude: no se puede seguir desde ahí."
   files:
+    linked: "Lo que cambió está tras un enlace a otra carpeta: se queda como está."
     no_copies: "Los archivos se quedan como están: Claude no guarda cómo estaban en ese mensaje."
     not_noted: "Los archivos se quedan como están: Lup no tiene apuntado cómo estaban en ese mensaje."
     already: "Los archivos ya están como entonces."
@@ -1600,6 +1601,8 @@ back:
   outside: "%{count} cosas en otros programas"
   unknown_one: "1 archivo que no se sabe cómo estaba"
   unknown: "%{count} archivos que no se sabe cómo estaban"
+  linked_one: "1 archivo tras un enlace a otra carpeta"
+  linked: "%{count} archivos tras un enlace a otra carpeta"
   went_unchanged: "Has vuelto a %{message}. Los archivos no han cambiado."
   went_one: "Has vuelto a %{message}. Un archivo está como entonces."
   went_many: "Has vuelto a %{message}. %{count} archivos están como entonces."
@@ -1868,6 +1871,7 @@ remove:
   in_use: "Algo tiene abierta esa copia: un terminal, un programa o un archivo. Ciérralo y vuelve a probar"
   left_at: "La copia se ha quedado en %{folder}"
 undo:
+  leads_elsewhere: "Ahora lleva a otra carpeta."
   claude_not_opened: "No ha podido abrirse Claude: %{error}"
   claude_closed: "Claude se ha cerrado, o tarda demasiado en contestar."
   no_reason: "No ha dicho por qué."

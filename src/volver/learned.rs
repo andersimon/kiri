@@ -380,7 +380,7 @@ mod tests {
             parecidos: vec![],
         };
         let touched = [touched("a.md"), touched("b.md")];
-        let look = || los_de_lup(&touched, &[], house.sitio()).0;
+        let look = || los_de_lup(&touched, &[], house.sitio(), house.sitio()).0;
         let shown = look();
         assert_eq!(shown.len(), 2);
         assert!(same_files(&shown, &look()));
