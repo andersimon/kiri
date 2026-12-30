@@ -23,8 +23,8 @@ pub const TOO_BIG: u64 = 20 * 1024 * 1024;
 /// How many are kept of each thread, and of the ones made only to look.
 const KEPT: usize = 10;
 const KEPT_TO_LOOK: usize = 2;
-/// What was saved before going back is not thrown away before this, however many there are.
-const MONTH: u64 = 30 * 86_400;
+/// What was saved before going back, and before `/away`, is not thrown away before this, however many there are.
+pub const MONTH: u64 = 30 * 86_400;
 
 /// Why a file is not in a checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,14 +49,31 @@ pub enum Shelf {
     Look,
     /// How the files were just before going back: the only copy of what was written over.
     BeforeBack,
+    /// Made before `/away` starts, or before it goes on: the way back from all it does with nobody in front.
+    Away,
 }
 
 impl Shelf {
+    /// Those that may be the only way back to something: of their own even with nothing changed, so that they are
+    /// dated today, and kept a month however many there are.
+    fn kept_a_month(self) -> bool {
+        matches!(self, Shelf::BeforeBack | Shelf::Away)
+    }
+
+    fn says(self) -> &'static str {
+        match self {
+            Shelf::Refresh | Shelf::Look => "Lup: the files as they were before a context refresh",
+            Shelf::BeforeBack => "Lup: the files as they were before going back",
+            Shelf::Away => "Lup: the files as they were before /away",
+        }
+    }
+
     fn of(self, thread: u64) -> String {
         match self {
             Shelf::Refresh => format!("refs/lup/checkpoints/{thread}/"),
             Shelf::Look => format!("refs/lup/look-back/{thread}/"),
             Shelf::BeforeBack => format!("refs/lup/before-back/{thread}/"),
+            Shelf::Away => format!("refs/lup/away/{thread}/"),
         }
     }
 }
@@ -122,10 +139,10 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
         Some(head) => git.line(&["rev-parse", &format!("{head}^{{tree}}")])? == tree,
         None => false,
     };
-    // One made before going back is always of its own, so that it is dated today.
-    let commit = match head.clone().filter(|_| same_as_head && shelf != Shelf::BeforeBack) {
+    // One that is kept a month is always of its own, so that it is dated today.
+    let commit = match head.clone().filter(|_| same_as_head && !shelf.kept_a_month()) {
         Some(head) => head,
-        None => commit(&git, &tree)?,
+        None => commit(&git, &tree, shelf)?,
     };
     let numbers = numbers(&git, shelf, thread)?;
     let n = numbers.iter().map(|kept| kept.0).max().unwrap_or(0).max(after) + 1;
@@ -135,7 +152,7 @@ pub fn take(folder: &Path, thread: u64, shelf: Shelf, after: u32, budget: Durati
     let kept = if shelf == Shelf::Look { KEPT_TO_LOOK } else { KEPT };
     let today = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
     for (old, made) in numbers.iter().rev().skip(kept - 1) {
-        if shelf == Shelf::BeforeBack && today.saturating_sub(*made) < MONTH {
+        if shelf.kept_a_month() && today.saturating_sub(*made) < MONTH {
             continue;
         }
         git.run(&["update-ref", "-d", &format!("{}{old}", shelf.of(thread))], b"").ok();
@@ -332,9 +349,9 @@ fn write_tree(git: &Git, files: &[(String, String)]) -> anyhow::Result<String> {
     apart.line(&["write-tree"])
 }
 
-fn commit(git: &Git, tree: &str) -> anyhow::Result<String> {
+fn commit(git: &Git, tree: &str, shelf: Shelf) -> anyhow::Result<String> {
     let parent = git.line(&["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok().filter(|head| !head.is_empty());
-    let mut args = vec!["commit-tree", tree, "-m", "Lup: the files as they were before a context refresh"];
+    let mut args = vec!["commit-tree", tree, "-m", shelf.says()];
     if let Some(parent) = &parent {
         args.extend(["-p", parent]);
     }
