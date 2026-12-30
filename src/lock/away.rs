@@ -52,6 +52,8 @@ pub struct Limits {
     before: Vec<PathBuf>,
     saved: Vec<PathBuf>,
     closed: Vec<PathBuf>,
+    /// The folders and files the goal says are not to be changed, which are closed too.
+    left_out: Vec<PathBuf>,
 }
 
 /// Whether an AI can be held to its limits in that project. In a folder that cannot be followed, as one on a network or
@@ -86,11 +88,13 @@ impl Limits {
     pub fn on(project: &Path, goal: Option<&str>, computer: Computer) -> Self {
         let Computer { home, temp, papers, variable } = computer;
         let never = Never::of(&home, variable);
-        let named = goal.map(|goal| named::named_with(goal, &never)).unwrap_or_default();
+        let goal = goal.map(|goal| named::read(goal, Some(project), &never)).unwrap_or_default();
+        let (named, left_out) = (goal.opens, goal.left_out.iter().filter_map(|one| Self::resolved(one)).collect());
         let secrets = Secrets::of(&home, variable).resolved();
         let (before, saved, closed) = (vec![], vec![], vec![]);
         let (project, opencode) = (project.to_path_buf(), false);
-        let limits = Self { project, named, temp, papers, home, secrets, opencode, variable, before, saved, closed };
+        let limits =
+            Self { project, named, temp, papers, home, secrets, opencode, variable, before, saved, closed, left_out };
         // Until the run says otherwise, everything there is now is of before and none of it saved.
         let scope = Scope::at_start(&limits.project);
         limits.scoped(&scope)
@@ -101,11 +105,13 @@ impl Limits {
         let resolved = |folders: &[PathBuf]| folders.iter().filter_map(|one| Self::resolved(one)).collect::<Vec<_>>();
         self.before = resolved(&scope.before);
         self.saved = resolved(scope.saved.as_deref().unwrap_or_default());
+        let is = |one: &Path, other: &Path| within(one, other) && within(other, one);
+        // One the goal leaves out is not opened by having been saved.
+        self.saved.retain(|one| !self.left_out.iter().any(|left| is(one, left)));
         let open: Vec<&PathBuf> = self.saved.iter().collect();
         let project = Self::resolved(&self.project);
-        let is = |one: &Path, other: &Path| within(one, other) && within(other, one);
         let shut = |one: &&PathBuf| !open.iter().any(|open| is(one, open)) && project.as_ref().is_none_or(|p| !is(one, p));
-        self.closed = self.before.iter().filter(shut).cloned().collect();
+        self.closed = self.before.iter().filter(shut).chain(&self.left_out).cloned().collect();
         self
     }
 

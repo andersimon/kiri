@@ -1157,6 +1157,39 @@ fn after_a_crash_a_worktree_of_before_is_not_taken_for_a_new_one() {
 }
 
 #[test]
+fn what_the_goal_says_not_to_touch_is_closed_also_inside_what_is_open() {
+    let stage = Stage::new();
+    put(&stage.project, "keep/a.txt", "a");
+    put(&stage.project, "src/legacy/old.rs", "a");
+    let goal = format!(
+        "Change everything in {} but do not touch {}. Do not touch src/legacy. Never change `README.md`.",
+        stage.cwd(),
+        stage.at("shop/keep"),
+    );
+    let limits = stage.limits(&goal);
+    for file in ["shop/keep/a.txt", "shop/keep/new.txt", "shop/src/legacy/old.rs", "shop/README.md"] {
+        assert!(!writes(&stage, &limits, file), "{file}");
+    }
+    for file in ["shop/src/main.rs", "shop/src/new.rs", "shop/keeper.txt"] {
+        assert!(writes(&stage, &limits, file), "{file}");
+    }
+    all_refused(&stage, &limits, "Bash", AwayNo::Outside, &["echo x > keep/a.txt", "rm src/legacy/old.rs"]);
+    // What holds one of them is not taken away.
+    all_refused(&stage, &limits, "Bash", AwayNo::NoWayBack, &["rm -rf src", "rm -rf src/*"]);
+
+    // Also a worktree whose files are saved, which would be open.
+    let two = worktree(&stage, "shop-two");
+    let mut scope = Scope::at_start(&stage.project);
+    scope.keeps(std::slice::from_ref(&two));
+    let limits = stage.limits(&format!("Do not touch {}.", stage.at("shop-two"))).scoped(&scope);
+    assert!(!writes(&stage, &limits, "shop-two/a.rs") && writes(&stage, &limits, "shop/README.md"));
+
+    // The project itself stays open: closed, there would be nothing to do all night.
+    let limits = stage.limits(&format!("Do not touch {}.", stage.cwd()));
+    assert!(writes(&stage, &limits, "shop/src/main.rs"));
+}
+
+#[test]
 fn a_worktree_of_before_is_not_removed_or_moved_even_with_its_files_saved() {
     let stage = Stage::new();
     let two = worktree(&stage, "shop-two");

@@ -22,7 +22,7 @@ use crate::conversacion::replace_box;
 use crate::guardado;
 use crate::handoff::away_files::{self, FirstCopy, Taken};
 use crate::handoff::folded;
-use crate::handoff::named::named_in;
+use crate::handoff::named::{left_out_in, named_in};
 use crate::hilo::Estado;
 use crate::piezas::{ahora, boton, nombre_de};
 use crate::sistema::de_aqui;
@@ -138,6 +138,12 @@ impl Conversacion {
         if !left_out.is_empty() && self.away_would_hold() && self.locked_to().is_none() {
             let folders: Vec<String> = left_out.iter().map(|one| one.display().to_string()).collect();
             self.say_of_away(t!("away.not_allowed", folders = enumera(&folders)).into_owned(), cx);
+        }
+        // What the goal says not to change is closed too, and that is said.
+        let shut = self.away.goal().map(|goal| left_out_in(goal, &project)).unwrap_or_default();
+        if !shut.is_empty() && self.away_would_hold() {
+            let paths: Vec<String> = shut.iter().map(|one| one.display().to_string()).collect();
+            self.say_of_away(t!("away.left_out", paths = enumera(&paths)).into_owned(), cx);
         }
         if taken.entries.is_empty() {
             self.say_of_away(t!("away.no_git").into_owned(), cx);
