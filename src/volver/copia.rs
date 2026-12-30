@@ -109,9 +109,10 @@ impl Copia {
             let place = Some(real_place(ruta));
             more.push(Copiado { ruta: ruta.clone(), antes: habia.map(|_| nombre), despues: None, place });
         }
-        // Undone in this order: those that were not there go first, so that a folder can take a file's place again.
-        more.sort_by_key(|one| one.antes.is_some());
         self.archivos.extend(more);
+        // Undone in this order, the ones noted before among them: all that were not there go first, so that a folder can
+        // take a file's place again, and a file a folder's.
+        self.archivos.sort_by_key(|one| one.antes.is_some());
         self.apunta()
     }
 

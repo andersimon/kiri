@@ -311,6 +311,24 @@ mod tests {
     }
 
     #[test]
+    fn undo_gives_back_the_ais_file_in_a_folder_that_a_ticked_file_replaced() {
+        let base = repo_de_usar_y_tirar("turn-undo-file-for-folder");
+        pon(&base, "one", "a file\n");
+        guarda_todo(&base, "first");
+        let data = Carpeta::nueva("turn-undo-file-for-folder-data");
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        // A command deletes the file, and the AI then writes inside a folder of that name.
+        fs::remove_file(base.join("one")).unwrap();
+        pon(&base, "one/x.md", "by the AI\n");
+        let plan = card(&base, &data, &[("one/x.md", None, "by the AI\n")]);
+        let (back, failed) = files_back(&plan, data.join("copy"), &|_, _| unreachable!()).unwrap();
+        assert_eq!((failed, fs::read_to_string(base.join("one")).unwrap()), (None, "a file\n".into()));
+        let undone = Copia::abre(&back.copia).unwrap().deshace();
+        assert_eq!(undone, Deshecho { archivos: 2, ..Deshecho::default() });
+        assert_eq!(fs::read_to_string(base.join("one/x.md")).unwrap(), "by the AI\n");
+    }
+
+    #[test]
     fn what_is_saved_while_the_files_go_back_is_not_written_over_by_undo() {
         let (base, data, plan) = a_turn("turn-undo-meanwhile");
         // The person saves while the ticked ones are going back: the AI's, written by then, and the one just recycled.
