@@ -5,7 +5,6 @@ mod after_restart;
 mod archivos;
 mod at_work;
 mod ayuda;
-mod claves;
 mod barra;
 mod comparar;
 mod copias;
@@ -45,7 +44,7 @@ use crate::arbol::{Arbol, Renglon};
 use crate::archivo::{Archivo, AvisoArchivo, Punto};
 use crate::ayuda::{Ayuda, PanelAyuda};
 use crate::cambios::{AvisoCambios, Cambios, Revision};
-use crate::claves::{Claves, VentanaDeClaves};
+use crate::claves::Claves;
 use crate::capas;
 use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
 use crate::copias::{Copia, Copias};
@@ -220,10 +219,8 @@ pub struct Taller {
     paleta: Option<(Entity<Paleta>, Subscription)>,
     /// "Text size", while it is open.
     text_size: Option<text_size::TextSize>,
-    /// «Tus IA», por encima de todo.
+    /// The "Agents" window, over everything.
     tus_ias: Option<(Entity<Panel>, Subscription)>,
-    /// «Claves y proveedores», igual.
-    claves: Option<(Entity<VentanaDeClaves>, Subscription)>,
     /// «El lobo te ayuda», igual.
     ayuda: Option<(Entity<PanelAyuda>, Subscription)>,
     /// «Tu sistema», igual.
@@ -319,7 +316,6 @@ impl Taller {
             paleta: None,
             text_size: None,
             tus_ias: None,
-            claves: None,
             ayuda: None,
             tu_sistema: None,
             movil: movil::ConElMovil::default(),
@@ -1840,10 +1836,10 @@ impl Render for Taller {
             // Por delante también de lo que se mueve. El buscador, delante de «Tu sistema».
             .children(self.tu_sistema.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
             .children(self.paleta.as_ref().map(|(paleta, _)| deferred(paleta.clone()).with_priority(1)))
-            .children(self.tus_ias.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
             .children(self.ayuda.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
             .children(self.el_panel_del_movil())
-            .children(self.claves.as_ref().map(|(ventana, _)| deferred(ventana.clone()).with_priority(1)))
+            // Also opened from the writing help: over it.
+            .children(self.tus_ias.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
     }
 }
 

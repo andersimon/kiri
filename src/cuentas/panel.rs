@@ -1,4 +1,5 @@
-//! «Tus IA»: todas las que Lup sabe manejar, cuáles están listas y lo que le falta a cada una.
+//! The "Agents" window, with two tabs. "Agents": all the AIs Lup knows how to drive, which are ready and what each one
+//! still needs. "API keys & local models": the panel of `claves`, shown here as it is.
 
 use std::borrow::Cow;
 
@@ -12,10 +13,21 @@ use rust_i18n::t;
 
 use super::vista::lo_siguiente;
 use super::{Cuentas, Paso, Situacion, conexion};
-use crate::ias::{Ia, Instaladas};
+use crate::claves::{Claves, ContenidoDeClaves};
+use crate::ias::{Entra, Ia, Instaladas};
 use crate::logos::Casa;
-use crate::piezas::{Pulsable as _, boton};
+use crate::piezas::{Pulsable as _, boton, segmentos};
 use crate::tema::ConTintes as _;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Agents,
+    Keys,
+}
+
+impl Tab {
+    const ALL: [Self; 2] = [Self::Agents, Self::Keys];
+}
 
 pub enum AvisoPanel {
     /// Se empieza ese paso con esa IA.
@@ -30,7 +42,10 @@ pub struct Panel {
     /// Por cuál se va, y la que está desplegada.
     en: usize,
     abierta: Option<Ia>,
-    _miran: [Subscription; 2],
+    tab: Tab,
+    /// Made the first time its tab is shown, and kept while the window is open.
+    keys: Option<Entity<ContenidoDeClaves>>,
+    _miran: [Subscription; 3],
 }
 
 impl EventEmitter<AvisoPanel> for Panel {}
@@ -71,8 +86,21 @@ impl Panel {
                 Cuentas::pregunta_quien_esta(cx);
                 cx.notify();
             }),
+            // The line about having no account goes once there is a key.
+            cx.observe_global::<Claves>(|_, cx| cx.notify()),
         ];
-        Self { foco, en, abierta, _miran }
+        Self { foco, en, abierta, tab: Tab::Agents, keys: None, _miran }
+    }
+
+    /// Goes to that tab, and the keyboard with it.
+    pub fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab = tab;
+        let focus = match tab {
+            Tab::Agents => self.foco.clone(),
+            Tab::Keys => self.keys.get_or_insert_with(|| cx.new(|cx| ContenidoDeClaves::nuevo(window, cx))).focus_handle(cx),
+        };
+        focus.focus(window, cx);
+        cx.notify();
     }
 
     pub fn ensena(&mut self, ia: Ia, cx: &mut Context<Self>) {
@@ -107,12 +135,6 @@ impl Panel {
         let lista = como == Situacion::Lista;
         let casa = Casa::de(ia, None);
         let mal = matches!(como, Situacion::HaFallado(_));
-        let marca = match como {
-            Situacion::Lista => Icon::new(IconName::CircleCheck).text_color(t.lana()),
-            Situacion::HaFallado(_) => Icon::new(IconName::CircleAlert).text_color(t.grana()),
-            Situacion::EnMarcha(_) => Icon::new(IconName::CircleDot).text_color(t.azul_letra()),
-            _ => Icon::new(IconName::Circle).text_color(t.hebra_fuerte()),
-        };
         // Desplegada, el botón está abajo, con su explicación.
         let siguiente = lo_siguiente(ia, como, nueva).filter(|_| !abierta && !mal).map(|(nombre, paso)| {
             let nombre = if paso == Paso::Entra { t!("accounts.sign_in_short") } else { nombre };
@@ -122,7 +144,8 @@ impl Panel {
             }))
         });
         let color = if mal { t.grana() } else if lista { t.lana_media() } else { t.azul_letra() };
-        let dice = siguiente.is_none().then(|| div().flex_none().text_sm().text_color(color).child(palabra(como)));
+        // "Ready" also beside "Update": nothing else in the row would say that it is signed in.
+        let dice = (siguiente.is_none() || lista).then(|| div().flex_none().text_sm().text_color(color).child(palabra(como)));
         // El botón va al lado, y no dentro: son dos cosas que se pueden pulsar.
         let nombrada = div()
             .id(("ia", n))
@@ -133,7 +156,6 @@ impl Panel {
             .h_full()
             .gap(px(12.))
             .cursor_pointer()
-            .child(marca.size(px(16.)).flex_none())
             // Con su color solo si está lista: si no, apagado como el resto.
             .child(casa.logo(18., if lista { t.de_marca(casa, t.lana()) } else { t.lana_tenue() }))
             .child(
@@ -148,7 +170,7 @@ impl Panel {
                             .text_xs()
                             .line_height(rems(1.1))
                             .text_color(t.lana_tenue())
-                            .child(format!("{}. {}", ia.made_by(&crate::i18n::current()), ia.account(&crate::i18n::current()))),
+                            .child(ia.account(&crate::i18n::current())),
                     ),
             )
             .children(dice)
@@ -183,38 +205,114 @@ impl Panel {
                     let boton = Button::new(("usa", n)).small().primary().label(t!("accounts.start_with", ai = ia.nombre()));
                     div().h_flex().child(boton.on_click(cx.listener(move |_, _, _, cx| cx.emit(AvisoPanel::Usa(ia)))))
                 });
-                let dentro = div().v_flex().gap(px(10.)).pl(px(40.)).pr(px(14.)).pt(px(2.)).pb(px(14.));
+                // Under the name.
+                let dentro = div().v_flex().gap(px(10.)).pl(px(42.)).pr(px(14.)).pt(px(2.)).pb(px(14.));
                 caja.child(dentro.child(camino).children(usa))
             })
+    }
+}
+
+impl Panel {
+    /// The two tabs, the close button and one line on what the tab is for.
+    fn header(&self, cx: &mut Context<Self>) -> Div {
+        let t = cx.t();
+        let this = cx.entity().downgrade();
+        let tabs = Tab::ALL.map(|tab| {
+            let name = match tab {
+                Tab::Agents => t!("accounts.title"),
+                Tab::Keys => t!("keys.title"),
+            };
+            (SharedString::from(name), tab == self.tab)
+        });
+        let choose = move |n: usize, window: &mut Window, cx: &mut App| {
+            this.update(cx, |this, cx| this.show(Tab::ALL[n], window, cx)).ok();
+        };
+        let intro = match self.tab {
+            Tab::Agents => t!("accounts.intro"),
+            Tab::Keys => t!("keys.explain"),
+        };
+        div()
+            .v_flex()
+            .flex_none()
+            .gap(px(10.))
+            .pl(px(20.))
+            .pr(px(12.))
+            .pt(px(14.))
+            .pb(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex().flex_1().min_w_0().child(segmentos("tabs", tabs.into(), choose, cx)))
+                    .child(
+                        boton("cierra-ias", IconName::X, t!("accounts.close"))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoPanel::Cierra))),
+                    ),
+            )
+            .child(div().pr(px(8.)).text_sm().line_height(rems(1.3)).text_color(t.lana_tenue()).child(intro))
+    }
+
+    /// For someone signed in nowhere and with no key yet: the other way in.
+    fn without_account(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        // Updating, or having failed to, it is signed in as before.
+        let signed_in = |ia: Ia| {
+            ia.ficha().entra != Entra::SinCuenta
+                && matches!(
+                    Cuentas::como_esta(ia, cx),
+                    Situacion::Lista | Situacion::EnMarcha(Paso::PonAlDia) | Situacion::HaFallado(Paso::PonAlDia)
+                )
+        };
+        if todas().any(signed_in) || !Claves::puestos(cx).is_empty() {
+            return None;
+        }
+        let t = cx.t();
+        let said = t!("accounts.no_account");
+        Some(
+            div()
+                .id("no-account")
+                .pulsable(said.clone())
+                .h_flex()
+                .flex_none()
+                .gap(px(8.))
+                .mx(px(8.))
+                .mb(px(8.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(8.))
+                .cursor_pointer()
+                .text_sm()
+                .line_height(rems(1.3))
+                .text_color(t.lana_media())
+                .hover(|line| line.bg(t.roce()).text_color(t.lana()))
+                .child(div().flex_1().min_w_0().child(said))
+                .child(Icon::new(IconName::ArrowRight).size(px(14.)).flex_none())
+                .on_click(cx.listener(|this, _, window, cx| this.show(Tab::Keys, window, cx))),
+        )
     }
 }
 
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.t();
-        let filas: Vec<_> = todas().enumerate().map(|(n, ia)| self.una(n, ia, cx).into_any_element()).collect();
-        let cabecera = div()
-            .flex()
-            .flex_none()
-            .items_start()
-            .gap_3()
-            .pl(px(20.))
-            .pr(px(12.))
-            .pt(px(16.))
-            .pb(px(10.))
-            .child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(div().text_size(rems(1.25)).line_height(rems(1.6)).font_weight(FontWeight::SEMIBOLD).child(t!("accounts.title")))
-                    .child(div().text_sm().line_height(rems(1.3)).text_color(t.lana_tenue()).child(t!("accounts.intro"))),
-            )
-            .child(
-                boton("cierra-ias", IconName::X, t!("accounts.close"))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoPanel::Cierra))),
-            );
+        let agents = self.tab == Tab::Agents;
+        let header = self.header(cx);
+        let (list, without_account) = if agents {
+            let filas: Vec<_> = todas().enumerate().map(|(n, ia)| self.una(n, ia, cx).into_any_element()).collect();
+            let list = div()
+                .id("las-ia")
+                .v_flex()
+                .min_h_0()
+                .overflow_y_scroll()
+                .gap(px(2.))
+                .px(px(8.))
+                .pb(px(10.))
+                .children(filas);
+            (Some(list), self.without_account(cx))
+        } else {
+            (None, None)
+        };
+        let keys = self.keys.clone().filter(|_| !agents);
         div()
             .id("velo-ias")
             .absolute()
@@ -236,29 +334,37 @@ impl Render for Panel {
                     .border_color(t.hebra_fuerte())
                     .bg(t.realce())
                     .shadow_lg()
-                    // Las teclas las recibe la hoja, que se hace pasar por un cuadro de escribir: son las mismas.
-                    .track_focus(&self.foco)
+                    // Las teclas las recibe la hoja, que se hace pasar por un cuadro de escribir: son las mismas. En la
+                    // otra pestaña son de su panel, que tiene su propio foco.
+                    .when(agents, |sheet| sheet.track_focus(&self.foco))
                     .key_context("Input")
-                    .capture_action(cx.listener(|este, _: &MoveUp, _, cx| este.mueve(true, cx)))
-                    .capture_action(cx.listener(|este, _: &MoveDown, _, cx| este.mueve(false, cx)))
-                    .on_action(cx.listener(|este, _: &Enter, _, cx| este.elige(cx)))
-                    .capture_action(cx.listener(|_, _: &Escape, _, cx| {
+                    .capture_action(cx.listener(|este, _: &MoveUp, _, cx| {
+                        if este.tab == Tab::Agents {
+                            este.mueve(true, cx);
+                        }
+                    }))
+                    .capture_action(cx.listener(|este, _: &MoveDown, _, cx| {
+                        if este.tab == Tab::Agents {
+                            este.mueve(false, cx);
+                        }
+                    }))
+                    .on_action(cx.listener(|este, _: &Enter, _, cx| match este.tab {
+                        Tab::Agents => este.elige(cx),
+                        Tab::Keys => cx.propagate(),
+                    }))
+                    .capture_action(cx.listener(|este, _: &Escape, window, cx| {
                         cx.stop_propagation();
-                        cx.emit(AvisoPanel::Cierra);
+                        // In the keys panel there may be a step to take back first.
+                        let keys = este.keys.clone().filter(|_| este.tab == Tab::Keys);
+                        if !keys.is_some_and(|keys| keys.update(cx, |keys, cx| keys.escapa(window, cx))) {
+                            cx.emit(AvisoPanel::Cierra);
+                        }
                     }))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(cabecera)
-                    .child(
-                        div()
-                            .id("las-ia")
-                            .v_flex()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .gap(px(2.))
-                            .px(px(8.))
-                            .pb(px(10.))
-                            .children(filas),
-                    ),
+                    .child(header)
+                    .children(list)
+                    .children(without_account)
+                    .children(keys),
             )
     }
 }

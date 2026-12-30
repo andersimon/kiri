@@ -105,7 +105,7 @@ mod pruebas {
         assert_eq!(entiende(mal), Err("Invalid API key · Please run /login".into()));
         // Sin haber entrado, aunque haya una clave en Windows: con ella no paga nunca.
         let sin_entrar = r#"{"is_error":true,"subtype":"success","result":"Not logged in · Please run /login","type":"result"}"#;
-        assert_eq!(entiende(sin_entrar), Err("Sign in to Claude with your account first, in \"Your AIs\".".into()));
+        assert_eq!(entiende(sin_entrar), Err("Sign in to Claude with your account first, in \"Agents\".".into()));
         assert!(entiende("").is_err() && entiende("no es json").is_err());
     }
 }

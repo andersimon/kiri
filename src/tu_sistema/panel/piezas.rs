@@ -3,11 +3,12 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Icon, Selectable as _, Sizable as _, StyledExt as _};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::*;
 use rust_i18n::t;
 
 use crate::ias::Ia;
+pub use crate::piezas::segmentos;
 use crate::tema::{ConTintes as _, FIJA};
 use crate::tu_sistema::escribe::Pega;
 
@@ -100,36 +101,6 @@ pub fn de_archivo(texto: &str, tope: usize, cx: &App) -> Div {
 /// Un botón de icono, pequeño, para el final de una fila.
 pub fn gesto(id: impl Into<ElementId>, icono: IconName, nombre: impl Into<SharedString>) -> Button {
     crate::piezas::boton(id, icono, nombre).xsmall()
-}
-
-/// Elegir una de unas pocas, todas a la vista.
-pub fn segmentos(
-    id: &'static str,
-    cuales: Vec<(SharedString, bool)>,
-    al_elegir: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
-    cx: &App,
-) -> Div {
-    let t = cx.t();
-    div()
-        .h_flex()
-        .flex_wrap()
-        .flex_none()
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(9.))
-        .border_1()
-        .border_color(t.hebra())
-        .children(cuales.into_iter().enumerate().map(|(n, (nombre, aqui))| {
-            let al_elegir = al_elegir.clone();
-            Button::new((id, n))
-                .ghost()
-                .small()
-                .selected(aqui)
-                .label(nombre)
-                .rounded(px(7.))
-                .text_color(if aqui { t.lana() } else { t.lana_tenue() })
-                .on_click(move |_, window, cx| al_elegir(n, window, cx))
-        }))
 }
 
 /// "Claude, Codex and Grok".

@@ -1,4 +1,4 @@
-# Lo mismo en el tema Blanco y en una ventana estrecha (TAM=880x760): la regla, «Tus IA», la tarjeta y lo gastado.
+# Lo mismo en el tema Blanco y en una ventana estrecha (TAM=880x760): la regla, «Agents», la tarjeta y lo gastado.
 cuentas {"puestas":["claude","copilot"],"dentro":["claude"]}
 hasta label:"Opus 5.6"
 pausa 800
@@ -17,7 +17,7 @@ screenshot 01-la-regla.png
 key escape
 key secondary-k
 pausa 400
-type Your AIs
+type Agents
 pausa 300
 key enter
 pausa 700
