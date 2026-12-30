@@ -18,6 +18,7 @@ use super::{
 };
 use crate::lleno::Lleno;
 use crate::memory::server::Tools;
+use crate::sistema;
 
 /// Qué se estaba esperando con cada número de petición.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +49,41 @@ pub struct Acp {
     elegibles: Elegibles,
     /// The tools of the project's memory.
     memory: Option<Tools>,
+    /// The commands it has left running, which go on when the turn ends.
+    behind: Vec<Behind>,
+    /// It has left something running at some point, and may go on by itself because of it.
+    left_some: bool,
+    /// The tools it has opened by itself, outside any turn, and has not finished.
+    open_by_itself: Vec<String>,
+}
+
+/// A command left running. OpenCode says which process it is, and says nothing to Lup when it ends: it only goes on by
+/// itself. So the process is looked at.
+struct Behind {
+    what: String,
+    pid: u32,
+    /// Windows gives the numbers out again: this tells it from another one.
+    born: u64,
+}
+
+impl Behind {
+    /// What a tool leaves running, if it says so.
+    fn from_result(update: &Value, command: &str) -> Option<Self> {
+        let pid = Self::said(update)?;
+        Some(Self { what: command.into(), pid, born: sistema::nacio(pid)? })
+    }
+
+    /// The process of a command that it says it leaves running, which may have ended by now.
+    fn said(update: &Value) -> Option<u32> {
+        let about = &update["rawOutput"]["metadata"];
+        // One that is waited for says it is running too, while it is.
+        let left = texto(update, "status") == "completed" && texto(about, "status") == "running";
+        about["pid"].as_u64().filter(|_| left)?.try_into().ok()
+    }
+
+    fn runs(&self) -> bool {
+        sistema::nacio(self.pid) == Some(self.born)
+    }
 }
 
 /// Con qué nombre se cambia el modelo, el modo y cuánto piensa: cada IA lo llama a su manera.
@@ -98,7 +134,59 @@ impl Acp {
             herramientas: HashMap::new(),
             elegibles: Elegibles::default(),
             memory: None,
+            behind: vec![],
+            left_some: false,
+            open_by_itself: vec![],
         }
+    }
+
+    fn hears(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        match linea.get("method").and_then(Value::as_str) {
+            None => self.contesta(linea),
+            Some("session/update") => (self.novedad(&linea["params"]["update"]), vec![]),
+            Some("session/request_permission") => (self.permiso(linea), vec![]),
+            Some(_) if linea.get("id").is_some() => {
+                let no = json!({"jsonrpc": "2.0", "id": linea["id"],
+                    "error": {"code": -32601, "message": "Lup does not do this"}});
+                (vec![], vec![no])
+            }
+            Some(_) => (vec![], vec![]),
+        }
+    }
+
+    /// What is still running, if any of it has ended.
+    fn some_ended(&mut self) -> Option<Suceso> {
+        let before = self.behind.len();
+        self.behind.retain(Behind::runs);
+        (self.behind.len() < before).then(|| self.left_behind())
+    }
+
+    /// When something it left running ends, OpenCode goes on without a turn: it writes and uses tools.
+    fn goes_on_by_itself(&mut self, update: &Value) -> Option<Suceso> {
+        if !self.left_some || self.esperas.values().any(|waits| matches!(waits, Espera::Sesion | Espera::Turno)) {
+            self.open_by_itself.clear();
+            return None;
+        }
+        let what = texto(update, "sessionUpdate");
+        if !matches!(what, "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update") {
+            return None;
+        }
+        if what.starts_with("tool_call") {
+            let tool = texto(update, "toolCallId");
+            // The end of one from the turn before is no new work.
+            if what == "tool_call_update" && !self.open_by_itself.iter().any(|open| open == tool) {
+                return None;
+            }
+            self.open_by_itself.retain(|open| open != tool);
+            if !matches!(texto(update, "status"), "completed" | "failed") {
+                self.open_by_itself.push(tool.into());
+            }
+        }
+        Some(Suceso::ByItself(!self.open_by_itself.is_empty()))
+    }
+
+    fn left_behind(&self) -> Suceso {
+        Suceso::DeFondo(self.behind.iter().map(|one| one.what.clone()).collect())
     }
 
     pub fn with_memory(self, memory: Option<Tools>) -> Self {
@@ -314,8 +402,16 @@ impl Acp {
                 sucesos
             }
             "tool_call_update" => {
-                let mut sucesos: Vec<Suceso> = self.junta(novedad).2.into_iter().collect();
+                let (_, input, shown) = self.junta(novedad);
+                let mut sucesos: Vec<Suceso> = shown.into_iter().collect();
                 sucesos.extend(resultado(novedad));
+                self.left_some |= Behind::said(novedad).is_some();
+                if let Some(one) = Behind::from_result(novedad, texto(&input, "command"))
+                    && !self.behind.iter().any(|known| (known.pid, known.born) == (one.pid, one.born))
+                {
+                    self.behind.push(one);
+                    sucesos.push(self.left_behind());
+                }
                 sucesos
             }
             "plan" => {
@@ -434,17 +530,11 @@ impl Lengua for Acp {
     }
 
     fn oye(&mut self, linea: &Value) -> (Vec<Suceso>, Vec<Value>) {
-        match linea.get("method").and_then(Value::as_str) {
-            None => self.contesta(linea),
-            Some("session/update") => (self.novedad(&linea["params"]["update"]), vec![]),
-            Some("session/request_permission") => (self.permiso(linea), vec![]),
-            Some(_) if linea.get("id").is_some() => {
-                let no = json!({"jsonrpc": "2.0", "id": linea["id"],
-                    "error": {"code": -32601, "message": "Lup does not do this"}});
-                (vec![], vec![no])
-            }
-            Some(_) => (vec![], vec![]),
-        }
+        // Before anything else: at the end of a turn it decides whether the chat can be refreshed.
+        let ended = self.some_ended();
+        let by_itself = self.goes_on_by_itself(&linea["params"]["update"]);
+        let (events, asks) = self.hears(linea);
+        (ended.into_iter().chain(by_itself).chain(events).collect(), asks)
     }
 
     fn dice(&mut self, orden: Orden) -> Vec<Value> {
@@ -513,7 +603,12 @@ impl Acp {
                 salen
             }
             // El protocolo no cuenta si algo se queda de fondo, ni deja escribir a mitad de un turno.
-            Orden::PararFondo | Orden::ParaUno(_) | Orden::Movil(_) | Orden::Conexiones(_) | Orden::AMitad { .. } | Orden::Retira(_) => vec![],
+            // It has no way to be asked, so they are closed: OpenCode sees that they have ended.
+            Orden::PararFondo => {
+                self.behind.iter().filter(|one| one.runs()).for_each(|one| sistema::closes_with_its_own(one.pid, one.born));
+                vec![]
+            }
+            Orden::ParaUno(_) | Orden::Movil(_) | Orden::Conexiones(_) | Orden::AMitad { .. } | Orden::Retira(_) => vec![],
             Orden::Resume => self.en_su_lengua(Orden::Mensaje { texto: RESUME.into(), imagenes: vec![] }),
             Orden::Modelo(modelo) => {
                 let (metodo, datos) = match &self.elegibles.modelo {
@@ -743,6 +838,76 @@ mod pruebas {
         assert_eq!(pide[0]["method"], "session/new");
         acp.oye(&json!({"id":2,"result":{"sessionId":"s1"}}));
         acp
+    }
+
+    /// As OpenCode 2.6.7 says it (heard on 2026-12-30).
+    #[test]
+    fn a_command_left_running_is_told_until_it_ends() {
+        let opens = || {
+            let mut order = crate::motor::orden_sin_ventana("ping".as_ref());
+            order.args(["-n", "60", "127.0.0.1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
+            order.spawn().unwrap()
+        };
+        let update = |id: &str, said: Value| {
+            let mut update = json!({"sessionUpdate":"tool_call_update","toolCallId":id,"kind":"execute"});
+            update.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+            json!({"method":"session/update","params":{"update":update}})
+        };
+        let result = |status: &str, about: &str, pid: u32| {
+            json!({"status":status,"rawOutput":{"metadata":{"status":about,"truncated":false,"shellID":"sh_1","pid":pid}}})
+        };
+        let told = |events: &[Suceso]| events.iter().find_map(|event| if let Suceso::DeFondo(what) = event { Some(what.clone()) } else { None });
+        let (mut watches, mut serves) = (opens(), opens());
+        let mut acp = lista();
+        acp.oye(&update("c1", json!({"status":"in_progress","rawInput":{"command":"watch the batch","background":true}})));
+        // One that is waited for, and one that has already ended, leave nothing behind.
+        assert_eq!(told(&acp.oye(&update("c0", result("in_progress", "running", watches.id()))).0), None);
+        assert_eq!(told(&acp.oye(&update("c0", result("completed", "completed", watches.id()))).0), None);
+        assert_eq!(told(&acp.oye(&update("c1", result("completed", "running", watches.id()))).0), Some(vec!["watch the batch".into()]));
+        acp.oye(&update("c2", json!({"status":"in_progress","rawInput":{"command":"npm run dev"}})));
+        assert_eq!(
+            told(&acp.oye(&update("c2", result("completed", "running", serves.id()))).0),
+            Some(vec!["watch the batch".into(), "npm run dev".into()])
+        );
+        let says = json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"It ended."}}}});
+        assert_eq!(told(&acp.oye(&says).0), None, "both go on");
+        watches.kill().unwrap();
+        watches.wait().unwrap();
+        // It goes on by itself when one ends, and that comes before what it says.
+        let (events, _) = acp.oye(&says);
+        assert_eq!(events[..2], [Suceso::DeFondo(vec!["npm run dev".into()]), Suceso::ByItself(false)]);
+        // The button stops what is left.
+        acp.dice(Orden::PararFondo);
+        serves.wait().unwrap();
+        assert_eq!(told(&acp.oye(&says).0), Some(vec![]));
+        assert_eq!(told(&acp.oye(&says).0), None, "said once");
+        // One that has ended before it is told is not said to go on, but what comes because of it is still its work.
+        let mut acp = lista();
+        assert_eq!(told(&acp.oye(&update("c3", result("completed", "running", watches.id()))).0), None);
+        assert_eq!(acp.oye(&says).0[0], Suceso::ByItself(false));
+    }
+
+    #[test]
+    fn what_it_does_outside_a_turn_is_told_and_in_a_turn_it_is_not() {
+        let mut acp = lista();
+        let update = |update: Value| json!({"method":"session/update","params":{"update":update}});
+        let tool = |kind: &str, status: &str| update(json!({"sessionUpdate":kind,"toolCallId":"t1","kind":"execute","status":status}));
+        let text = update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"It ended."}}));
+        let by_itself = |acp: &mut Acp, line: &Value| {
+            acp.oye(line).0.iter().find_map(|event| if let Suceso::ByItself(open) = event { Some(*open) } else { None })
+        };
+        assert_eq!(by_itself(&mut acp, &text), None, "it has left nothing running");
+        acp.left_some = true;
+        assert_eq!(by_itself(&mut acp, &text), Some(false));
+        assert_eq!(by_itself(&mut acp, &tool("tool_call", "pending")), Some(true));
+        assert_eq!(by_itself(&mut acp, &text), Some(true), "the tool is still open");
+        assert_eq!(by_itself(&mut acp, &tool("tool_call_update", "completed")), Some(false));
+        assert_eq!(by_itself(&mut acp, &tool("tool_call_update", "completed")), None, "late, of one that had ended");
+        // What says nothing of its work does not count.
+        assert_eq!(by_itself(&mut acp, &update(json!({"sessionUpdate":"available_commands_update","availableCommands":[]}))), None);
+        acp.dice(Orden::Mensaje { texto: "hi".into(), imagenes: vec![] });
+        assert_eq!(by_itself(&mut acp, &text), None);
+        assert_eq!(by_itself(&mut acp, &tool("tool_call", "pending")), None);
     }
 
     #[test]

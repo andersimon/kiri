@@ -100,6 +100,8 @@ pub enum Suceso {
     PermisoRetirado(String),
     /// Se pone a trabajar, aunque nadie le haya escrito: al acabar algo de fondo, sigue ella sola.
     Empieza,
+    /// It is doing something without having been written to, and will not say when it finishes. Whether a tool is open.
+    ByItself(bool),
     /// Lo que tiene en marcha por detrás, cada cosa con su frase. Vacío cuando ya no queda nada.
     DeFondo(Vec<String>),
     /// Ha leído lo que se le escribió mientras trabajaba.

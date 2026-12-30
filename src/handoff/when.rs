@@ -31,11 +31,14 @@ pub struct Setting {
     pub mode: Mode,
     /// From this percentage on.
     pub limit: u8,
+    /// Whether Claude has all its room in OpenCode, that by itself leaves it at `claves::CAP`. It is asked for:
+    /// each step reads the whole chat again, and with a key that is paid.
+    pub whole_room: bool,
 }
 
 impl Default for Setting {
     fn default() -> Self {
-        Self { mode: Mode::ByItself, limit: 50 }
+        Self { mode: Mode::ByItself, limit: 50, whole_room: false }
     }
 }
 

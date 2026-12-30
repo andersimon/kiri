@@ -16,7 +16,7 @@ fn does(now: Moment) -> What {
 
 #[test]
 fn it_is_by_itself_from_fifty_unless_changed() {
-    assert_eq!(Setting::default(), Setting { mode: Mode::ByItself, limit: 50 });
+    assert_eq!(Setting::default(), Setting { mode: Mode::ByItself, limit: 50, whole_room: false });
     assert_eq!(LIMITS, [30, 40, 50, 60]);
     assert_eq!(does(ready()), What::Refresh);
     assert_eq!(does(Moment { fill: Some(49), ..ready() }), What::Nothing);
@@ -125,9 +125,9 @@ fn an_older_memory_file_still_loads_and_an_unknown_choice_is_the_default() {
     let read = |json: &str| serde_json::from_str::<Setting>(json);
     assert_eq!(read("{}").unwrap(), Setting::default());
     assert_eq!(read(r#"{"limit":30}"#).unwrap(), Setting { limit: 30, ..Setting::default() });
-    assert_eq!(read(r#"{"mode":"Never","limit":60}"#).unwrap(), Setting { mode: Mode::Never, limit: 60 });
-    let saved = serde_json::to_string(&Setting { mode: Mode::AskMe, limit: 40 }).unwrap();
-    assert_eq!(read(&saved).unwrap(), Setting { mode: Mode::AskMe, limit: 40 });
+    assert_eq!(read(r#"{"mode":"Never","limit":60}"#).unwrap(), Setting { mode: Mode::Never, limit: 60, whole_room: false });
+    let saved = serde_json::to_string(&Setting { mode: Mode::AskMe, limit: 40, whole_room: true }).unwrap();
+    assert_eq!(read(&saved).unwrap(), Setting { mode: Mode::AskMe, limit: 40, whole_room: true });
     let memory: crate::guardado::Memoria = serde_json::from_str(r#"{"letra": 17.0, "avisa_al": 30}"#).unwrap();
     assert_eq!((memory.refresh, memory.letra), (Setting::default(), 17.));
     let newer: crate::guardado::Memoria = serde_json::from_str(r#"{"refresh": {"mode": "Sometimes"}, "letra": 16.0}"#).unwrap();

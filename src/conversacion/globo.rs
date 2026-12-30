@@ -14,7 +14,8 @@ use crate::efectos::tendida;
 use super::medidor::level;
 use crate::flotante::{Junto, Renglon, hoja};
 use crate::handoff::when::{LIMITS, Mode, Setting};
-use crate::lleno::{Lleno, Nivel, Tope};
+use crate::claves::CAP;
+use crate::lleno::{Lleno, Nivel, Tope, en_miles};
 use crate::piezas::{Pulsable as _, nota};
 use crate::selector::Percha;
 use crate::tema::ConTintes as _;
@@ -30,6 +31,8 @@ pub struct Datos {
     pub de_fondo: bool,
     /// Whether this AI can be given a fresh session behind the same chat.
     pub refreshes: bool,
+    /// Whether it is a Claude in OpenCode, that leaves it less room than it has.
+    pub cut: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,10 +83,11 @@ fn que_se_puede(datos: &Datos) -> Vec<(Renglon, AvisoGlobo)> {
         let fresh = (renglon(IconName::RotateCcw, t!("meter.start_over"), olvida), AvisoGlobo::DeNuevo);
         return [fresh].into_iter().chain(resume).collect();
     }
-    // What keeps the task goes first, and what forgets it, last.
+    // What keeps the task goes first, and what forgets it, last. It waits for what is still running, so then it is not
+    // offered.
     let refresh = (renglon(IconName::RefreshCw, t!("handoff.button"), t!("handoff.detail")), AvisoGlobo::Refresh);
     let nothing = (renglon(IconName::RotateCcw, t!("meter.from_nothing"), olvida), AvisoGlobo::DeNuevo);
-    [refresh].into_iter().chain(resume).chain([nothing]).collect()
+    Some(refresh).filter(|_| !datos.de_fondo).into_iter().chain(resume).chain([nothing]).collect()
 }
 
 /// The settings under the rows, which the arrows also reach.
@@ -91,11 +95,16 @@ fn que_se_puede(datos: &Datos) -> Vec<(Renglon, AvisoGlobo)> {
 enum Choice {
     Refresh,
     From,
+    Room,
     Warns,
 }
 
 fn choices(datos: &Datos) -> &'static [Choice] {
-    if datos.refreshes { &[Choice::Refresh, Choice::From, Choice::Warns] } else { &[Choice::Warns] }
+    match (datos.refreshes, datos.cut) {
+        (true, true) => &[Choice::Refresh, Choice::From, Choice::Room, Choice::Warns],
+        (true, false) => &[Choice::Refresh, Choice::From, Choice::Warns],
+        (false, _) => &[Choice::Warns],
+    }
 }
 
 pub struct Globo {
@@ -156,6 +165,7 @@ impl Globo {
         match self.on() {
             Some(Choice::Refresh) => chooses(Setting { mode: beside(&Mode::ALL, setting.mode, back), ..setting }, cx),
             Some(Choice::From) => chooses(Setting { limit: beside(&LIMITS, setting.limit, back), ..setting }, cx),
+            Some(Choice::Room) => chooses(Setting { whole_room: !back, ..setting }, cx),
             _ => mueve_el_tope(back, cx),
         }
         cx.notify();
@@ -320,7 +330,17 @@ impl Render for Globo {
         };
         let refresh = self.datos.refreshes.then(|| {
             let mode = row(Choice::Refresh, t!("handoff.setting"), modes);
-            div().v_flex().child(mode).child(row(Choice::From, t!("handoff.from"), limits))
+            let from = row(Choice::From, t!("handoff.from", tokens = lleno.at(setting.limit)), limits);
+            let room = self.datos.cut.then(|| {
+                let names = [(false, en_miles(CAP)), (true, t!("handoff.whole_room").into_owned())];
+                let rooms = names.into_iter().enumerate().map(|(en, (whole_room, name))| {
+                    let one = choice(("room", en), name.into(), whole_room == setting.whole_room, cx);
+                    one.on_click(move |_, _, cx| chooses(Setting { whole_room, ..Setting::get(cx) }, cx)).into_any_element()
+                });
+                let explained = nota(t!("handoff.room_explained"), cx).px(px(3.)).line_height(rems(1.3));
+                div().v_flex().child(row(Choice::Room, t!("handoff.room"), rooms.collect())).child(explained)
+            });
+            div().v_flex().child(mode).child(from).children(room)
         });
         let pie = div()
             .v_flex()
@@ -365,12 +385,12 @@ impl Render for Globo {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{AvisoGlobo, Datos, Momento, explica, que_se_puede};
+    use super::{AvisoGlobo, Choice, Datos, Momento, choices, explica, que_se_puede};
     use crate::lleno::Lleno;
 
     fn datos(momento: Momento) -> Datos {
         let lleno = Lleno::nuevo(76_000, 200_000, true).unwrap();
-        Datos { lleno, momento, resume: true, de_fondo: false, refreshes: true }
+        Datos { lleno, momento, resume: true, de_fondo: false, refreshes: true, cut: false }
     }
 
     fn se_puede(datos: Datos) -> Vec<AvisoGlobo> {
@@ -391,6 +411,15 @@ mod pruebas {
     }
 
     #[test]
+    fn the_room_is_only_asked_about_where_opencode_cuts_it() {
+        let quiet = datos(Momento::Quieta);
+        assert!(!choices(&quiet).contains(&Choice::Room));
+        assert!(choices(&Datos { cut: true, ..quiet }).contains(&Choice::Room));
+        assert_eq!(choices(&Datos { cut: true, refreshes: false, ..quiet }), [Choice::Warns]);
+        assert_eq!(quiet.lleno.at(50), "100,000");
+    }
+
+    #[test]
     fn a_medias_o_sin_haber_hablado_no_hay_nada_que_vaciar_y_se_dice() {
         for momento in [Momento::Ocupada, Momento::SinHablar] {
             assert_eq!(se_puede(datos(momento)), []);
@@ -407,5 +436,6 @@ mod pruebas {
         };
         assert!(detalle(Datos { de_fondo: true, ..datos(Momento::Quieta) }).contains("background"));
         assert!(!detalle(datos(Momento::Quieta)).contains("background"));
+        assert!(!se_puede(Datos { de_fondo: true, ..datos(Momento::Quieta) }).contains(&AvisoGlobo::Refresh), "it would do nothing");
     }
 }

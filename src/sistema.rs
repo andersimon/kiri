@@ -207,6 +207,35 @@ pub fn cierra(pid: u32) {
     }
 }
 
+/// Closes the process that started at that moment and everything it has opened, and what those have opened. Windows gives
+/// the numbers out again, so each one is only closed if it is still the one that was seen.
+pub fn closes_with_its_own(pid: u32, born: u64) {
+    if nacio(pid) != Some(born) {
+        return;
+    }
+    // All of them are looked for before any goes: afterwards nobody knows whose they were.
+    let mut tree = vec![(pid, born)];
+    let mut next = 0;
+    while let Some((parent, _)) = tree.get(next).copied() {
+        let children = hijos(parent).into_iter().filter_map(|child| Some((child.pid, nacio(child.pid)?)));
+        let new: Vec<_> = children.filter(|child| !tree.contains(child)).collect();
+        tree.extend(new);
+        next += 1;
+    }
+    for (pid, born) in tree {
+        // SAFETY: the handle is closed right here. While it is open its number is given to nobody else.
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if !process.is_null() {
+                if nacio(pid) == Some(born) {
+                    TerminateProcess(process, 1);
+                }
+                CloseHandle(process);
+            }
+        }
+    }
+}
+
 /// Cuándo arrancó ese proceso, como lo cuenta Windows, si sigue en marcha.
 pub fn nacio(numero: u32) -> Option<u64> {
     // SAFETY: el identificador se cierra aquí mismo y los números que se rellenan son de esta función.
@@ -407,6 +436,23 @@ mod pruebas {
         drop(atadura);
         assert!(hasta_que(|| nacio(suyo).is_none()), "sigue el programa");
         assert!(hasta_que(|| nacio(detras).is_none()), "sigue lo que había abierto");
+    }
+
+    #[test]
+    fn only_the_process_that_was_seen_is_closed_and_with_it_what_it_opened() {
+        let mut order = crate::motor::orden_sin_ventana("cmd".as_ref());
+        order.args(["/c", "ping", "-n", "60", "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null());
+        let mut parent = order.spawn().unwrap();
+        let (pid, born) = (parent.id(), nacio(parent.id()).unwrap());
+        let behind = || hijos(pid).into_iter().find(|child| child.programa.eq_ignore_ascii_case("ping.exe"));
+        assert!(hasta_que(|| behind().is_some()), "it has not opened the other one");
+        let child = behind().unwrap().pid;
+        // Another one with the same number is left alone.
+        closes_with_its_own(pid, born + 1);
+        assert!(nacio(pid).is_some() && nacio(child).is_some());
+        closes_with_its_own(pid, born);
+        parent.wait().unwrap();
+        assert!(hasta_que(|| nacio(child).is_none()), "what it had opened goes on");
     }
 
     #[test]

@@ -668,6 +668,7 @@ mod tests {
         "LUP_CLAVE_{}",
         "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
         "OPENCODE_CONFIG_CONTENT",
+        "XDG_CACHE_HOME",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "LUP_INTERNET",
