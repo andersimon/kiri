@@ -591,6 +591,9 @@ esto no es json"#;
         let con_foto = json!([{"type": "image", "source": {}}, {"type": "text", "text": "así"}]);
         let con_foto = en_cola(con_foto, "prompt", "human");
         assert_eq!(lee(&con_foto.to_string()), [persona("así", 1)]);
+        // Nor has anyone written what Lup asks it in the middle of a turn.
+        let asked = en_cola(json!("<system-reminder>\nReach a good place to stop.\n</system-reminder>"), "prompt", "human");
+        assert_eq!((lee(&asked.to_string()), dichos(&asked)), (vec![], vec![]));
         // Lo que avisa un ayudante llega por el mismo sitio, y no lo ha escrito nadie.
         for aviso in [
             en_cola(json!("ya está"), "task-notification", "task-notification"),

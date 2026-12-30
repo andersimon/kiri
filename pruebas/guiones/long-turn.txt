@@ -1,0 +1,19 @@
+# A chat that fills up in the middle of a long turn: it is asked to stop at a good place, refreshed and told to carry on.
+# Then one that pays no heed, and what the person writes meanwhile, which goes first.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+type crece 44
+key enter
+pausa 5600
+screenshot 01-asked.png
+pausa 9000
+screenshot 02-carried-on.png
+type crece 44 deaf
+key enter
+pausa 19000
+screenshot 03-paid-no-heed.png
+ha oído
+cierra

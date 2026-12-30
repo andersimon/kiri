@@ -10,6 +10,7 @@
 //   largo 400    un chat con esos pasos, de golpe
 //   trabaja 4    da cuatro pasos de segundo y medio. Entre uno y otro lee lo que le hayan escrito, como el de verdad
 //   trabaja 1 80   the same with steps of 80 seconds
+//   crece 44     ten steps that fill the chat up from there, 3 % each. If Lup asks it to stop, it stops. "crece 44 deaf": it does not
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
 //   cache 74490 5608   reads that much from the provider's cache and that much not, and says its tools. "cache 9000
@@ -170,10 +171,12 @@ async function atiende() {
 }
 
 /// Los pasos de «trabaja». Devuelve lo que ha leído por el camino, o nada si lo ha dejado.
-async function pasos(cuantos, id, long = 1.5) {
+const STOP = /Reach a good place to stop/
+async function pasos(cuantos, id, long = 1.5, before = () => {}, deaf) {
   const leido = []
   for (let n = 1; n <= cuantos; n++) {
     const paso = `${id}-${n}`
+    before(n)
     dePrincipal([{ type: 'tool_use', id: paso, name: 'Bash', input: { command: `npm run paso-${n}`, description: `Paso ${n}` } }])
     const seguir = await Promise.race([pausa(1000 * long).then(() => true), new Promise(sigue => { corta = () => sigue(false) })])
     corta = () => {}
@@ -181,9 +184,11 @@ async function pasos(cuantos, id, long = 1.5) {
     if (!seguir) return
     for (const mensaje of cola.filter(uno => uno.priority === 'next')) {
       lee(mensaje, true)
-      leido.push(mensaje.texto)
+      leido.push(STOP.test(mensaje.texto) ? `stopped after step ${n}` : mensaje.texto)
+      if (STOP.test(mensaje.texto)) apunta('le piden que pare en un buen sitio')
     }
     cola = cola.filter(uno => uno.priority !== 'next')
+    if (!deaf && leido.some(uno => uno.startsWith('stopped after'))) return leido
   }
   return leido
 }
@@ -419,7 +424,12 @@ async function turno(todo) {
   if (que === 'agentes') await reparte(Number(cuanto || 3), id, mas === 'permiso')
   if (que === 'de') await haz(DE_TODO, id, Number(mas || 250))
   if (que === 'largo') await haz(largo(Number(cuanto || 400)), id, 0)
-  const leido = que === 'trabaja' ? await pasos(Number(cuanto || 4), id, Number(mas) || undefined) : []
+  const fills = n => {
+    usage.input_tokens = CONTESTA.get_context_usage.totalTokens = (Number(cuanto) + 3 * n) * 2000
+    suceso({ type: 'message_start', message: { id: `${id}-u${n}`, usage } })
+  }
+  const leido = que === 'trabaja' ? await pasos(Number(cuanto || 4), id, Number(mas) || undefined)
+    : que === 'crece' ? await pasos(10, id, 1.2, fills, mas === 'deaf') : []
   if (!leido) return manda({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'aborted_tools' })
   const dicho = `Hecho **${texto.slice(0, 30)}**.${leido.map(uno => ` Y también lo que me has dicho: ${uno}.`).join('')}`
   suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text: dicho } })
