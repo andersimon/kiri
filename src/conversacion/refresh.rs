@@ -23,6 +23,7 @@ use crate::handoff::midway::{self, Midway};
 use crate::handoff::prepare::{Job, Prepared, prepare};
 use crate::handoff::when::{self, Moment, Setting, Since, What};
 use crate::handoff::{Before, History, Line, note};
+use crate::hilo::Estado;
 use crate::ias::{Habla, Ia};
 use crate::memory;
 use crate::motor::{ClaseOpcion, Motor, Orden, Permiso, Respuesta, Suceso, lee_a_mitad};
@@ -34,6 +35,12 @@ use crate::volver::Tramo;
 const OPENS_IN: Duration = Duration::from_secs(60);
 /// How long an AI that goes on by itself is taken to be working after it was last heard: it does not say when it ends.
 const GOES_ON: Duration = Duration::from_secs(20);
+
+/// When something keeps it from being told to carry on, how long until it is looked at again.
+const LOOKS_AGAIN: Duration = Duration::from_secs(3);
+
+/// What the person had chosen, of what decides who does the work and what it costs.
+type Chosen = (Option<String>, Option<String>, Option<String>, Option<String>, String);
 
 /// How the refresh stands while the chat is open.
 #[derive(Default)]
@@ -51,6 +58,9 @@ pub(super) struct Refresh {
     under_way: Option<UnderWay>,
     /// What it has been asked in the middle of a long turn.
     pub midway: Midway,
+    /// What was chosen when it was asked: with something else, it is the person who says whether to carry on.
+    asked_with: Option<Chosen>,
+    looks_again: Option<Task<()>>,
     /// Why it cannot be done has been said: by itself it is not said again until it works.
     told_why: bool,
 }
@@ -102,10 +112,17 @@ impl Refresh {
         self.stopped = true;
     }
 
-    /// Something is on: what the last turn left is no longer how things stand.
+    /// Something is on: what the last turn left is no longer how things stand. That the person stopped it does hold: this
+    /// may be heard late, from before it obeyed.
     pub fn begins(&mut self) {
-        (self.ended_well, self.stopped) = (false, false);
+        self.ended_well = false;
         self.stop();
+    }
+
+    /// A message goes to it, and with it another turn.
+    pub fn is_told(&mut self) {
+        self.stopped = false;
+        self.midway.told_something_else();
     }
 }
 
@@ -150,7 +167,8 @@ impl Conversacion {
     }
 
     /// A turn has ended.
-    pub(super) fn turn_ended(&mut self, well: bool) {
+    /// Says whether it did well and the person did not stop it.
+    pub(super) fn turn_ended(&mut self, well: bool) -> bool {
         let well = self.refresh.ends(well);
         if let Some(unread) = self.refresh.midway.turn_ends(well)
             && let Some(motor) = &self.motor
@@ -162,6 +180,7 @@ impl Conversacion {
         {
             since.turns += 1;
         }
+        well
     }
 
     /// At the end of a turn that went well, and at no other moment.
@@ -173,8 +192,14 @@ impl Conversacion {
         cx.notify();
     }
 
-    /// It has said how full it is in the middle of a turn. From the limit on, if the turn is a long one, it is asked to
-    /// stop at a good place: it reads it after the step it is on.
+    fn chosen(&self, cx: &App) -> Chosen {
+        let (hilo, key) = (&self.hilo, self.hilo.clave_de.as_deref());
+        let given = Claves::huella(hilo.ia, key, cx);
+        (hilo.modelo.clone(), hilo.esfuerzo.clone(), hilo.clave_de.clone(), hilo.lock.clone(), given)
+    }
+
+    /// It has just begun a step. From the limit on, if the turn is a long one, it is asked to stop at a good place, and
+    /// reads it after that step. Never while it answers: that may be the end of the turn, and it would start another.
     pub(super) fn maybe_ask_to_stop(&mut self, cx: &mut Context<Self>) {
         let Some(fill) = self.hilo.lleno.map(|fill| fill.tanto()) else { return };
         let long = self.desde.is_some_and(|since| since.elapsed() >= midway::LONG);
@@ -189,25 +214,56 @@ impl Conversacion {
         let texto = nota::by_itself(&midway::request(fill), self.hilo.ia);
         motor.dice(Orden::AMitad { id: id.clone(), texto, imagenes: vec![], ya: false });
         self.refresh.midway.asked(id, fill);
+        self.refresh.asked_with = Some(self.chosen(cx));
         self.nueva_pieza(Pieza::Aviso(t!("handoff.asked_to_stop").into_owned()), cx);
     }
 
     /// If it stopped because it was asked to, it is told to carry on: in its fresh context, or in the one it had if in the
     /// end it was not refreshed, so that its work is never left there.
+    ///
+    /// If the person has chosen something else since, or follows it somewhere else, it is for them to say.
     fn carries_on(&mut self, cx: &mut Context<Self>) {
-        let busy = self.trabaja()
-            || self.refresh.under_way.is_some()
-            || self.refresh.works_by_itself()
+        // When either ends this is looked at again.
+        if !self.refresh.midway.stopped() || self.trabaja() || self.refresh.under_way.is_some() {
+            return;
+        }
+        let elsewhere = self.abierta_en.is_some() || self.sigue_en_el_movil();
+        if elsewhere || self.refresh.asked_with.as_ref() != Some(&self.chosen(cx)) {
+            self.refresh.midway.cancel();
+            return self.waits_to_be_told(cx);
+        }
+        let busy = self.refresh.works_by_itself()
             || !self.permisos.is_empty()
             || !self.cola.is_empty()
             || !self.de_camino.vacio()
-            // When they end it goes on by itself.
             || self.agentes.trabajando() > 0
             || self.de_mudanza
+            // The person is looking at going back.
+            || !matches!(self.volver, Volver::Nada | Volver::Dice { .. })
             || self.waits_for_files(cx)
             || self.la_estan_cambiando(cx);
-        if !busy && self.refresh.midway.carries_on() {
+        if busy {
+            self.refresh.looks_again = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LOOKS_AGAIN).await;
+                this.update(cx, |this, cx| this.carries_on(cx)).ok();
+            }));
+        } else if self.refresh.midway.carries_on() {
             self.manda(Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] }, cx);
+        }
+    }
+
+    /// It stopped halfway because Lup asked it to, and Lup is not going to tell it to carry on: that is never left unsaid.
+    pub(super) fn waits_to_be_told(&mut self, cx: &mut Context<Self>) {
+        self.nueva_pieza(Pieza::Aviso(t!("handoff.waits_for_you").into_owned()), cx);
+        self.pasa_a(Estado::Lista, cx);
+    }
+
+    /// The person stops it, or what they have written stops it: Lup will not tell it to carry on.
+    pub(super) fn no_carrying_on(&mut self) {
+        if let Some(unread) = self.refresh.midway.cancel()
+            && let Some(motor) = &self.motor
+        {
+            motor.dice(Orden::Retira(unread));
         }
     }
 
@@ -434,8 +490,19 @@ impl Conversacion {
         let t = cx.t();
         let row = || div().h_flex().flex_wrap().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().pb_1().text_sm();
         if let Some(under_way) = &self.refresh.under_way {
-            let said = row().text_color(t.lana_tenue()).child(t!("handoff.under_way"));
-            return (under_way.by_hand || self.refresh.midway.stopped()).then(|| said.into_any_element());
+            let halfway = self.refresh.midway.stopped();
+            let stop = halfway.then(|| {
+                Button::new("no-carrying-on").ghost().xsmall().label(t!("chat.box.stop_word")).tooltip(t!("handoff.no_carrying_on")).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.no_carrying_on();
+                        this.pasa_a(Estado::Lista, cx);
+                        cx.notify();
+                    }),
+                )
+            });
+            let said = if halfway { t!("handoff.under_way_halfway") } else { t!("handoff.under_way") };
+            let said = row().text_color(t.lana_tenue()).child(said).children(stop);
+            return (under_way.by_hand || halfway).then(|| said.into_any_element());
         }
         let setting = Setting::get(cx);
         if when::what(setting, &self.moment(cx)) != What::Ask {
@@ -576,6 +643,13 @@ mod tests {
         assert!(refresh.ends(true) && refresh.ended_well);
         refresh.stopped_by_the_person();
         assert!(!refresh.ends(true) && !refresh.ended_well);
+        // Something it said before obeying is heard afterwards.
+        refresh.stopped_by_the_person();
+        refresh.begins();
+        assert!(!refresh.ends(true) && !refresh.ended_well);
+        refresh.stopped_by_the_person();
+        refresh.is_told();
+        assert!(refresh.ends(true) && refresh.ended_well);
     }
 
     #[test]

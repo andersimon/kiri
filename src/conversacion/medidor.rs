@@ -85,8 +85,6 @@ impl Conversacion {
         // Some only say how full they are once the turn is over.
         if !self.trabaja() {
             self.maybe_refresh(cx);
-        } else {
-            self.maybe_ask_to_stop(cx);
         }
     }
 

@@ -69,6 +69,20 @@ impl Midway {
         None
     }
 
+    /// The person stops it, or takes over: it is not carried on. If what was asked had not been read, the number to take
+    /// back.
+    pub fn cancel(&mut self) -> Option<String> {
+        match std::mem::take(&mut self.stands) {
+            Stands::Asked(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Whether its turn, when it ends, does so because it was asked to.
+    pub fn is_stopping(&self) -> bool {
+        self.stands == Stands::Read
+    }
+
     /// It has stopped because it was asked to, and nobody has told it anything since.
     pub fn stopped(&self) -> bool {
         self.stands == Stands::Stopped
@@ -149,6 +163,26 @@ mod tests {
         let mut gone = stopped();
         gone.session_gone();
         assert!(!gone.carries_on());
+    }
+
+    #[test]
+    fn a_stop_wins_wherever_it_stands() {
+        let mut midway = Midway::default();
+        assert_eq!(midway.cancel(), None);
+        midway.asked("a".into(), 52);
+        assert_eq!(midway.cancel().as_deref(), Some("a"), "it has to be taken back");
+        midway.read("a");
+        midway.turn_ends(true);
+        assert!(!midway.carries_on());
+        midway.asked("b".into(), 70);
+        midway.read("b");
+        assert!(midway.is_stopping() && midway.cancel().is_none());
+        // The engine may say that the turn it stopped ended well.
+        midway.turn_ends(true);
+        assert!(!midway.carries_on());
+        let mut stopped = stopped();
+        stopped.cancel();
+        assert!(!stopped.carries_on());
     }
 
     #[test]

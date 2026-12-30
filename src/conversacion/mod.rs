@@ -756,6 +756,7 @@ impl Conversacion {
                 self.permisos.retain(|permiso| permiso.id != id);
                 self.siguiente_permiso(cx);
             }
+            Suceso::Herramienta { .. } => self.maybe_ask_to_stop(cx),
             Suceso::Leido(id) => {
                 self.refresh.midway.read(&id);
                 self.ha_leido(&id, cx);
@@ -848,8 +849,11 @@ impl Conversacion {
         }
         self.nota.acaba_el_turno(error.is_none() && !cerrado, &mut self.hilo);
         // A lock set while it worked holds from here, before anything else is sent.
+        let stopping = self.refresh.midway.is_stopping();
         self.lock_takes_hold(cx);
-        self.turn_ended(error.is_none() && !cerrado);
+        let ended_well = self.turn_ended(error.is_none() && !cerrado);
+        // The session that had been asked has gone with the lock.
+        let stopped_for_nothing = stopping && ended_well && !self.refresh.midway.stopped();
         if ya_no_esta {
             // Si era de volver a un punto que ya no encuentra, lo hablado sigue estando en el suyo.
             if self.hilo.corte.is_some() {
@@ -902,6 +906,9 @@ impl Conversacion {
             self.pasa_a(Estado::Quieta, cx);
         } else {
             self.pasa_a(Estado::Lista, cx);
+        }
+        if stopped_for_nothing && !self.trabaja() {
+            self.waits_to_be_told(cx);
         }
         self.maybe_refresh(cx);
     }
@@ -1008,6 +1015,10 @@ impl Conversacion {
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
         self.refresh.midway.person_writes();
+        // What makes it drop what it is doing changes what is next.
+        if ya {
+            self.no_carrying_on();
+        }
         self.stops_writing(cx);
         self.suggestion.forget();
         self.remembers_sent(&recado.texto, cx);
@@ -1041,7 +1052,7 @@ impl Conversacion {
             self.held = true;
             return self.pasa_a(self.como_se_queda(), cx);
         }
-        self.refresh.midway.told_something_else();
+        self.refresh.is_told();
         self.suelta_si_paga_de_otra_manera(cx);
         self.drop_if_locked_otherwise();
         self.suggestion.forget();
@@ -1110,6 +1121,10 @@ impl Conversacion {
             self.siguiente_permiso(cx);
         }
         let Some(motor) = self.motor.as_ref().filter(|_| self.trabaja()) else { return };
+        // Before stopping it: what it has not read would start another turn.
+        if let Some(unread) = self.refresh.midway.cancel() {
+            motor.dice(Orden::Retira(unread));
+        }
         if self.de_camino.entre_turnos {
             // Aún no ha empezado con lo que se le escribió: no hay nada que parar, solo que no empiece.
             self.de_camino.los_que_van().for_each(|id| motor.dice(Orden::Retira(id)));
