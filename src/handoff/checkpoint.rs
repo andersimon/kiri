@@ -281,7 +281,7 @@ impl<'a> Folders<'a> {
 }
 
 /// Whether the name of a file says it holds something secret.
-fn looks_secret(path: &str) -> bool {
+pub(crate) fn looks_secret(path: &str) -> bool {
     const ENDINGS: [&str; 11] =
         [".env", ".pem", ".key", ".pfx", ".p12", ".p8", ".ppk", ".crt", ".cer", ".jks", ".keystore"];
     const NAMES: [&str; 11] = [

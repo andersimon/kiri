@@ -50,6 +50,44 @@ pub fn doubt(folder: &str) -> String {
     format!("This command could change files outside \"{folder}\", the folder the person has locked this chat to.")
 }
 
+/// Why `/away` does not let something run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AwayNo {
+    /// A forced push, or deleting what is on the server.
+    Push,
+    /// The checkpoint could not bring it back.
+    NoWayBack,
+    Outside,
+    Secret,
+    /// What it would change cannot be told.
+    Untold,
+}
+
+/// How all of those start, to tell them apart in what a step answered.
+const NOT_IN_AWAY: &str = "Not allowed in /away: ";
+
+/// Whether that is what a step answered because `/away` did not let it run. Read from what is kept.
+pub fn refused_in_away(result: &str) -> bool {
+    after_hook_name(result).starts_with(NOT_IN_AWAY)
+}
+
+/// What the AI is told when `/away` does not let a tool run.
+pub fn not_in_away(why: AwayNo) -> &'static str {
+    match why {
+        AwayNo::Push => "Not allowed in /away: forcing a push or deleting anything on the server; go on without it.",
+        AwayNo::NoWayBack => {
+            "Not allowed in /away: it could not be undone (.git, Lup's checkpoints or ignored files); go on without it."
+        }
+        AwayNo::Outside => {
+            "Not allowed in /away: changing anything outside the project and what the request names; go on without it."
+        }
+        AwayNo::Secret => "Not allowed in /away: opening or changing a secret file or a sign-in; go on without it.",
+        AwayNo::Untold => {
+            "Not allowed in /away: Lup cannot tell what this would change; write the paths out in full, or go on without it."
+        }
+    }
+}
+
 /// What waits to be told, with only the last word on the lock in it: locked to `now`, or no longer locked, or nothing
 /// said of it at all. The notes waiting together are one paragraph each.
 pub fn with_lock(waiting: Option<String>, now: Option<Option<&str>>) -> Option<String> {
@@ -63,7 +101,17 @@ pub fn with_lock(waiting: Option<String>, now: Option<Option<&str>>) -> Option<S
 
 #[cfg(test)]
 mod tests {
-    use super::{NOTE_UNLOCKED, note_locked, refusal, refused_folder, with_lock};
+    use super::{AwayNo, NOTE_UNLOCKED, not_in_away, note_locked, refusal, refused_folder, refused_in_away, with_lock};
+
+    #[test]
+    fn a_step_that_away_refused_is_known_by_what_it_answered() {
+        for why in [AwayNo::Push, AwayNo::NoWayBack, AwayNo::Outside, AwayNo::Secret, AwayNo::Untold] {
+            assert!(refused_in_away(not_in_away(why)), "{why:?}");
+            assert!(refused_in_away(&format!("PreToolUse:Write hook error: {}", not_in_away(why))), "{why:?}");
+        }
+        assert!(!refused_in_away(&refusal("a")));
+        assert!(!refused_in_away(&format!("The file says: {}", not_in_away(AwayNo::Push))));
+    }
 
     #[test]
     fn a_step_the_lock_refused_is_known_by_what_it_answered() {

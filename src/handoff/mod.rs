@@ -10,6 +10,7 @@ pub mod checkpoint;
 pub mod gather;
 pub mod git;
 pub mod midway;
+pub mod named;
 pub mod note;
 pub mod prepare;
 pub mod when;
