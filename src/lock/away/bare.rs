@@ -20,7 +20,13 @@ const BEFORE_A_STATEMENT: [&str; 9] = ["if", "then", "else", "elif", "while", "u
 /// The tests that read what a variable holds as arithmetic.
 const READ_AS_NUMBERS: [&str; 7] = ["-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-v"];
 
+/// A longer script is not read: it is read by calling itself, and the AI writes it.
+const LONGEST: usize = 4_000;
+
 pub(super) fn has_no_command(script: &str) -> bool {
+    if script.len() > LONGEST {
+        return false;
+    }
     let mut read = Reading { letters: script.chars().collect(), at: 0, pieces: vec![], counts: false, brackets: false };
     if read.all().is_none() {
         return false;

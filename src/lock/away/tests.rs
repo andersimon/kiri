@@ -1504,6 +1504,10 @@ fn a_script_with_no_command_in_it_is_known_as_bash_reads_it() {
     for command in commands {
         assert!(!shell(command), "{command:?}");
     }
+    // Nesting without end does not take Lup down with it: one that long is not read, and is taken to have a command.
+    for (open, close) in [("( ", " )"), ("${a:-", "}")] {
+        assert!(!shell(&format!("{}x=1{}", open.repeat(100_000), close.repeat(100_000))), "{open}");
+    }
 }
 
 #[test]
