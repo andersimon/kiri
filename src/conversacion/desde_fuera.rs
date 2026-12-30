@@ -185,7 +185,7 @@ impl Conversacion {
     pub fn cabecera_para_fuera(&self, titulo: String, carpeta: String, cx: &App) -> Cabecera {
         let ia = self.hilo.ia.nombre();
         let estado = self.por_fuera();
-        let sin_leer = self.de_camino.recados().chain(&self.cola);
+        let sin_leer = self.de_camino.recados().chain(&self.cola).chain(self.away.not_sent());
         let permiso = self.permisos.front().map(|permiso| {
             para_ver(ia, permiso, self.borrador.vista.as_ref(), self.permisos.len() - 1, self.hilo.ia == Ia::Claude)
         });

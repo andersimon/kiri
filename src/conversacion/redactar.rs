@@ -211,7 +211,7 @@ pub fn replace_box(text: &str, entrada: &Entity<TextareaState>, window: &mut Win
 }
 
 /// En un solo texto: lo que aún no ha leído y, detrás, lo del cuadro.
-fn sin_mandar<'a>(sin_leer: impl Iterator<Item = &'a Recado>, cuadro: &'a str) -> String {
+pub(super) fn sin_mandar<'a>(sin_leer: impl Iterator<Item = &'a Recado>, cuadro: &'a str) -> String {
     let textos = sin_leer.map(|recado| recado.texto.as_str()).chain([cuadro]);
     textos.filter(|texto| !texto.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
 }
@@ -224,7 +224,7 @@ impl Conversacion {
     }
 
     fn los_sin_leer(&self) -> impl Iterator<Item = &Recado> {
-        self.de_camino.recados().chain(&self.cola)
+        self.de_camino.recados().chain(&self.cola).chain(self.away.not_sent())
     }
 
     /// Las que hay puestas y sin mandar.
@@ -596,6 +596,7 @@ impl Conversacion {
 
     pub(super) fn pie(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.pon_la_invitacion(window, cx);
+        self.gives_back_to_box(window, cx);
         let t = cx.t();
         // While the wolf works on it, what is written waits, dimmed.
         let tidying = self.preparador.read(cx).is_working();
@@ -621,6 +622,7 @@ impl Conversacion {
             .children(self.tarjeta_de_volver(cx))
             .children(self.refresh_line(cx))
             .children(self.away_line(cx))
+            .children(self.away_back_line(cx))
             .children(self.limit_line(cx))
             .children(self.shot_above_the_box(cx))
             .child(self.sitio_de_la_hebra(cx))
