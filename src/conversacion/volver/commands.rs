@@ -185,22 +185,27 @@ pub(super) fn files_back(
     place: PathBuf,
     recycle: crate::handoff::back::Recycle,
 ) -> Result<(Vuelto, Option<String>), String> {
-    let none = || t!("undo.no_backup", error = "").into_owned();
-    let (mut back, mut copy) = match plan.quien.as_ref().filter(|_| !plan.archivos.is_empty()) {
+    // The copy to undo with: the one `vuelve` made, or one of its own.
+    let (mut back, copy) = match plan.quien.as_ref().filter(|_| !plan.archivos.is_empty()) {
         Some(who) => {
             let back = vuelve(who, &plan.archivos, &plan.se_quedan(), place)?;
-            let copy = Copia::abre(&back.copia).ok_or_else(none)?;
+            let copy = Copia::abre(&back.copia);
             (back, copy)
         }
         None => {
             let copy = Copia::haz(place.clone(), &[]).map_err(|error| t!("undo.no_backup", error = error).into_owned())?;
-            (Vuelto { copia: place, ..Vuelto::default() }, copy)
+            (Vuelto { copia: place, ..Vuelto::default() }, Some(copy))
         }
     };
     let ByCommand::Found(found, ticked) = &plan.commands else { return Ok((back, None)) };
     if ticked.is_empty() {
         return Ok((back, None));
     }
+    // The AI's are back already: without their copy the ticked ones are left, and the rest is still told.
+    let Some(mut copy) = copy else {
+        let why = t!("back.commands_failed", why = t!("back.copies_gone")).into_owned();
+        return Ok((back, Some(why)));
+    };
     let files = found.files(ticked);
     let done = match copy.also(&files) {
         Ok(()) => turns::put_back(found, ticked, recycle, DOES).map_err(said),
@@ -245,5 +250,50 @@ impl Conversacion {
             .ok();
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::path::Path;
+
+    use super::{ByCommand, LOOKS, TAKES, files_back};
+    use super::super::plan::Plan;
+    use crate::handoff::turns;
+    use crate::volver::copia::Copia;
+    use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
+    use crate::volver::Corte;
+
+    #[test]
+    fn the_ticked_files_go_back_and_undo_leaves_them_as_they_were() {
+        let base = repo_de_usar_y_tirar("turn-undo-card");
+        pon(&base, "old name.md", "the recipe\n");
+        pon(&base, "one", "a file\n");
+        pon(&base, "mine.md", "as it was\n");
+        guarda_todo(&base, "first");
+        let data = Carpeta::nueva("turn-undo-card-data");
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        fs::rename(base.join("old name.md"), base.join("new name.md")).unwrap();
+        fs::remove_file(base.join("one")).unwrap();
+        pon(&base, "one/now.md", "a folder now\n");
+        pon(&base, "mine.md", "I wrote this\n");
+        let found = turns::changed(&base, 7, &data, "m1", &[], LOOKS).unwrap().unwrap();
+        // All but the person's own.
+        let ticked: BTreeSet<usize> = (0..found.rows.len()).filter(|ix| found.rows[*ix].path != "mine.md").collect();
+        let chat = serde_json::json!({"id": 7, "ia": "Claude", "proyecto": base.0, "titulo": "", "modo": "", "cuando": 0});
+        let chat = serde_json::from_value(chat).unwrap();
+        let mut plan = Plan::sin_archivos("m1".into(), "go".into(), 1, Corte::default(), &chat);
+        plan.commands = ByCommand::Found(Box::new(found), ticked);
+        let recycle = |path: &Path, _| fs::remove_file(path).map_err(|error| error.to_string());
+        let (back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        let says = |name: &str| fs::read_to_string(base.join(name)).ok();
+        let all = ["old name.md", "new name.md", "one", "one/now.md", "mine.md"];
+        assert_eq!((failed, back.archivos.len()), (None, 4));
+        assert_eq!(all.map(says), [Some("the recipe\n".into()), None, Some("a file\n".into()), None, Some("I wrote this\n".into())]);
+        let undone = Copia::abre(&back.copia).unwrap().deshace();
+        assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (4, 0, 0));
+        assert_eq!(all.map(says), [None, Some("the recipe\n".into()), None, Some("a folder now\n".into()), Some("I wrote this\n".into())]);
     }
 }
