@@ -1019,6 +1019,8 @@ impl Queue {
             return;
         }
         self.asks_for_still(id).await;
+        // How it ended may change what it takes out of its video, as with one said not to be charged that then arrives.
+        self.counts_still(id);
         hold(&self.live).followed.remove(id);
         self.says();
     }
@@ -1093,6 +1095,8 @@ impl Queue {
                     still.state = State::Waiting { ahead: None };
                 }
             });
+            // On its way again, it counts again.
+            self.counts_still(id);
             self.follow_still(id).await;
         }
     }
@@ -1878,5 +1882,24 @@ mod tests {
         let queue = self::queue(&project, &fal);
         assert!(matches!(make(&queue, still_order()), Err(NotShot::Disk(_))));
         assert_eq!(fal.count(SENT), 0);
+    }
+
+    #[test]
+    fn a_still_said_not_charged_that_later_arrives_counts_again() {
+        let project = Project::new("stillarrives");
+        let nothing = (404, "{}");
+        let fal = Fal::that(TAKEN, vec![nothing, nothing, nothing, DONE], vec![(200, PICTURE.into())]);
+        let queue = queue(&project, &fal);
+        let video = queue.starts_video("harbour", 1_000_000).unwrap();
+        let still = make(&queue, StillOrder { video: Some(video.clone()), ..still_order() }).unwrap();
+        // It has a name there, and for now nobody knows of it.
+        assert_eq!((&still.state, still.remote.is_some()), (&State::Unknown, true));
+        queue.still_was_not_charged(&still.id);
+        assert_eq!(left(&queue, &video), 1_000_000);
+        block_on(queue.look_for_still(&still.id));
+        assert_eq!(queue.still(&still.id).unwrap().state, State::Ready);
+        assert_eq!((left(&queue, &video), fal.count(SENT)), (970_000, 1));
+        // And so it is on the disk.
+        assert_eq!(left(&self::queue(&project, &fal), &video), 970_000);
     }
 }
