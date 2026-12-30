@@ -20,7 +20,6 @@ use serde_json::Value;
 use crate::ayuda::Ayuda;
 use crate::charla::Pieza;
 use crate::claves::Proveedor;
-use crate::flows::ProjectFlow;
 use crate::handoff::History;
 use crate::handoff::when::Setting;
 use crate::ias::Ia;
@@ -76,9 +75,6 @@ pub struct Memoria {
     pub sin_copias: bool,
     /// Los proyectos en los que cada copia lleva sus archivos de claves.
     pub con_claves: Vec<PathBuf>,
-    /// What is made in each project, how the person wants to work and which steps have another model.
-    #[serde(deserialize_with = "los_conocidos")]
-    pub flows: Vec<ProjectFlow>,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
 }
@@ -120,7 +116,6 @@ impl Default for Memoria {
             discord: true,
             sin_copias: false,
             con_claves: vec![],
-            flows: vec![],
             ventana: None,
         }
     }
@@ -794,6 +789,13 @@ mod pruebas {
         assert_eq!(memoria.gustos, [Gusto { modelo: Some("gpt-6".into()), ..Gusto::de_serie(Ia::Codex) }]);
         assert_eq!(memoria.mesa, [[HuecoGuardado::Hilo(2)], [HuecoGuardado::Archivo("C:\\ñu\\a".into())]]);
         fs::remove_dir_all(sitio).ok();
+    }
+
+    #[test]
+    fn what_an_older_lup_saved_about_its_workflows_is_passed_over() {
+        let old = r#"{"letra":17,"flows":[{"project":"C:\\one","task":"Web","way":"Everything","changed":[]}]}"#;
+        let memory: Memoria = serde_json::from_str(old).unwrap();
+        assert_eq!(memory, Memoria { letra: 17., ..Memoria::default() });
     }
 
     #[test]

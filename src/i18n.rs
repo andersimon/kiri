@@ -260,8 +260,6 @@ mod tests {
         // What Claude answers when it is not signed in: it is matched too.
         "Not logged in",
         // Names of models, programs and keys on the keyboard: the same in every language.
-        "Opus 5.6",
-        "Sonnet 5.6",
         "PowerShell",
         "GitHub Copilot",
         "OpenCode",

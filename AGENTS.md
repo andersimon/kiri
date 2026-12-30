@@ -18,7 +18,7 @@ To see the window without touching the real threads or settings:
 
 ```sh
 ./compilar.sh build --features manejo
-node pruebas/maneja.mjs pruebas/guiones/flows.txt <a throwaway folder>    # the photos, in pruebas/fotos/
+node pruebas/maneja.mjs pruebas/guiones/under-way.txt <a throwaway folder>    # the photos, in pruebas/fotos/
 ```
 
 ## Where things are
@@ -28,7 +28,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/ias.rs`: which AIs there are, how they are installed and how you sign in to each
 - `src/motor/`: how Lup talks to them. `claude.rs`, `codex.rs`, and `acp.rs` for the rest
 - `src/modelos.rs`, `src/selector.rs`: the models and the list where they are chosen
-- `src/flows/`: "What are you making?", the steps of each kind of work. It is drawn in `src/lanzador/flows.rs` and `diagram.rs`. `src/under_way.rs` is what a project is when its folder is chosen
+- `src/under_way.rs`: what a project is when its folder is chosen, and the first messages of its card (`src/lanzador/under_way.rs`)
 - `src/claves/`: providers with your own key. `entorno.rs` decides what each program receives
 - `src/cuentas/`: installing and signing in with each one's account
 - `src/conversacion/`, `src/lanzador.rs`: the chat and the start of a thread

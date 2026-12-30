@@ -1,8 +1,6 @@
 //! Donde empieza un hilo: con quién, en qué carpeta y qué hay que hacer.
 
 mod copias;
-mod diagram;
-mod flows;
 mod ordenar;
 mod pago;
 mod under_way;
@@ -30,7 +28,6 @@ use crate::conversacion::{
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::efectos::{self, Hebras};
 use crate::flotante::{Junto, ancho_en_un_cuadro};
-use crate::flows::ProjectFlow;
 use crate::guardado::Gusto;
 use crate::historial::{self, Vieja};
 use crate::ias::{Ia, Instaladas};
@@ -46,10 +43,10 @@ use crate::sugerencias::ahead::{Sent, first_word};
 use crate::sugerencias::typed::{self, Typed};
 use crate::sugerencias::{Contexto, Elegido, Gris, Sugerencias, named, nombra, nombrado, pon_aparte};
 use crate::tema::ConTintes as _;
+use crate::under_way::UnderWay;
 use crate::viewer::{Viewer, ViewerEvent};
 use copias::AlEmpezar;
 use pago::en_macizo;
-use under_way::Stands;
 pub use pago::cobro_de;
 
 /// Pone o quita la IA número tal de la fila, contando desde la izquierda.
@@ -74,8 +71,6 @@ pub enum AvisoLanzador {
     Claves,
     /// Ha cambiado a quién o cómo se le manda, para recordarlo.
     Gustos,
-    /// What is made in a project, how to work or a step's model has changed.
-    Flows,
     /// Write a shot in the studio, with this already said.
     Video(String),
 }
@@ -87,14 +82,6 @@ pub struct Lanzador {
     pub gustos: Vec<Gusto>,
     pub modo: String,
     pub copias: AlEmpezar,
-    /// "What are you making?", for each project.
-    pub flows: Vec<ProjectFlow>,
-    /// The diagram step the open list belongs to, if it is one's.
-    open_step: Option<&'static str>,
-    /// How wide the space it sits in is: that says how far the diagram can reach out of the column.
-    space: Percha,
-    /// Since when the diagram has been opening.
-    opening_since: Option<Instant>,
     proyectos: Vec<PathBuf>,
     entrada: Entity<TextareaState>,
     /// Lo que dice el cuadro cuando está vacío.
@@ -119,8 +106,8 @@ pub struct Lanzador {
     borde: Percha,
     tecla: Tecla,
     viejas: Vec<Vieja>,
-    /// Where the project of that folder is.
-    stands: Stands,
+    /// Where the project of that folder is, if it is one that is under way.
+    under_way: Option<UnderWay>,
     hebras: Entity<Hebras>,
     /// Tiene que entrar con todo su movimiento: es lo primero que se ve de Lup, o se acaba de volver al principio.
     estreno: bool,
@@ -207,10 +194,6 @@ impl Lanzador {
             gustos,
             modo,
             copias: AlEmpezar::default(),
-            flows: vec![],
-            open_step: None,
-            space: Percha::default(),
-            opening_since: None,
             proyectos: vec![],
             entrada,
             dice: "".into(),
@@ -222,7 +205,7 @@ impl Lanzador {
             borde: Percha::default(),
             tecla: Tecla::default(),
             viejas: vec![],
-            stands: Stands::default(),
+            under_way: None,
             hebras,
             estreno: true,
             llegaron: None,
@@ -236,7 +219,7 @@ impl Lanzador {
                 // Cada IA lleva en su botón el nombre de su modelo.
                 cx.observe_global::<Listas>(|_, cx| cx.notify()),
                 cx.observe_global::<Claves>(|_, cx| cx.notify()),
-                // Without being signed in to Claude, the steps go with another one.
+                // Being signed in or not changes the line under the box.
                 cx.observe_global::<Cuentas>(|_, cx| cx.notify()),
             ],
             preparador,
@@ -293,8 +276,7 @@ impl Lanzador {
         if self.proyecto != proyecto {
             self.sugerencias.update(cx, |lista, cx| lista.cierra(cx));
             self.selector = None;
-            (self.open_step, self.opening_since) = (None, None);
-            self.stands = Stands::default();
+            self.under_way = None;
             // Those of the folder before would still be there to be pressed.
             self.viejas.clear();
         }
@@ -308,7 +290,7 @@ impl Lanzador {
     /// Lo que sabe hacer aquí cada una de las elegidas, para tenerlo antes de empezar.
     fn pide_listas(&self, cx: &mut Context<Self>) {
         let Some(proyecto) = &self.proyecto else { return };
-        for ia in self.quienes(cx).into_iter().chain(self.flow_ais()) {
+        for ia in self.quienes(cx) {
             Listas::pide(ia, proyecto, false, cx);
         }
     }
@@ -474,7 +456,7 @@ impl Lanzador {
         }
         self.van_otras(cx);
         // Puede haberse ido el botón del que colgaba la lista.
-        if self.open_step.is_none() && self.abierta(cx).is_some_and(|cual| !self.tiene_boton(cual, cx)) {
+        if self.abierta(cx).is_some_and(|cual| !self.tiene_boton(cual, cx)) {
             self.cierra(window, cx);
         }
         self.pide_listas(cx);
@@ -562,23 +544,15 @@ impl Lanzador {
 
     /// Dónde cuelga la lista abierta, si es la de ese botón.
     fn percha(&self, de: impl Into<Cual>, cx: &App) -> Option<Percha> {
-        // A step's list hangs from its card, even if it is of the same AI as a button above.
-        if self.open_step.is_some() {
-            return None;
-        }
         self.selector.as_ref()?.0.read(cx).percha(de.into())
     }
 
     /// El botón abre su lista, con `pide` ya buscado, y si ya es la suya la que está abierta, la cierra.
     fn abre(&mut self, cual: impl Into<Cual>, pide: &str, window: &mut Window, cx: &mut Context<Self>) {
         let cual = cual.into();
-        let estaba = self.open_step.is_none() && self.abierta(cx) == Some(cual);
+        let estaba = self.abierta(cx) == Some(cual);
         self.cierra(window, cx);
         let Some(para) = self.para_elegir(cual, cx).filter(|_| !estaba) else { return };
-        self.open_selector(para, pide, window, cx);
-    }
-
-    fn open_selector(&mut self, para: Para, pide: &str, window: &mut Window, cx: &mut Context<Self>) {
         let selector = cx.new(|cx| Selector::nuevo(para, pide, window, cx));
         let oye = cx.subscribe_in(&selector, window, Self::oye_al_selector);
         self.selector = Some((selector, oye));
@@ -587,7 +561,6 @@ impl Lanzador {
     }
 
     fn cierra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_step = None;
         let Some((selector, _)) = self.selector.take() else { return };
         // Si el teclado ya se ha ido a otra parte, allí se queda.
         if selector.focus_handle(cx).is_focused(window) {
@@ -599,11 +572,6 @@ impl Lanzador {
     /// La lista abierta, por debajo de su botón.
     fn selector_abierto(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (selector, _) = self.selector.as_ref()?;
-        // The diagram's cards are far from the text box: their list comes out of the card itself.
-        if let Some(key) = self.open_step {
-            let para = self.step_list(key, cx)?;
-            return Selector::flota(selector, para, Junto::a, cx);
-        }
         let para = self.para_elegir(selector.read(cx).cual(), cx)?;
         let cuadro = self.borde.sitio()?;
         Selector::flota(selector, para, |boton| Junto::al_cuadro(boton, cuadro), cx)
@@ -616,9 +584,6 @@ impl Lanzador {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(key) = self.open_step {
-            return self.on_step_list(key, aviso, window, cx);
-        }
         match aviso {
             AvisoSelector::Marca(ia) => return self.elige(*ia, window, cx),
             AvisoSelector::Piensa(gusto) => return self.elige_gusto(gusto, cx),
@@ -1024,7 +989,6 @@ impl Render for Lanzador {
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);
         let borde = Some(self.borde.clone());
-        let flows = self.what_are_you_making(window, cx);
         div()
             .id("lanzador")
             .key_context("Lanzador")
@@ -1041,8 +1005,6 @@ impl Render for Lanzador {
             .on_action(cx.listener(|este, _: &Tidy, _, cx| este.que_lo_ordene(cx)))
             .on_key_up(cx.listener(|este, _, _, _| este.tecla.suelta()))
             .children(self.viewer.as_ref().map(|(viewer, _)| deferred(viewer.clone()).with_priority(2)))
-            // A line with no height, only to know how wide the space is.
-            .child(colgador(Some(self.space.clone()), div().w_full().h_0()))
             .child(
                 div()
                     .v_flex()
@@ -1059,7 +1021,6 @@ impl Render for Lanzador {
                     .children(self.tarjeta_de_ordenar(cx))
                     .children(self.las_copias(cx))
                     .children(self.where_it_is(cx))
-                    .children(flows)
                     .children(self.aviso(cx))
                     .children(self.seguir(cx)),
             )

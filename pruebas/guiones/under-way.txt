@@ -1,5 +1,6 @@
-# Choosing a folder that already has a project in it: the card says where it was left, "Continue" leaves the first message
-# in the box without sending it, "Add something" opens Code, and "Something else" brings the seven cards. With fake AIs.
+# Choosing a folder that already has a project in it: the card says where it was left, and each of its four buttons leaves
+# the start of a first message in the box without sending it. One left untouched makes way for the next, and what the
+# person wrote stays. With fake AIs.
 # TAM=3200x2000 node pruebas/maneja.mjs pruebas/guiones/under-way.txt <throwaway folder>
 repositorio {"cambiado":true,"rama":"autumn-menu"}
 cuentas {"puestas":["claude"],"dentro":["claude"]}
@@ -14,8 +15,19 @@ pausa 700
 screenshot 02-something-else.png
 click label:"Continue where you left"
 pausa 700
-screenshot 03-the-message-in-the-box.png
+screenshot 03-carry-on.png
 click label:"Add something"
-pausa 1200
+pausa 700
+type a page with the Saturday hours
+pausa 500
 screenshot 04-add-something.png
+click label:"Fix something"
+pausa 700
+screenshot 05-fix-after-what-was-written.png
+key secondary-a
+key backspace
+click label:"Fix something"
+pausa 700
+screenshot 06-fix-something.png
+ha oído
 cierra

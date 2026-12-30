@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 ## Unreleased
 
+- The "What are you making?" preview is gone from the start screen: its steps never ran. The card "Where you are", of a project already under way, stays, and each of its buttons leaves the start of a message in the box, to finish and send.
 - `/away`: leave a chat working while you are not there. What you send next is the goal, and it goes on until that is done and checked. `/away off` or "Stop" ends it. Only on a plan, never with a key or anything paid for each use.
 - Before `/away` sends anything, it saves the files of the project as they are, also what is not committed and what is new, in the project's own git, without touching your branch, your changes or your stash. Once it is off, "Go back" shows what would change and puts the files back, also from the runs before, for a month at least. The chat names what it could not save, and if it cannot save them it does not start. Without git it starts, and says that there is no way back.
 - With `/away` on, Claude cannot force a push, delete a remote branch, change anything outside the project and the folders your goal names, nor open secret files such as `.env`. It is told so and goes on with the rest. Other worktrees can be changed only if their files were saved, or if they were made since. OpenCode is held to the same in "Never ask", and needs Git for Windows for it; if it ever runs something without asking Lup, `/away` goes off and says what ran. The other AIs cannot be held yet, and the chat says so. A program that the AI writes and then runs is not seen.
@@ -48,7 +49,6 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - In the arc's panel, "Start fresh here" is now "Start from nothing" where a clean context can be given.
 - A new mode for Claude, between "Edit without asking" and "Never ask": "Ask only if risky" works without stopping, but asks before deleting or pushing, and Claude blocks what it finds dangerous.
 - Copying no longer closes Lup. It happened every time with `Ctrl C`, or the right button, when what was marked included a message of yours.
-- "What are you making?" has a seventh kind of work, Code, for adding to a project you already have. Like the others, for now it is only shown: it does not run.
 - As you type, grey shows how a message of yours that began the same way went on. `Tab` takes all of it, `Ctrl →` one word and `Esc` hides it. It is free, it comes from your own messages on your computer, and it can be turned off in "Writing help and titles".
 - A file you attach or name with `@` is a label in the box, with its icon and its name. Click it to open it, and one press of `Backspace` removes it whole. It stands out in the message once sent, and the AI still gets the whole path.
 - "Tidy up" only rewrites what you wrote. It no longer adds questions for you inside your own message, and its button shows from about 20 words, where it is of use. `Ctrl E` works with shorter ones too.

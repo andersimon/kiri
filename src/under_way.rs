@@ -35,6 +35,19 @@ pub struct UnderWay {
     pub notes: Vec<String>,
 }
 
+/// The ways on from the card of a project that is under way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Start {
+    CarryOn,
+    Add,
+    Fix,
+    Else,
+}
+
+impl Start {
+    pub const ALL: [Self; 4] = [Self::CarryOn, Self::Add, Self::Fix, Self::Else];
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Commit {
     pub what: String,
@@ -191,19 +204,24 @@ impl UnderWay {
         last.into_iter().chain(changed).chain(notes).collect()
     }
 
-    /// The first message to carry on, for the person to change or send. `named` are its notes as the box names a file.
-    pub fn message(&self, named: &[String]) -> String {
-        let mut said = vec![t!("under_way.carry_on").into_owned()];
-        if !named.is_empty() {
-            said.push(t!("under_way.read", notes = i18n::and(named, &i18n::current())).into_owned());
-        }
-        said.push(match (&self.last, self.changed) {
-            (Some(_), 0) => t!("under_way.look_commits").into_owned(),
-            (Some(_), _) => t!("under_way.look_changes").into_owned(),
-            (None, _) => t!("under_way.look_folder").into_owned(),
-        });
-        said.push(t!("under_way.then").into_owned());
-        said.join(" ")
+    /// The first message for each way on, for the person to finish, change or send. `named` are its notes as the box
+    /// names a file. Those that are not to carry on end where the person says what they want.
+    pub fn message(&self, start: Start, named: &[String]) -> String {
+        let read = (!named.is_empty()).then(|| t!("under_way.read", notes = i18n::and(named, &i18n::current())).into_owned());
+        let said = match start {
+            Start::CarryOn => {
+                let look = match (&self.last, self.changed) {
+                    (Some(_), 0) => t!("under_way.look_commits"),
+                    (Some(_), _) => t!("under_way.look_changes"),
+                    (None, _) => t!("under_way.look_folder"),
+                };
+                [Some(t!("under_way.carry_on").into_owned()), read, Some(look.into_owned()), Some(t!("under_way.then").into_owned())]
+            }
+            Start::Add => [Some(t!("under_way.add_first").into_owned()), read, Some(t!("under_way.add_then").into_owned()), None],
+            Start::Fix => [Some(t!("under_way.fix_first").into_owned()), read, Some(t!("under_way.fix_then").into_owned()), None],
+            Start::Else => [read, Some(t!("under_way.else_then").into_owned()), None, None],
+        };
+        said.into_iter().flatten().collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -337,12 +355,12 @@ mod tests {
         let mut shop = UnderWay { made_of: vec!["Rust".into(), "HTML".into()], branch: Some("main".into()), ..Default::default() };
         assert_eq!(shop.what().as_deref(), Some("Rust and HTML, on the branch main"));
         assert_eq!(shop.lines(), [""; 0]);
-        assert!(shop.message(&[]).contains("what is in the folder"), "{}", shop.message(&[]));
+        assert!(shop.message(Start::CarryOn, &[]).contains("what is in the folder"), "{}", shop.message(Start::CarryOn, &[]));
         let when = crate::piezas::ahora() - 7_300;
         shop.last = Some(Commit { what: "Rye".into(), when });
         (shop.changed, shop.notes) = (1, vec!["TODO.md".into()]);
         assert_eq!(shop.lines(), ["Last commit 2 h ago: Rye", "1 file changed since and not committed", "Notes to carry on from: TODO.md"]);
-        let message = shop.message(&["@TODO.md".into()]);
+        let message = shop.message(Start::CarryOn, &["@TODO.md".into()]);
         for part in ["Read @TODO.md first", "not committed", "wait for my answer"] {
             assert!(message.contains(part), "{part}: {message}");
         }
@@ -352,5 +370,17 @@ mod tests {
         assert_eq!(shop.lines()[1], "4 files changed since and not committed");
         assert_eq!(UnderWay { branch: Some("main".into()), ..Default::default() }.what().as_deref(), Some("On the branch main"));
         assert_eq!(UnderWay::default().what(), None);
+    }
+
+    #[test]
+    fn each_way_on_reads_the_notes_and_the_new_ones_end_where_the_person_says_what_they_want() {
+        let shop = UnderWay::default();
+        for start in [Start::Add, Start::Fix, Start::Else] {
+            let message = shop.message(start, &["@TODO.md".into()]);
+            assert!(message.contains("Read @TODO.md first.") && message.ends_with(": "), "{message:?}");
+            assert!(!shop.message(start, &[]).contains("Read "), "with no notes, none are asked for");
+        }
+        let said: Vec<String> = Start::ALL.into_iter().map(|start| shop.message(start, &[])).collect();
+        assert!(said.iter().enumerate().all(|(n, one)| !one.trim().is_empty() && !said[..n].contains(one)), "{said:?}");
     }
 }
