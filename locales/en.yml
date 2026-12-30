@@ -69,6 +69,13 @@ copy_error:
   not_the_same: "The copy didn't come out the same as the folder."
   half_made: "A half-made folder was left in %{path}."
   not_noted: "Couldn't write down the copies"
+trust:
+  title: "Do you trust this folder?"
+  why: "Its git settings run commands on your computer. If you downloaded it and don't know them, choose another folder. Until you decide, Lup starts no AI here and doesn't look at its changes."
+  more: "And %{count} more."
+  trust: "Trust this folder"
+  other: "Choose another"
+  blocked: "This folder's git settings run commands, and you haven't said you trust it. Choose it on the start screen to see them and decide."
 under_way:
   title: "Where you are"
   made_on: "%{parts}, on the branch %{branch}"

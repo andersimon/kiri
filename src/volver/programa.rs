@@ -46,6 +46,9 @@ impl AQuien {
 
     fn pide(&self, solo_mira: bool) -> Result<Value, NoVuelve> {
         let falla = |error: std::io::Error| NoVuelve::Falla(t!("undo.claude_not_opened", error = error).into_owned());
+        if !crate::trust::asks(&self.proyecto).is_empty() {
+            return Err(NoVuelve::Falla(t!("trust.blocked").into_owned()));
+        }
         let mut orden = orden_sin_ventana(&self.claude);
         orden.args(argumentos(&self.sesion)).envs([CON_PUNTOS]).current_dir(&self.proyecto);
         orden.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());

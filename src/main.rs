@@ -58,6 +58,7 @@ mod taller;
 mod tema;
 mod terminal;
 mod tray;
+mod trust;
 mod tu_sistema;
 mod under_way;
 mod ventana;

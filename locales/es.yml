@@ -68,6 +68,13 @@ copy_error:
   not_the_same: "La copia no ha quedado igual que la carpeta."
   half_made: "Ha quedado una carpeta a medio hacer en %{path}."
   not_noted: "No se han podido apuntar las copias"
+trust:
+  title: "¿Te fías de esta carpeta?"
+  why: "Sus ajustes de git ejecutan órdenes en tu ordenador. Si la has descargado y no las conoces, elige otra carpeta. Hasta que decidas, Lup no abre aquí ninguna IA ni mira sus cambios."
+  more: "Y %{count} más."
+  trust: "Confiar en esta carpeta"
+  other: "Elegir otra"
+  blocked: "Los ajustes de git de esta carpeta ejecutan órdenes, y no has dicho que te fías de ella. Elígela en la pantalla de inicio para verlas y decidir."
 under_way:
   title: "Por dónde vas"
   made_on: "%{parts}, en la rama %{branch}"
