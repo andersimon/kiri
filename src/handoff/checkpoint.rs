@@ -25,6 +25,8 @@ pub const TOO_BIG: u64 = 20 * 1024 * 1024;
 /// How many are kept of each thread, and of the ones made only to look.
 const KEPT: usize = 10;
 const KEPT_TO_LOOK: usize = 2;
+/// Of those taken around each turn, two for a turn: they are many, and push out nobody else's.
+pub const KEPT_OF_TURNS: usize = 40;
 /// What was saved before going back, and before `/away`, is not thrown away before this, however many there are.
 pub const MONTH: u64 = 30 * 86_400;
 /// How long `fast-import` has to close its pack once it is told to stop.
@@ -60,6 +62,8 @@ pub enum Shelf {
     BeforeBack,
     /// Made before `/away` starts, or before it goes on: the way back from all it does with nobody in front.
     Away,
+    /// Taken before and after each turn, to see what commands changed.
+    Turn,
 }
 
 impl Shelf {
@@ -74,6 +78,7 @@ impl Shelf {
             Shelf::Refresh | Shelf::Look => "Lup: the files as they were before a context refresh",
             Shelf::BeforeBack => "Lup: the files as they were before going back",
             Shelf::Away => "Lup: the files as they were before /away",
+            Shelf::Turn => "Lup: the files around a turn",
         }
     }
 
@@ -83,6 +88,7 @@ impl Shelf {
             Shelf::Look => format!("refs/lup/look-back/{thread}/"),
             Shelf::BeforeBack => format!("refs/lup/before-back/{thread}/"),
             Shelf::Away => format!("refs/lup/away/{thread}/"),
+            Shelf::Turn => format!("refs/lup/turns/{thread}/"),
         }
     }
 }
@@ -144,7 +150,9 @@ pub fn take_unless(
     let head = git.line(&["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok().filter(|head| !head.is_empty());
     let Listed { files, held, mut left_out, attributes } = list(&git, head.as_deref())?;
     let ignored = git.pieces(&["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?;
-    let (tree, unread) = write_tree(&git, &files, held)?;
+    // Taken often, or thrown away soon: nothing of what git has is written again.
+    let light = matches!(shelf, Shelf::Turn | Shelf::Look);
+    let (tree, unread) = write_tree(&git, &files, held, light)?;
     left_out.extend(unread.into_iter().map(|path| (path, Why::Unread)));
     let same_as_head = match &head {
         Some(head) => git.line(&["rev-parse", &format!("{head}^{{tree}}")])? == tree,
@@ -160,7 +168,11 @@ pub fn take_unless(
     // The empty name: never on top of one that is there.
     git.run(&["update-ref", &format!("{}{n}", shelf.of(thread)), &commit, ""], b"")?;
     // Those that are one too many. If one does not go now, it goes another time.
-    let kept = if shelf == Shelf::Look { KEPT_TO_LOOK } else { KEPT };
+    let kept = match shelf {
+        Shelf::Look => KEPT_TO_LOOK,
+        Shelf::Turn => KEPT_OF_TURNS,
+        _ => KEPT,
+    };
     let today = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
     for (old, made) in numbers.iter().rev().skip(kept - 1) {
         if shelf.kept_a_month() && today.saturating_sub(*made) < MONTH {
@@ -371,6 +383,25 @@ fn store(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<Option<String>>> {
     Ok(names)
 }
 
+/// As `store`, but what git already has is not written: otherwise each one would cost a copy of the project.
+fn store_new(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<Option<String>>> {
+    // One that another program has locked stops git naming them: the long way leaves it out.
+    let Ok(names) = hashes(git, paths) else { return store(git, paths) };
+    if names.is_empty() {
+        return Ok(vec![]);
+    }
+    let asked: String = names.iter().map(|name| format!("{name}\n")).collect();
+    let said = git.run(&["cat-file", "--batch-check"], asked.as_bytes())?;
+    let said = String::from_utf8_lossy(&said);
+    let new: Vec<usize> = said.lines().enumerate().filter(|line| line.1.ends_with(" missing")).map(|line| line.0).collect();
+    let mut all: Vec<Option<String>> = names.into_iter().map(Some).collect();
+    let asked: Vec<&str> = new.iter().map(|ix| paths[*ix]).collect();
+    for (ix, name) in new.into_iter().zip(store(git, &asked)?) {
+        all[ix] = name;
+    }
+    Ok(all)
+}
+
 /// Each as an object of its own. One that git already has is not written again, and cut off it leaves the others.
 fn store_each(git: &Git, paths: &[&str]) -> anyhow::Result<Vec<Option<String>>> {
     let write = |paths: &[&str]| named(git, &["hash-object", "-w", "--no-filters", "--stdin-paths"], paths);
@@ -427,10 +458,12 @@ fn write_tree(
     git: &Git,
     files: &[(String, String)],
     held: Vec<(String, String, String)>,
+    light: bool,
 ) -> anyhow::Result<(String, Vec<String>)> {
     let paths: Vec<&str> = files.iter().map(|file| file.0.as_str()).collect();
     let (mut entries, mut unread) = (String::new(), vec![]);
-    for ((path, mode), name) in files.iter().zip(store(git, &paths)?) {
+    let names = if light { store_new(git, &paths)? } else { store(git, &paths)? };
+    for ((path, mode), name) in files.iter().zip(names) {
         match name {
             Some(name) => entries += &format!("{mode} {name}\t{path}\0"),
             None => unread.push(path.clone()),

@@ -99,6 +99,7 @@ impl Conversacion {
     }
 
     pub(in crate::conversacion) fn apunta_lo_que_hace(&mut self, suceso: &Suceso, cx: &App) {
+        self.turn_files.hears(suceso, self.hilo.id, cx);
         if !self.lleva_diario() {
             return;
         }

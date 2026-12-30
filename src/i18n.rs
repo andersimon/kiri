@@ -395,6 +395,8 @@ mod tests {
         "These stay as they ended up afterwards: {}.",
         "The files did not go back: they stay as they ended up afterwards.",
         "What was done with console commands, with agents or in other programs stays done.",
+        "Anything else done with console commands, with agents or in other programs stays done.",
+        "The person also put these back to how they were then: {which}.",
         "The person has gone back to this point of the conversation and you no longer see what came after it. {} {MIRA}",
         "This conversation carries on from another one from this point, and that one has carried \
          on its own way in the same folder. The files may not be as you remember them: check them before changing them.",
@@ -460,6 +462,7 @@ mod tests {
         "Lup: the files as they were before a context refresh",
         "Lup: the files as they were before going back",
         "Lup: the files as they were before /away",
+        "Lup: the files around a turn",
         "GIT_{other}",
         "--format=%(refname) %(committerdate:unix)",
         // Variables of the environment, names in git and the folder of older copies.

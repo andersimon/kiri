@@ -1,0 +1,46 @@
+# What changed since a message without the AI's edit tools: listed on the "Go back here" card, unticked, and only what
+# is ticked goes back, renames too; "Undo" brings it all back. It opens the fake Claude, so it costs nothing.
+repositorio {}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+type hola
+key enter
+hasta label:"Copy the answer"
+pausa 1500
+type di hola
+key enter
+pausa 5000
+# As a command would: one renamed, one rewritten, one new, and a secret.
+quita viejo.txt
+escribe antiguo.txt Esto ya no se usa.\nEs de la web de antes.
+escribe estilos.css .carta { color: red; }\n
+escribe salida.log hecho\n
+escribe .env CLAVE=inventada\n
+click label:"Go back here: \"di hola\""
+hasta label:"Tick all"
+pausa 900
+screenshot 01-listed.png
+click label:"Tick all"
+pausa 600
+screenshot 02-ticked.png
+scroll 520 260 0 -900
+pausa 500
+screenshot 02b-the-end-of-the-list.png
+click label:"Conversation and files"
+hasta label:"Undo"
+pausa 900
+screenshot 03-went-back.png
+enseña viejo.txt
+enseña antiguo.txt
+enseña estilos.css
+enseña salida.log
+enseña .env
+click label:"Undo"
+pausa 2500
+screenshot 04-undone.png
+enseña viejo.txt
+enseña antiguo.txt
+enseña estilos.css
+enseña salida.log
+cierra

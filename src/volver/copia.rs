@@ -96,13 +96,31 @@ impl Copia {
         nombre.as_ref().map(|nombre| fs::read(self.carpeta.join(nombre))).transpose()
     }
 
+    /// Adds files that are about to go back some other way, as they are now. All or none.
+    pub fn also(&mut self, rutas: &[PathBuf]) -> anyhow::Result<()> {
+        let mut more = vec![];
+        for (ix, ruta) in rutas.iter().enumerate() {
+            let nombre = format!("{}-{ix}-also", self.archivos.len());
+            let habia = file(ruta)?;
+            if let Some(habia) = &habia {
+                fs::write(self.carpeta.join(&nombre), habia)?;
+            }
+            let place = Some(real_place(ruta));
+            more.push(Copiado { ruta: ruta.clone(), antes: habia.map(|_| nombre), despues: None, place });
+        }
+        // Undone in this order: those that were not there go first, so that a folder can take a file's place again.
+        more.sort_by_key(|one| one.antes.is_some());
+        self.archivos.extend(more);
+        self.apunta()
+    }
+
     /// Si ese archivo sigue como quedó al volver. Nada, si no es de los que volvieron.
     pub fn sigue_igual(&self, ruta: &Path) -> Option<bool> {
         let suyo = self.archivos.iter().find(|uno| uno.ruta == ruta)?;
         if !suyo.leads_where_it_did() {
             return Some(false);
         }
-        Some(matches!((lee(ruta), self.dentro(&suyo.despues)), (Ok(hay), Ok(quedo)) if hay == quedo))
+        Some(matches!((file(ruta), self.dentro(&suyo.despues)), (Ok(hay), Ok(quedo)) if hay == quedo))
     }
 
     /// Deja ese archivo como estaba.
@@ -119,7 +137,7 @@ impl Copia {
         self.archivos.retain(|uno| rutas.contains(&uno.ruta));
         for (ix, uno) in self.archivos.iter_mut().enumerate() {
             let nombre = format!("{ix}-despues");
-            uno.despues = match lee(&uno.ruta)? {
+            uno.despues = match file(&uno.ruta)? {
                 Some(queda) => {
                     fs::write(self.carpeta.join(&nombre), queda)?;
                     Some(nombre)
@@ -144,7 +162,13 @@ impl Copia {
         for uno in &self.archivos {
             if self.sigue_igual(&uno.ruta) != Some(true) {
                 fin.tocados.push(uno.ruta.clone());
-            } else if self.dentro(&uno.antes).and_then(|habia| deja(&uno.ruta, habia.as_deref())).is_ok() {
+                continue;
+            }
+            // A folder left empty where the file was: only an empty one can be taken away this way.
+            if uno.antes.is_some() && uno.ruta.is_dir() {
+                fs::remove_dir(&uno.ruta).ok();
+            }
+            if self.dentro(&uno.antes).and_then(|habia| deja(&uno.ruta, habia.as_deref())).is_ok() {
                 fin.archivos += 1;
             } else {
                 fin.no.push(uno.ruta.clone());
@@ -185,6 +209,17 @@ pub fn lee(ruta: &Path) -> io::Result<Option<Vec<u8>>> {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+/// As `lee`, for a place that may be a folder now, or be inside what is a file now: there is no file there.
+fn file(ruta: &Path) -> io::Result<Option<Vec<u8>>> {
+    if ruta.is_dir() {
+        return Ok(None);
+    }
+    match lee(ruta) {
+        Err(error) if error.kind() == io::ErrorKind::NotADirectory => Ok(None),
+        read => read,
     }
 }
 
@@ -269,6 +304,36 @@ mod pruebas {
         assert_eq!(fs::read_to_string(&carta).unwrap(), "la persona ha seguido");
         // La siguiente no va encima de esta.
         assert_ne!(sitio_para(casa.sitio(), 7), copia.carpeta());
+    }
+
+    #[test]
+    fn what_is_added_to_a_copy_is_undone_too_also_where_a_file_and_a_folder_swapped() {
+        let casa = Casa::nueva("copia-also");
+        let [ais, gone, renamed, was, inside, swapped] =
+            ["ai.md", "gone.md", "new name.md", "old name.md", "one/now.md", "one"].map(|one| casa.sitio().join(one));
+        let pon = |ruta: &Path, dice: &str| deja(ruta, Some(dice.as_bytes())).unwrap();
+        let dice = |ruta: &Path| fs::read_to_string(ruta).ok();
+        pon(&ais, "after");
+        pon(&renamed, "the recipe");
+        pon(&inside, "a folder now");
+        let mut copia = Copia::haz(sitio_para(casa.sitio(), 7), std::slice::from_ref(&ais)).unwrap();
+        pon(&ais, "before");
+        copia.han_vuelto(std::slice::from_ref(&ais)).unwrap();
+        let more = [&inside, &swapped, &gone, &was, &renamed].map(Clone::clone);
+        copia.also(&more).unwrap();
+        // They go back some other way.
+        fs::remove_file(&inside).unwrap();
+        fs::remove_dir(casa.sitio().join("one")).unwrap();
+        pon(&swapped, "a file");
+        pon(&gone, "back again");
+        fs::rename(&renamed, &was).unwrap();
+        let all: Vec<PathBuf> = [ais.clone()].into_iter().chain(more).collect();
+        copia.han_vuelto(&all).unwrap();
+        let undone = Copia::abre(copia.carpeta()).unwrap().deshace();
+        assert_eq!(undone, Deshecho { archivos: 6, ..Deshecho::default() });
+        assert_eq!([&ais, &gone, &renamed, &was, &inside].map(|one| dice(one)), [
+            Some("after".to_string()), None, Some("the recipe".into()), None, Some("a folder now".into()),
+        ]);
     }
 
     #[test]

@@ -29,11 +29,13 @@ impl Conversacion {
     pub(super) fn empieza_su_turno(&mut self, cx: &mut Context<Self>) {
         self.ha_cambiado = HaCambiado::default();
         Turnos::empieza(self.hilo.id, self.hilo.proyecto.clone(), cx);
+        self.turn_files.begins(self.hilo.proyecto.clone(), self.hilo.id, cx);
     }
 
     pub(super) fn acaba_su_turno(&mut self, cx: &mut Context<Self>) {
         let hilo = self.hilo.id;
         Turnos::acaba(hilo, cx);
+        self.turn_files.ends(self.hilo.proyecto.clone(), hilo, cx);
         let cuenta = cx.spawn(async move |este, cx| {
             for _ in 0..VECES {
                 let Ok(turno) = este.read_with(cx, |_, cx| Turnos::del(hilo, cx).cloned()) else { return };
