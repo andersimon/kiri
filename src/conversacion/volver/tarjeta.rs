@@ -16,8 +16,8 @@ use super::super::piezas::ANCHO;
 use super::commands::ByCommand;
 use super::plan::Plan;
 use super::{Que, Volver, en_corto};
-use crate::handoff::back::Stays;
-use crate::handoff::turns::What;
+use crate::handoff::back::{Change, Stays};
+use crate::handoff::turns::{Row, What};
 use crate::marcar::Zona;
 use crate::motor::herramienta::Como;
 use crate::piezas::{Pulsable as _, boton, cuenta, lineas, ruta_corta};
@@ -90,6 +90,20 @@ fn como_ha_quedado(vuelta: &Vuelta) -> String {
         (false, count) => t!("back.only_files_many", message = message, count = count),
     }
     .into_owned()
+}
+
+/// The most files named under one row.
+const UNDER: usize = 20;
+
+/// What a row does not say by its one name: where a file and a folder changed places, every file that ticking it
+/// touches, those that go to the Recycle Bin first. Of very many, the first ones and how many more.
+fn under(row: &Row) -> (&[(String, Change)], usize) {
+    if row.what != What::Swapped {
+        return (&[], 0);
+    }
+    let all = row.paths();
+    let shown = all.len().min(UNDER);
+    (&all[..shown], all.len() - shown)
 }
 
 pub(in crate::conversacion) fn caja(cx: &App) -> Div {
@@ -418,13 +432,33 @@ impl Conversacion {
                                 cx.notify();
                             }
                         }));
-                    div()
+                    let (named, more) = under(row);
+                    let named = (!named.is_empty()).then(|| {
+                        let each = named.iter().map(|(path, change)| {
+                            let does = match change {
+                                Change::Rewritten => t!("back.commands_changed"),
+                                Change::Returns => t!("back.commands_deleted"),
+                                Change::Recycled => t!("back.commands_new"),
+                            };
+                            div()
+                                .h_flex()
+                                .flex_wrap()
+                                .justify_between()
+                                .gap_x(px(12.))
+                                .child(div().min_w_0().child(self.marcado.llano(path.clone(), cx)))
+                                .child(div().child(does))
+                        });
+                        let rest = (more > 0).then(|| line(t!("list.more", count = more).into_owned()));
+                        div().v_flex().pl(px(24.)).text_color(t.lana_tenue()).children(each).children(rest)
+                    });
+                    let head = div()
                         .h_flex()
                         .flex_wrap()
                         .justify_between()
                         .gap_x(px(12.))
                         .child(tick)
-                        .child(div().text_color(t.lana_tenue()).child(what))
+                        .child(div().text_color(t.lana_tenue()).child(what));
+                    div().v_flex().child(head).children(named)
                 })
                 .collect();
             list = list.children(rows);
@@ -553,7 +587,57 @@ impl Conversacion {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{Hecho, Vuelta, como_ha_quedado, lo_que_no_se_deshace, lo_que_se_quita};
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::time::Duration;
+
+    use super::{Hecho, Vuelta, What, como_ha_quedado, lo_que_no_se_deshace, lo_que_se_quita, under};
+    use crate::handoff::back::Change;
+    use crate::handoff::turns;
+    use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
+
+    #[test]
+    fn every_file_that_ticking_a_swapped_row_touches_is_named_under_it() {
+        let plenty = Duration::from_secs(60);
+        let base = repo_de_usar_y_tirar("turn-card-swapped");
+        pon(&base, "menu.md", "bread\n");
+        pon(&base, "one", "a file\n");
+        pon(&base, "many", "another file\n");
+        guarda_todo(&base, "first");
+        let data = Carpeta::nueva("turn-card-swapped-data");
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, plenty, None).unwrap().unwrap());
+        pon(&base, "menu.md", "rye\n");
+        fs::remove_file(base.join("one")).unwrap();
+        for name in ["one/a.md", "one/b.md", "one/deep/c.md"] {
+            pon(&base, name, name);
+        }
+        fs::remove_file(base.join("many")).unwrap();
+        for n in 0..30 {
+            pon(&base, &format!("many/{n:02}.md"), &format!("{n}\n"));
+        }
+        let found = turns::changed(&base, 7, &data, "m1", &[], plenty).unwrap().unwrap();
+        let row = |path: &str| {
+            let named = |row: &turns::Row| row.paths().iter().any(|one| one.0 == path);
+            let ix = found.rows.iter().position(named).unwrap();
+            (&found.rows[ix], found.files(&BTreeSet::from([ix])).len())
+        };
+        let (swapped, touched) = row("one");
+        assert_eq!(swapped.what, What::Swapped);
+        let (named, more) = under(swapped);
+        let named: Vec<_> = named.iter().map(|(path, change)| (path.as_str(), *change)).collect();
+        assert_eq!(named, [
+            ("one/a.md", Change::Recycled), ("one/b.md", Change::Recycled), ("one/deep/c.md", Change::Recycled),
+            ("one", Change::Returns),
+        ]);
+        assert_eq!((more, touched), (0, 4));
+        // Of very many, the first ones, all of them going, and a count that leaves none out.
+        let (swapped, touched) = row("many");
+        let (named, more) = under(swapped);
+        assert!(named.len() == 20 && named.iter().all(|one| one.1 == Change::Recycled), "{named:?}");
+        assert_eq!((more, touched), (11, 31));
+        // The other rows name their one file themselves.
+        assert_eq!(under(row("menu.md").0), (&[][..], 0));
+    }
 
     #[test]
     fn se_dice_lo_que_se_quita_y_lo_que_no_se_deshace() {
