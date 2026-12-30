@@ -15,7 +15,7 @@ use rust_i18n::t;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_ARCHIVE, SetFileAttributesW};
 
 use super::away_files::holds_something;
-use super::checkpoint::{self, Checkpoint, Shelf, Why, hashes, marks};
+use super::checkpoint::{self, Checkpoint, Folders, Shelf, Why, hashes, marks};
 use super::folded;
 use super::git::{self, Git};
 use crate::guardado::insiste;
@@ -418,13 +418,15 @@ fn compare(
     }
 
     // Those from then, and those made since that no copy holds. Of a repository of its own, inside, none of it is.
+    let mut folders = Folders::new(root);
     for (path, why) in target.left_out.iter().chain(&now.left_out) {
         let there = match why {
             Why::Secret | Why::TooBig | Why::Unread => disk(&at(root, path)) == Disk::File,
             Why::OwnGit => holds_something(&at(root, path)),
             Why::Link | Why::Skipped => false,
         };
-        if there && ours(path) {
+        // Behind a link git lists a repository as one inside, round and round if it leads up: none of that is here.
+        if there && ours(path) && !folders.behind_a_link(path) {
             stays.entry(path.clone()).or_insert(Stays::NotInIt(*why));
         }
     }
@@ -510,9 +512,14 @@ fn clear(path: &Path) -> io::Result<()> {
     path.parent().map_or(Ok(()), fs::create_dir_all)
 }
 
-/// The folders that a file that has gone leaves empty, up to the project's.
+/// The folders that a file that has gone leaves empty, up to the project's. If one of them has become a link since, what
+/// is under it is somewhere else and the link is the person's: none is taken away.
 fn remove_emptied(file: &Path, top: &Path) {
     let above = file.ancestors().skip(1).take_while(|folder| *folder != top && folder.starts_with(top));
+    let is_link = |folder: &Path| fs::symlink_metadata(folder).is_ok_and(|about| about.is_symlink());
+    if above.clone().any(is_link) {
+        return;
+    }
     for folder in above {
         // One with something in it stays, and so do those above.
         if fs::remove_dir(folder).is_err() {
@@ -550,6 +557,11 @@ fn one(
 fn undo(root: &Path, done: &[Step], contents: &HashMap<String, Vec<u8>>, why: String, saved: &str) -> Stop {
     let mut left = vec![];
     for step in done.iter().rev() {
+        // A folder may have become a link since it was done: nothing is read or written behind it.
+        if refused(root, &step.path).is_some() {
+            left.push(step.path.clone());
+            continue;
+        }
         let path = at(root, &step.path);
         let back = match (&step.from, &step.to) {
             (from, Some(to)) if says(&path, &contents[to]) => match from {

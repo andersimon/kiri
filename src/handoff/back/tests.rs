@@ -816,3 +816,195 @@ fn a_repository_of_its_own_inside_is_said_to_stay() {
     assert_eq!(steps(&found), [("menu.md", Change::Rewritten)]);
     assert_eq!(stays(&found), [("vendor/", Stays::NotInIt(Why::OwnGit))]);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Ways out to somewhere else. Nothing behind one is read into a deletion, deleted, written over or sent to the bin.
+
+/// Takes the links away first, so that removing the throwaway folders cannot go through them.
+struct Links(Vec<std::path::PathBuf>);
+
+impl Links {
+    fn junction(&mut self, link: &Path, to: &Path) {
+        junction(link, to);
+        self.0.push(link.to_path_buf());
+    }
+}
+
+impl Drop for Links {
+    fn drop(&mut self) {
+        for link in self.0.drain(..).rev() {
+            // `remove_dir` takes the link and nothing behind it, and fails on a folder with something in it.
+            fs::remove_dir(&link).or_else(|_| fs::remove_file(&link)).ok();
+        }
+    }
+}
+
+#[test]
+fn what_a_new_link_leads_to_was_not_made_since() {
+    let base = repo_de_usar_y_tirar("back-new-links");
+    pon(&base, "web/page.md", "page\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    let outside = Carpeta::nueva("back-new-links-outside");
+    pon(&outside, "theirs.md", "theirs\n");
+    pon(&outside, "deep/theirs.md", "theirs too\n");
+    fs::create_dir(outside.join("empty")).unwrap();
+    let mut links = Links(vec![]);
+    links.junction(&base.join("shortcut"), &outside);
+    links.junction(&base.join("web").join("inside"), &outside);
+    // One that leads back up: round and round for whoever follows it.
+    links.junction(&base.join("web").join("up"), &base);
+    pon(&base, "web/page.md", "changed\n");
+    pon(&base, "made.md", "made since\n");
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [("made.md", Change::Recycled), ("web/page.md", Change::Rewritten)], "{:?}", stays(&found));
+    let bin = Bin::new("new-links");
+    go(&found, &bin).unwrap();
+    assert_eq!(bin.took(), ["made.md"]);
+    assert_eq!(all(&outside), [("deep/theirs.md".to_string(), b"theirs too\n".to_vec()), ("theirs.md".into(), b"theirs\n".to_vec())]);
+    assert!(outside.join("empty").is_dir());
+    assert!(base.join("shortcut").symlink_metadata().unwrap().is_symlink());
+    assert_eq!(says(&base, "web/page.md").as_deref(), Some("page\n"));
+}
+
+#[test]
+fn where_a_file_was_there_is_a_link_now_and_it_is_left() {
+    let base = repo_de_usar_y_tirar("back-file-now-link");
+    pon(&base, "one", "a file\n");
+    pon(&base, "two", "another\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    let outside = Carpeta::nueva("back-file-now-link-outside");
+    pon(&outside, "theirs.md", "theirs\n");
+    fs::remove_file(base.join("one")).unwrap();
+    fs::remove_file(base.join("two")).unwrap();
+    let mut links = Links(vec![]);
+    links.junction(&base.join("one"), &outside);
+    // And one that leads to the folder it is in.
+    links.junction(&base.join("two"), &base);
+    let found = look(&base, &target);
+    assert!(found.steps.is_empty(), "{:?}", steps(&found));
+    assert_eq!(stays(&found), [("one", Stays::Link), ("two", Stays::Link)]);
+    let bin = Bin::new("file-now-link");
+    go(&found, &bin).unwrap();
+    assert_eq!((bin.took().len(), says(&outside, "theirs.md").as_deref()), (0, Some("theirs\n")));
+    assert!(base.join("one").symlink_metadata().unwrap().is_symlink());
+}
+
+#[test]
+fn a_folder_that_becomes_a_link_after_looking_stops_it() {
+    let base = repo_de_usar_y_tirar("back-link-after-looking");
+    pon(&base, "web/page.md", "page\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    pon(&base, "web/page.md", "changed\n");
+    pon(&base, "web/made.md", "made since\n");
+    let found = look(&base, &target);
+    // Outside, the same names saying the same: only that it is a way out tells them apart.
+    let outside = Carpeta::nueva("back-link-after-looking-outside");
+    pon(&outside, "page.md", "changed\n");
+    pon(&outside, "made.md", "made since\n");
+    fs::rename(base.join("web"), base.join("web-before")).unwrap();
+    let mut links = Links(vec![]);
+    links.junction(&base.join("web"), &outside);
+    let bin = Bin::new("after-looking");
+    assert_eq!(go(&found, &bin), Err(Stop::Changed));
+    assert_eq!(bin.took().len(), 0);
+    assert_eq!(all(&outside), [("made.md".to_string(), b"made since\n".to_vec()), ("page.md".into(), b"changed\n".to_vec())]);
+}
+
+/// A program still running can swap a folder for a link between one step and the next, and undoing must not follow it.
+#[test]
+fn undoing_does_not_write_through_a_folder_that_has_become_a_link() {
+    let base = repo_de_usar_y_tirar("back-undo-link");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    pon(&base, "a/made.md", "made since\n");
+    pon(&base, "b.md", "made since too\n");
+    let found = look(&base, &target);
+    assert_eq!(steps(&found), [("a/made.md", Change::Recycled), ("b.md", Change::Recycled)]);
+    let outside = Carpeta::nueva("back-undo-link-outside");
+    let bin = Bin::new("undo-link");
+    let links = RefCell::new(Links(vec![]));
+    // The second is refused, and meanwhile the folder of the first is now a way out.
+    let recycle = |path: &Path, _: u64| {
+        if path.ends_with("b.md") {
+            fs::remove_dir(base.join("a")).unwrap();
+            links.borrow_mut().junction(&base.join("a"), &outside);
+            return Err("refused".to_string());
+        }
+        bin.take(path)
+    };
+    let Err(Stop::Half { left, .. }) = apply(&found, &recycle, PLENTY) else { panic!("it was written behind the link") };
+    assert_eq!(left, ["a/made.md"]);
+    assert_eq!(all(&outside), []);
+}
+
+#[test]
+fn undoing_leaves_what_is_behind_a_link_however_it_was_changed() {
+    let base = Carpeta::nueva("back-undo-steps");
+    let outside = Carpeta::nueva("back-undo-steps-outside");
+    // Behind the link, just what was written and recycled: the one thing that keeps it is that it is a way out.
+    pon(&outside, "rewritten.md", "wanted\n");
+    pon(&outside, "returned.md", "wanted\n");
+    let mut links = Links(vec![]);
+    links.junction(&base.join("web"), &outside);
+    let step = |path: &str, change, from: Option<&str>, to: Option<&str>| super::Step {
+        path: path.into(),
+        change,
+        from: from.map(Into::into),
+        to: to.map(Into::into),
+        marks: 0,
+    };
+    let done = [
+        step("web/recycled.md", Change::Recycled, Some("before"), None),
+        step("web/rewritten.md", Change::Rewritten, Some("before"), Some("wanted")),
+        step("web/returned.md", Change::Returns, None, Some("wanted")),
+    ];
+    let contents = [("before".to_string(), b"before\n".to_vec()), ("wanted".into(), b"wanted\n".to_vec())].into();
+    let Stop::Half { left, .. } = super::undo(&base, &done, &contents, "no".into(), "saved") else { panic!("it was undone") };
+    assert_eq!(left.len(), 3);
+    assert_eq!(all(&outside), [("returned.md".to_string(), b"wanted\n".to_vec()), ("rewritten.md".into(), b"wanted\n".to_vec())]);
+}
+
+#[test]
+fn no_empty_folder_is_taken_away_behind_a_link() {
+    let base = Carpeta::nueva("back-emptied");
+    let outside = Carpeta::nueva("back-emptied-outside");
+    fs::create_dir_all(outside.join("sub")).unwrap();
+    let mut links = Links(vec![]);
+    links.junction(&base.join("web"), &outside);
+    super::remove_emptied(&base.join("web").join("sub").join("gone.md"), &base);
+    assert!(outside.join("sub").is_dir(), "the empty folder behind the link is theirs");
+    // Nor the link itself, which is the person's.
+    super::remove_emptied(&base.join("web").join("gone.md"), &base);
+    assert!(base.join("web").symlink_metadata().is_ok());
+}
+
+/// Symbolic links ask for developer mode or an administrator: without them there is nothing to try.
+#[test]
+fn symbolic_links_are_ways_out_too() {
+    let base = repo_de_usar_y_tirar("back-symlink");
+    pon(&base, "web/page.md", "page\n");
+    pon(&base, "single.md", "single\n");
+    guarda_todo(&base, "first");
+    let target = made(&base);
+    let outside = Carpeta::nueva("back-symlink-outside");
+    pon(&outside, "page.md", "theirs\n");
+    fs::remove_dir_all(base.join("web")).unwrap();
+    fs::remove_file(base.join("single.md")).unwrap();
+    let folder = std::os::windows::fs::symlink_dir(&*outside, base.join("web"));
+    let file = std::os::windows::fs::symlink_file(outside.join("page.md"), base.join("single.md"));
+    if folder.is_err() || file.is_err() {
+        println!("Windows does not let this account make symbolic links: {:?}", folder.err());
+        return;
+    }
+    let links = Links(vec![base.join("web"), base.join("single.md")]);
+    let found = look(&base, &target);
+    assert!(found.steps.is_empty(), "{:?}", steps(&found));
+    assert_eq!(stays(&found), [("single.md", Stays::Link), ("web/page.md", Stays::Link)]);
+    go(&found, &Bin::new("symlink")).unwrap();
+    assert_eq!(says(&outside, "page.md").as_deref(), Some("theirs\n"));
+    drop(links);
+}
