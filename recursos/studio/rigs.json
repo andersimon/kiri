@@ -1,5 +1,24 @@
 {
   "checked": "2026-12-29",
+  "known_checked": "2026-12-30",
+  "known": [
+    {
+      "id": "qwen-image-3.5-edit",
+      "name": "Qwen Image 3.5, picture editing",
+      "line": "Edits by text from 1 to 10 reference pictures, up to 2048x2048 pixels: first and last pictures of a shot, the same character again, cut-out layers.",
+      "license": "Not known: its weights are not published, as far as could be found. It is used at fal.ai.",
+      "size_or_price": "At fal.ai, $0.008 for each picture that goes in, and $0.012 for each one that comes out up to 2,250,000 pixels, $0.024 above.",
+      "link": "https://fal.ai/models/alibaba/qwen-image-3.5/edit"
+    },
+    {
+      "id": "magi-2-sn-qtip-ldlq-258",
+      "name": "MAGI-2 SN-QTIP-LDLQ-258",
+      "line": "A compressed MAGI-2 that makes picture and sound together, from text or a first picture. It needs several NVIDIA cards, and Lup rents one.",
+      "license": "Non-commercial only (MAGI Model Community License): business use, also of what it makes, needs a written licence from Sand AI. It is not the MAGI-2-preview above, which is Apache-2.0.",
+      "size_or_price": "144.8 GiB of files. By its page it fits whole in 2 RTX PRO 6000 or 4 L40S (192 GiB), which nobody here has tried.",
+      "link": "https://huggingface.co/mesmertech/MAGI-2-SN-QTIP-LDLQ-258"
+    }
+  ],
   "gpus": [
     {
       "id": "a40",

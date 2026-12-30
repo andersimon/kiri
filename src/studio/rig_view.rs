@@ -500,7 +500,48 @@ impl RigView {
             let apart = div().mt_4().pt_3().border_t_1().border_color(cx.t().hebra()).child(quiet(t!("studio.rig.at_home", gb = gb), cx));
             left = left.child(apart).child(self.profile_row(n, profile, cx));
         }
-        left
+        left.child(Self::known(catalog, cx))
+    }
+
+    /// The models that cannot be run here: words and the address of each one, and nothing that rents, sends or spends.
+    fn known(catalog: &'static Catalog, cx: &App) -> Div {
+        let t = cx.t();
+        let head = div()
+            .v_flex()
+            .gap_2()
+            .mt_4()
+            .pt_3()
+            .border_t_1()
+            .border_color(t.hebra())
+            .child(Self::title(t!("studio.rig.known")))
+            .child(quiet(t!("studio.rig.known_why", day = catalog.known_checked), cx));
+        catalog.known.iter().enumerate().fold(head, |all, (n, model)| {
+            let address = div()
+                .id(("known", n))
+                .pulsable(model.link.clone())
+                .tab_index(0)
+                .cursor_pointer()
+                .border_1()
+                .border_color(transparent_black())
+                .text_xs()
+                .text_color(t.lana_media())
+                .underline()
+                .hover(|address| address.text_color(t.lana()))
+                .focus_visible(|address| address.border_color(t.lana()))
+                .child(model.link.trim_start_matches("https://").to_string())
+                .on_click(move |_, _, cx| cx.open_url(&model.link));
+            all.child(
+                div()
+                    .v_flex()
+                    .gap_1()
+                    .pt_2()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(model.name.clone()))
+                    .child(div().text_sm().text_color(t.lana_media()).child(model.line.clone()))
+                    .child(Self::pair(t!("studio.rig.licence"), model.license.clone(), cx))
+                    .child(Self::pair(t!("studio.rig.size_price"), model.size_or_price.clone(), cx))
+                    .child(address),
+            )
+        })
     }
 
     fn pair(label: impl Into<SharedString>, value: impl Into<SharedString>, cx: &App) -> Div {

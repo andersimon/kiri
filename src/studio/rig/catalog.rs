@@ -19,6 +19,22 @@ pub struct Catalog {
     pub gpus: Vec<Gpu>,
     pub profiles: Vec<Profile>,
     pub addons: Vec<Addon>,
+    /// Models to know about that Lup cannot run yet. They are only told of: nothing of them is rented, sent or added up.
+    #[serde(default)]
+    pub known: Vec<Known>,
+    /// The day their figures were looked up.
+    #[serde(default)]
+    pub known_checked: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Known {
+    pub id: String,
+    pub name: String,
+    pub line: String,
+    pub license: String,
+    pub size_or_price: String,
+    pub link: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -370,6 +386,12 @@ mod tests {
         for id in all.chain(catalog.profiles.iter().map(|one| &one.id)).chain(catalog.addons.iter().map(|one| &one.id)) {
             assert!(!id.is_empty() && ids.insert(id.clone()), "twice: {id}");
         }
+        for model in &catalog.known {
+            assert!(!model.id.is_empty() && ids.insert(model.id.clone()), "twice: {}", model.id);
+            let said = [&model.name, &model.line, &model.license, &model.size_or_price];
+            assert!(said.iter().all(|text| !text.is_empty()) && model.link.starts_with("https://"), "{}", model.id);
+        }
+        assert!(!catalog.known.is_empty() && !catalog.known_checked.is_empty());
         for gpu in &catalog.gpus {
             if let Some(written) = &gpu.usd_per_hour {
                 assert!(price::micro_of(written).is_some_and(|micro| micro > 0), "{}: {written}", gpu.id);
