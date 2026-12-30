@@ -4,7 +4,7 @@
 # inside goes on. A folder the goal names is said. Off again, the hook that stays lets the same through. In the column
 # beside it, another AI, which cannot be held yet and has to say so.
 repositorio {"sin_guardar":true}
-memoria {"mesa":[[1],[2]],"ias":{"1":"Claude","2":"OpenCode"},"modos":{"1":"bypassPermissions","2":"bypassPermissions"},"nuevos":[1,2],"english":true}
+memoria {"mesa":[[1],[2]],"ias":{"1":"Claude","2":"Gemini"},"modos":{"1":"bypassPermissions","2":"bypassPermissions"},"nuevos":[1,2],"english":true}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
 claude de mentira
 pausa 3500

@@ -21,17 +21,18 @@ use crate::copias::Copias;
 use crate::handoff::back::{self, Change, Plan, Stays, Stop};
 use crate::handoff::busy::{self, InTheWay, Restoring};
 use crate::handoff::checkpoint::{Checkpoint, Why};
-use crate::handoff::{Before, Line, note, prepare};
+use crate::handoff::{Before, Line, away_files, note, prepare};
 use crate::ias::Ia;
 use crate::piezas::boton;
 use crate::piezas::{ahora, nombre_de};
 use crate::tema::ConTintes as _;
 use crate::volver::punto;
+use crate::sistema::de_aqui;
 use crate::{guardado, historial, papelera, sistema};
 
-/// What looking at the files and putting them back get.
-const LOOKS: Duration = Duration::from_secs(60);
-const DOES: Duration = Duration::from_secs(120);
+/// What looking at the files and putting them back get: as long as `/away` has to save them: each of the two saves them first as they are now.
+const LOOKS: Duration = away_files::BUDGET;
+const DOES: Duration = away_files::BUDGET;
 /// The most files that are listed one by one, and that the AI is told of.
 const ROWS: usize = 300;
 const TOLD: usize = 30;
@@ -58,8 +59,9 @@ fn the_others(cx: &Context<Conversacion>) -> Vec<(PathBuf, bool)> {
         .filter_map(|one| one.upgrade())
         .map(|one| {
             let chat = one.read(cx);
-            // One whose files are being kept is reading them.
-            let busy = chat.ocupada() || chat.agentes.trabajando() > 0 || chat.away.is_taking();
+            // With `/away` on it is at work though no turn is: it goes on by itself, at once or when the plan's limit
+            // resets, and while its files are being kept it is reading them.
+            let busy = chat.ocupada() || chat.agentes.trabajando() > 0 || chat.away.is_on();
             (chat.hilo.proyecto.clone(), busy)
         })
         .collect()
@@ -77,8 +79,9 @@ pub(super) struct Offer {
 enum Of {
     /// The line of refresh `n`. Claude's session is cut after the message `until`, to be taken up as it was.
     Refresh { n: u32, until: Option<String> },
-    /// What was kept before `/away`: of that folder, in a chat that then worked in `project`.
-    Away { folder: PathBuf, project: PathBuf },
+    /// What was kept before `/away`: of that folder, in a chat that then worked in `project`. `when` is said if there
+    /// is more than one time to go back to.
+    Away { folder: PathBuf, project: PathBuf, when: Option<String> },
 }
 
 fn reason(why: Stays) -> Cow<'static, str> {
@@ -95,7 +98,7 @@ fn reason(why: Stays) -> Cow<'static, str> {
         Stays::NotInIt(Why::Secret) => t!("handoff.back.secret"),
         Stays::NotInIt(Why::Unread) => t!("handoff.back.unread"),
         Stays::NotInIt(Why::Link) => t!("handoff.back.link"),
-        Stays::NotInIt(Why::OwnGit) => t!("handoff.back.other_git"),
+        Stays::NotInIt(Why::OwnGit) => t!("handoff.back.own_git"),
         Stays::NotInIt(Why::Skipped) => t!("handoff.back.in_the_commit"),
     }
 }
@@ -192,16 +195,19 @@ impl Conversacion {
         .detach();
     }
 
-    /// "Go back" on the line of `/away`: the same, for the files of one of the folders kept before it. Never with a turn
-    /// on.
-    pub(super) fn offers_going_back_before_away(&mut self, at: usize, cx: &mut Context<Self>) {
+    /// "Go back" on the line of `/away`: the same, for the files of one of the folders kept before the run of it that
+    /// was then. Never with a turn on.
+    pub(super) fn offers_going_back_before_away(&mut self, made: u64, at: usize, cx: &mut Context<Self>) {
         if matches!(self.volver, Volver::EnEllo(_)) || self.away.is_on() || self.too_busy_to_go_back(cx) {
             return;
         }
         let Some(record) = &self.away.kept else { return };
-        let Some(entry) = record.offered(ahora()).get(at).cloned() else { return };
+        let now = ahora();
+        let runs = record.runs(now);
+        let Some(entry) = runs.iter().find(|run| run.0 == made).and_then(|run| run.1.get(at)).cloned() else { return };
+        let when = (runs.len() > 1).then(|| away_files::when(de_aqui(made), de_aqui(now)));
         let project = record.project.clone();
-        let looking = format!("away-{at}");
+        let looking = format!("away-{made}-{at}");
         self.volver = Volver::Mirando(looking.clone());
         cx.notify();
         let thread = self.hilo.id;
@@ -212,7 +218,7 @@ impl Conversacion {
             let (files, folder) = looks.await;
             this.update(cx, |this, cx| {
                 if matches!(&this.volver, Volver::Mirando(what) if *what == looking) {
-                    let offer = Offer { of: Of::Away { folder, project }, files, seen: Instant::now() };
+                    let offer = Offer { of: Of::Away { folder, project, when }, files, seen: Instant::now() };
                     this.volver = Volver::Back(Box::new(offer));
                     cx.notify();
                 }
@@ -279,7 +285,9 @@ impl Conversacion {
             this.se_queda_quieta(cx);
             match done {
                 Ok(()) => {
-                    this.away.hidden = true;
+                    // With something else to choose, another folder or another time, the line stays.
+                    let runs = this.away.kept.as_ref().map(|record| record.runs(ahora()));
+                    this.away.hidden = !runs.is_some_and(|runs| runs.len() > 1 || runs.iter().any(|run| run.1.len() > 1));
                     this.say_of_going_back(t!("away.back_done").into_owned(), false, cx);
                 }
                 Err(stop) => this.say_of_going_back(said(stop), true, cx),
@@ -380,7 +388,11 @@ impl Conversacion {
             Of::Away { folder, .. } => Some(folder),
             Of::Refresh { .. } => None,
         };
-        let heading = if away.is_some() { t!("away.back_title") } else { t!("handoff.back.title") };
+        let heading = match &offer.of {
+            Of::Away { when: Some(when), .. } => t!("away.back_title_when", when = when),
+            Of::Away { .. } => t!("away.back_title"),
+            Of::Refresh { .. } => t!("handoff.back.title"),
+        };
         // The project by its name, so that the list keeps its room. Another folder, whole.
         let chat = match away {
             Some(folder) if *folder == self.hilo.proyecto => t!("away.back_chat", folder = nombre_de(folder)),

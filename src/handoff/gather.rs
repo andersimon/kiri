@@ -139,7 +139,7 @@ impl Read {
 pub fn from_git(folder: &Path, budget: Duration) -> (Option<String>, String) {
     const NEW_NAMED: usize = 20;
     let Ok(Some(root)) = git::root(folder) else { return (None, String::new()) };
-    let git = Git { folder: &root, index: None, until: Instant::now() + budget };
+    let git = Git { folder: &root, index: None, until: Instant::now() + budget, stop: None };
     let branch = git.line(&["symbolic-ref", "--short", "-q", "HEAD"]).ok().filter(|branch| !branch.is_empty());
     let compare = ["diff", "--no-ext-diff", "--no-textconv", "--stat=100", "--stat-count=30", "HEAD", "--"];
     let mut changes = git.line(&compare).unwrap_or_default();

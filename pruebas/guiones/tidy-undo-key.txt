@@ -1,0 +1,36 @@
+# Undoing the tidy-up gives back the paid key for this thread alone, not for those after it: opened again, the account.
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+proveedores {"puestos":["anthropic"]}
+hasta label:"Opus 5.6"
+pausa 900
+click label:"Opus 5.6"
+pausa 2500
+type opus
+pausa 500
+key down
+key enter
+pausa 800
+type a ver la carta de la web hay que ponerla igual que la de la tienda o sea quita el helado que ya no se vende y el pan de calabaza arriba en carta.md
+pausa 500
+click label:"Tidy up"
+pausa 2700
+click id:"usa-la-del-lobo"
+pausa 900
+screenshot 01-the-wolfs-model-with-the-key.png
+# Back to the account, and then the tidy-up is undone.
+click label:"Sonnet 5.6"
+pausa 2500
+type opus
+pausa 500
+key enter
+pausa 900
+screenshot 02-on-the-account.png
+click label:"Back to mine"
+pausa 900
+screenshot 03-undone.png
+reabre
+hasta label:"Opus 5.6"
+pausa 900
+screenshot 04-reopened.png
+cierra

@@ -128,6 +128,12 @@ struct Fila {
     es: Option<String>,
     /// Quién lo hace, si el renglón es un modelo: lleva su logo.
     casa: Option<logos::Casa>,
+    /// Choosing it may cost money.
+    paid: bool,
+    /// It goes with the person's account.
+    account: bool,
+    /// Enter never starts here while searching: it is paid for, and what the account has for the same is not known yet.
+    waits: bool,
 }
 
 impl Fila {
@@ -139,7 +145,7 @@ impl Fila {
     ) -> Self {
         let (nombre, detalle) = (nombre.into(), detalle.into());
         let renglon = Renglon { icono, nombre, letras: vec![], detalle, valor: "".into(), marcado: None };
-        Self { renglon, pide, es: None, casa: None }
+        Self { renglon, pide, es: None, casa: None, paid: false, account: false, waits: false }
     }
 
     fn hecho_por(mut self, casa: logos::Casa) -> Self {
@@ -229,23 +235,32 @@ fn donde_esta(grupos: &[Grupo], cual: &Senas) -> Option<usize> {
 }
 
 /// De cuál se sale: del marcado o, buscando, del primero.
-fn de_donde_sale(grupos: &[Grupo], buscando: bool) -> usize {
+/// Searching, never from one that `waits`: then from the first model that does not, or from none.
+fn de_donde_sale(grupos: &[Grupo], buscando: bool) -> Option<usize> {
     // Lo que se viene a cambiar es el modelo, y no con qué se paga ni los programas de más abajo.
     let es_otra_cosa = |fila: &Fila| matches!(fila.pide, Some(AvisoSelector::Paga(_) | AvisoSelector::Marca(_)));
     let marcado = |(_, fila): (Senas, &Fila)| fila.renglon.marcado == Some(true) && !es_otra_cosa(fila);
-    if buscando { 0 } else { con_sus_senas(grupos).position(marcado).unwrap_or(0) }
+    if buscando {
+        let held = con_sus_senas(grupos).any(|(_, fila)| fila.waits);
+        let starts = |fila: &Fila| !held || !fila.waits && matches!(fila.pide, Some(AvisoSelector::Modelo(_)));
+        return con_sus_senas(grupos).position(|(_, fila)| starts(fila));
+    }
+    Some(con_sus_senas(grupos).position(marcado).unwrap_or(0))
 }
 
 /// Por cuál se va. Si el renglón en el que se estaba ya no está, por ninguno: Intro no puede elegir otro en su lugar.
 fn por_cual_va(grupos: &[Grupo], en: Option<&Senas>, buscando: bool) -> Option<usize> {
-    en.map_or_else(|| Some(de_donde_sale(grupos, buscando)), |en| donde_esta(grupos, en))
+    match en {
+        Some(en) => donde_esta(grupos, en),
+        None => de_donde_sale(grupos, buscando),
+    }
 }
 
 /// En cuál se empieza, para seguir en él aunque luego lleguen otros por encima: el que se lleva o, buscando o añadiendo
 /// uno más, el primero. Si el que se lleva aún no ha llegado, en ninguno: cuando llegue, se va a él. Lo que se ofrece
 /// cuando no hay ningún modelo tampoco se queda: ahí sí se quiere el que llegue.
 fn el_de_salida(grupos: &[Grupo], buscando: bool, lleva_uno: bool) -> Option<Senas> {
-    let (senas, fila) = con_sus_senas(grupos).nth(de_donde_sale(grupos, buscando))?;
+    let (senas, fila) = con_sus_senas(grupos).nth(de_donde_sale(grupos, buscando)?)?;
     let ya_ha_llegado = buscando || !lleva_uno || fila.renglon.marcado == Some(true);
     Some(senas).filter(|senas| ya_ha_llegado && matches!(senas, Senas::Modelo { .. }))
 }
@@ -806,7 +821,7 @@ impl Selector {
             busca.update(cx, |busca, cx| busca.set_value("", window, cx));
         }
         let grupos = self.grupos(cx);
-        self.en = con_sus_senas(&grupos).nth(de_donde_sale(&grupos, false)).map(|(senas, _)| senas);
+        self.en = de_donde_sale(&grupos, false).and_then(|at| con_sus_senas(&grupos).nth(at)).map(|(senas, _)| senas);
         self.corre.scroll_to_item(0);
         cx.notify();
     }
@@ -874,7 +889,8 @@ impl Selector {
         if cuantos > 0 {
             // Si el suyo se ha ido, se vuelve a salir de donde siempre.
             let en = self.elegido(&grupos, cx).map(|en| (en as isize + paso).rem_euclid(cuantos as isize) as usize);
-            let en = en.unwrap_or_else(|| de_donde_sale(&grupos, self.buscando(cx)));
+            // With none to start from, moving starts at the top: that is the person choosing.
+            let en = en.or_else(|| de_donde_sale(&grupos, self.buscando(cx))).unwrap_or(0);
             self.en = con_sus_senas(&grupos).nth(en).map(|(senas, _)| senas);
             self.corre.scroll_to_item(entre_todo(&grupos, en));
             cx.notify();

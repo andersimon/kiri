@@ -271,6 +271,10 @@ impl Conversacion {
 
     fn resume(&mut self, cx: &mut Context<Self>) {
         self.the_person_is_here(cx);
+        // While `/away` keeps the files nothing goes to the AI, and this would at once.
+        if self.away.is_taking() {
+            return;
+        }
         self.limit.person_writes();
         self.away_hears("", false);
         if self.no_se_toca(cx) || self.la_tiene_otro(cx) {

@@ -17,12 +17,16 @@ use super::{Verdict, papers, parts, paths_in, real, within, words_of, written_by
 use crate::handoff::named::{self, Never};
 use crate::motor::told::{AwayNo, not_in_away};
 
+mod opencode;
 mod rules;
 mod scope;
 mod secrets;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use opencode::{can_hold_opencode, hold_opencode, runs_without_asking};
+#[cfg(test)]
+use opencode::{bash_beside, git_bash};
 pub use scope::Scope;
 pub(crate) use secrets::Secrets;
 use secrets::Kept;
@@ -39,6 +43,8 @@ pub struct Limits {
     papers: Vec<PathBuf>,
     home: PathBuf,
     secrets: Kept,
+    /// Held for OpenCode, which reads its settings from the project as they change.
+    opencode: bool,
     /// A variable of the environment that names a folder.
     variable: fn(&str) -> Option<PathBuf>,
     /// The folders of the repository there were when `/away` started, as they really are (`scope`): those whose files are
@@ -50,7 +56,7 @@ pub struct Limits {
 
 /// Whether an AI can be held to its limits in that project. In a folder that cannot be followed, as one on a network or
 /// in WSL (`\\...`), nothing can be told to be inside, and every change would be refused all night.
-pub fn can_hold(project: &Path) -> bool {
+pub fn can_hold_in(project: &Path) -> bool {
     project.to_str().is_some_and(|folder| real(folder, "").is_some())
 }
 
@@ -83,9 +89,11 @@ impl Limits {
         let named = goal.map(|goal| named::named_with(goal, &never)).unwrap_or_default();
         let secrets = Secrets::of(&home, variable).resolved();
         let (before, saved, closed) = (vec![], vec![], vec![]);
-        let limits = Self { project: project.into(), named, temp, papers, home, secrets, variable, before, saved, closed };
+        let (project, opencode) = (project.to_path_buf(), false);
+        let limits = Self { project, named, temp, papers, home, secrets, opencode, variable, before, saved, closed };
         // Until the run says otherwise, everything there is now is of before and none of it saved.
-        limits.scoped(&Scope::at_start(project))
+        let scope = Scope::at_start(&limits.project);
+        limits.scoped(&scope)
     }
 
     /// With what there was when `/away` started.
@@ -99,6 +107,11 @@ impl Limits {
         let shut = |one: &&PathBuf| !open.iter().any(|open| is(one, open)) && project.as_ref().is_none_or(|p| !is(one, p));
         self.closed = self.before.iter().filter(shut).cloned().collect();
         self
+    }
+
+    /// The same, for a chat of OpenCode's: what would lift them is not to be written either.
+    pub fn for_opencode(self) -> Self {
+        Self { opencode: true, ..self }
     }
 
     /// What a tool of that name, about to run with that input in `cwd`, is answered with.
@@ -363,6 +376,9 @@ impl Judging<'_> {
         if kept_by_git(&there) && !self.limits.throwaway(&there) {
             return self.no(AwayNo::NoWayBack);
         }
+        if self.limits.opencode && opencode::lifts_the_limits(&there) {
+            return self.no(AwayNo::Settings);
+        }
         true
     }
 
@@ -493,9 +509,20 @@ impl Shared {
         *self.held() = limits.map(Arc::new);
     }
 
+    /// Whether there are limits now: `/away` is on.
+    pub fn is_set(&self) -> bool {
+        self.held().is_some()
+    }
+
     pub fn judge(&self, tool: &str, input: &Value, cwd: &str) -> Verdict {
         // Let go before judging, which looks at the disk: the window sets them and must not wait for that.
         let limits = self.held().clone();
         limits.map_or(Verdict::GoOn, |limits| limits.judge(tool, input, cwd))
+    }
+
+    /// Why a request of OpenCode's is to be answered no, for a chat in `project`. With no limits, never.
+    pub fn refuses_request(&self, call: &Value, project: &str) -> Option<AwayNo> {
+        let limits = self.held().clone();
+        limits.and_then(|limits| limits.refuses_request(call, project))
     }
 }

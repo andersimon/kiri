@@ -284,6 +284,14 @@ fn of_a_turn_the_last_thing_said_counts_if_nothing_was_done_after_it() {
     assert_eq!(of_turn(&[said("a"), step(), said("b"), notice()]), ("b", true));
     assert_eq!(of_turn(&[said("LUP: DONE"), step()]), ("", true));
     assert_eq!(of_turn(&[said("LUP: DONE")]), ("LUP: DONE", false));
+    // A step `/away` refused did nothing: a turn of only those is no sign of going forward.
+    let no = crate::motor::told::not_in_away(crate::motor::told::AwayNo::Push);
+    let mut refused = step();
+    if let Pieza::Paso(paso) = &mut refused {
+        paso.resultado = Some(crate::charla::Fin { texto: no.into(), error: true });
+    }
+    assert_eq!(of_turn(&[refused.clone()]), ("", false));
+    assert_eq!(of_turn(&[step(), refused]), ("", true));
 }
 
 #[test]

@@ -113,7 +113,7 @@ pub fn momento(cuando: u64, ahora: u64) -> String {
 }
 
 /// «el 3 de enero», de los días que han pasado desde 1970.
-fn fecha(dia: u64) -> String {
+pub fn fecha(dia: u64) -> String {
     const MONTHS: [&str; 12] = [
         "month.january",
         "month.february",

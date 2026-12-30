@@ -152,7 +152,9 @@ pub fn mark(answer: &str) -> Option<Mark> {
 
 /// Of the pieces of one turn: the last thing it said, if it did nothing more after it, and whether it used any tool.
 pub fn of_turn(pieces: &[Pieza]) -> (&str, bool) {
-    let tools = pieces.iter().any(|piece| matches!(piece, Pieza::Paso(_)));
+    // A step `/away` refused did nothing.
+    let refused = |step: &crate::charla::Paso| step.resultado.as_ref().is_some_and(|end| end.not_in_away());
+    let tools = pieces.iter().any(|piece| matches!(piece, Pieza::Paso(step) if !refused(step)));
     let last = pieces.iter().rev().find_map(|piece| match piece {
         Pieza::Respuesta { texto, .. } => Some(Some(texto.as_str())),
         Pieza::Paso(_) => Some(None),

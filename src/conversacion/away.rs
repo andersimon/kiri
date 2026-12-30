@@ -15,7 +15,6 @@ use rust_i18n::t;
 
 use super::piezas::ANCHO;
 use super::away_limits::AwayLimits;
-use super::lock::holds;
 use super::volver::{Volver, juntas};
 use super::{AvisoHilo, Conversacion, Recado, SIN_PREGUNTAR, nota};
 use crate::charla::Pieza;
@@ -25,7 +24,7 @@ use crate::handoff::at_work::{self, AwayLeft, Book};
 use crate::handoff::away::{self, Away, Counted, Ended, Off, Says};
 use crate::handoff::away_files::{self, FirstCopy, Record};
 use crate::hilo::Estado;
-use crate::lock::away::{Scope, can_hold};
+use crate::lock::away::{Scope, can_hold_in};
 use crate::motor::{Respuesta, Suceso};
 use crate::piezas::{ahora, duracion};
 use crate::sistema::Despierto;
@@ -50,6 +49,8 @@ pub(super) struct AwayMode {
     pub(super) kept: Option<Record>,
     /// The line that offers it has been put away, until Lup is opened again or something new is kept.
     pub(super) hidden: bool,
+    /// The run, by when it was, whose lines it shows; with none such, the latest one.
+    picked: u64,
     /// What was written and did not go, on its way back to the box.
     unsent: Vec<Recado>,
 }
@@ -81,9 +82,10 @@ struct On {
     resuming: bool,
     /// What there was of the repository as it started, and what of it is saved: what it may change besides the project.
     pub(in crate::conversacion) scope: Scope,
-    /// The files kept before it starts, and what waits for that to be sent, with whether it was to stop what it does.
-    copy: FirstCopy<(Recado, bool)>,
-    taking: Task<()>,
+    /// The files kept before it starts, and what waits for that to be sent.
+    copy: FirstCopy<files::Held>,
+    /// What is taking them, and what ends its git when this is let go of.
+    taking: Option<(files::CutsGit, Task<()>)>,
     _awake: Despierto,
     _looks: Task<()>,
 }
@@ -127,7 +129,7 @@ impl AwayMode {
 
     /// What was written and has not gone, apart from what is in line.
     pub fn not_sent(&self) -> impl Iterator<Item = &Recado> {
-        let waiting = self.on.iter().flat_map(|on| on.copy.held().map(|one| &one.0));
+        let waiting = self.on.iter().flat_map(|on| on.copy.held().map(|one| &one.message));
         waiting.chain(&self.unsent)
     }
 
@@ -212,7 +214,7 @@ impl Conversacion {
         if self.is_paid_per_use(cx) {
             return self.say_of_away(t!("away.keys").into_owned(), cx);
         }
-        if holds(self.hilo.ia) && !can_hold(&self.hilo.proyecto) {
+        if self.away_would_hold() && !can_hold_in(&self.hilo.proyecto) {
             return self.say_of_away(t!("away.unholdable").into_owned(), cx);
         }
         let halfway = self.is_halfway();
@@ -271,7 +273,7 @@ impl Conversacion {
             resuming: false,
             scope,
             copy: FirstCopy::Not,
-            taking: Task::ready(()),
+            taking: None,
             _awake: Despierto::nuevo(),
             _looks: looks,
         };
@@ -299,16 +301,21 @@ impl Conversacion {
     }
 
     /// Goes off, and says why. What only `/away` would have waited for goes with it.
-    fn away_off(&mut self, why: String, cx: &mut Context<Self>) {
+    pub(super) fn away_off(&mut self, why: String, cx: &mut Context<Self>) {
         let Some(mut on) = self.away.on.take() else { return };
         if on.resuming {
             self.asks_instead_of_going_on(cx);
         }
+        let was_taking = on.copy.is_taking();
         self.away.limits.end();
         self.limit.away_off(ahora());
         self.say_of_away(why, cx);
         // Turned off while the files were being taken: what waited for that does not go by itself.
         self.away_gives_back(on.copy.unmade(), cx);
+        // A turn that ended meanwhile left it shown as at work, for what waited was to go next.
+        if was_taking && !self.trabaja() && self.estado == Estado::Trabaja {
+            self.pasa_a(Estado::Quieta, cx);
+        }
         self.notes_where_it_stands(cx);
         cx.emit(AvisoHilo::Cambia);
     }

@@ -1,5 +1,5 @@
 # What happens while /away is keeping the files, made slow here: what else is written waits behind the goal; /away off,
-# Stop and closing send nothing, and the words are back in the box.
+# Stop and closing send nothing, and the words are back in the box. Then two already in line when /away is turned on.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","LUP_SLOW_COPY":"5000"}
@@ -58,5 +58,42 @@ click label:"Close anyway"
 reabre
 pausa 4000
 screenshot 06-reopened-with-the-words.png
+ha oído
+# Two already in line when /away is turned on, and the turn ends while the copy is being taken: they go in their order.
+key secondary-a backspace
+type trabaja 4
+key enter
+pausa 1000
+type /compact
+key enter
+type then this one
+key enter
+pausa 300
+type /away
+key enter
+pausa 16000
+screenshot 07-line-in-order.png
+ha oído
+type /away off
+key enter
+pausa 5000
+ha oído
+# The same, stopped once the turn is over and before the copy is there: the chat is not left working, and the one that
+# was first in line is first again.
+type trabaja 2
+key enter
+pausa 500
+type /compact
+key enter
+type and after it
+key enter
+pausa 200
+type /away
+key enter
+pausa 3500
+screenshot 08-turn-over-still-saving.png
+click label:"Stop"
+pausa 3000
+screenshot 09-stopped.png
 ha oído
 cierra

@@ -133,6 +133,8 @@ pub enum Suceso {
     /// Dice que no a ponerse así: sigue con lo que llevaba.
     Rechaza(Box<Suceso>),
     Aviso(String),
+    /// It was opened to ask Lup about everything and ran that without asking: it cannot be held.
+    RanUnasked(String),
     /// Algo que la persona ha escrito en este chat desde otro sitio.
     Persona {
         texto: String,
