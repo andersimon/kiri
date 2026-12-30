@@ -51,7 +51,7 @@ pub enum Order {
     Goal(String),
     NoGoal,
     CarryOn,
-    /// Paid with a key: it is never told to go on by itself.
+    /// Paid with a key, which `/away` is not for.
     Paid,
     /// There is no chat of that number.
     Unknown,
@@ -90,12 +90,13 @@ fn read(path: &Path, now: u64) -> Result<Asked, Why> {
     Ok(Asked { away, carry_on })
 }
 
-/// What each chat is told. `paid`: whether the chat of that number is paid with a key; none if there is no such chat.
+/// What each chat is told. `paid`: whether the chat of that number is paid with a key; none if there is no such chat. One
+/// that was working carries on, with a key too: it takes up what the person asked for, once.
 pub fn orders(asked: Asked, paid: impl Fn(u64) -> Option<bool>) -> Vec<(u64, Order)> {
     let order = |thread: u64, otherwise: Order| match paid(thread) {
         None => Order::Unknown,
-        Some(true) => Order::Paid,
-        Some(false) => otherwise,
+        Some(true) if otherwise != Order::CarryOn => Order::Paid,
+        Some(_) => otherwise,
     };
     let away = asked.away.map(|(thread, goal)| (thread, order(thread, goal.map_or(Order::NoGoal, Order::Goal))));
     let carried = asked.carry_on.into_iter().map(|thread| (thread, order(thread, Order::CarryOn)));
@@ -185,14 +186,14 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_with_a_key_or_one_that_is_not_there_is_told_nothing() {
+    fn with_a_key_no_goal_is_started_but_what_was_working_carries_on() {
         let asked = Asked { away: Some((1, Some("Build".into()))), carry_on: vec![2, 3, 4] };
         let paid = |thread| match thread {
             1 | 2 => Some(true),
             3 => Some(false),
             _ => None,
         };
-        assert_eq!(orders(asked, paid), [(1, Order::Paid), (2, Order::Paid), (3, Order::CarryOn), (4, Order::Unknown)]);
+        assert_eq!(orders(asked, paid), [(1, Order::Paid), (2, Order::CarryOn), (3, Order::CarryOn), (4, Order::Unknown)]);
         let asked = |goal: Option<&str>| Asked { away: Some((3, goal.map(Into::into))), carry_on: vec![] };
         assert_eq!(orders(asked(Some("Build")), paid), [(3, Order::Goal("Build".into()))]);
         assert_eq!(orders(asked(None), paid), [(3, Order::NoGoal)]);

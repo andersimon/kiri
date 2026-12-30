@@ -444,9 +444,11 @@ impl Conversacion {
         !self.cargando && !self.la_tiene_otro(cx)
     }
 
-    /// Lup has been opened again with nobody in front, and was asked to take this up. Never where it is paid for each use.
+    /// Lup has been opened again with nobody in front, and was asked to take this up. A chat that was working carries on
+    /// also where it is paid for each use: the person had chosen that key and asked for that work. A goal of `/away`, which
+    /// goes on by itself for hours, never starts there.
     pub fn picks_up(&mut self, order: Order, cx: &mut Context<Self>) {
-        if matches!(order, Order::Paid) || self.is_paid_per_use(cx) {
+        if matches!(order, Order::Paid) || !matches!(order, Order::CarryOn) && self.is_paid_per_use(cx) {
             return self.say_of_away(t!("restart.paid").into_owned(), cx);
         }
         if matches!(order, Order::NoGoal) {

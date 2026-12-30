@@ -1696,7 +1696,7 @@ away:
   silent: "It said nothing for too long. Lup has closed it, to try again."
   credits: "Your plan has run out and it had begun to spend usage credits. Lup has stopped it, and it carries on when your plan resets."
 restart:
-  paid: "Lup was restarted. This chat is paid for each use, so it was not told to carry on: write to it when you want it to."
+  paid: "Lup was restarted. This chat is paid for each use, and /away does not work there: the goal was not sent."
   busy: "Lup was restarted, but this chat could not be told to carry on: it is busy or open elsewhere. Write to it when you want it to."
   no_goal: "Lup was restarted, but the file with the goal could not be read: nothing was sent."
   no_chat: "Lup was restarted, but there is no chat %{id}: nothing was sent to it."

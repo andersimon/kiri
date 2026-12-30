@@ -218,6 +218,8 @@ pub struct Conversacion {
     limit: limit::Limit,
     /// `/away`: whether it works on until it is done with nobody in front.
     away: away::AwayMode,
+    /// What it has said on its own since the last turn is about to be saved.
+    saves_alone: Option<Task<()>>,
     /// Never asleep while it works, also with nobody in front.
     awake: Option<Despierto>,
     /// The next message as Claude suggests it, in grey in the empty box.
@@ -374,6 +376,7 @@ impl Conversacion {
             refresh: Refresh::default(),
             limit: Default::default(),
             away: Default::default(),
+            saves_alone: None,
             awake: None,
             suggestion: suggestion::Suggestion::default(),
             typed: Typed::default(),
@@ -737,6 +740,7 @@ impl Conversacion {
         let toque = self.charla.aplica(&suceso);
         if toque != Toque::Nada {
             self.hebra.update(cx, |hebra, cx| hebra.llega(cx));
+            self.saves_what_it_says_alone(cx);
         }
         self.repinta(toque, cx);
         if let Some((id, toque)) = self.agentes.aplica(&suceso) {
@@ -987,9 +991,27 @@ impl Conversacion {
         .detach();
     }
 
+    /// A turn saves the chat when it ends. But an AI goes on without one when a helper or a command it left running ends,
+    /// and says nothing when it is done: what it writes then is saved every few seconds. Without this, a chat opened again
+    /// showed "not launched yet" of something that had been launched, and paid for, since (December 30, 2026).
+    fn saves_what_it_says_alone(&mut self, cx: &mut Context<Self>) {
+        const EVERY: Duration = Duration::from_secs(5);
+        if self.trabaja() || self.cargando || self.hilo.ia == Ia::Claude || self.saves_alone.is_some() {
+            return;
+        }
+        self.saves_alone = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(EVERY).await;
+            this.update(cx, |this, cx| {
+                this.saves_alone = None;
+                this.guarda(cx);
+            })
+            .ok();
+        }));
+    }
+
     /// Al cerrar Lup con el turno a medias, lo dicho hasta ahí también se queda.
     pub fn guarda_a_medias(&self) {
-        if self.ocupada() && self.hilo.ia != Ia::Claude {
+        if (self.ocupada() || self.saves_alone.is_some()) && self.hilo.ia != Ia::Claude {
             guardado::guarda_charla(&guardado::sitio(), self.hilo.id, &self.charla.piezas).ok();
         }
     }

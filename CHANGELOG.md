@@ -48,6 +48,8 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 - A file you attach or name with `@` is a label in the box, with its icon and its name. Click it to open it, and one press of `Backspace` removes it whole. It stands out in the message once sent, and the AI still gets the whole path.
 - "Tidy up" only rewrites what you wrote. It no longer adds questions for you inside your own message, and its button shows from about 20 words, where it is of use. `Ctrl E` works with shorter ones too.
 - In a chat, `↑` in the empty box brings back your earlier messages, one by one, and `↓` comes back.
+- What an AI writes on its own after its turn, when a helper or a command it left running ends, is saved. Until now, closing Lup lost it, and the chat opened again on an older message.
+- When Lup restarts by itself, the chats that were working carry on, also those paid with a key. `/away` is still not for those.
 
 ## 0.4.0
 
