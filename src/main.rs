@@ -73,6 +73,7 @@ use crate::cambios::{Revision, Turnos};
 use crate::capas::Capas;
 use crate::copias::Copias;
 use crate::guardado::{Cuaderno, DeAntes};
+use crate::handoff::at_work::Book;
 use crate::taller::Taller;
 use crate::tema::Tintes;
 use crate::ventana::Ventana;
@@ -142,6 +143,8 @@ fn main() {
         cx.set_global(Copias::abre(&sitio));
         cx.set_global(Revision::abre(&sitio));
         cx.set_global(Turnos::abre(&sitio));
+        let program = std::env::current_exe().unwrap_or_default();
+        cx.set_global(Book::open(&sitio, startup::of_this_person(), program));
         // A rented machine costs by the hour: it is watched from the start.
         studio::watches_rig(cx);
         let (cuaderno, memoria) = Cuaderno::abre(sitio);

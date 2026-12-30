@@ -1,0 +1,45 @@
+//! Taking up, on opening, the chats that were at work when Lup went away (`handoff/at_work.rs`), and saying that it was
+//! the person who closed it. What each chat does is in `conversacion/at_work.rs`.
+
+use gpui_kit::*;
+
+use super::after_restart::opened_and_ready;
+use super::{Taller, Vivo};
+use crate::guardado;
+use crate::handoff::at_work::{Book, goal_of};
+use crate::piezas::ahora;
+
+impl Taller {
+    /// `named`: the chats `after-restart.json` tells, which get nothing else.
+    pub(super) fn picks_up_what_was_cut(&mut self, named: &[u64], window: &mut Window, cx: &mut Context<Self>) {
+        if !cx.has_global::<Book>() {
+            return;
+        }
+        let site = guardado::sitio();
+        let chat = |thread| {
+            let hilo = self.guardado(thread).filter(|hilo| hilo.ia.conversa())?;
+            Some((hilo.cuando, hilo.clave_de.is_some()))
+        };
+        let goal_there = |thread| goal_of(&site, thread).is_some();
+        let go_on = cx.update_global::<Book, _>(|book, _| book.opens(chat, named, goal_there, ahora()));
+        cx.spawn_in(window, async move |this, cx| {
+            for thread in go_on {
+                let Some(chat) = opened_and_ready(&this, thread, cx).await else { continue };
+                chat.update(cx, |chat, cx| chat.takes_up_what_was_cut(cx));
+            }
+        })
+        .detach();
+    }
+
+    /// The person has closed Lup, knowing what that cuts: nothing of it goes on by itself the next time.
+    pub(super) fn closed_by_the_person(&mut self, cx: &mut Context<Self>) {
+        for alive in self.vivos.values() {
+            if let Vivo::Charla(chat) = alive {
+                chat.update(cx, |chat, cx| chat.is_left_by_the_person(cx));
+            }
+        }
+        if cx.has_global::<Book>() {
+            cx.update_global::<Book, _>(|book, _| book.closed_by_the_person());
+        }
+    }
+}

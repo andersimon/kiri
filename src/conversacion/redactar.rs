@@ -623,6 +623,7 @@ impl Conversacion {
             .children(self.refresh_line(cx))
             .children(self.away_line(cx))
             .children(self.away_back_line(cx))
+            .children(self.cut_off_line(cx))
             .children(self.limit_line(cx))
             .children(self.shot_above_the_box(cx))
             .child(self.sitio_de_la_hebra(cx))

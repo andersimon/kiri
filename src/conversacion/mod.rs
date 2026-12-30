@@ -3,6 +3,7 @@
 mod a_mitad;
 mod al_dia;
 mod antes;
+mod at_work;
 mod away;
 mod away_limits;
 mod back;
@@ -219,6 +220,8 @@ pub struct Conversacion {
     limit: limit::Limit,
     /// `/away`: whether it works on until it is done with nobody in front.
     away: away::AwayMode,
+    /// The turn that is on has been stopped by the person: it is not one cut off.
+    stopped_by_the_person: bool,
     /// What it has said on its own since the last turn is about to be saved.
     saves_alone: Option<Task<()>>,
     /// Never asleep while it works, also with nobody in front.
@@ -377,6 +380,7 @@ impl Conversacion {
             refresh: Refresh::default(),
             limit: Default::default(),
             away: away::AwayMode::opened(hilo.id),
+            stopped_by_the_person: false,
             saves_alone: None,
             awake: None,
             suggestion: suggestion::Suggestion::default(),
@@ -714,6 +718,7 @@ impl Conversacion {
                 }
                 // Its agents may have ended without its own state changing.
                 este.keeps_awake();
+                este.notes_where_it_stands(cx);
                 cx.notify();
             });
             if sigue.is_err() {
@@ -874,6 +879,7 @@ impl Conversacion {
     }
 
     fn acaba(&mut self, error: Option<String>, cerrado: bool, cx: &mut Context<Self>) {
+        let closed_halfway = cerrado;
         let segundos = self.desde.take().map(|desde| desde.elapsed().as_secs());
         self.tardo = segundos.filter(|segundos| error.is_none() && *segundos >= 5);
         self.hilo.cuando = ahora();
@@ -975,6 +981,7 @@ impl Conversacion {
             self.waits_to_be_told(t!("handoff.waits_for_you").into_owned(), cx);
         }
         self.maybe_refresh(cx);
+        self.notes_the_turn_over(error.is_none() && !closed_halfway, closed_halfway, cx);
     }
 
     /// Lo que no guarda Claude lo guarda Lup. Si no puede, se dice aquí mismo una vez, no en cada turno.
@@ -1106,6 +1113,7 @@ impl Conversacion {
 
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
+        self.the_person_is_here(cx);
         self.refresh.midway.person_writes();
         self.limit.person_writes();
         self.away_hears(&recado.texto, !recado.adjuntos.is_empty());
@@ -1216,6 +1224,7 @@ impl Conversacion {
 
     /// Vuelve a intentar lo último que no llegó a nada.
     fn repite(&mut self, cx: &mut Context<Self>) {
+        self.the_person_is_here(cx);
         self.limit.person_writes();
         self.away_hears("", false);
         if self.de_mudanza || self.la_tiene_otro(cx) || self.says_files_are_going_back(cx) {
@@ -1229,6 +1238,7 @@ impl Conversacion {
 
     /// The person stops it: with Stop, with Esc or from the phone. `/away` goes off with that.
     pub fn para(&mut self, cx: &mut Context<Self>) {
+        self.stopped_by_the_person = self.trabaja();
         self.away_stopped_by_person(cx);
         self.stops_turn(cx);
     }

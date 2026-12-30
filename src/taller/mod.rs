@@ -3,6 +3,7 @@
 
 mod after_restart;
 mod archivos;
+mod at_work;
 mod ayuda;
 mod claves;
 mod barra;
@@ -59,6 +60,7 @@ use crate::hilo::Estado;
 use crate::historial::Vieja;
 use crate::ias::{Ia, Instaladas};
 use crate::lanzador::{AvisoLanzador, Lanzador};
+use crate::handoff::at_work::Book;
 use crate::handoff::busy::Restoring;
 use crate::handoff::when::Setting;
 use crate::lleno::Tope;
@@ -406,8 +408,9 @@ impl Taller {
         if let Some(aviso) = cx.default_global::<Revision>().aviso() {
             este.avisa(Notification::error(aviso).autohide(false), cx);
         }
-        // With the chats on the table back.
-        este.picks_up_after_restart(window, cx);
+        // With the chats on the table back. What was asked for goes first: those it names get nothing else.
+        let named = este.picks_up_after_restart(window, cx);
+        este.picks_up_what_was_cut(&named, window, cx);
         este
     }
 
@@ -684,10 +687,15 @@ impl Taller {
 
     /// Cómo va, en una o dos palabras. Vacío si no hay nada que decir.
     fn palabra(&self, id: u64, cx: &App) -> String {
-        match self.vivos.get(&id) {
+        let said: String = match self.vivos.get(&id) {
             Some(Vivo::Charla(charla)) => charla.read(cx).en_corto(),
             _ => self.estado(id, cx).palabra().into(),
+        };
+        // One that was cut off and waits to be told says so, also one that is not on the table.
+        if said.is_empty() && cx.try_global::<Book>().is_some_and(|book| book.offer(id).is_some()) {
+            return t!("status.cut_off").into_owned();
         }
+        said
     }
 
     fn titulo(&self, id: u64, cx: &App) -> String {
@@ -827,6 +835,9 @@ impl Taller {
     fn quita_de_verdad(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.vivos.remove(&id);
         self.memoria.forget_thread(id);
+        if cx.has_global::<Book>() {
+            cx.update_global::<Book, _>(|book, _| book.forget(id));
+        }
         // Con él se va también el esquema de sus agentes.
         for hueco in [self.hueco_del_esquema(id), self.hueco_de(id)].into_iter().flatten() {
             self.quita_hueco(hueco, window, cx);
@@ -1480,7 +1491,11 @@ impl Taller {
         }
         let Some(detalle) = self.lo_que_se_corta(cx).filter(|_| !self.se_puede_cerrar) else {
             // Si no se ha podido guardar y aún no lo sabe, se queda abierta para que lo vea.
-            return !self.se_despide(cx);
+            let closes = !self.se_despide(cx);
+            if closes {
+                self.closed_by_the_person(cx);
+            }
+            return closes;
         };
         let este = cx.entity().downgrade();
         pregunta(t!("dialog.close_title").into(), detalle, t!("dialog.close_ok"), window, cx, move |window, cx| {
@@ -1489,6 +1504,7 @@ impl Taller {
                 este.se_puede_cerrar
             });
             if cierra.unwrap_or(true) && !Restoring::any(cx) {
+                este.update(cx, |este, cx| este.closed_by_the_person(cx)).ok();
                 window.remove_window();
             }
         });

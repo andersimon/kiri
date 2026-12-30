@@ -8,6 +8,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{Taller, Vivo};
+use crate::conversacion::Conversacion;
 use crate::guardado;
 use crate::handoff::after_restart::{self, Order, Why};
 use crate::ias::Instaladas;
@@ -17,10 +18,36 @@ use crate::piezas::ahora;
 const LOOKS: Duration = Duration::from_millis(200);
 const TIMES: u32 = 300;
 
+/// Opens that chat on the table and waits until it can be told something, a minute at the most.
+pub(super) async fn opened_and_ready(
+    this: &WeakEntity<Taller>,
+    thread: u64,
+    cx: &mut AsyncWindowContext,
+) -> Option<Entity<Conversacion>> {
+    let opened = this.update_in(cx, |this, window, cx| {
+        this.abre_hilo(thread, true, window, cx);
+        match this.vivos.get(&thread) {
+            Some(Vivo::Charla(chat)) => Some(chat.clone()),
+            _ => None,
+        }
+    });
+    let chat = opened.ok().flatten()?;
+    // Which AIs are on this computer is looked at apart, and so is what was said in the chat.
+    for _ in 0..TIMES {
+        let ready = chat.update(cx, |chat, cx| Instaladas::se_sabe(cx) && chat.is_ready_after_restart(cx));
+        if ready {
+            break;
+        }
+        cx.background_executor().timer(LOOKS).await;
+    }
+    Some(chat)
+}
+
 impl Taller {
-    pub(super) fn picks_up_after_restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The chats that what was asked names.
+    pub(super) fn picks_up_after_restart(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<u64> {
         let asked = match after_restart::take(&guardado::sitio(), ahora()) {
-            None => return,
+            None => return vec![],
             Some(Ok(asked)) => asked,
             Some(Err(why)) => {
                 let why = match why {
@@ -28,12 +55,14 @@ impl Taller {
                     Why::Unreadable => t!("restart.unreadable"),
                     Why::TooOld => t!("restart.too_old"),
                 };
-                return self.says_of_restart(why.into_owned(), cx);
+                self.says_of_restart(why.into_owned(), cx);
+                return vec![];
             }
         };
         let orders = after_restart::orders(asked, |thread| {
             self.guardado(thread).filter(|hilo| hilo.ia.conversa()).map(|hilo| hilo.clave_de.is_some())
         });
+        let named = orders.iter().map(|(thread, _)| *thread).collect();
         cx.spawn_in(window, async move |this, cx| {
             for (thread, order) in orders {
                 if order == Order::Unknown {
@@ -41,26 +70,12 @@ impl Taller {
                     this.update(cx, |this, cx| this.says_of_restart(said, cx)).ok();
                     continue;
                 }
-                let opened = this.update_in(cx, |this, window, cx| {
-                    this.abre_hilo(thread, true, window, cx);
-                    match this.vivos.get(&thread) {
-                        Some(Vivo::Charla(chat)) => Some(chat.clone()),
-                        _ => None,
-                    }
-                });
-                let Ok(Some(chat)) = opened else { continue };
-                // Which AIs are on this computer is looked at apart, and so is what was said in the chat.
-                for _ in 0..TIMES {
-                    let ready = chat.update(cx, |chat, cx| Instaladas::se_sabe(cx) && chat.is_ready_after_restart(cx));
-                    if ready {
-                        break;
-                    }
-                    cx.background_executor().timer(LOOKS).await;
-                }
+                let Some(chat) = opened_and_ready(&this, thread, cx).await else { continue };
                 chat.update(cx, |chat, cx| chat.picks_up(order, cx));
             }
         })
         .detach();
+        named
     }
 
     /// On the screen until it is closed, and in the log.

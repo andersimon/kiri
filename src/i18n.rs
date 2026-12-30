@@ -485,6 +485,9 @@ mod tests {
         "rewinding is not enabled",
         "Unsupported control request",
         "No conversation found",
+        // Where Windows keeps what opens at sign-in, and the name of Lup's line there.
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "LupAway",
         // Where Windows notes how its Recycle Bin works, and the names it keeps for itself.
         "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{cual}",
         "NukeOnDelete",

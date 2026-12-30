@@ -51,6 +51,7 @@ impl Conversacion {
             let taken = takes.await;
             this.update(cx, |this, cx| this.away_has_taken(taken, again, halfway, cx)).ok();
         });
+        self.notes_where_it_stands(cx);
         cx.notify();
     }
 
@@ -116,6 +117,7 @@ impl Conversacion {
         for (recado, ya) in waited {
             self.delivers(recado, ya, cx);
         }
+        self.notes_where_it_stands(cx);
         cx.emit(AvisoHilo::Cambia);
         cx.notify();
     }

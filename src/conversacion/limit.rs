@@ -100,6 +100,11 @@ impl Limit {
         self.wait.is_some()
     }
 
+    /// Until when, if it waits.
+    pub fn until(&self) -> Option<u64> {
+        self.wait.as_ref().map(|wait| wait.until)
+    }
+
     /// A message goes to it, or the person does not want it to: there is nothing to wait for.
     pub fn no_longer(&mut self) {
         (self.wait, self.refused) = (None, None);
@@ -153,10 +158,19 @@ impl Conversacion {
         if self.hilo.clave_de.is_some() || !away && self.is_followed_elsewhere() {
             return;
         }
+        self.waits_until(until, cx);
+    }
+
+    /// It waits until then, as it did before Lup went away or after being refused.
+    pub(super) fn waits_until(&mut self, until: u64, cx: &mut Context<Self>) {
         let looks = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOKS).await;
-                let goes_on = this.update(cx, |this, cx| this.still_waits(until, cx));
+                let goes_on = this.update(cx, |this, cx| {
+                    let goes_on = this.still_waits(until, cx);
+                    this.notes_where_it_stands(cx);
+                    goes_on
+                });
                 if !matches!(goes_on, Ok(true)) {
                     return;
                 }
@@ -244,6 +258,7 @@ impl Conversacion {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.away_stopped_by_person(cx);
                 this.limit.no_longer();
+                this.notes_where_it_stands(cx);
                 this.pasa_a(Estado::Quieta, cx);
                 cx.notify();
             }));

@@ -20,7 +20,8 @@ use super::{AvisoHilo, Conversacion, Recado, SIN_PREGUNTAR, nota};
 use crate::charla::Pieza;
 use crate::guardado;
 use crate::handoff::after_restart::{Order, RESTARTED, still_cut};
-use crate::handoff::away::{self, Away, Ended, Off, Says};
+use crate::handoff::at_work::{self, AwayLeft, Book};
+use crate::handoff::away::{self, Away, Counted, Ended, Off, Says};
 use crate::handoff::away_files::{self, FirstCopy, Record};
 use crate::hilo::Estado;
 use crate::motor::{Respuesta, Suceso};
@@ -74,6 +75,8 @@ struct On {
     asked: Vec<(String, Instant)>,
     /// Lup has stopped the turn that is on, for spending usage credits.
     spent_credits: bool,
+    /// It came back on by itself after Lup went away, and nothing has been sent since.
+    resuming: bool,
     /// The files kept before it starts, and what waits for that to be sent, with whether it was to stop what it does.
     copy: FirstCopy<(Recado, bool)>,
     taking: Task<()>,
@@ -90,13 +93,20 @@ pub(super) struct Ending {
 }
 
 impl On {
-    /// The goal is put in Lup's own folder, for a session that does not have it: its own file may be gone by then.
+    /// The goal is put in Lup's own folder, for a session that does not have it: its own file may be gone by then. It is
+    /// also what is taken up after Lup goes away, so it is written whole or not at all, and there is never an older
+    /// run's there.
     fn keep(&mut self, thread: u64) {
-        let Some(goal) = self.away.goal() else { return };
-        let folder = guardado::sitio().join("away");
-        let file = folder.join(format!("{thread}.md"));
-        let written = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&file, goal));
-        self.kept = written.is_ok().then_some(file);
+        let file = at_work::goal_file(&guardado::sitio(), thread);
+        let written = self.away.goal().is_some_and(|goal| {
+            let halfway = file.with_extension("new");
+            let folder = file.parent().is_some_and(|folder| std::fs::create_dir_all(folder).is_ok());
+            folder && std::fs::write(&halfway, goal).and_then(|()| std::fs::rename(&halfway, &file)).is_ok()
+        });
+        if !written {
+            std::fs::remove_file(&file).ok();
+        }
+        self.kept = written.then_some(file);
     }
 }
 
@@ -141,11 +151,25 @@ impl AwayMode {
     pub fn spent_credits(&self) -> bool {
         self.on.as_ref().is_some_and(|on| on.spent_credits)
     }
+
+    /// What is written down of it, to take it up after Lup goes away.
+    pub fn left(&self) -> Option<AwayLeft> {
+        let on = self.on.as_ref()?;
+        Some(AwayLeft { goal: on.away.goal().is_some(), counted: on.away.counted() })
+    }
+
+    /// The person is in front: what comes next is no longer Lup going on by itself.
+    pub fn not_resuming(&mut self) {
+        if let Some(on) = &mut self.on {
+            on.resuming = false;
+        }
+    }
 }
 
 impl Conversacion {
     /// `/away`, with what was typed behind it.
     pub(super) fn away_command(&mut self, typed: &str, cx: &mut Context<Self>) {
+        self.the_person_is_here(cx);
         match typed {
             "" => self.away_on(cx),
             "off" if self.away.is_on() => self.away_off(t!("away.off").into_owned(), cx),
@@ -160,7 +184,7 @@ impl Conversacion {
     }
 
     /// With a key, or anything else that is paid for each thing, nothing is left to go on by itself.
-    fn is_paid_per_use(&self, cx: &App) -> bool {
+    pub(super) fn is_paid_per_use(&self, cx: &App) -> bool {
         self.hilo.clave_de.is_some() || self.por_uso(cx).is_some()
     }
 
@@ -176,6 +200,26 @@ impl Conversacion {
         if let Some((text, images)) = self.away.said.as_ref().filter(|_| halfway) {
             away.person_writes(text, *images);
         }
+        let said = if away.goal().is_some() { t!("away.on_halfway") } else { t!("away.on") };
+        self.turns_away_on(away, halfway, cx);
+        self.says_what_away_does(said.into_owned(), cx);
+        // Halfway through, what it was asked for has gone already: the files are taken at once, as they are now.
+        if halfway {
+            self.away_keeps_files(false, cx);
+        }
+    }
+
+    /// `/away` as it was before Lup went away. The clock tells it to go on, as any other time.
+    pub(super) fn away_resumes(&mut self, goal: String, counted: Counted, cx: &mut Context<Self>) {
+        self.turns_away_on(Away::resumed(goal, counted, ahora()), false, cx);
+        if let Some(on) = &mut self.away.on {
+            on.resuming = true;
+        }
+        self.says_what_away_does(t!("cut_off.resumed").into_owned(), cx);
+    }
+
+    /// The run, with its clock.
+    fn turns_away_on(&mut self, away: Away, halfway: bool, cx: &mut Context<Self>) {
         let last_said = self.charla.piezas.iter().rposition(|piece| matches!(piece, Pieza::Persona { .. }));
         let turn_from = last_said.filter(|_| halfway).map_or(self.charla.piezas.len(), |at| at + 1);
         let looks = cx.spawn(async move |this, cx| {
@@ -186,7 +230,6 @@ impl Conversacion {
                 }
             }
         });
-        let said = if away.goal().is_some() { t!("away.on_halfway") } else { t!("away.on") };
         let mut on = On {
             away,
             kept: None,
@@ -202,6 +245,7 @@ impl Conversacion {
             over_at: None,
             asked: vec![],
             spent_credits: false,
+            resuming: false,
             copy: FirstCopy::Not,
             taking: Task::ready(()),
             _awake: Despierto::nuevo(),
@@ -209,16 +253,20 @@ impl Conversacion {
         };
         on.keep(self.hilo.id);
         self.away.on = Some(on);
-        self.say_of_away(said.into_owned(), cx);
+    }
+
+    /// What the chat says as `/away` comes on, and it is written down.
+    fn says_what_away_does(&mut self, said: String, cx: &mut Context<Self>) {
+        self.say_of_away(said, cx);
         if self.hilo.modo != SIN_PREGUNTAR {
             self.say_of_away(t!("away.asks").into_owned(), cx);
         }
         self.away_limits_start(cx);
-        cx.emit(AvisoHilo::Cambia);
-        // Halfway through, what it was asked for has gone already: the files are taken at once, as they are now.
-        if halfway {
-            self.away_keeps_files(false, cx);
+        self.notes_where_it_stands(cx);
+        if cx.try_global::<Book>().is_some_and(Book::opens_at_sign_in) {
+            self.say_of_away(t!("away.at_sign_in").into_owned(), cx);
         }
+        cx.emit(AvisoHilo::Cambia);
     }
 
     /// Whether what it was asked for is under way. A command left running, as a server, is no turn under way.
@@ -229,17 +277,22 @@ impl Conversacion {
     /// Goes off, and says why. What only `/away` would have waited for goes with it.
     fn away_off(&mut self, why: String, cx: &mut Context<Self>) {
         let Some(mut on) = self.away.on.take() else { return };
+        if on.resuming {
+            self.asks_instead_of_going_on(cx);
+        }
         self.away.limits.end();
         self.limit.away_off(ahora());
         self.say_of_away(why, cx);
         // Turned off while the files were being taken: what waited for that does not go by itself.
         self.away_gives_back(on.copy.unmade(), cx);
+        self.notes_where_it_stands(cx);
         cx.emit(AvisoHilo::Cambia);
     }
 
     /// The person stops it, or changes the chat under it: nothing more is sent by itself, whoever was going to send it.
     pub(super) fn away_stopped_by_person(&mut self, cx: &mut Context<Self>) {
         if self.away.is_on() {
+            self.away.not_resuming();
             self.limit.no_longer();
             self.no_carrying_on();
             self.away_off(t!("away.off").into_owned(), cx);
@@ -299,6 +352,7 @@ impl Conversacion {
     pub(super) fn away_could_not_send(&mut self, cx: &mut Context<Self>) {
         if self.away.goes_on() {
             self.away_turn_ended(Ending { failed: true, signed_out: false, refused: false }, cx);
+            self.notes_where_it_stands(cx);
             self.pasa_a(Estado::Quieta, cx);
         }
     }
@@ -398,6 +452,19 @@ impl Conversacion {
         if on.away.due(ahora()).is_none() {
             return true;
         }
+        // The first thing sent after Lup went away: only where nothing is paid for, and counted before it goes.
+        if on.resuming {
+            if !self.may_be_told_alone(cx) {
+                self.away_off(t!("away.not_plan").into_owned(), cx);
+                return false;
+            }
+            if !self.counts_going_on(cx) {
+                self.away_off(t!("away.not_counted").into_owned(), cx);
+                return false;
+            }
+            self.away.not_resuming();
+        }
+        let Some(on) = &mut self.away.on else { return false };
         if on.away.take_fresh() {
             // As clearing it: a session that is itself broken would fail until the person is back.
             self.empieza_de_nuevo(cx);
@@ -498,6 +565,7 @@ impl Conversacion {
     /// also where it is paid for each use: the person had chosen that key and asked for that work. A goal of `/away`, which
     /// goes on by itself for hours, never starts there.
     pub fn picks_up(&mut self, order: Order, cx: &mut Context<Self>) {
+        self.forgets_what_was_written(cx);
         if matches!(order, Order::Paid) || !matches!(order, Order::CarryOn(_)) && self.is_paid_per_use(cx) {
             return self.say_of_away(t!("restart.paid").into_owned(), cx);
         }

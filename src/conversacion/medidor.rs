@@ -245,6 +245,8 @@ impl Conversacion {
         self.de_fondo.clear();
         self.a_lo_hablado(cx);
         self.ya_no_se_deshace(cx);
+        // There is nothing left of what was cut off to carry on with.
+        self.puts_the_offer_away(cx);
         self.agentes.de_nuevo();
         self.enviado = Recado::default();
         self.pasa(Suceso::DeNuevo, cx);
@@ -268,6 +270,7 @@ impl Conversacion {
     }
 
     fn resume(&mut self, cx: &mut Context<Self>) {
+        self.the_person_is_here(cx);
         self.limit.person_writes();
         self.away_hears("", false);
         if self.no_se_toca(cx) || self.la_tiene_otro(cx) {
@@ -288,6 +291,7 @@ impl Conversacion {
         }
         self.refresh.begins();
         self.ya_no_se_deshace(cx);
+        self.notes_a_turn(cx);
         if let Some(motor) = &self.motor {
             motor.dice(orden);
         }
