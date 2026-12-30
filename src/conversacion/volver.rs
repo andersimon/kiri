@@ -365,6 +365,8 @@ impl Conversacion {
     }
 
     fn goes(&mut self, plan: Plan, que: Que, window: &mut Window, cx: &mut Context<Self>) {
+        // Going back is the person taking over.
+        self.away_stopped_by_person(cx);
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();
         if que == Que::Hablado || plan.archivos.is_empty() {
@@ -535,7 +537,7 @@ impl Conversacion {
     // Deshacer
 
     fn deshace_la_vuelta(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let free = !self.ocupada() && !self.de_mudanza && !self.waits_for_files(cx);
+        let free = !self.ocupada() && !self.de_mudanza && !self.away.is_taking() && !self.waits_for_files(cx);
         let Some(vuelta) = self.hilo.vueltas.last().cloned().filter(|_| free) else { return };
         self.el_teclado_al_cuadro(window, cx);
         self.suelta_el_motor();

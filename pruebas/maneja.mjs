@@ -21,6 +21,8 @@
 //   mide 60 700 400 -400     da 60 veces a la rueda ahí y dice cuánto tarda cada una y cuánto procesador se lleva
 //   cierra                   pide cerrar la ventana, como el aspa
 //   reabre                   lo cierra, si sigue abierto, y lo abre otra vez con lo que haya guardado
+//   crash                    kills it as a crash or a power cut would: only the one this script opened. `reabre` opens it
+//                            again. Once it is closed or killed by the script, `ha oído` and `sigue` still run
 //   escribe notas.txt uno\ndos   cambia un archivo de la carpeta en la que se trabaja, como haría la persona
 //   quita notas.txt          lo quita de ahí, si está
 //   enseña notas.txt         escribe aquí lo que dice
@@ -135,6 +137,9 @@ if (filming >= 0) Object.assign(entorno, await studio(datos, JSON.parse(ordenes.
 const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
 const esperan = []
 let lup, vivo
+/// Killed by the script's own `crash`: that is not a failure of the script. `gone`: closed or killed by it, so what only
+/// reads its files still runs.
+let crashed = false, gone = false
 
 const [ancho, alto] = (process.env.TAM ?? '1600x1000').split('x').map(Number)
 
@@ -159,11 +164,12 @@ async function abre() {
     for (const linea of lineas.map(linea => linea.trim()).filter(Boolean)) esperan.shift()?.(linea)
   })
   lup.stderr.on('data', trozo => process.stderr.write(trozo))
+  crashed = gone = false
   lup.on('exit', codigo => {
     vivo = false
     console.log('Cerrado, código', codigo)
     esperan.splice(0).forEach(sigue => sigue('cerrado'))
-    process.exitCode ||= codigo
+    if (!crashed) process.exitCode ||= codigo
   })
   await pausa(Number(process.env.ESPERA ?? 2500))
 }
@@ -194,8 +200,13 @@ for (const orden of ordenes) {
     if (!vivo) await abre()
     continue
   }
-  if (!vivo) break
-  if (que === 'escribe') {
+  if (!vivo && !(gone && (orden === 'ha oído' || que === 'sigue'))) break
+  if (que === 'crash') {
+    crashed = gone = true
+    // Node ends that process and no other, with nothing said to it.
+    lup.kill('SIGKILL')
+    for (let n = 0; n < 25 && vivo; n++) await pausa(200)
+  } else if (que === 'escribe') {
     mkdirSync(dirname(join(resolve(carpetas[0] ?? '.'), resto[0])), { recursive: true })
     writeFileSync(join(resolve(carpetas[0] ?? '.'), resto[0]), `${resto.slice(1).join(' ').replaceAll('\\n', '\n')}\n`)
   } else if (que === 'quita') {
@@ -244,6 +255,7 @@ for (const orden of ordenes) {
     const dice = n => `${n.toFixed(1)} ms`
     console.log(orden_de(orden, dice), `· en total ${total} ms y ${Math.round(await gastado() - antes)} ms de procesador`)
   } else if (que === 'cierra') {
+    gone = true
     await cierra()
   } else if (que === 'copiado') {
     const archivo = join(datos, 'copiado.txt')

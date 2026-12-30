@@ -1,0 +1,92 @@
+# /away: a chat that works until it is done. A turn that ends unfinished, one that fails, one that says done and the check
+# that says it again. Then turned off by hand, stopped with Esc, a permission nobody answers, five failures in a row,
+# an engine that goes silent, and the week's limit.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+claude de mentira
+pausa 3000
+type /away 8h
+key enter
+pausa 600
+screenshot 00-only-by-itself.png
+key secondary-a backspace
+type /away
+key enter
+pausa 800
+screenshot 01-on.png
+type away work fail done done
+key enter
+pausa 3000
+screenshot 02-not-done-yet.png
+pausa 3200
+screenshot 03-failed-waits.png
+pausa 12000
+screenshot 04-done-and-checked.png
+ha oído
+type /away
+key enter
+pausa 600
+type away work work work work work work work work work
+key enter
+pausa 6000
+screenshot 05-working.png
+type /away off
+key enter
+pausa 7000
+screenshot 06-off.png
+ha oído
+type /away
+key enter
+pausa 600
+type away work work work work
+key enter
+pausa 600
+key escape
+key escape
+pausa 7000
+screenshot 07-stopped-with-esc.png
+ha oído
+type /away
+key enter
+pausa 600
+type away permission done done
+key enter
+pausa 3000
+screenshot 08-asks.png
+pausa 13000
+screenshot 09-answered-no.png
+ha oído
+type /away
+key enter
+pausa 600
+type away fail fail fail fail fail
+key enter
+pausa 48000
+screenshot 09b-fresh-session-after-five.png
+ha oído
+type /away
+key enter
+pausa 600
+type away hang
+key enter
+pausa 50000
+screenshot 09c-silent-engine-closed.png
+ha oído
+type /away
+key enter
+pausa 600
+type away week
+key enter
+pausa 4000
+screenshot 10-waits-for-the-week.png
+cierra
+pausa 800
+screenshot 11-closing.png
+key escape
+pausa 600
+type /away off
+key enter
+pausa 1500
+screenshot 12-wait-dropped.png
+cierra

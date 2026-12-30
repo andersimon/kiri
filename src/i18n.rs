@@ -174,8 +174,13 @@ mod tests {
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
     /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
     /// Spanish letter is one of those.
-    const WORD_LISTS: [&str; 4] =
-        ["motor/asks_first.rs", "motor/en_llano.rs", "esquema/clases.rs", "conversacion/pasos/colores.rs"];
+    const WORD_LISTS: [&str; 5] = [
+        "motor/asks_first.rs",
+        "motor/en_llano.rs",
+        "esquema/clases.rs",
+        "conversacion/pasos/colores.rs",
+        "handoff/named/forbidden.rs",
+    ];
 
     /// The starts of the files "Your setup" writes into the person's own folders: a skill, a command, an agent, a hook, a
     /// script and the instructions. An AI reads them, so they are in English for every language and stay out of `locales/`.
@@ -193,13 +198,15 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 13] = [
+    const FOR_AN_AI: [&str; 15] = [
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
         "tu_sistema/peticion.rs",
         "handoff/note.rs",
         "handoff/midway.rs",
+        "handoff/away.rs",
+        "handoff/after_restart.rs",
         "handoff/gather.rs",
         "memory/mod.rs",
         "memory/capture.rs",
@@ -242,6 +249,11 @@ mod tests {
         "For your toughest challenges",
         "Most efficient for simpler tasks",
         "Fastest for quick answers",
+        // Variables of Bash.
+        "RANDOM",
+        "SRANDOM",
+        "OPTIND",
+        "HISTCMD",
         // What an AI may call its own note, in a title over it: it is matched and taken off.
         "nota",
         "aquí",
@@ -330,6 +342,8 @@ mod tests {
         "timed out",
         "Output is being written to: ",
         // The headers of a patch.
+        "*** Add File: ",
+        "*** Delete File: ",
         "*** Update File: ",
         "*** Move to: ",
         "nnMoved to: ",
@@ -446,10 +460,14 @@ mod tests {
         "git took too long",
         "git did not name every file",
         "Lup: the files as they were before a context refresh",
+        "Lup: the files as they were before going back",
+        "Lup: the files as they were before /away",
         "GIT_{other}",
         "--format=%(refname) %(committerdate:unix)",
         // Variables of the environment, names in git and the folder of older copies.
         "LUP_DATOS",
+        "LUP_SLOW_COPY",
+        "LUP_SLOW_TAKE_UP",
         "LOCALAPPDATA",
         "Llop",
         "DIR",
@@ -480,6 +498,26 @@ mod tests {
         "rewinding is not enabled",
         "Unsupported control request",
         "No conversation found",
+        // How a goal may say in Spanish that a folder is not to be touched: matched, not shown.
+        "jamás",
+        "sólo lectura",
+        "sólo referencia",
+        "sólo leer",
+        "sólo lee",
+        "como está",
+        "está",
+        "están",
+        "ningún",
+        "déjalo",
+        "déjala",
+        "mantén",
+        "también",
+        "código",
+        "módulo",
+        "añade",
+        // Where Windows keeps what opens at sign-in, and the name of Lup's line there.
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "LupAway",
         // Where Windows notes how its Recycle Bin works, and the names it keeps for itself.
         "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{cual}",
         "NukeOnDelete",
@@ -542,6 +580,37 @@ mod tests {
         " (something there has changed since I wrote this)",
         "(plus 1 more line)n",
         "(plus {sobran} more lines)n",
+        // What `/away` minds: folders of Windows, variables that move them or a sign-in, the folder of `gh`, variables
+        // of git, letters of its flags and file names a pattern is tried against.
+        "AppData",
+        "Roaming",
+        "Local",
+        "LocalLow",
+        "AppData/Roaming",
+        "AppData/Local",
+        "Users",
+        "SystemRoot",
+        "C:\\Windows",
+        "ProgramFiles(x86)",
+        "C:\\Program Files (x86)",
+        "ProgramW6432",
+        "ProgramData",
+        "C:\\ProgramData",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "CD",
+        "NotebookRead",
+        "GNUPGHOME",
+        "GH_CONFIG_DIR",
+        "XDG_DATA_HOME",
+        "GitHub CLI",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "SGLn",
+        "README.md",
+        "Cargo.toml",
         // Variables of the environment, for gh and the terminal.
         "GH_PROMPT_DISABLED",
         "NO_COLOR",
@@ -678,6 +747,9 @@ mod tests {
         "APPDATA",
         "USERPROFILE",
         "ProgramFiles",
+        // Folders where Git is put.
+        "Programs",
+        "Git",
         "Path",
         // Parts of a request.
         "Authorization",

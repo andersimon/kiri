@@ -1,0 +1,30 @@
+# A chat whose /away is still to be taken up after a crash, and the person clears it first: it stays off and nothing is
+# sent. LUP_SLOW_TAKE_UP holds the take-up back long enough to do it. It clicks by label and keys, at TAM=3200x2000 as
+# the others. Going back and moving the chat go the same way through the code as stopping and clearing do.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","CLAUDE_CON_PLAN":"1","LUP_SLOW_TAKE_UP":"12000"}
+claude de mentira
+pausa 3000
+type /away
+key enter
+pausa 1200
+type away work hang restarted hang
+key enter
+pausa 9000
+ha oído
+crash
+reabre
+pausa 3000
+# The context ring, and its second row: "Start from nothing".
+click label:"This chat is at 15%. 30,000 of 200,000 tokens used"
+pausa 900
+key down
+key enter
+pausa 1500
+screenshot 01-cleared-before-it-was-taken-up.png
+pausa 16000
+screenshot 02-stays-off.png
+ha oído
+sigue cut-off-state.mjs
+cierra

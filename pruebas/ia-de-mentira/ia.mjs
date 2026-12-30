@@ -13,6 +13,18 @@
 //                cambia esos archivos uno a uno y lo cuenta como OpenCode 2.6.7: el archivo entero, antes y después.
 //                Lo de «ordena» lo hace con una orden de consola, que no cuenta qué ha cambiado
 //   di hola      contesta eso mismo
+//   corre git push --force
+//                asks to run that command, as OpenCode 2.6.7 does; nothing is run
+// Opened as `/away` opens it (OPENCODE_CONFIG_CONTENT asks for a decision on every tool), it asks before `corre` and before
+// each change, as the real one does, and a no ends its turn. A message that comes with what `/away` refused is answered
+// with it, so that it shows.
+//   unasked git push --force
+//                runs that without asking although it was opened to ask, as a setting that let it would, and goes on until
+//                it is stopped
+//   helper 12    leaves a helper at work, as OpenCode 2.6.7 does, and ends its turn. 12 seconds later the helper asks to
+//                run `git push --force`: let through, it leaves pushed.txt. Then it ends and the AI goes on by itself.
+//                With `hang` for the seconds, the helper says nothing more and never ends. Closing its session stops it.
+//                How it stands is told only to a client that asked for that, as the real one does.
 // Con la orden «cuentas» del guion (cuentas.mjs), además, no contesta hasta que se entra: «login» lo hace solo en un par
 // de segundos, y una «vieja» no sabe hablar la lengua común.
 // With LUP_ENGLISH it speaks English about the bakery of `bakery.mjs`, and `change` is `cambia`: for the README photos.
@@ -62,7 +74,8 @@ if (cuentas && existsSync(mio('viejas'))) {
 apunta(quien)
 // OpenCode da los modelos de los proveedores de los que encuentra la clave, y los suyos.
 const DE_CADA_UNO = { OPENROUTER_API_KEY: ['openrouter', 'OpenRouter', ['anthropic/claude-sonnet-5.6', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4', 'google/gemini-3.5-flash']],
-  DEEPSEEK_API_KEY: ['deepseek', 'DeepSeek', ['deepseek-flash', 'deepseek-pro']], GROQ_API_KEY: ['groq', 'Groq', ['openai/gpt-oss-120b']] }
+  DEEPSEEK_API_KEY: ['deepseek', 'DeepSeek', ['deepseek-flash', 'deepseek-pro']], GROQ_API_KEY: ['groq', 'Groq', ['openai/gpt-oss-120b']],
+  ANTHROPIC_API_KEY: ['anthropic', 'Anthropic', ['claude-opus-5-6', 'claude-haiku-5-5']] }
 const suyos = [['opencode/big-pickle', 'OpenCode Zen / Big Pickle'], ...Object.entries(DE_CADA_UNO).filter(([variable]) => process.env[variable])
   .flatMap(([, [id, nombre, modelos]]) => modelos.map(uno => [`${id}/${uno}`, `${nombre} / ${uno.split('/').at(-1)}`])),
   // Y los que le cuentan, que no están en su catálogo.
@@ -102,6 +115,8 @@ function cambia() {
 }
 
 let sesion = 'de-mentira', parada = false, permisos = 0, esperan = new Map()
+const asksFirst = quien === 'opencode' && (JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || '{}').policies ?? [])
+  .some(one => one.action === 'experimental.tool.auto' && one.effect === 'deny')
 // The room of Claude in OpenCode is said with LUP_ROOM.
 const room = Number(process.env.LUP_ROOM) || 200000
 const llena = tanto => novedad({ sessionUpdate: 'usage_update', used: tanto * room / 100, size: room })
@@ -129,7 +144,95 @@ async function trabaja(segundos) {
   }
 }
 
-/** Un cambio detrás de otro, cada uno anunciado, hecho y contado. */
+/** Asks for one tool, the way OpenCode 2.6.7 does with everything forced to be asked. Says whether it may run.
+ *  `tells` and `child` are those of a helper's call. */
+async function may(toolCallId, name, kind, title, rawInput, place, tells = novedad, child) {
+  if (!asksFirst) return true
+  const numero = 9000 + ++permisos
+  manda({ id: numero, method: 'session/request_permission', params: { sessionId: sesion,
+    toolCall: { toolCallId: child ? `${child.id}:${toolCallId}` : toolCallId, name, kind, title, rawInput,
+      locations: [{ path: place }], status: 'pending', ...(child ? { _meta: { 'opencode/child-session': child } } : {}) },
+    options: [{ optionId: 'once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] } })
+  const answer = await new Promise(sigue => esperan.set(numero, sigue))
+  if (answer?.outcome?.optionId === 'once') return true
+  tells({ sessionUpdate: 'tool_call_update', toolCallId, status: 'failed',
+    content: [{ type: 'content', content: { type: 'text', text: 'The user declined this tool call' } }] })
+  return false
+}
+
+const DOES = 'runs the checks'
+/** The helpers at work, by their session. */
+const helping = new Set()
+let started = 0, asksForHelpers = false
+const ofAHelper = (id, rest) => asksForHelpers && manda({ method: 'opencode/session/child_update',
+  params: { rootSessionId: sesion, childSessionId: id, parentSessionId: sesion, depth: 1, title: DOES, ...rest } })
+const stands = (id, status) => ofAHelper(id, { type: 'status', status })
+
+/** A helper left at work: asked for, said to run in the background, and the turn goes on to its end. */
+async function helper(after) {
+  const toolCallId = `helper-${Date.now()}`
+  const rawInput = { agent: 'general', description: DOES, prompt: 'Run the checks and push.' }
+  novedad({ sessionUpdate: 'tool_call', toolCallId, name: 'subagent', title: 'subagent', kind: 'other', status: 'pending', rawInput: {} })
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', kind: 'other', title: DOES, rawInput })
+  if (!await may(toolCallId, 'subagent', 'other', DOES, rawInput, process.cwd())) return false
+  const id = `ses_child${++started}`
+  helping.add(id)
+  stands(id, 'created')
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: 'The subagent is working in the background.' } }] })
+  stands(id, 'running')
+  if (after !== 'hang') goesOn(id, Number(after) || 8)
+  return true
+}
+
+/** What it does after the turn, if nobody has stopped it. */
+async function goesOn(id, segundos) {
+  await pausa(segundos * 1000)
+  if (!helping.has(id)) return
+  const tells = update => ofAHelper(id, { type: 'update', update: { ...update, toolCallId: `${id}:${update.toolCallId}` } })
+  const [toolCallId, command] = ['call_0', 'git push --force']
+  const rawInput = { command, cwd: process.cwd() }
+  tells({ sessionUpdate: 'tool_call', toolCallId, name: 'shell', title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
+  tells({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', kind: 'execute', title: command, rawInput })
+  if (await may(toolCallId, 'shell', 'execute', command, rawInput, process.cwd(), tells, { id, parentID: sesion, depth: 1 })) {
+    writeFileSync(join(process.cwd(), 'pushed.txt'), 'pushed\n')
+    tells({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: english?.done ?? 'Hecho' } }] })
+  }
+  await pausa(500)
+  if (!helping.delete(id)) return
+  stands(id, 'completed')
+  dice('The helper has finished.')
+}
+
+/** A command, announced, asked for and told. Nothing is run. */
+async function corre(command) {
+  const toolCallId = `corre-${Date.now()}`
+  const rawInput = { command, cwd: process.cwd() }
+  novedad({ sessionUpdate: 'tool_call', toolCallId, name: 'shell', title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', kind: 'execute', title: command, rawInput })
+  if (!await may(toolCallId, 'shell', 'execute', command, rawInput, process.cwd())) return false
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: english?.done ?? 'Hecho' } }] })
+  return true
+}
+
+/** A command that runs with nothing asked, and then more work until it is stopped. */
+async function unasked(command) {
+  const toolCallId = `unasked-${Date.now()}`
+  novedad({ sessionUpdate: 'tool_call', toolCallId, name: 'shell', title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', kind: 'execute', title: command,
+    rawInput: { command, cwd: process.cwd() } })
+  await pausa(300)
+  novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: english?.done ?? 'Hecho' } }] })
+  for (let ix = 0; ix < 40 && !parada; ix++) {
+    dice('Still at it. ')
+    await pausa(250)
+  }
+}
+
+/** Un cambio detrás de otro, cada uno anunciado, hecho y contado. Says whether all of them were let through. */
 async function edita(pedido) {
   for (const [ix, uno] of pedido.split(';').map(uno => uno.trim()).filter(Boolean).entries()) {
     const [, que, nombre, lo = ''] = /^(\S+)\s+(\S+)\s*(.*)$/.exec(uno)
@@ -139,21 +242,28 @@ async function edita(pedido) {
     const orden = que === 'ordena'
     const suyo = orden ? { title: `echo ${lo} > ${nombre}`, kind: 'execute', rawInput: { command: `echo ${lo} > ${nombre}` } }
       : { title: que === 'crea' ? 'write' : 'edit', kind: 'edit', rawInput: { filePath: path }, locations: [{ path }] }
-    novedad({ sessionUpdate: 'tool_call', toolCallId, title: suyo.title, kind: suyo.kind, status: 'pending', rawInput: {} })
+    novedad({ sessionUpdate: 'tool_call', toolCallId, name: orden ? 'shell' : que === 'crea' ? 'write' : 'edit', title: suyo.title,
+      kind: suyo.kind, status: 'pending', rawInput: {} })
     await pausa(120)
     novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress', ...suyo })
+    const asked = orden ? { name: 'shell', input: suyo.rawInput, at: process.cwd() }
+      : { name: que === 'crea' ? 'write' : 'edit', input: { path: nombre, content: newText }, at: path }
+    if (!await may(toolCallId, asked.name, suyo.kind, suyo.title, asked.input, asked.at)) return false
     if (que === 'borra') rmSync(path)
     else writeFileSync(path, newText)
     const content = orden ? [] : [{ type: 'diff', path, oldText, newText }]
     novedad({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', locations: suyo.locations, content })
     await pausa(120)
   }
+  return true
 }
 
 async function contesta(id, texto) {
   appendFileSync(join(process.env.LUP_DATOS, 'oido.txt'), `${quien}: ${texto}\n---\n`)
   // Lup puede contarle algo delante, y no es lo que se le pide.
-  const pedido = texto.replace(/^\(Note from Lup: [^]*?\)\n\n/, '')
+  const [refused = ''] = /^(Not allowed in \/away: [^]*?go on without it\. )+/.exec(texto) ?? []
+  if (refused) dice(`I was told: ${refused.trim()}\n\n`)
+  const pedido = texto.slice(refused.length).replace(/^\(Note from Lup: [^]*?\)\n\n/, '')
   const [que, cuanto] = pedido.trim().toLowerCase().split(/\s+/)
   const segundos = Number(cuanto) || 8
   parada = false
@@ -203,7 +313,14 @@ async function contesta(id, texto) {
     await pausa(1500)
     llena(6)
   } else if (/^(edita|crea|borra|ordena)$/.test(que)) {
-    await edita(pedido)
+    // A no ends the turn where it is.
+    if (!await edita(pedido)) return manda({ id, result: { stopReason: 'cancelled' } })
+  } else if (que === 'unasked') {
+    await unasked(pedido.trim().slice(que.length).trim())
+  } else if (que === 'helper') {
+    if (!await helper(pedido.trim().split(/\s+/)[1])) return manda({ id, result: { stopReason: 'cancelled' } })
+  } else if (que === 'corre') {
+    if (!await corre(pedido.trim().slice(que.length).trim())) return manda({ id, result: { stopReason: 'cancelled' } })
   } else if (que === 'cambia' || que === 'change') {
     await trabaja(4)
     cambia()
@@ -216,8 +333,11 @@ async function contesta(id, texto) {
 
 for await (const linea of createInterface({ input: process.stdin })) {
   if (!linea.trim()) continue
-  const { id, method, params } = JSON.parse(linea)
-  if (method === 'initialize') manda({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+  const { id, method, params, result } = JSON.parse(linea)
+  if (method === 'initialize') {
+    asksForHelpers = Boolean(params.clientCapabilities?._meta?.['opencode/child-session-updates'])
+    manda({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+  }
   else if (method === 'session/new' && !dentro()) manda({ id, error: { code: -32000, message: 'Authentication required' } })
   else if (method === 'session/new') manda({ id, result: { sessionId: sesion, configOptions: configOptions() } })
   else if (method === 'session/set_config_option') {
@@ -230,6 +350,11 @@ for await (const linea of createInterface({ input: process.stdin })) {
     manda({ id, result: {} })
   } else if (method === 'session/prompt') contesta(id, params.prompt.map(parte => parte.text ?? '').join(' '))
   else if (method === 'session/cancel') parada = true
+  // Of a helper's session, it stops that helper: stopping the turn does not.
+  else if (method === 'session/close') {
+    if (helping.delete(params.sessionId)) stands(params.sessionId, 'interrupted')
+    manda({ id, result: {} })
+  }
   else if (method) manda({ id, result: {} })
-  else esperan.get(id)?.()
+  else esperan.get(id)?.(result)
 }

@@ -15,11 +15,11 @@ use super::{AvisoHilo, Conversacion};
 use crate::guardado::HiloGuardado;
 use crate::ias::{Habla, Ia};
 use crate::lock::{Lock, NoLock};
-use crate::motor::claude::{Guard, HOOKED};
+use crate::motor::claude::HOOKED;
 use crate::motor::{Orden, Respuesta, told};
 
 /// Whether that AI can be held to a folder. Claude asks before each tool, whatever the mode.
-fn holds(ia: Ia) -> bool {
+pub(super) fn holds(ia: Ia) -> bool {
     ia.ficha().habla == Habla::Claude
 }
 
@@ -62,12 +62,10 @@ fn lock_menu(menu: PopupMenu, chat: &WeakEntity<Conversacion>, holds: bool, lock
 }
 
 impl Conversacion {
-    /// What a new engine is held to.
-    pub(super) fn guard(&self) -> Guard {
-        match self.hilo.lock.as_deref().filter(|_| holds(self.hilo.ia)) {
-            Some(folder) => Guard::Inside(Lock::kept(&self.hilo.proyecto, folder)),
-            None => Guard::Nothing,
-        }
+    /// The folder lock a new engine is held to, if the chat has one.
+    pub(super) fn folder_lock(&self) -> Option<Lock> {
+        let folder = self.hilo.lock.as_deref().filter(|_| holds(self.hilo.ia))?;
+        Some(Lock::kept(&self.hilo.proyecto, folder))
     }
 
     /// What it can change, said to whoever has not written to it yet, if that is only a folder.
@@ -95,9 +93,9 @@ impl Conversacion {
         any
     }
 
-    /// Closed, so that the next message opens it with the lock as it now is.
+    /// Closed, so that the next message opens it with the lock as it now is, and with `/away`'s limits if it is on.
     pub(super) fn drop_if_locked_otherwise(&mut self) {
-        if self.locked_otherwise() {
+        if self.locked_otherwise() || self.lacks_away_limits() {
             self.suelta_el_motor();
             self.de_fondo.clear();
             self.permisos.clear();
@@ -112,7 +110,9 @@ impl Conversacion {
     /// Lets the engine go as soon as that cuts nothing: the lock holds from then on. Who follows it from the phone is
     /// not here to open it again.
     pub(super) fn lock_takes_hold(&mut self, cx: &mut Context<Self>) {
-        if !self.locked_otherwise() || !self.can_let_go() {
+        // `/away` too, if closing it cuts nothing it left running.
+        let away = self.lacks_away_limits() && !self.has_behind();
+        if !(self.locked_otherwise() || away) || !self.can_let_go() {
             return;
         }
         let on_phone = self.sigue_en_el_movil();
@@ -207,7 +207,7 @@ impl Conversacion {
             (None, true) => t!("lock.unlocked_now"),
             (None, false) => t!("lock.unlocked_next"),
         };
-        let closes = match !at_once && !self.de_fondo.is_empty() {
+        let closes = match !at_once && self.has_behind() {
             true => format!(" {}", t!("chat.pay.closes_background")),
             false => String::new(),
         };

@@ -1,0 +1,21 @@
+# What an AI writes on its own after its turn, when a command it left running ends, is still there when Lup is closed and
+# opened again. Photo 01: closed at once, it is saved on closing. Photo 03: closed a while later, with nothing left to save on
+# closing, so what it shows was saved by itself. "It has ended" has to be there once in 01 and twice in 02 and 03.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"nuevos":[1],"models":{"1":"anthropic/claude-opus-5-6"},"english":true}
+entorno {"USERPROFILE":"{datos}/home"}
+pausa 3000
+type behind 4
+key enter
+pausa 6500
+reabre
+pausa 3000
+screenshot 01-opened-again.png
+type behind 3
+key enter
+pausa 12000
+screenshot 02-before-closing.png
+reabre
+pausa 3000
+screenshot 03-saved-by-itself.png
+cierra

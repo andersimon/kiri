@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::handoff::folded;
 use crate::motor::told::{doubt, refusal};
 
+pub mod away;
 mod commands;
 #[cfg(test)]
 mod review_tests;
@@ -197,7 +198,7 @@ fn real(path: &str, cwd: &str) -> Option<PathBuf> {
 
 /// The drive of a path and the names after it, without asking the disk. `..` is taken as Windows takes it, before any
 /// link is followed. A path on another computer is nothing: it is not to be touched.
-fn parts(path: &str, cwd: &str) -> Option<(char, Vec<String>)> {
+pub(crate) fn parts(path: &str, cwd: &str) -> Option<(char, Vec<String>)> {
     if path.is_empty() || path.chars().any(char::is_control) {
         return None;
     }

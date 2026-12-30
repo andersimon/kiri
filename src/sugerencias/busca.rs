@@ -173,6 +173,7 @@ enum DeLup {
     Focus,
     Freeze,
     Unfreeze,
+    Away,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -192,7 +193,7 @@ struct Ficha {
 }
 
 impl DeLup {
-    const TODAS: [Self; 10] = [
+    const TODAS: [Self; 11] = [
         Self::Ia,
         Self::Modelo,
         Self::Modo,
@@ -203,11 +204,12 @@ impl DeLup {
         Self::Focus,
         Self::Freeze,
         Self::Unfreeze,
+        Self::Away,
     ];
 
     /// One Lup does itself with any AI (`own_commands`): nobody else's command by that name can be sent.
     fn takes_the_place(self) -> bool {
-        matches!(self, Self::Focus | Self::Freeze | Self::Unfreeze)
+        matches!(self, Self::Focus | Self::Freeze | Self::Unfreeze | Self::Away)
     }
 
     /// Whether the AI's command of that name is left out of the list.
@@ -255,6 +257,7 @@ impl DeLup {
             Self::Focus => (IconName::Eye, "focus", &[], t!("suggest.lup.focus"), "".into()),
             Self::Freeze => (IconName::Lock, "freeze", &[], t!("suggest.lup.freeze"), "".into()),
             Self::Unfreeze => (IconName::LockOpen, "unfreeze", &[], t!("suggest.lup.unfreeze"), "".into()),
+            Self::Away => (IconName::Moon, "away", &[], t!("suggest.lup.away"), "".into()),
         };
         Ficha { icono, nombre, otros, detalle, tecla }
     }
@@ -354,7 +357,7 @@ impl<'a> Hay<'a> {
                 DeLup::Manda(Mando::Hilo) => otras.is_some(),
                 DeLup::Manda(_) => true,
                 // Only in a chat: there is nothing for them to act on before one.
-                DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze => otras.is_some() && una.listed(),
+                DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze | DeLup::Away => otras.is_some() && una.listed(),
             })
             .filter(|una| {
                 una.takes_the_place() || !self.ordenes().iter().any(|suya| suya.nombre == una.ficha().nombre)
@@ -491,7 +494,7 @@ impl<'a> Hay<'a> {
             DeLup::Ia => ("suggest.search_ais", Elegido::Ias),
             DeLup::Modelo => ("suggest.search_models", Elegido::Modelos),
             DeLup::Modo => return self.modos(pide),
-            DeLup::Manda(_) | DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze => return vec![],
+            DeLup::Manda(_) | DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze | DeLup::Away => return vec![],
         };
         let mut cosa = self.cosa(&Candidata::DeLup(suya), Encaje::default());
         if !pide.is_empty() {
@@ -615,6 +618,7 @@ impl<'a> Hay<'a> {
                     // Written and not done: what to lock goes behind it.
                     DeLup::Freeze => (String::new(), escribe(format!("/{nombre}"))),
                     DeLup::Unfreeze => (String::new(), Hace::Elige(Elegido::Own(Own::Unfreeze))),
+                    DeLup::Away => (String::new(), Hace::Elige(Elegido::Own(Own::Away(String::new())))),
                 };
                 (Renglon { valor: valor.into(), ..renglon(icono, nombre, &detalle) }, hace)
             }
@@ -858,7 +862,7 @@ mod pruebas {
 
     #[test]
     fn con_solo_la_barra_salen_delante_las_de_lup_y_despues_las_demas_en_grupos() {
-        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze",
+        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away",
             "This project:", "hornea",
             "From Claude:", "compact", "clear", "code-review", "Yours:", "docx"];
         assert_eq!(Todo::en_un_hilo().nombres("/"), hilo);
@@ -871,7 +875,7 @@ mod pruebas {
         let mut todo = Todo::en_un_hilo();
         (todo.ordenes, todo.contexto.modelo, todo.contexto.modos) = (vec![], None, &[]);
         todo.contexto.otras = Some(vec![]);
-        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze"]);
+        assert_eq!(todo.nombres("/"), ["From Lup:", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away"]);
     }
 
     #[test]

@@ -18,6 +18,11 @@
 //                  21000 Bash" says another list of them
 //   /compact     resume lo anterior
 //   falla        one step, and the turn fails
+//   away work fail done   what each turn does from this one on, whoever writes: Lup's own messages take the next. "work"
+//                  is a step and no mark, "fail" a failed turn, "done" says LUP: DONE, "permission" asks first, "change"
+//                  really changes the files of the throwaway project (also notas.txt, and pedido.md goes), "week"
+//                  is refused by a limit that resets in four days, "hang" says nothing more
+//                  "away work hang restarted hang": told later that Lup was restarted, it does what comes after that word
 //   /noisy       a skill that runs apart
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
 //   escribe a b  writes those files. Opened with hooks, it asks before each one, as the real one, and obeys the answer
@@ -25,12 +30,13 @@
 // Con una casa de mentira (CLAUDE_CASA) lo apunta todo como el de verdad, y entonces sabe seguir una conversación por la
 // mitad y devolver los archivos a como estaban (apuntes.mjs).
 // Con la orden «cuentas» del guion dice además los modelos del de verdad (2.1.358) y lo gastado del plan, y sabe entrar.
+// With CLAUDE_CON_PLAN it says it is on a plan, and nothing else changes.
 // Si se enciende lo del móvil, a los tres segundos le escriben desde allí. Con CLAUDE_SIN_MOVIL, dice que no puede.
 // Sabe además de conexiones: cómo están, volver a conectar, encender y apagar.
 // Asked for the note of "Go back with a note", in its process apart, it tries a tool, writes down whether it was let,
 // and answers after a few seconds. If the message it is about says "slow" it never does, and with "broken" it fails.
 // Lo que le llega lo apunta en el archivo CLAUDE_OYE.
-import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -94,7 +100,7 @@ apuntaLoQueVe('claude')
 // Con qué paga, como lo cuenta el de verdad al saludar. Con CLAUDE_CON_AJUSTES, lleva una clave en los suyos.
 const { ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, CLAUDE_CON_AJUSTES } = process.env
 const con_clave = ANTHROPIC_AUTH_TOKEN || ANTHROPIC_API_KEY
-const con_el_plan = !con_clave && !CLAUDE_CON_AJUSTES && cuentas && existsSync(dentro)
+const con_el_plan = !con_clave && !CLAUDE_CON_AJUSTES && (process.env.CLAUDE_CON_PLAN || cuentas && existsSync(dentro))
 const account = { apiProvider: 'firstParty', ...con_el_plan ? { subscriptionType: 'Claude Max' } : {
   tokenSource: ANTHROPIC_AUTH_TOKEN ? 'ANTHROPIC_AUTH_TOKEN' : 'none',
   apiKeySource: CLAUDE_CON_AJUSTES ? 'apiKeyHelper' : ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : 'none' } }
@@ -377,7 +383,7 @@ function compacta() {
 
 async function turno(todo) {
   // Lo que Lup le cuenta va delante, y no es de la persona.
-  const texto = todo.replace(/^<system-reminder>[^]*?<\/system-reminder>\s*/, '')
+  const texto = todo.replace(/^(?:<system-reminder>[^]*?<\/system-reminder>\s*)+/, '')
   const id = `m${++turnos}`
   const [que, cuanto, mas] = texto.trim().split(/\s+/)
   const tools = que === 'cache' ? texto.trim().split(/\s+/)[3]?.split(',') ?? ['Bash', 'Read'] : undefined
@@ -392,19 +398,17 @@ async function turno(todo) {
     manda({ type: 'assistant', parent_tool_use_id: null, is_api_error_message: true, message: { id: `${id}-mal`, content: [{ type: 'text', text: falla }] } })
     return manda({ type: 'result', subtype: 'success', is_error: true, result: falla })
   }
+  // Only its first line: a goal can be a whole document.
+  if (que === 'away') plan = texto.trim().split('\n')[0].split(/\s+/).slice(1)
+  // Told that Lup was restarted and given its goal again, a new one does what comes after "restarted" in the goal.
+  const again = turnos === 1 && todo.includes('Lup was restarted in the middle') && todo.match(/<goal>\s*away [^\n<]*? restarted ([^\n<]*)/)
+  if (again) plan = again[1].trim().split(/\s+/)
+  if (plan.length) return planned(plan.shift(), id)
   if (que === 'permiso' || que === 'delicado') await pide(`p${turnos}`, que === 'delicado')
   // "pregunta 3" asks after three seconds, so that something can be written before.
   if (que === 'pregunta') await pausa(1000 * Number(cuanto || 0)).then(() => pregunta(`p${turnos}`))
   if (que === 'piensa') await pausa(1000 * Number(cuanto || 5))
-  if (que === 'retoca') {
-    let paso = 0
-    await cambia(async (name, input) => {
-      const suyo = `${id}-${++paso}`
-      dePrincipal([{ type: 'tool_use', id: suyo, name, input }])
-      await pausa(80)
-      contesta(suyo, 'Hecho')
-    }, pausa)
-  }
+  if (que === 'retoca') await retoca(id)
   // A turn that does one step and then fails.
   if (que === 'falla') {
     dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test' } }])
@@ -457,6 +461,46 @@ async function turno(todo) {
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
 }
 
+/// Changes the files of the project for real (cambia.mjs), each with its step.
+async function retoca(id) {
+  let paso = 0
+  await cambia(async (name, input) => {
+    const suyo = `${id}-${++paso}`
+    dePrincipal([{ type: 'tool_use', id: suyo, name, input }])
+    await pausa(80)
+    contesta(suyo, 'Hecho')
+  }, pausa)
+}
+
+/// One turn of "away …".
+async function planned(step, id) {
+  await pausa(1500)
+  if (step === 'hang') return new Promise(() => {})
+  if (step === 'week') {
+    limitUntil = Math.floor(Date.now() / 1000) + 4 * 86_400
+    manda({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: limitUntil, rateLimitType: 'seven_day',
+      unifiedWindows: { seven_day: { utilization: 1, resetsAt: limitUntil } } } })
+    const result = "You've hit your weekly limit"
+    manda({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', is_api_error_message: true, message: { id: `${id}-limit`, model: '<synthetic>', content: [{ type: 'text', text: result }] } })
+    return manda({ type: 'result', subtype: 'success', is_error: true, result })
+  }
+  if (step === 'permission') await pide(`p${turnos}`)
+  // What was not committed goes too: one of git's changed by the person, and one it does not follow.
+  if (step === 'change') {
+    await retoca(id)
+    writeFileSync(join(process.cwd(), 'notas.txt'), 'Written over by the AI.\n')
+    rmSync(join(process.cwd(), 'pedido.md'), { force: true })
+  }
+  dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }])
+  contesta(`${id}-1`, 'ok')
+  if (step === 'fail') return manda({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' })
+  const text = step === 'done' ? 'Everything asked for is in, and the tests pass.\n\nLUP: DONE' : 'One step done, and more to go.'
+  suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text } })
+  suceso({ type: 'content_block_stop' })
+  apuntes.ella([{ type: 'text', text }])
+  manda({ type: 'result', subtype: 'success', is_error: false })
+}
+
 /// A skill with `context: fork` typed by the person, as 2.1.358 tells it: its steps come after it has ended.
 async function skillApart() {
   const task_id = `a7${turnos}`
@@ -490,6 +534,7 @@ const NOTE = '```\n## Note to myself\n\n- Tried the new price in carta.md: the s
   + '- `npm run publica` failed without the VPN (a guess).\n- notas.md is the list for the mill, not for changes.\n```'
 let watched = false
 let limitUntil = 0
+let plan = []
 
 /// The note, asked in a process apart: it tries a tool first, as the real one might.
 async function note(asked) {
@@ -529,7 +574,7 @@ function cosas() {
 }
 
 const CONTESTA = {
-  initialize: cuentas ? { models: DE_VERDAD, ...cosas(), account } : { models: [{ value: 'haiku', displayName: 'Haiku', description: 'De mentira' }], commands: [], agents: [] },
+  initialize: cuentas ? { models: DE_VERDAD, ...cosas(), account } : { models: [{ value: 'haiku', displayName: 'Haiku', description: 'De mentira' }], commands: [], agents: [], ...process.env.CLAUDE_CON_PLAN && { account } },
   get_settings: { applied: cuentas ? { model: (con_clave && pedido) || 'claude-opus-5-6', effort: 'high' } : { model: 'haiku' } },
   get_context_usage: { maxTokens: 200_000, totalTokens: 30_000, isAutoCompactEnabled: true },
 }

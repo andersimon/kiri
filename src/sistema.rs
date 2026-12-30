@@ -26,7 +26,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, ResumeThread, TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IDRETRY, IsIconic, MB_ICONINFORMATION, MB_RETRYCANCEL, MB_SETFOREGROUND, MessageBoxW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    FindWindowW, GetSystemMetrics, IDRETRY, IsIconic, MB_ICONINFORMATION, MB_RETRYCANCEL, MB_SETFOREGROUND, MessageBoxW, SM_SHUTTINGDOWN, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
 };
 
@@ -36,6 +36,12 @@ pub fn sin_animaciones() -> bool {
     // SAFETY: con SPI_GETCLIENTAREAANIMATION escribe un BOOL donde se le dice, y `si` lo es.
     let bien = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut si).cast(), 0) };
     bien != 0 && si == 0
+}
+
+/// Whether Windows is shutting down or signing out: what ends now has been cut, not finished.
+pub fn is_shutting_down() -> bool {
+    // SAFETY: it only asks.
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }
 
 /// Unos segundos desde 1970, pasados a la hora de este ordenador. Si Windows no lo dice, se quedan como están.

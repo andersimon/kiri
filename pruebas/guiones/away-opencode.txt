@@ -1,0 +1,80 @@
+# /away holds OpenCode to the same limits as Claude, in "Never ask". It is opened to ask about everything and Lup answers:
+# a forced push and writing outside are refused at once, the turn ends there, and what /away sends next says why (the fake
+# one answers with what it was told). Writing inside goes on. Off again, the engine is opened as before and nothing asks.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"ias":{"1":"OpenCode"},"modos":{"1":"bypassPermissions"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home"}
+pausa 3500
+# A first message, apart: it carries the note about the project's memory, and the fake one reads one note.
+type piensa 1
+key enter
+pausa 3500
+type /away
+key enter
+pausa 800
+screenshot 00-on-with-its-limits.png
+type corre git push --force
+key enter
+pausa 3500
+screenshot 01-forced-push-refused.png
+# Off and on again before each, or the fake one, which does nothing else, would have it go off by itself.
+type /away off
+key enter
+pausa 800
+type /away
+key enter
+pausa 800
+type crea ../outside.txt x
+key enter
+pausa 3500
+screenshot 02-outside-refused.png
+no está ../outside.txt
+type /away off
+key enter
+pausa 800
+type /away
+key enter
+pausa 800
+type crea notes.txt hello
+key enter
+pausa 2000
+screenshot 03-inside-goes-on.png
+dice notes.txt hello
+type /away off
+key enter
+pausa 2000
+type crea ../outside.txt x
+key enter
+pausa 3000
+dice ../outside.txt x
+screenshot 04-off-again-nothing-refused.png
+# And what runs without being asked about, although everything was to be: the turn is stopped, /away goes off and says
+# what ran.
+type /away
+key enter
+pausa 800
+type unasked git push --force
+key enter
+pausa 4000
+screenshot 05-ran-without-asking.png
+# After that, what was waiting in line stays for the person: it does not go by itself to an OpenCode with no limits.
+type /away
+key enter
+pausa 800
+type piensa 6
+key enter
+pausa 2000
+type unasked git push --force
+key enter
+pausa 500
+type crea ../after-the-alarm.txt x
+key enter
+pausa 10000
+screenshot 06-the-line-waits.png
+no está ../after-the-alarm.txt
+# It goes with what the person writes next, and first.
+type piensa 1
+key enter
+pausa 4000
+screenshot 07-the-line-goes-with-the-next.png
+dice ../after-the-alarm.txt x

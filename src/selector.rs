@@ -22,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use crate::claves::{Claves, Cobro, Forma, trae_los_suyos, unos_cuantos};
+use crate::claves::{Claves, Cobro, Forma, Puesto, trae_los_suyos, unos_cuantos};
 use crate::conversacion::{Modo, modo_con};
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::esfuerzo::{self, Esfuerzo};
@@ -128,6 +128,12 @@ struct Fila {
     es: Option<String>,
     /// Quién lo hace, si el renglón es un modelo: lleva su logo.
     casa: Option<logos::Casa>,
+    /// Choosing it may cost money.
+    paid: bool,
+    /// It goes with the person's account.
+    account: bool,
+    /// Enter never starts here while searching: it is paid for, and what the account has for the same is not known yet.
+    waits: bool,
 }
 
 impl Fila {
@@ -139,7 +145,7 @@ impl Fila {
     ) -> Self {
         let (nombre, detalle) = (nombre.into(), detalle.into());
         let renglon = Renglon { icono, nombre, letras: vec![], detalle, valor: "".into(), marcado: None };
-        Self { renglon, pide, es: None, casa: None }
+        Self { renglon, pide, es: None, casa: None, paid: false, account: false, waits: false }
     }
 
     fn hecho_por(mut self, casa: logos::Casa) -> Self {
@@ -178,8 +184,9 @@ struct Grupo {
 /// mueven. Por el puesto, Intro elegiría otro.
 #[derive(Debug, Clone, PartialEq)]
 enum Senas {
-    /// Cuál se pide y cuál es. Sin lo que piensa, que cambia con la regla y el renglón sigue siendo el mismo.
-    Modelo { ia: Ia, pide: Option<String>, es: Option<String> },
+    /// Cuál se pide y cuál es. Sin lo que piensa, que cambia con la regla y el renglón sigue siendo el mismo. With
+    /// whose key: the same model with the account is another row.
+    Modelo { ia: Ia, clave_de: Option<String>, pide: Option<String>, es: Option<String> },
     Paga(Option<String>),
     /// El de «Más», de ese grupo.
     Mas(String),
@@ -191,7 +198,9 @@ impl Senas {
     fn de(grupo: &str, fila: &Fila) -> Self {
         match &fila.pide {
             None => Self::Mas(grupo.into()),
-            Some(AvisoSelector::Modelo(gusto)) => Self::Modelo { ia: gusto.ia, pide: gusto.modelo.clone(), es: fila.es.clone() },
+            Some(AvisoSelector::Modelo(gusto)) => {
+                Self::Modelo { ia: gusto.ia, clave_de: gusto.clave_de.clone(), pide: gusto.modelo.clone(), es: fila.es.clone() }
+            }
             Some(AvisoSelector::Paga(gusto)) => Self::Paga(gusto.clave_de.clone()),
             Some(otro) => Self::Otro(grupo.into(), otro.clone()),
         }
@@ -201,8 +210,12 @@ impl Senas {
     /// de siempre, o su grupo haya cambiado de nombre.
     fn casi(&self, otras: &Self) -> bool {
         match (self, otras) {
-            (Self::Modelo { ia, pide, es }, Self::Modelo { ia: otra, pide: pide_otro, es: es_otro }) => {
-                ia == otra && if es.is_some() && es_otro.is_some() { es == es_otro } else { pide == pide_otro }
+            (
+                Self::Modelo { ia, clave_de, pide, es },
+                Self::Modelo { ia: otra, clave_de: clave_otro, pide: pide_otro, es: es_otro },
+            ) => {
+                let by_the_same_way = ia == otra && clave_de == clave_otro;
+                by_the_same_way && if es.is_some() && es_otro.is_some() { es == es_otro } else { pide == pide_otro }
             }
             (Self::Otro(_, pide), Self::Otro(_, pide_otro)) => pide == pide_otro,
             _ => self == otras,
@@ -222,23 +235,32 @@ fn donde_esta(grupos: &[Grupo], cual: &Senas) -> Option<usize> {
 }
 
 /// De cuál se sale: del marcado o, buscando, del primero.
-fn de_donde_sale(grupos: &[Grupo], buscando: bool) -> usize {
+/// Searching, never from one that `waits`: then from the first model that does not, or from none.
+fn de_donde_sale(grupos: &[Grupo], buscando: bool) -> Option<usize> {
     // Lo que se viene a cambiar es el modelo, y no con qué se paga ni los programas de más abajo.
     let es_otra_cosa = |fila: &Fila| matches!(fila.pide, Some(AvisoSelector::Paga(_) | AvisoSelector::Marca(_)));
     let marcado = |(_, fila): (Senas, &Fila)| fila.renglon.marcado == Some(true) && !es_otra_cosa(fila);
-    if buscando { 0 } else { con_sus_senas(grupos).position(marcado).unwrap_or(0) }
+    if buscando {
+        let held = con_sus_senas(grupos).any(|(_, fila)| fila.waits);
+        let starts = |fila: &Fila| !held || !fila.waits && matches!(fila.pide, Some(AvisoSelector::Modelo(_)));
+        return con_sus_senas(grupos).position(|(_, fila)| starts(fila));
+    }
+    Some(con_sus_senas(grupos).position(marcado).unwrap_or(0))
 }
 
 /// Por cuál se va. Si el renglón en el que se estaba ya no está, por ninguno: Intro no puede elegir otro en su lugar.
 fn por_cual_va(grupos: &[Grupo], en: Option<&Senas>, buscando: bool) -> Option<usize> {
-    en.map_or_else(|| Some(de_donde_sale(grupos, buscando)), |en| donde_esta(grupos, en))
+    match en {
+        Some(en) => donde_esta(grupos, en),
+        None => de_donde_sale(grupos, buscando),
+    }
 }
 
 /// En cuál se empieza, para seguir en él aunque luego lleguen otros por encima: el que se lleva o, buscando o añadiendo
 /// uno más, el primero. Si el que se lleva aún no ha llegado, en ninguno: cuando llegue, se va a él. Lo que se ofrece
 /// cuando no hay ningún modelo tampoco se queda: ahí sí se quiere el que llegue.
 fn el_de_salida(grupos: &[Grupo], buscando: bool, lleva_uno: bool) -> Option<Senas> {
-    let (senas, fila) = con_sus_senas(grupos).nth(de_donde_sale(grupos, buscando))?;
+    let (senas, fila) = con_sus_senas(grupos).nth(de_donde_sale(grupos, buscando)?)?;
     let ya_ha_llegado = buscando || !lleva_uno || fila.renglon.marcado == Some(true);
     Some(senas).filter(|senas| ya_ha_llegado && matches!(senas, Senas::Modelo { .. }))
 }
@@ -693,7 +715,7 @@ impl Selector {
             self.preguntadas.insert(ia);
             Listas::pregunta(ia, carpeta, cx);
             // Su renglón se va: se sigue en el de la misma IA que está encima.
-            self.en = Some(Senas::Modelo { ia, pide: None, es: None });
+            self.en = Some(Senas::Modelo { ia, clave_de: None, pide: None, es: None });
         }
     }
 
@@ -767,16 +789,18 @@ impl Selector {
 
     /// Lo que se sabe de cada IA de este ordenador, para la lista de todas.
     fn las_fuentes(&self, usos: &[Uso], carpeta: Option<&Path>, cx: &App) -> Vec<Fuente> {
-        let fuente = |uso: &Uso| {
+        let fuente = |(uso, route): (Uso, unica::Route)| {
             let suya = uso.gusto.clave_de.as_deref().filter(|id| trae_los_suyos(Some(id)));
             Fuente {
-                uso: uso.clone(),
-                sabe: sabe_de(uso, carpeta, cx),
+                sabe: sabe_de(&uso, carpeta, cx),
                 con_la_de: suya.and_then(|id| Claves::de(id, cx)).map(|puesto| puesto.proveedor.nombre.clone()),
-                cuenta: self.cuenta(uso, carpeta, cx),
+                cuenta: self.cuenta(&uso, carpeta, cx),
+                uso,
+                route,
             }
         };
-        usos.iter().map(fuente).collect()
+        let key_ready = Claves::de(unica::ANTHROPIC, cx).is_some_and(Puesto::listo);
+        usos.iter().flat_map(|uso| unica::routes(uso, key_ready)).map(fuente).collect()
     }
 
     /// Las marcas de la izquierda, con cuántos modelos hay de cada una. `None` si no es la lista de todas.
@@ -797,7 +821,7 @@ impl Selector {
             busca.update(cx, |busca, cx| busca.set_value("", window, cx));
         }
         let grupos = self.grupos(cx);
-        self.en = con_sus_senas(&grupos).nth(de_donde_sale(&grupos, false)).map(|(senas, _)| senas);
+        self.en = de_donde_sale(&grupos, false).and_then(|at| con_sus_senas(&grupos).nth(at)).map(|(senas, _)| senas);
         self.corre.scroll_to_item(0);
         cx.notify();
     }
@@ -865,7 +889,8 @@ impl Selector {
         if cuantos > 0 {
             // Si el suyo se ha ido, se vuelve a salir de donde siempre.
             let en = self.elegido(&grupos, cx).map(|en| (en as isize + paso).rem_euclid(cuantos as isize) as usize);
-            let en = en.unwrap_or_else(|| de_donde_sale(&grupos, self.buscando(cx)));
+            // With none to start from, moving starts at the top: that is the person choosing.
+            let en = en.or_else(|| de_donde_sale(&grupos, self.buscando(cx))).unwrap_or(0);
             self.en = con_sus_senas(&grupos).nth(en).map(|(senas, _)| senas);
             self.corre.scroll_to_item(entre_todo(&grupos, en));
             cx.notify();

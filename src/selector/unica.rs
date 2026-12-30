@@ -9,15 +9,19 @@ use gpui_kit::assets::IconName;
 use rust_i18n::t;
 
 use super::{AvisoSelector, Cuenta, Fila, Grupo, para_que, puntuadas};
-use crate::claves::Cobro;
+use crate::claves::{Cobro, trae_los_suyos};
 use crate::cuentas::Paso;
+use crate::guardado::Gusto;
 use crate::ias::Ia;
 use crate::logos;
 use crate::modelos::{self, Uso};
 use crate::motor::{Capacidades, Modelo};
 
-/// Los que se ven de cada casa sin pedir más.
+/// Los que se ven de cada casa sin pedir más. Those that go with your key are counted apart.
 const A_LA_VISTA: usize = 5;
+
+/// The one provider whose key Claude Code can use for the very models of the account.
+pub(super) const ANTHROPIC: &str = "anthropic";
 
 /// Los que corren aquí van juntos, los sirva el programa que los sirva. Which group it is, not what it is called.
 const HERE: &str = "here";
@@ -34,6 +38,35 @@ pub(super) struct Fuente {
     /// De quién son sus modelos, si va con la clave de otro.
     pub con_la_de: Option<String>,
     pub cuenta: Cuenta,
+    pub route: Route,
+}
+
+/// Which of the ways of an AI a source is. By default, the only one: the way it goes now.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Route {
+    /// Offered next to the way it goes now: nothing of it is marked.
+    pub beside: bool,
+    /// Claude Code with your Anthropic key.
+    pub own_key: bool,
+}
+
+/// The ways the single list offers an AI. With your Anthropic key ready, Claude is there twice, with the account and
+/// with the key, in that order.
+pub(super) fn routes(uso: &Uso, key_ready: bool) -> Vec<(Uso, Route)> {
+    let gusto = &uso.gusto;
+    if gusto.ia != Ia::Claude || !key_ready {
+        return vec![(uso.clone(), Route::default())];
+    }
+    // The models are the same, so the model and how much it thinks stay. Another provider's model is not one of these.
+    let other = |clave_de: Option<&str>| {
+        let base = if trae_los_suyos(gusto.clave_de.as_deref()) { Gusto::de_serie(gusto.ia) } else { gusto.clone() };
+        Uso::sin_empezar(Gusto { clave_de: clave_de.map(Into::into), ..base })
+    };
+    let (now, beside) = (Route::default(), Route { beside: true, own_key: false });
+    match gusto.clave_de.as_deref() {
+        Some(ANTHROPIC) => vec![(other(None), beside), (uso.clone(), Route { own_key: true, ..now })],
+        _ => vec![(uso.clone(), now), (other(Some(ANTHROPIC)), Route { own_key: true, ..beside })],
+    }
 }
 
 impl Fuente {
@@ -65,6 +98,7 @@ impl Mira<'_> {
 struct Uno {
     fila: Fila,
     antiguo: bool,
+    own_key: bool,
 }
 
 #[derive(Default)]
@@ -110,8 +144,20 @@ pub(super) fn casas(fuentes: &[Fuente], mira: &Mira, cobro: impl Fn(&Fuente, Opt
     let mut vistas: Vec<(i32, Grupo)> = casas.into_iter().filter_map(|casa| a_la_vista(casa, mira)).collect();
     if !mira.pide.is_empty() {
         vistas.sort_by_key(|(puntos, _)| Reverse(*puntos));
+        never_a_paid_one_first(&mut vistas);
     }
     vistas.into_iter().map(|(_, grupo)| grupo).collect()
+}
+
+/// Searching, one you pay for does not go first when one of the account matches too: that one's house comes up, with
+/// the account's ahead in it.
+fn never_a_paid_one_first(groups: &mut [(i32, Grupo)]) {
+    let first_is_paid = groups.first().and_then(|group| group.1.filas.first()).is_some_and(|row| row.paid);
+    let accounts = groups.iter().position(|group| group.1.filas.iter().any(|row| row.account));
+    if let Some(at) = accounts.filter(|_| first_is_paid) {
+        groups[..=at].rotate_right(1);
+        groups[0].1.filas.sort_by_key(|row| (!row.account, row.paid));
+    }
 }
 
 /// Cada casa con todo lo suyo, antes de decidir qué se ve.
@@ -120,8 +166,12 @@ fn juntadas(fuentes: &[Fuente], mira: &Mira, cobro: &impl Fn(&Fuente, Option<&st
     let mut las_que_van: Vec<&Fuente> = fuentes.iter().filter(|fuente| mira.ofrece(fuente.ia())).collect();
     // OpenCode lleva los de muchos: con los de una casa que ya está, los suyos van detrás.
     las_que_van.sort_by_key(|fuente| fuente.ia() == Ia::OpenCode);
+    let with_own_key = las_que_van.iter().any(|fuente| fuente.route.own_key);
+    // The AIs whose account has not said its models yet: what it has cannot be put ahead of what is paid for.
+    let unsaid = |fuente: &&Fuente| fuente.uso.gusto.clave_de.is_none() && fuente.sabe.modelos.is_empty();
+    let unsaid: Vec<Ia> = fuentes.iter().filter(unsaid).map(Fuente::ia).collect();
     for fuente in las_que_van {
-        pon_los_de(fuente, mira, cobro, &mut casas);
+        pon_los_de(fuente, mira, cobro, with_own_key, &unsaid, &mut casas);
     }
     casas
 }
@@ -155,28 +205,52 @@ fn la_casa<'a>(casas: &'a mut Vec<Casa>, nombre: &str) -> &'a mut Casa {
     &mut casas[sitio]
 }
 
-/// Añade a cada casa lo que da esta IA.
-fn pon_los_de(fuente: &Fuente, mira: &Mira, cobro: &impl Fn(&Fuente, Option<&str>) -> Cobro, casas: &mut Vec<Casa>) {
+/// Añade a cada casa lo que da esta IA. `with_own_key`: Claude's are also there with your Anthropic key. `unsaid`:
+/// the AIs whose account has not said its models.
+fn pon_los_de(
+    fuente: &Fuente,
+    mira: &Mira,
+    cobro: &impl Fn(&Fuente, Option<&str>) -> Cobro,
+    with_own_key: bool,
+    unsaid: &[Ia],
+    casas: &mut Vec<Casa>,
+) {
     let (ia, nombre, sabe) = (fuente.ia(), fuente.ia().nombre(), &fuente.sabe);
     let suya = fuente.con_la_de.as_deref().map_or_else(|| casa_de(ia), sin_decir_donde);
     let (marcado, es_la_que_cambia) = (fuente.uso.marcado(sabe), mira.cambia == Some(ia));
     let mut pon = |quien: &str, cual: &str, icono: IconName, detalle: String, valor: Option<String>, antiguo: bool, paga: Cobro| {
-        let marcada = es_la_que_cambia && marcado == valor;
+        let marcada = es_la_que_cambia && !fuente.route.beside && marcado == valor;
         let es = valor.clone().or_else(|| modelos::cual_es_el_de_siempre(sabe));
         // Quien lo hace no es siempre quien lo sirve: un Gemini por OpenRouter es de Google.
         let de_otro = fuente.con_la_de.is_some();
         let hace = logos::Casa::de_un_renglon(ia, es.as_deref(), cual, de_otro);
         let pide = AvisoSelector::Modelo(fuente.uso.con_modelo(valor, sabe));
         let fila = Fila::nueva(icono, cual.to_string(), detalle, Some(pide)).marcada(marcada).con_valor(paga.dicho()).que_es(es);
-        let fila = fila.hecho_por(hace);
-        la_casa(casas, if paga == Cobro::EnCasa { HERE } else { quien }).unos.push(Uno { fila, antiguo });
+        let mut fila = fila.hecho_por(hace);
+        let own_key = fuente.route.own_key;
+        let with_account = fuente.uso.gusto.clave_de.is_none();
+        fila.account = with_account && matches!(paga, Cobro::Cuenta | Cobro::NoSeSabe);
+        fila.paid = paga.puede_costar();
+        // Of the same AI, or made by the same house: it may be the very model the account has.
+        fila.waits = fila.paid && unsaid.iter().any(|unsaid| *unsaid == ia || casa_de(*unsaid) == quien);
+        la_casa(casas, if paga == Cobro::EnCasa { HERE } else { quien }).unos.push(Uno { fila, antiguo, own_key });
+    };
+    // "With Claude", and with your key, that too: it is what tells the two rows of a model apart.
+    let route = |is_default: bool| match (fuente.route.own_key, is_default) {
+        (false, true) => t!("model.default_with", ai = nombre),
+        (false, false) => t!("model.with", ai = nombre),
+        (true, true) => t!("model.default_with_key", ai = nombre, name = suya),
+        (true, false) => t!("model.with_key", ai = nombre, name = suya),
     };
 
     let sin_saber = sabe.modelos.is_empty();
     let suyo = modelos::el_de_siempre(sabe);
     // Sin haber entrado y sin saber qué tiene, lo que toca es entrar.
-    if suyo.is_none() && (es_la_que_cambia || !(sin_saber && fuente.cuenta.falta_entrar)) {
-        let detalle = modelos::lo_de_siempre(sabe).unwrap_or_else(|| t!("model.default_unknown", ai = nombre).into_owned());
+    if suyo.is_none() && ((es_la_que_cambia && !fuente.route.beside) || !(sin_saber && fuente.cuenta.falta_entrar)) {
+        let detalle = match fuente.route.own_key {
+            true => route(true).into_owned(),
+            false => modelos::lo_de_siempre(sabe).unwrap_or_else(|| t!("model.default_unknown", ai = nombre).into_owned()),
+        };
         let cual = sabe.de_siempre.as_ref().map(|suyo| suyo.modelo.as_str());
         pon(suya, &modelos::el_de_siempre_de(ia), IconName::Pin, detalle, None, false, cobro(fuente, cual));
     }
@@ -190,7 +264,7 @@ fn pon_los_de(fuente: &Fuente, mira: &Mira, cobro: &impl Fn(&Fuente, Option<&str
             _ => (suya.to_string(), modelo.nombre.clone()),
         };
         let (icono, para) = para_que(&modelo.detalle);
-        let va = if es_el_de_siempre { t!("model.default_with", ai = nombre) } else { t!("model.with", ai = nombre) };
+        let va = route(es_el_de_siempre);
         let detalle = match para.is_empty() {
             true => va.into_owned(),
             false => t!("model.route_purpose", route = va, purpose = para).into_owned(),
@@ -201,10 +275,16 @@ fn pon_los_de(fuente: &Fuente, mira: &Mira, cobro: &impl Fn(&Fuente, Option<&str
             hay_gratis = Some(quien.clone());
         }
         let valor = (!es_el_de_siempre).then(|| modelo.valor.clone());
-        pon(&quien, &cual, icono, detalle, valor, modelo.antiguo && !es_el_de_siempre, paga);
+        // Claude's run best with Claude Code: with your key there, OpenCode's wait behind "more".
+        let behind = with_own_key && ia == Ia::OpenCode && modelo.valor.split_once('/').is_some_and(|(id, _)| id == ANTHROPIC);
+        pon(&quien, &cual, icono, detalle, valor, behind || (modelo.antiguo && !es_el_de_siempre), paga);
     }
     if let Some(quien) = hay_gratis {
         la_casa(casas, &quien).notas.push(t!("selector.free_note").into_owned());
+    }
+    // Signing in, updating and asking are about the program and its account: the other way says them.
+    if fuente.route.own_key {
+        return;
     }
 
     if fuente.cuenta.falta_entrar {
@@ -254,12 +334,13 @@ fn a_la_vista(casa: Casa, mira: &Mira) -> Option<(i32, Grupo)> {
         let filas = casan.into_iter().map(|(_, fila)| fila).collect();
         return Some((mejor, Grupo { id, nombre, brand, filas, nota: None }));
     }
-    let (todos, mut van, mut faltan) = (mira.abiertas.contains(&id), 0, 0);
+    let (todos, mut shown, mut faltan) = (mira.abiertas.contains(&id), [0; 2], 0);
     let mut filas: Vec<Fila> = vec![];
-    for Uno { fila, antiguo } in unos {
-        let cabe = !antiguo && van < A_LA_VISTA;
+    for Uno { fila, antiguo, own_key } in unos {
+        let van = &mut shown[usize::from(own_key)];
+        let cabe = !antiguo && *van < A_LA_VISTA;
         if todos || cabe || fila.renglon.marcado == Some(true) {
-            van += 1;
+            *van += 1;
             filas.push(fila);
         } else {
             faltan += 1;
@@ -302,7 +383,8 @@ mod pruebas {
             de_siempre: (!de_siempre.is_empty()).then(|| DeSiempre { modelo: de_siempre.into(), esfuerzo: None }),
             ..Default::default()
         };
-        Fuente { uso: Uso::sin_empezar(Gusto::de_serie(ia)), sabe: Arc::new(sabe), con_la_de: None, cuenta: Cuenta::default() }
+        let (uso, cuenta) = (Uso::sin_empezar(Gusto::de_serie(ia)), Cuenta::default());
+        Fuente { uso, sabe: Arc::new(sabe), con_la_de: None, cuenta, route: Route::default() }
     }
 
     fn con(fuente: Fuente, modelo: &str) -> Fuente {
@@ -576,6 +658,160 @@ mod pruebas {
         assert_eq!(de(logos::Casa::Zai), ["OpenRouter: Z.ai: GLM 5 (Pay per use)"]);
         assert_eq!(de(logos::Casa::Alibaba), ["On your computer: Qwen 3"]);
         assert!(de(logos::Casa::Meta).is_empty());
+    }
+
+    /// Claude as `las_fuentes` gives it with a ready Anthropic key: by each of its ways.
+    fn with_your_key(source: Fuente) -> Vec<Fuente> {
+        let one = |(uso, route): (Uso, Route)| Fuente {
+            uso,
+            route,
+            sabe: source.sabe.clone(),
+            con_la_de: None,
+            cuenta: source.cuenta,
+        };
+        routes(&source.uso, true).into_iter().map(one).collect()
+    }
+
+    fn paying(source: Fuente, clave_de: &str, modelo: Option<&str>) -> Fuente {
+        let gusto = Gusto { clave_de: Some(clave_de.into()), modelo: modelo.map(Into::into), ..source.uso.gusto.clone() };
+        Fuente { uso: Uso::sin_empezar(gusto), ..source }
+    }
+
+    /// What choosing each row of the first group asks for: with which AI, which model and whose key.
+    fn asks_for(vistos: &[Grupo]) -> Vec<(Ia, Option<String>, Option<String>)> {
+        let asked = |fila: &Fila| match &fila.pide {
+            Some(AvisoSelector::Modelo(gusto)) => Some((gusto.ia, gusto.modelo.clone(), gusto.clave_de.clone())),
+            _ => None,
+        };
+        vistos[0].filas.iter().filter_map(asked).collect()
+    }
+
+    /// The row Enter would choose while searching, as it reads.
+    fn enter_chooses(vistos: &[Grupo]) -> Option<String> {
+        let at = por_cual_va(vistos, el_de_salida(vistos, true, true).as_ref(), true)?;
+        let (_, fila) = con_sus_senas(vistos).nth(at)?;
+        Some(format!("{} {}", fila.renglon.nombre, fila.renglon.valor))
+    }
+
+    #[test]
+    fn enter_never_starts_on_one_you_pay_for_while_the_account_has_not_said_its_models() {
+        // Claude has not said them in this folder; your key's are known all the same.
+        let mut fuentes = with_your_key(fuente(Ia::Claude, "", &[]));
+        fuentes[1].sabe = claude().sabe;
+        let vistos = cambiando(Ia::Claude, &fuentes, "opus");
+        assert_eq!(se_ve(&vistos), ["Anthropic: Opus 5.6 (Pay per use)"]);
+        assert_eq!(enter_chooses(&vistos), None);
+        // Nor on OpenCode's, which runs the same model and is paid too.
+        fuentes.push(opencode());
+        assert_eq!(enter_chooses(&cambiando(Ia::Claude, &fuentes, "opus")), None);
+        // Once it says them, the account's.
+        fuentes[0].sabe = claude().sabe;
+        assert_eq!(enter_chooses(&cambiando(Ia::Claude, &fuentes, "opus")).as_deref(), Some("Opus 5.6 Your account"));
+        // Of an AI that has no other way of being paid, nothing changes.
+        let vistos = cambiando(Ia::Claude, &[claude(), opencode()], "deepseek");
+        assert_eq!(enter_chooses(&vistos).as_deref(), Some("DeepSeek V4.1 Flash Pay per use"));
+    }
+
+    #[test]
+    fn one_you_pay_for_is_not_put_first_when_one_of_the_account_matches_too() {
+        let mut fuentes = with_your_key(claude());
+        fuentes.push(opencode());
+        // The paid one carries both words in its name; the account's only in what is said of it.
+        let vistos = cambiando(Ia::Claude, &fuentes, "claude opus");
+        assert_eq!(enter_chooses(&vistos).as_deref(), Some("Opus 5.6 Your account"));
+        assert!(se_ve(&vistos)[0].starts_with("Anthropic: Opus 5.6* (Your account), "), "{:?}", se_ve(&vistos));
+        // With nothing of the account that matches, the paid one is first, as before.
+        assert_eq!(enter_chooses(&cambiando(Ia::Claude, &fuentes, "glm")).as_deref(), Some("Z.ai: GLM 5 Pay per use"));
+    }
+
+    fn details(grupo: &Grupo) -> Vec<&str> {
+        grupo.filas.iter().map(|fila| fila.renglon.detalle.as_ref()).collect()
+    }
+
+    #[test]
+    fn with_your_anthropic_key_claude_runs_with_it_too_and_opencode_waits_behind() {
+        let mut fuentes = with_your_key(claude());
+        fuentes.push(opencode());
+        let vistos = cambiando(Ia::Claude, &fuentes, "");
+        assert_eq!(se_ve(&vistos)[0], "Anthropic: Opus 5.6* (Your account), Haiku 5.5 (Your account), \
+                                       Opus 5.6 (Pay per use), Haiku 5.5 (Pay per use), More from Anthropic (1)");
+        assert_eq!(details(&vistos[0])[..4], [
+            "Default with Claude",
+            "With Claude",
+            "Default with Claude, your Anthropic key",
+            "With Claude, your Anthropic key",
+        ]);
+        // The account's never pay with the key, and the key's always say it.
+        let (ia, haiku, clave) = (Ia::Claude, Some("haiku".to_string()), Some("anthropic".to_string()));
+        assert_eq!(asks_for(&vistos), [(ia, None, None), (ia, haiku.clone(), None), (ia, None, clave.clone()), (ia, haiku, clave)]);
+        // Searching, or asking for the rest, OpenCode's are still there.
+        assert_eq!(se_ve(&cambiando(Ia::Claude, &fuentes, "opus")), [
+            "Anthropic: Opus 5.6* (Your account), Opus 5.6 (Pay per use), Claude Opus 5.6 (Pay per use)",
+        ]);
+        let abiertas = HashSet::from(["Anthropic".to_string()]);
+        let todos = casas(&fuentes, &mira(Some(Ia::Claude), &[Ia::Claude], "", &abiertas), paga);
+        assert!(se_ve(&todos)[0].ends_with("Haiku 5.5 (Pay per use), Claude Opus 5.6 (Pay per use)"));
+        // And one of OpenCode's already chosen does not change by itself, nor is it hidden.
+        let mut fuentes = with_your_key(claude());
+        fuentes.push(con(opencode(), "anthropic/claude-opus-5-6"));
+        assert!(se_ve(&cambiando(Ia::OpenCode, &fuentes, ""))[0].ends_with("Haiku 5.5 (Pay per use), Claude Opus 5.6* (Pay per use)"));
+    }
+
+    #[test]
+    fn the_mark_is_on_the_account_row_or_the_key_row_which_are_two() {
+        let vistos = cambiando(Ia::Claude, &with_your_key(paying(claude(), "anthropic", Some("haiku"))), "");
+        assert_eq!(se_ve(&vistos), [
+            "Anthropic: Opus 5.6 (Your account), Haiku 5.5 (Your account), Opus 5.6 (Pay per use), Haiku 5.5* (Pay per use)",
+        ]);
+        // With the keyboard each one is its own: going down does not get stuck on the account's.
+        for en in 0..4 {
+            let senas = con_sus_senas(&vistos).nth(en).unwrap().0;
+            assert_eq!(por_cual_va(&vistos, Some(&senas), false), Some(en));
+        }
+        // The key's default is marked too, and not the account's.
+        let vistos = cambiando(Ia::Claude, &with_your_key(paying(claude(), "anthropic", None)), "");
+        assert!(se_ve(&vistos)[0].contains("Opus 5.6 (Your account), Haiku 5.5 (Your account), Opus 5.6* (Pay per use)"));
+    }
+
+    #[test]
+    fn signed_out_of_claude_the_key_rows_are_still_there() {
+        let fuera = Cuenta { falta_entrar: true, ..Default::default() };
+        let signed_out = |uso: Uso, route: Route| {
+            let by_key = uso.gusto.clave_de.is_some();
+            let source = if by_key { claude() } else { fuente(Ia::Claude, "", &[]) };
+            Fuente { uso, route, cuenta: if by_key { Cuenta::default() } else { fuera }, ..source }
+        };
+        let of = |uso: &Uso| routes(uso, true).into_iter().map(|(uso, route)| signed_out(uso, route)).collect::<Vec<_>>();
+        let cuenta = claude().uso;
+        assert_eq!(se_ve(&cambiando(Ia::Codex, &of(&cuenta), "")), [
+            "Anthropic: Opus 5.6 (Pay per use), Haiku 5.5 (Pay per use), Sign in to Claude (Sign in)",
+        ]);
+        // Going with the key, there is no account row to mark instead of it.
+        let clave = paying(claude(), "anthropic", None).uso;
+        assert_eq!(se_ve(&cambiando(Ia::Claude, &of(&clave), "")), [
+            "Anthropic: Opus 5.6* (Pay per use), Haiku 5.5 (Pay per use), Sign in to Claude (Sign in)",
+        ]);
+    }
+
+    #[test]
+    fn with_another_key_chosen_anthropics_is_offered_too() {
+        let mut fuentes = with_your_key(paying(claude(), "openrouter", Some("z-ai/glm")));
+        assert_eq!(fuentes.iter().map(|source| source.uso.gusto.clave_de.as_deref()).collect::<Vec<_>>(), [
+            Some("openrouter"),
+            Some("anthropic"),
+        ]);
+        // Another provider's model is not asked of Anthropic.
+        assert_eq!(fuentes.remove(1).uso.gusto.modelo, None);
+        // And the others have only their own way, with a key or without.
+        assert_eq!(routes(&codex().uso, true), [(codex().uso, Route::default())]);
+        assert_eq!(routes(&claude().uso, false), [(claude().uso, Route::default())]);
+    }
+
+    #[test]
+    fn the_key_rows_are_not_hidden_because_the_account_already_has_many() {
+        let many = [("opus", "Opus 5.6"), ("sonnet", "Sonnet 5.6"), ("haiku", "Haiku 5.5"), ("fable", "Fable 5.5"), ("mythos", "Mythos 5.5")];
+        let vistos = cambiando(Ia::Claude, &with_your_key(fuente(Ia::Claude, "opus", &many)), "");
+        assert_eq!(vistos[0].filas.len(), 10, "{:?}", se_ve(&vistos));
     }
 
     #[test]

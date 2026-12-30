@@ -46,7 +46,7 @@ pub struct Commit {
 /// the disk and runs git: not for the window's thread.
 pub fn look(folder: &Path) -> Option<UnderWay> {
     let mut found = UnderWay { made_of: made_of(folder), notes: notes(folder), ..UnderWay::default() };
-    let git = Git { folder, index: None, until: Instant::now() + GIT };
+    let git = Git { folder, index: None, until: Instant::now() + GIT, stop: None };
     // An error is having no git, or one that does not answer: the rest is still worth saying.
     if let Ok(inside) = git.line(&["rev-parse", "--show-prefix"]) {
         let mut log = vec!["log", "-1", "--no-show-signature", "--format=%ct %s"];
@@ -71,7 +71,7 @@ pub fn look(folder: &Path) -> Option<UnderWay> {
 /// not end in time: then each folder of them counts as one.
 fn status(folder: &Path, one_by_one: Duration) -> Vec<String> {
     let ask = |new: &str, gets: Duration| {
-        let git = Git { folder, index: None, until: Instant::now() + gets };
+        let git = Git { folder, index: None, until: Instant::now() + gets, stop: None };
         git.pieces(&["status", "--porcelain=v1", "-z", "--branch", "--no-renames", new, "--", "."])
     };
     ask("--untracked-files=all", one_by_one).or_else(|_| ask("--untracked-files=normal", GIT)).unwrap_or_default()

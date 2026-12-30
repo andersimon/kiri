@@ -264,3 +264,135 @@ fn with_nothing_changed_it_is_head_and_nothing_is_made() {
     assert_eq!(checkpoint.commit, git(&base, &["rev-parse", "HEAD"]));
     assert_eq!(git(&base, &["count-objects"]), objects);
 }
+
+/// The numbers kept under `/away`'s shelf of thread 7, from the lowest.
+fn away_numbers(base: &Path) -> Vec<u32> {
+    let under = "refs/lup/away/7/";
+    let said = git(base, &["for-each-ref", "--format=%(refname)", under]);
+    let mut numbers: Vec<u32> = said.lines().filter_map(|name| name.strip_prefix(under)?.parse().ok()).collect();
+    numbers.sort();
+    numbers
+}
+
+#[test]
+fn what_is_kept_before_away_is_of_its_own_and_dated_today() {
+    let base = repo_de_usar_y_tirar("handoff-away-shelf");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    // With nothing changed since the last commit, which may be from long ago.
+    let kept = take(&base, 7, Shelf::Away, 0, PLENTY).unwrap().unwrap();
+    assert_eq!(git(&base, &["rev-parse", "refs/lup/away/7/1"]), kept.commit);
+    assert_ne!(kept.commit, git(&base, &["rev-parse", "HEAD"]));
+    let message = git(&base, &["log", "-1", "--format=%B", &kept.commit]);
+    assert_eq!(message, "Lup: the files as they were before /away");
+    assert!(git(&base, &["for-each-ref", "refs/lup/checkpoints"]).is_empty());
+}
+
+#[test]
+fn nothing_kept_before_away_in_the_last_month_is_thrown_away() {
+    let base = repo_de_usar_y_tirar("handoff-away-month");
+    pon(&base, "menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    // Three from long ago.
+    let tree = git(&base, &["rev-parse", "HEAD^{tree}"]);
+    for number in 1..=3 {
+        let old = std::process::Command::new("git")
+            .current_dir(&*base)
+            .args(["commit-tree", &tree, "-m", &format!("old {number}")])
+            .env("GIT_COMMITTER_DATE", "2001-02-03T04:05:06Z")
+            .output()
+            .unwrap();
+        let commit = String::from_utf8(old.stdout).unwrap().trim().to_string();
+        git(&base, &["update-ref", &format!("refs/lup/away/7/{number}"), &commit]);
+    }
+    for _ in 0..12 {
+        take(&base, 7, Shelf::Away, 0, PLENTY).unwrap().unwrap();
+    }
+    // More than the ten a refresh keeps: only those older than a month have gone.
+    assert_eq!(away_numbers(&base), (4..=15).collect::<Vec<_>>());
+}
+
+/// One file of each git would make, apart from those in a pack.
+fn loose(base: &Path) -> usize {
+    let said = git(base, &["count-objects"]);
+    said.split(' ').next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn many_new_files_go_in_byte_for_byte_and_not_as_a_file_each() {
+    let base = repo_de_usar_y_tirar("handoff-many");
+    git(&base, &["config", "core.autocrlf", "true"]);
+    pon(&base, "first.md", "one\n");
+    guarda_todo(&base, "first");
+    let files: Vec<(String, Vec<u8>)> = (0..300)
+        .map(|n| (format!("lot/año {n}.txt"), format!("line {n}\r\nmixed\nand a mark \0\u{feff}{n}\r\n").into_bytes()))
+        .collect();
+    fs::create_dir_all(base.join("lot")).unwrap();
+    for (path, bytes) in &files {
+        fs::write(base.join(path), bytes).unwrap();
+    }
+    fs::write(base.join("lot/empty.txt"), b"").unwrap();
+    let before = loose(&base);
+    let checkpoint = made(&base);
+    // The tree of each folder and the commit: not one of the 300 files.
+    assert!(loose(&base) - before < 10, "{} loose objects more", loose(&base) - before);
+    for (path, bytes) in &files {
+        assert_eq!(&inside(&base, &checkpoint, path), bytes, "{path}");
+    }
+    assert_eq!(inside(&base, &checkpoint, "lot/empty.txt"), b"");
+    git(&base, &["gc", "--prune=now", "-q"]);
+    assert_eq!(&inside(&base, &checkpoint, &files[299].0), &files[299].1);
+}
+
+#[test]
+fn one_that_cannot_be_read_is_left_out_and_the_rest_are_kept() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let base = repo_de_usar_y_tirar("handoff-locked");
+    pon(&base, "a.md", "a\n");
+    pon(&base, "locked.md", "locked\n");
+    pon(&base, "z.md", "z\n");
+    let held_open = fs::OpenOptions::new().write(true).share_mode(0).open(base.join("locked.md")).unwrap();
+    let checkpoint = made(&base);
+    drop(held_open);
+    assert_eq!(held(&base, &checkpoint), ["a.md", "z.md"]);
+    assert_eq!(checkpoint.left_out, [("locked.md".to_string(), Why::Unread)]);
+}
+
+#[test]
+fn large_ones_among_many_small_are_written_once_and_whatever_is_locked_is_left_out() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let base = repo_de_usar_y_tirar("handoff-large");
+    git(&base, &["config", "core.autocrlf", "true"]);
+    fs::create_dir_all(base.join("lot")).unwrap();
+    // Each different, and none that shrinks to nothing.
+    let bytes = |seed: u32| -> Vec<u8> {
+        let mut last = seed;
+        let mut next = || {
+            last = last.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (last >> 24) as u8
+        };
+        (0..1_500_000).map(|_| next()).chain(*b"\r\nend\r\n").collect()
+    };
+    let mut files: Vec<(String, Vec<u8>)> = (0..150).map(|n| (format!("lot/{n}.txt"), format!("{n}\r\n").into_bytes())).collect();
+    files.extend((0..4).map(|n| (format!("lot/video {n}.bin"), bytes(n + 1))));
+    for (path, bytes) in &files {
+        fs::write(base.join(path), bytes).unwrap();
+    }
+    let locked = ["lot/7.txt", "lot/video 2.bin"];
+    let held_open = locked.map(|path| fs::OpenOptions::new().write(true).share_mode(0).open(base.join(path)).unwrap());
+    let checkpoint = made(&base);
+    drop(held_open);
+    let mut left_out: Vec<&str> = checkpoint.left_out.iter().map(|one| one.0.as_str()).collect();
+    left_out.sort_unstable();
+    assert_eq!(left_out, locked);
+    for (path, bytes) in files.iter().filter(|file| !locked.contains(&file.0.as_str())) {
+        assert!(&inside(&base, &checkpoint, path) == bytes, "{path}");
+    }
+    // Again with all of them: only what was locked is new.
+    let size = || git(&base, &["count-objects"]).split(' ').nth(2).unwrap().parse::<u64>().unwrap();
+    let before = size();
+    let again = made(&base);
+    assert_eq!(held(&base, &again).len(), files.len());
+    let more = size() - before;
+    assert!((1_000..3_000).contains(&more), "{more} KiB more");
+}

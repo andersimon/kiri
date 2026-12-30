@@ -69,9 +69,9 @@ impl Conversacion {
             None if self.hilo.clave_de.is_some() => t!("chat.pay.local_model").into_owned(),
             None => t!("chat.pay.account", ai = self.hilo.ia.nombre()).into_owned(),
         };
-        let corta = match self.de_fondo.len() {
-            0 => String::new(),
-            _ => format!(" {}", t!("chat.pay.closes_background")),
+        let corta = match self.has_behind() {
+            false => String::new(),
+            true => format!(" {}", t!("chat.pay.closes_background")),
         };
         self.di_desde_cuando(format!("{} {como}.{corta}", t!("chat.pay.from_next_start")), cx);
     }

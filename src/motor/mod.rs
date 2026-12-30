@@ -104,6 +104,8 @@ pub enum Suceso {
     ByItself(bool),
     /// Lo que tiene en marcha por detrás, cada cosa con su frase. Vacío cuando ya no queda nada.
     DeFondo(Vec<String>),
+    /// The helpers it has at work, each by what it does. They go on when the turn ends. Empty when there are none left.
+    Helpers(Vec<String>),
     /// Ha leído lo que se le escribió mientras trabajaba.
     Leido(String),
     /// Eso no lo ha leído, ni lo va a leer.
@@ -133,6 +135,8 @@ pub enum Suceso {
     /// Dice que no a ponerse así: sigue con lo que llevaba.
     Rechaza(Box<Suceso>),
     Aviso(String),
+    /// It was opened to ask Lup about everything and ran that without asking: it cannot be held.
+    RanUnasked(String),
     /// Algo que la persona ha escrito en este chat desde otro sitio.
     Persona {
         texto: String,
@@ -484,6 +488,8 @@ pub struct Motor {
     hijo: Arc<Mutex<Child>>,
     /// Él y todo lo que haya abierto.
     atadura: Arc<Atadura>,
+    /// It was opened with the hook that refuses things for `/away`. A hook can only be put on opening.
+    pub away_held: bool,
 }
 
 impl Motor {
@@ -592,6 +598,7 @@ impl Motor {
                 salida: a_escribir,
                 hijo,
                 atadura: Arc::new(atadura),
+                away_held: false,
             },
             sucesos,
         ))

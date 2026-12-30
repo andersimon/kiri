@@ -174,7 +174,7 @@ impl Conversacion {
     }
 
     /// Está en algo, espera un permiso o se están llevando sus cambios a otra carpeta.
-    fn no_se_toca(&self, cx: &App) -> bool {
+    pub(super) fn no_se_toca(&self, cx: &App) -> bool {
         self.trabaja() || !self.permisos.is_empty() || self.de_mudanza || self.waits_for_files(cx)
     }
 
@@ -188,7 +188,7 @@ impl Conversacion {
         };
         let ordenes = &self.sabe(cx).ordenes;
         let resume = self.hilo.ia == Ia::Codex || ordenes.iter().any(|orden| orden.nombre == "compact");
-        let (lleno, de_fondo) = (self.hilo.lleno?, !self.de_fondo.is_empty());
+        let (lleno, de_fondo) = (self.hilo.lleno?, self.has_behind());
         // One that has less room than that is not cut, and one that has more is because it was asked for.
         let claude = self.hilo.modelo.as_deref().is_some_and(|model| model.contains("claude"));
         let cut = self.hilo.ia == Ia::OpenCode && claude && lleno.room() >= CAP;
@@ -206,7 +206,10 @@ impl Conversacion {
             este.cierra_el_globo(window, cx);
             match aviso {
                 AvisoGlobo::Refresh => este.refresh_by_hand(cx),
-                AvisoGlobo::DeNuevo => este.empieza_de_nuevo(cx),
+                AvisoGlobo::DeNuevo => {
+                    este.away_stopped_by_person(cx);
+                    este.empieza_de_nuevo(cx);
+                }
                 AvisoGlobo::Resume => este.resume(cx),
                 AvisoGlobo::Cierra => {}
             }
@@ -234,7 +237,7 @@ impl Conversacion {
     }
 
     /// Otra conversación en el mismo chat. La de antes no se borra: Claude la tiene en su lista, como todas.
-    fn empieza_de_nuevo(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn empieza_de_nuevo(&mut self, cx: &mut Context<Self>) {
         if self.no_se_toca(cx) {
             return;
         }
@@ -242,6 +245,8 @@ impl Conversacion {
         self.de_fondo.clear();
         self.a_lo_hablado(cx);
         self.ya_no_se_deshace(cx);
+        // There is nothing left of what was cut off to carry on with.
+        self.puts_the_offer_away(cx);
         self.agentes.de_nuevo();
         self.enviado = Recado::default();
         self.pasa(Suceso::DeNuevo, cx);
@@ -265,7 +270,13 @@ impl Conversacion {
     }
 
     fn resume(&mut self, cx: &mut Context<Self>) {
+        self.the_person_is_here(cx);
+        // While `/away` keeps the files nothing goes to the AI, and this would at once.
+        if self.away.is_taking() {
+            return;
+        }
         self.limit.person_writes();
+        self.away_hears("", false);
         if self.no_se_toca(cx) || self.la_tiene_otro(cx) {
             return;
         }
@@ -284,6 +295,7 @@ impl Conversacion {
         }
         self.refresh.begins();
         self.ya_no_se_deshace(cx);
+        self.notes_a_turn(cx);
         if let Some(motor) = &self.motor {
             motor.dice(orden);
         }

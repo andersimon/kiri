@@ -3,6 +3,7 @@
 // `sin_guardar`: con algo cambiado por la persona. `cambiado`: con lo que habría hecho una IA (cambia.mjs). `por_subir` y `por_bajar`: cuántos guardados de cada, y con `choca`,
 // los de fuera cambian lo mismo que la persona. `rama`: en cuál
 // se está. `github`: hace como si estuviera en GitHub, para ver sus botones; de ahí no se puede subir ni traer nada.
+// `dentro`: it also has a repository of its own inside, "recetas", as a clone would be.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -60,7 +61,7 @@ const ESTILOS = `.carta {
 }
 `
 
-export function repositorio(sitio, { sin_guardar = true, cambiado = false, por_subir = 0, por_bajar = 0, choca = false, rama, github = false } = {}) {
+export function repositorio(sitio, { sin_guardar = true, cambiado = false, por_subir = 0, por_bajar = 0, choca = false, rama, github = false, dentro = false } = {}) {
   const [base, fuera, otra] = ['panaderia', 'fuera.git', 'otra persona'].map(nombre => join(sitio, nombre))
   const git = (carpeta, ...orden) => execFileSync('git', ['-C', carpeta, ...orden], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
   const pon = (carpeta, ruta, texto) => {
@@ -87,6 +88,14 @@ export function repositorio(sitio, { sin_guardar = true, cambiado = false, por_s
   guarda(base, 'La web de la panadería')
   git(base, 'remote', 'add', 'origin', fuera)
   git(base, 'push', '-qu', 'origin', 'main')
+  if (dentro) {
+    const inner = join(base, 'recetas')
+    mkdirSync(inner)
+    git(inner, 'init', '-q', '-b', 'main')
+    presenta(inner)
+    pon(inner, 'masa.md', 'Masa madre, tres días.\n')
+    guarda(inner, 'Las recetas')
+  }
   if (rama) {
     git(base, 'switch', '-qc', rama)
     git(base, 'push', '-qu', 'origin', rama)

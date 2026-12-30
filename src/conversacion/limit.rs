@@ -1,5 +1,6 @@
 //! The plan's limit is reached halfway through some work: Lup waits until it resets and tells the AI to carry on, with
 //! nobody in front. Only with a plan whose limit says when it resets: a key has none, and nothing is ever tried with one.
+//! With `/away` on it waits however far that is, and as often as it takes; then it is `away` that says what comes next.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -34,14 +35,16 @@ const LONGEST: u64 = 6 * 3_600;
 const LOOKS: Duration = Duration::from_secs(if FAST { 1 } else { 20 });
 /// The times in a row that it is told to carry on and is refused again.
 const TRIES: u8 = 3;
+/// With `/away` on it goes on after those, with at least this long between one and the next.
+const APART: u64 = if FAST { 4 } else { 900 };
 
 /// When to carry on, in seconds since 1970. `refused` is when the limit that refused it resets, if the AI said it; if not,
-/// it is worked out from the windows that are used up.
-fn until(refused: Option<i64>, windows: &[Limite], now: u64) -> Option<u64> {
+/// it is worked out from the windows that are used up. With `away` on, however far that is.
+fn until(refused: Option<i64>, windows: &[Limite], now: u64, away: bool) -> Option<u64> {
     let full = windows.iter().filter(|window| window.usado >= 0.99).map(|window| window.renueva).max();
     let resets = u64::try_from(refused.or(full)?).ok()?;
     // It may reset between the refusal and its being heard. Longer ago than that, it is not about this one.
-    if resets + 5 * 60 < now || resets > now + LONGEST {
+    if resets + 5 * 60 < now || !away && resets > now + LONGEST {
         return None;
     }
     Some(resets.max(now) + MARGIN)
@@ -97,9 +100,31 @@ impl Limit {
         self.wait.is_some()
     }
 
+    /// Until when, if it waits.
+    pub fn until(&self) -> Option<u64> {
+        self.wait.as_ref().map(|wait| wait.until)
+    }
+
     /// A message goes to it, or the person does not want it to: there is nothing to wait for.
     pub fn no_longer(&mut self) {
         (self.wait, self.refused) = (None, None);
+    }
+
+    pub fn is_refused(&self) -> bool {
+        self.refused.is_some()
+    }
+
+    /// Lup has stopped the turn for spending credits: it is waited for as a refusal that did not say when.
+    pub fn stopped_for_credits(&mut self) {
+        self.refused.get_or_insert(None);
+    }
+
+    /// `/away` has gone off: a wait that only it would have made goes with it.
+    pub fn away_off(&mut self, now: u64) {
+        let only_its = |wait: &Wait| wait.until > now + LONGEST + MARGIN || self.tries >= TRIES;
+        if self.wait.as_ref().is_some_and(only_its) {
+            self.no_longer();
+        }
     }
 
     pub fn person_writes(&mut self) {
@@ -112,29 +137,40 @@ impl Limit {
     }
 
     /// The turn has ended, well or not. Until when to wait, if it was because of the limit.
-    fn turn_ends(&mut self, well: bool, now: u64) -> Option<u64> {
+    fn turn_ends(&mut self, well: bool, now: u64, away: bool) -> Option<u64> {
         let refused = self.refused.take();
         if well {
             // Whatever it was waiting for, it has gone on without it.
             (self.tries, self.wait) = (0, None);
             return None;
         }
-        until(refused?, &self.windows, now).filter(|_| self.tries < TRIES)
+        let until = until(refused?, &self.windows, now, away)?;
+        if self.tries < TRIES { Some(until) } else { away.then(|| until.max(now + APART)) }
     }
 }
 
 impl Conversacion {
     /// The turn has ended. If the plan's limit has cut it, it starts to wait.
     pub(super) fn waits_for_the_limit(&mut self, well: bool, cx: &mut Context<Self>) {
-        let Some(until) = self.limit.turn_ends(well, ahora()) else { return };
-        // With a key each try would be paid.
-        if self.hilo.clave_de.is_some() || self.is_followed_elsewhere() {
+        let away = self.away.goes_on();
+        let Some(until) = self.limit.turn_ends(well, ahora(), away) else { return };
+        // With a key each try would be paid. With `/away` on, one followed elsewhere is waited for all the same.
+        if self.hilo.clave_de.is_some() || !away && self.is_followed_elsewhere() {
             return;
         }
+        self.waits_until(until, cx);
+    }
+
+    /// It waits until then, as it did before Lup went away or after being refused.
+    pub(super) fn waits_until(&mut self, until: u64, cx: &mut Context<Self>) {
         let looks = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOKS).await;
-                let goes_on = this.update(cx, |this, cx| this.still_waits(until, cx));
+                let goes_on = this.update(cx, |this, cx| {
+                    let goes_on = this.still_waits(until, cx);
+                    this.notes_where_it_stands(cx);
+                    goes_on
+                });
                 if !matches!(goes_on, Ok(true)) {
                     return;
                 }
@@ -160,6 +196,13 @@ impl Conversacion {
             self.limit.no_longer();
             return false;
         }
+        // With `/away` on only the wait ends here: its clock says what comes next.
+        if self.away.goes_on() {
+            self.limit.tries = self.limit.tries.saturating_add(1);
+            self.limit.no_longer();
+            cx.notify();
+            return false;
+        }
         if self.is_followed_elsewhere() || wait.with != self.chosen(cx) {
             self.limit.no_longer();
             self.waits_to_be_told(t!("handoff.limit_waits_for_you").into_owned(), cx);
@@ -183,17 +226,21 @@ impl Conversacion {
         false
     }
 
-    /// Whether closing it now would lose the work that waits.
+    /// Whether closing it now would lose the work that waits: for the reset, or because `/away` is on.
     pub fn waits_for_a_reset(&self) -> bool {
-        self.limit.waits()
+        self.limit.waits() || self.away.is_on()
     }
 
     /// It has begun to spend usage credits. If it goes on because the person wrote to it, that is theirs to decide. Set going
     /// by Lup, with nobody in front, it is stopped.
     pub(super) fn spends_credits(&mut self, cx: &mut Context<Self>) {
+        // With `/away` on nobody is in front, whoever wrote last.
+        if self.away.is_on() {
+            return self.away_stops_for_credits(cx);
+        }
         if self.limit.alone && self.trabaja() {
             (self.limit.alone, self.limit.holds) = (false, true);
-            self.para(cx);
+            self.stops_turn(cx);
             self.para_lo_de_fondo(cx);
             self.nueva_pieza(Pieza::Aviso(t!("handoff.no_credits").into_owned()), cx);
         }
@@ -209,7 +256,9 @@ impl Conversacion {
             .label(t!("chat.box.stop_word"))
             .tooltip(t!("handoff.no_carrying_on"))
             .on_click(cx.listener(|this, _, _, cx| {
+                this.away_stopped_by_person(cx);
                 this.limit.no_longer();
+                this.notes_where_it_stands(cx);
                 this.pasa_a(Estado::Quieta, cx);
                 cx.notify();
             }));
@@ -221,7 +270,7 @@ impl Conversacion {
 
 #[cfg(test)]
 mod tests {
-    use super::{Limit, Limite, MARGIN, TRIES, until};
+    use super::{APART, Limit, Limite, MARGIN, TRIES, until};
 
     const NOW: u64 = 1_798_405_200;
     const H: u64 = 3_600;
@@ -233,47 +282,47 @@ mod tests {
     #[test]
     fn it_waits_until_the_limit_that_refused_it_resets() {
         let said = |left: u64| Some((NOW + left) as i64);
-        assert_eq!(until(said(2 * H), &[], NOW), Some(NOW + 2 * H + MARGIN));
+        assert_eq!(until(said(2 * H), &[], NOW, false), Some(NOW + 2 * H + MARGIN));
         // What it said counts more than what the windows seem to say.
-        assert_eq!(until(said(2 * H), &[window("5 horas", 1., H)], NOW), Some(NOW + 2 * H + MARGIN));
-        assert_eq!(until(None, &[window("5 horas", 1., H), window("Semana", 0.6, 90 * H)], NOW), Some(NOW + H + MARGIN));
+        assert_eq!(until(said(2 * H), &[window("5 horas", 1., H)], NOW, false), Some(NOW + 2 * H + MARGIN));
+        assert_eq!(until(None, &[window("5 horas", 1., H), window("Semana", 0.6, 90 * H)], NOW, false), Some(NOW + H + MARGIN));
         // It has just reset.
-        assert_eq!(until(Some(NOW as i64 - 30), &[], NOW), Some(NOW + MARGIN));
+        assert_eq!(until(Some(NOW as i64 - 30), &[], NOW, false), Some(NOW + MARGIN));
     }
 
     #[test]
     fn it_does_not_wait_for_days_nor_without_knowing_until_when() {
-        assert_eq!(until(Some((NOW + 30 * H) as i64), &[window("5 horas", 1., H)], NOW), None);
+        assert_eq!(until(Some((NOW + 30 * H) as i64), &[window("5 horas", 1., H)], NOW, false), None);
         // With the week used up too, the five hours change nothing.
-        assert_eq!(until(None, &[window("5 horas", 1., H), window("Semana", 1., 90 * H)], NOW), None);
+        assert_eq!(until(None, &[window("5 horas", 1., H), window("Semana", 1., 90 * H)], NOW, false), None);
         // As with a key, or a plan that says nothing.
-        assert_eq!(until(None, &[], NOW), None);
-        assert_eq!(until(None, &[window("5 horas", 0.7, H)], NOW), None);
+        assert_eq!(until(None, &[], NOW, false), None);
+        assert_eq!(until(None, &[window("5 horas", 0.7, H)], NOW, false), None);
         // Of an earlier one.
-        assert_eq!(until(Some((NOW - 2 * H) as i64), &[], NOW), None);
-        assert_eq!(until(Some(0), &[], NOW), None);
+        assert_eq!(until(Some((NOW - 2 * H) as i64), &[], NOW, false), None);
+        assert_eq!(until(Some(0), &[], NOW, false), None);
     }
 
     #[test]
     fn only_a_turn_cut_by_the_limit_waits_and_not_for_ever() {
         let mut limit = Limit::default();
         limit.hears(&[window("5 horas", 1., H)]);
-        assert_eq!(limit.turn_ends(false, NOW), None, "it failed for something else");
+        assert_eq!(limit.turn_ends(false, NOW, false), None, "it failed for something else");
         for _ in 0..TRIES {
             limit.refuses(None);
-            assert!(limit.turn_ends(false, NOW).is_some());
+            assert!(limit.turn_ends(false, NOW, false).is_some());
             limit.tries += 1;
         }
         limit.refuses(None);
-        assert_eq!(limit.turn_ends(false, NOW), None);
+        assert_eq!(limit.turn_ends(false, NOW, false), None);
         // A turn that ends well, or the person, and it starts counting again.
-        limit.turn_ends(true, NOW);
+        limit.turn_ends(true, NOW, false);
         limit.refuses(None);
-        assert!(limit.turn_ends(false, NOW).is_some());
+        assert!(limit.turn_ends(false, NOW, false).is_some());
         // Refused halfway and in the end it went well: there is nothing to wait for.
         limit.refuses(None);
-        assert_eq!(limit.turn_ends(true, NOW), None);
-        assert_eq!(limit.turn_ends(false, NOW), None);
+        assert_eq!(limit.turn_ends(true, NOW, false), None);
+        assert_eq!(limit.turn_ends(false, NOW, false), None);
     }
 
     #[test]
@@ -283,6 +332,31 @@ mod tests {
         limit.hears(&[window("5 horas", 1., 2 * H)]);
         assert_eq!(limit.windows.len(), 2);
         limit.refuses(None);
-        assert_eq!(limit.turn_ends(false, NOW), Some(NOW + 2 * H + MARGIN));
+        assert_eq!(limit.turn_ends(false, NOW, false), Some(NOW + 2 * H + MARGIN));
+    }
+
+    #[test]
+    fn with_away_on_it_waits_however_far_and_as_often_as_it_takes() {
+        let week = window("Semana", 1., 90 * H);
+        assert_eq!(until(None, std::slice::from_ref(&week), NOW, true), Some(NOW + 90 * H + MARGIN));
+        assert_eq!(until(Some((NOW + 30 * H) as i64), &[], NOW, true), Some(NOW + 30 * H + MARGIN));
+        // Still nothing to go by.
+        assert_eq!(until(None, &[], NOW, true), None);
+        assert_eq!(until(Some((NOW - 2 * H) as i64), &[], NOW, true), None);
+        let mut limit = Limit::default();
+        limit.hears(&[week]);
+        limit.tries = TRIES;
+        limit.refuses(None);
+        assert_eq!(limit.turn_ends(false, NOW, true), Some(NOW + 90 * H + MARGIN));
+        // After three in a row, a while between one and the next.
+        limit.refuses(Some(NOW as i64));
+        assert_eq!(limit.turn_ends(false, NOW, true), Some(NOW + APART));
+        limit.tries = u8::MAX;
+        limit.refuses(Some(NOW as i64));
+        assert!(limit.turn_ends(false, NOW, true).is_some());
+        // Stopped for spending credits, it goes by the windows.
+        limit.stopped_for_credits();
+        assert!(limit.is_refused());
+        assert_eq!(limit.turn_ends(false, NOW, true), Some(NOW + 90 * H + MARGIN));
     }
 }

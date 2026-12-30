@@ -3,7 +3,7 @@
 //! Comprobado con la versión 2.1.358: las pruebas de abajo usan líneas suyas, recortadas.
 
 use crate::kept::Picture;
-use crate::lock::{Lock, Verdict};
+use crate::lock::{Lock, Verdict, away};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -52,6 +52,20 @@ pub enum Guard {
     NoTools,
     /// It may change files only inside one folder.
     Inside(Lock),
+    /// What `/away` does not let it do, and the folder lock if there is one. Shared with the chat: once `/away` is off it
+    /// lets everything through.
+    Away(away::Shared, Option<Lock>),
+}
+
+impl Guard {
+    /// The folder lock in it, if there is one.
+    fn lock(&self) -> Option<&Lock> {
+        match self {
+            Guard::Inside(lock) => Some(lock),
+            Guard::Away(_, lock) => lock.as_ref(),
+            Guard::Nothing | Guard::NoTools => None,
+        }
+    }
 }
 
 fn rules_on() -> Value {
@@ -694,7 +708,8 @@ impl Lengua for Claude {
         if self.guard != Guard::Nothing {
             // No matcher: every tool.
             let mut heard = json!({"hookCallbackIds": [GUARD]});
-            if matches!(self.guard, Guard::Inside(_)) {
+            // If Lup cannot answer, the tool waits: it never runs unjudged.
+            if matches!(self.guard, Guard::Inside(_) | Guard::Away(..)) {
                 heard["timeout"] = WAITS.into();
             }
             hello["hooks"] = json!({"PreToolUse": [heard]});
@@ -730,12 +745,8 @@ impl Lengua for Claude {
                     return (vec![], vec![answered(linea, no)]);
                 }
                 "can_use_tool" => {
-                    let held = match &self.guard {
-                        Guard::Inside(lock) if self.asked.contains(texto(&linea["request"], "tool_use_id")) => {
-                            Some(lock.folder())
-                        }
-                        _ => None,
-                    };
+                    let asked = self.asked.contains(texto(&linea["request"], "tool_use_id"));
+                    let held = self.guard.lock().filter(|_| asked).map(Lock::folder);
                     vec![Self::permiso(linea, held)]
                 }
                 // A tool about to run. One that was not asked for gets the answer for what Lup does not know.
@@ -850,31 +861,38 @@ impl Claude {
     /// A tool about to run: it is answered by what it is held to, or left waiting while the person is asked.
     fn heard(&mut self, line: &Value) -> (Vec<Suceso>, Vec<Value>) {
         let call = &line["request"]["input"];
-        let answer = match &self.guard {
-            Guard::Nothing => json!({}),
-            Guard::NoTools => verdict("deny", WORDS_ONLY),
-            Guard::Inside(lock) => match lock.judge(texto(call, "tool_name"), &call["tool_input"], texto(call, "cwd")) {
-                Verdict::GoOn => json!({}),
-                Verdict::Refuse(why) => verdict("deny", &why),
-                Verdict::Ask(why) => {
-                    let number = texto(call, "tool_use_id");
-                    self.asked.insert(number.into());
-                    // Only in these two does Claude ask the person whenever a hook says to. In the others, for the files
-                    // it holds as sensitive (`.git`, `.claude`, `.bashrc`), it runs the command and asks nobody (2.1.358):
-                    // so Lup asks, and the hook waits for the answer.
-                    if !matches!(texto(call, "permission_mode"), "default" | "acceptEdits") {
-                        let request = json!({"tool_name": call["tool_name"], "input": call["tool_input"],
-                            "agent_id": call["agent_id"], "tool_use_id": number});
-                        let asks = json!({"request_id": line["request_id"], "request": request});
-                        let mut card = Self::permiso(&asks, Some(lock.folder()));
-                        if let Suceso::Permiso(card) = &mut card {
-                            card.para_contestar = json!({HOOKED: number});
-                        }
-                        return (vec![card], vec![]);
-                    }
-                    verdict("ask", &why)
-                }
+        let (tool, input, cwd) = (texto(call, "tool_name"), &call["tool_input"], texto(call, "cwd"));
+        let judged = match &self.guard {
+            Guard::Nothing => Verdict::GoOn,
+            Guard::NoTools => Verdict::Refuse(WORDS_ONLY.into()),
+            Guard::Inside(lock) => lock.judge(tool, input, cwd),
+            // The stricter answer of the two: what `/away` refuses is not asked about.
+            Guard::Away(away, lock) => match away.judge(tool, input, cwd) {
+                Verdict::GoOn => lock.as_ref().map_or(Verdict::GoOn, |lock| lock.judge(tool, input, cwd)),
+                refused => refused,
             },
+        };
+        let answer = match judged {
+            Verdict::GoOn => json!({}),
+            Verdict::Refuse(why) => verdict("deny", &why),
+            Verdict::Ask(why) => {
+                let number = texto(call, "tool_use_id");
+                self.asked.insert(number.into());
+                // Only in these two does Claude ask the person whenever a hook says to. In the others, for the files it
+                // holds as sensitive (`.git`, `.claude`, `.bashrc`), it runs the command and asks nobody (2.1.358): so
+                // Lup asks, and the hook waits for the answer.
+                if !matches!(texto(call, "permission_mode"), "default" | "acceptEdits") {
+                    let request = json!({"tool_name": call["tool_name"], "input": call["tool_input"],
+                        "agent_id": call["agent_id"], "tool_use_id": number});
+                    let asks = json!({"request_id": line["request_id"], "request": request});
+                    let mut card = Self::permiso(&asks, self.guard.lock().map(Lock::folder));
+                    if let Suceso::Permiso(card) = &mut card {
+                        card.para_contestar = json!({HOOKED: number});
+                    }
+                    return (vec![card], vec![]);
+                }
+                verdict("ask", &why)
+            }
         };
         (vec![], vec![answered(line, answer)])
     }
@@ -1239,6 +1257,7 @@ fn resultados(linea: &Value) -> Vec<Suceso> {
 mod pruebas {
     use super::*;
     use crate::motor::Imagen;
+    use crate::motor::told::{AwayNo, not_in_away};
 
     fn oye(claude: &mut Claude, linea: Value) -> Vec<Suceso> {
         claude.oye(&linea).0
@@ -1414,6 +1433,91 @@ mod pruebas {
         let free = asked(&mut Claude::default(), "hook");
         assert!(!free.held && free.opciones.len() == 3);
         assert_eq!(free.avisos, ["Claude Code warns: This command could change files outside."]);
+    }
+
+    /// `/away` on, on a project that is not there, and the folder lock too if asked: nothing is read or written.
+    fn away(lock: Option<&str>) -> (Claude, away::Shared) {
+        let project = std::path::Path::new(r"C:\lup-no-such-shop");
+        let shared = away::Shared::default();
+        shared.set(Some(away::Limits::new(project, None)));
+        let lock = lock.map(|folder| Lock::kept(project, folder));
+        (Claude::default().guarded(Guard::Away(shared.clone(), lock)), shared)
+    }
+
+    /// A call of a tool in that project, in "Never ask", and what Lup answers the hook.
+    fn in_never_ask(claude: &mut Claude, tool: &str, input: Value) -> (Vec<Suceso>, Vec<Value>) {
+        let mut line = in_the_shop(tool, input);
+        line["request"]["input"]["permission_mode"] = json!("bypassPermissions");
+        claude.oye(&line)
+    }
+
+    #[track_caller]
+    fn answered_by_the_hook(claude: &mut Claude, tool: &str, input: Value) -> Value {
+        let (events, lines) = in_never_ask(claude, tool, input);
+        assert_eq!(events, [], "nobody is asked");
+        assert_eq!(lines[0]["response"]["request_id"], "r-1");
+        lines[0]["response"]["response"].clone()
+    }
+
+    #[track_caller]
+    fn denied(claude: &mut Claude, tool: &str, input: Value) -> String {
+        let said = answered_by_the_hook(claude, tool, input)["hookSpecificOutput"].clone();
+        assert_eq!((said["hookEventName"].as_str(), said["permissionDecision"].as_str()), (Some("PreToolUse"), Some("deny")));
+        said["permissionDecisionReason"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn with_away_on_it_is_refused_at_once_also_in_never_ask() {
+        let (mut claude, _) = away(None);
+        assert_eq!(claude.saludo()[1]["request"],
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"],"timeout":86400}]}}));
+        for (tool, input, why) in [
+            ("Bash", json!({"command":"git push --force"}), AwayNo::Push),
+            ("PowerShell", json!({"command":"git push origin --delete old"}), AwayNo::Push),
+            ("Read", json!({"file_path":r"C:\lup-no-such-shop\.env"}), AwayNo::Secret),
+            ("Bash", json!({"command":"rm -rf .git"}), AwayNo::NoWayBack),
+            ("Edit", json!({"file_path":r"C:\lup-no-such-elsewhere\x.txt"}), AwayNo::Outside),
+        ] {
+            assert_eq!(denied(&mut claude, tool, input), not_in_away(why), "{tool} {why:?}");
+        }
+        assert_eq!(answered_by_the_hook(&mut claude, "Bash", json!({"command":"git push -u origin x"})), json!({}));
+        assert_eq!(answered_by_the_hook(&mut claude, "Read", json!({"file_path":r"C:\lup-no-such-shop\src\main.rs"})), json!({}));
+        // A helper's call comes the same way.
+        let mut helpers = in_the_shop("Bash", json!({"command":"git push -f"}));
+        helpers["request"]["input"]["agent_id"] = json!("a1");
+        let (_, lines) = claude.oye(&helpers);
+        assert_eq!(lines[0]["response"]["response"]["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+
+    #[test]
+    fn with_away_and_the_folder_lock_the_stricter_answer_wins() {
+        let (mut claude, _) = away(Some("src/studio"));
+        // What only the lock holds it to: it refuses as ever.
+        let inside_the_project = json!({"file_path":r"C:\lup-no-such-shop\other\x.txt"});
+        assert!(denied(&mut claude, "Edit", inside_the_project).contains("\"src/studio\""));
+        // What `/away` refuses is not asked about, though the lock would ask.
+        let both = json!({"command":"echo x > ../lup-no-such-elsewhere/x"});
+        assert_eq!(denied(&mut claude, "Bash", both), not_in_away(AwayNo::Outside));
+        // And what only the lock doubts is asked about, as ever.
+        let (events, lines) = in_never_ask(&mut claude, "Bash", json!({"command":"echo x > made.txt"}));
+        assert!(lines.is_empty(), "{lines:?}");
+        let [Suceso::Permiso(card)] = &events[..] else { panic!("{events:?}") };
+        assert!(card.held);
+        assert_eq!(card.avisos, ["This could change files outside src/studio."]);
+        // Also when Claude is the one that asks about it again.
+        let call = json!({"type":"control_request","request_id":"r-3","request":{"subtype":"can_use_tool",
+            "tool_name":"Bash","input":{"command":"echo x > made.txt"},"tool_use_id":"toolu_1"}});
+        assert!(matches!(&oye(&mut claude, call)[..], [Suceso::Permiso(card)] if card.held));
+    }
+
+    #[test]
+    fn with_away_off_again_the_hook_that_stays_lets_everything_through() {
+        let (mut claude, shared) = away(Some("src/studio"));
+        shared.set(None);
+        assert_eq!(answered_by_the_hook(&mut claude, "Bash", json!({"command":"git push --force"})), json!({}));
+        // The lock that came with it goes on holding.
+        let outside = json!({"file_path":r"C:\lup-no-such-shop\other\x.txt"});
+        assert!(denied(&mut claude, "Edit", outside).contains("\"src/studio\""));
     }
 
     #[test]

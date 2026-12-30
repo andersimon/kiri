@@ -1,0 +1,24 @@
+# The button that compacts, pressed while /away is saving the files: nothing reaches the AI.
+# It clicks by place: with the screen of Windows at 200%, run it with TAM=3200x2000.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1]],"nuevos":[1],"english":true,"refresh":{"mode":"Never"}}
+entorno {"USERPROFILE":"{datos}/home","LUP_SLOW_COPY":"9000"}
+pausa 3000
+type llena 45
+key enter
+pausa 3000
+type /away
+key enter
+pausa 700
+type di done
+key enter
+pausa 700
+click label:"This chat is at 45%. Time to start fresh. 90,000 of 200,000 tokens used"
+pausa 700
+screenshot 01-panel-while-saving.png
+# "Sum up and carry on", which has no label of its own.
+click 933 755
+pausa 1000
+screenshot 02-nothing-sent.png
+enseña ../oido.txt
+cierra
