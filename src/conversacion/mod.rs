@@ -776,6 +776,7 @@ impl Conversacion {
             }
             Suceso::Modo(modo) if self.hace_caso_al_modo(&modo) => {
                 self.hilo.modo = modo;
+                self.away_checks_folder(cx);
                 cx.emit(AvisoHilo::Cambia);
             }
             Suceso::Modelo(modelo) => {
@@ -1298,6 +1299,7 @@ impl Conversacion {
         if modo == SIN_PREGUNTAR && !self.permisos.is_empty() {
             self.contesta_lo_pendiente(cx);
         }
+        self.away_checks_folder(cx);
         self.away_says_no_limits(cx);
         // Codex lleva el modo en cada mensaje: el que está contestando sigue con el que tenía.
         let despues = t!("chat.mode_next");

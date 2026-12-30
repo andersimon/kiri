@@ -1,0 +1,22 @@
+# /away does not go on where the AI cannot be held. OpenCode is held only in "Never ask", so in "Ask first" /away starts
+# also in a folder on a network. Changing to "Never ask" there turns it off, and it says why: the last "find" counts no
+# "Stop", and the photo has the reason.
+# It has to be given a folder on a network to work in, such as a throwaway one written as \\localhost\c$\...:
+#   node pruebas/maneja.mjs pruebas/guiones/away-network.txt '\\localhost\c$\...\a-throwaway-folder'
+memoria {"mesa":[[1]],"ias":{"1":"OpenCode"},"modos":{"1":"default"},"nuevos":[1],"english":true}
+entorno {"USERPROFILE":"{datos}/home"}
+pausa 3500
+type /away
+key enter
+pausa 1200
+screenshot 00-on-in-ask-first.png
+find label:"Stop"
+# The list of modes: down to "Never ask" and take it.
+click label:"Ask first"
+pausa 700
+key down
+key enter
+pausa 1500
+screenshot 01-off-in-never-ask.png
+find label:"Stop"
+cierra

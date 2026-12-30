@@ -207,6 +207,13 @@ impl Conversacion {
         self.hilo.clave_de.is_some() || self.por_uso(cx).is_some()
     }
 
+    /// Looked at again when the mode changes: what now holds the AI would not in a folder on a network or in WSL.
+    pub(super) fn away_checks_folder(&mut self, cx: &mut Context<Self>) {
+        if self.away.is_on() && self.away_would_hold() && !can_hold_in(&self.hilo.proyecto) {
+            self.away_off(t!("away.unholdable").into_owned(), cx);
+        }
+    }
+
     fn away_on(&mut self, cx: &mut Context<Self>) {
         if self.away.is_on() {
             return self.say_of_away(t!("away.already").into_owned(), cx);
