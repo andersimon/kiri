@@ -174,7 +174,7 @@ impl Taller {
         (working + self.other_work(cx).len(), waiting)
     }
 
-    fn goes_to_the_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn goes_to_the_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Written as on closing, so that nothing is lost if kiri dies out of sight. If it cannot be, it stays to say so.
         if self.se_despide(cx) {
             return;
@@ -299,8 +299,10 @@ impl Taller {
 
     /// The person leaves, knowing what that cuts. The AIs' programs, and all they have opened, go with kiri, as they are
     /// tied to it. What a terminal has running is not, nor what git opens to push: they are ended here.
-    fn ends_what_is_left(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn ends_what_is_left(&mut self, cx: &mut Context<Self>) {
         self.closed_by_the_person(cx);
+        // A new version that was to go in as kiri closes goes in now.
+        self.arms_the_update();
         cambios::cuts_pushes();
         for vivo in self.vivos.values() {
             if let Vivo::Terminal { ventana, .. } = vivo

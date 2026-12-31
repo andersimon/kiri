@@ -28,6 +28,7 @@ use crate::piezas::{Pulsable as _, boton, hace_en, nombre_de};
 use crate::selector::colgador;
 use crate::tema::ConTintes as _;
 use crate::tray::OnClose;
+use crate::updates::Mode;
 
 /// Los hilos que se ven de cada carpeta antes de pedir más.
 const DE_ENTRADA: usize = 9;
@@ -437,6 +438,7 @@ impl Taller {
         let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.show_in_discord);
         let focus = self.memoria.focus_view;
         let on_close = self.memoria.on_close;
+        let updates = self.memoria.updates.mode;
         let finish = self.memoria.finish();
         div()
             .h_flex()
@@ -501,6 +503,24 @@ impl Taller {
                                 este.update(cx, |este, cx| este.sets_finish(how, cx)).ok();
                             }))
                         })
+                    });
+                    let kept = este.clone();
+                    let menu = menu.submenu(t!("sidebar.updates"), window, cx, move |menu, _, _| {
+                        let ways = [
+                            (t!("sidebar.updates_tell"), Mode::Tell),
+                            (t!("sidebar.updates_itself"), Mode::Itself),
+                            (t!("sidebar.updates_never"), Mode::Never),
+                        ];
+                        let menu = ways.into_iter().fold(menu, |menu, (name, how)| {
+                            let este = kept.clone();
+                            menu.item(PopupMenuItem::new(name).checked(updates == how).on_click(move |_, window, cx| {
+                                este.update(cx, |este, cx| este.sets_updates(how, window, cx)).ok();
+                            }))
+                        });
+                        let este = kept.clone();
+                        menu.separator().item(PopupMenuItem::new(t!("sidebar.updates_look")).on_click(move |_, window, cx| {
+                            este.update(cx, |este, cx| este.looks_for_updates(true, window, cx)).ok();
+                        }))
                     });
                     let ways = [(t!("sidebar.keep_in_tray"), OnClose::Tray), (t!("sidebar.close_asking"), OnClose::Ask)];
                     let menu = menu.separator().label(t!("sidebar.on_close"));
@@ -643,6 +663,9 @@ impl Taller {
             })
             .collect();
         let (copias, mut mandos) = (las_copias(Copias::todas(cx)), mandos(self.mesa.tapada()));
+        // With no new version there is nothing to update to.
+        let found = self.memoria.updates.found.is_some();
+        mandos.retain(|cosa| found || cosa.eleccion != Eleccion::Mando(Mando::UpdateNow));
         // Sin agentes no hay nada que enseñar.
         let con_agentes = self.quien_tiene_agentes(cx).is_some();
         mandos.retain(|cosa| con_agentes || cosa.eleccion != Eleccion::Mando(Mando::Esquema));
@@ -729,6 +752,11 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::Layers, "finish_clean", none(), Mando::FinishClean),
         mando(IconName::AArrowUp, "text_size", "Ctrl +/−".into(), Mando::TextSize),
         mando(IconName::Eye, "focus_view", none(), Mando::FocusView),
+        mando(IconName::Download, "update_now", none(), Mando::UpdateNow),
+        mando(IconName::RefreshCw, "update_look", none(), Mando::LookForUpdates),
+        mando(IconName::Bell, "update_tell", none(), Mando::Updates(Mode::Tell)),
+        mando(IconName::Download, "update_itself", none(), Mando::Updates(Mode::Itself)),
+        mando(IconName::BellOff, "update_never", none(), Mando::Updates(Mode::Never)),
     ];
     mandos.retain(|cosa| !en_el_principio || !matches!(cosa.eleccion, Eleccion::Mando(Mando::CierraHueco | Mando::Split)));
     mandos.retain(|cosa| cfg!(feature = "studio") || cosa.eleccion != Eleccion::Mando(Mando::Studio));

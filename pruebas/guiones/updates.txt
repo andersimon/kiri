@@ -1,0 +1,76 @@
+# The card of a new version of kiri in each state, in Atlantic Night and Washi: offered, downloading, downloaded, waiting
+# for an AI at work, failed (what goes in the zip here is no program), the line in the rail after "Later", and "Look now".
+# With a fake GitHub, a fake AI and a key made for the run. The narrow window is in updates-narrow.txt.
+# TAM=3200x2000 node pruebas/maneja.mjs pruebas/guiones/updates.txt <throwaway folder>   (Windows at 200%)
+memoria {"english":true,"mesa":[[1]],"piezas":3,"ias":{"1":"Claude"},"nuevos":[1]}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+github {"version":"0.6.0","notes":"## What's new\n- Updates from inside kiri, [signed](https://example.com)\n- Faster start\n- Fewer interruptions","replaces":true,"slow":120}
+pausa 4000
+screenshot 01-offered.png
+find label:"Update"
+click label:"Update"
+pausa 1800
+screenshot 02-downloading.png
+hasta label:"Restart now"
+screenshot 03-downloaded.png
+type trabaja 16
+key enter
+pausa 2000
+click label:"Restart now"
+pausa 1500
+screenshot 04-waiting.png
+key ctrl-k
+pausa 400
+type washi
+pausa 400
+key enter
+pausa 1500
+screenshot 05-waiting-washi.png
+# The AI finishes, and it restarts by itself: the program in the zip is none, so it says so and nothing changes.
+pausa 8000
+hasta label:"Try again"
+pausa 600
+screenshot 06-failed-washi.png
+click label:"Later"
+pausa 800
+screenshot 07-line-washi.png
+click label:"kiri 0.6.0 is available"
+pausa 800
+screenshot 08-offered-again-washi.png
+click label:"Later"
+pausa 600
+key ctrl-k
+pausa 400
+type atlantic
+pausa 400
+key enter
+pausa 500
+screenshot 09-line.png
+click label:"Settings"
+pausa 700
+screenshot 10-menu.png
+click label:"Updates"
+pausa 700
+screenshot 10-submenu.png
+key escape
+pausa 300
+key escape
+pausa 400
+key ctrl-k
+pausa 400
+type updates
+pausa 600
+screenshot 11-palette.png
+# A click beside the palette closes it: Escape would first only empty its box.
+click 900 700
+pausa 400
+key ctrl-k
+pausa 400
+type look now
+pausa 400
+key enter
+pausa 2500
+screenshot 12-look-now.png
+cierra

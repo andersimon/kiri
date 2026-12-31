@@ -139,7 +139,7 @@ pub fn pide(peticion: &Peticion) -> Result<Respuesta, Fallo> {
 /// The same with the verb said, and telling whether an unanswered request may have arrived.
 pub fn asks(verb: &str, peticion: &Peticion) -> Result<Respuesta, Unanswered> {
     let mut cuerpo = vec![];
-    let estado = llama(verb, peticion, None, peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
+    let (estado, _) = llama(verb, peticion, None, peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
     Ok(Respuesta { estado, cuerpo })
 }
 
@@ -147,7 +147,7 @@ pub fn asks(verb: &str, peticion: &Peticion) -> Result<Respuesta, Unanswered> {
 #[cfg_attr(not(feature = "studio"), allow(dead_code))]
 pub fn sends_bytes(verb: &str, peticion: &Peticion, bytes: &[u8]) -> Result<Respuesta, Unanswered> {
     let mut cuerpo = vec![];
-    let estado = llama(verb, peticion, Some(bytes), peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
+    let (estado, _) = llama(verb, peticion, Some(bytes), peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
     Ok(Respuesta { estado, cuerpo })
 }
 
@@ -162,8 +162,30 @@ pub fn downloads(
     progress: impl FnMut(u64, Option<u64>),
 ) -> Result<(u16, u64), Fallo> {
     let mut counted = Counted { to, written: 0 };
-    let estado = llama("GET", peticion, None, silence, &mut counted, |estado| estado == 200, progress).map_err(|unanswered| unanswered.why)?;
+    let (estado, _) = llama("GET", peticion, None, silence, &mut counted, |estado| estado == 200, progress).map_err(|unanswered| unanswered.why)?;
     Ok((estado, counted.written))
+}
+
+/// As `downloads`, saying too where a redirect points. It is not followed here: whoever asks decides.
+pub fn downloads_or_moved(
+    peticion: &Peticion,
+    silence: Duration,
+    to: &mut impl Write,
+    progress: impl FnMut(u64, Option<u64>),
+) -> Result<(u16, Option<String>), Fallo> {
+    llama("GET", peticion, None, silence, to, |estado| estado == 200, progress).map_err(|unanswered| unanswered.why)
+}
+
+/// Where the answer says it has gone.
+fn moved_to(abierta: &Asa) -> Option<String> {
+    let mut letras = vec![0_u16; 8192];
+    let mut ocupa = (letras.len() * 2) as u32;
+    // SAFETY: writes `ocupa` bytes at most, which is what `letras` measures, and says how much it has written.
+    let hay = unsafe {
+        let que = WINHTTP_QUERY_LOCATION;
+        WinHttpQueryHeaders(abierta.0, que, std::ptr::null(), letras.as_mut_ptr().cast(), &raw mut ocupa, std::ptr::null_mut())
+    };
+    (hay != 0).then(|| String::from_utf16_lossy(&letras[..ocupa as usize / 2]))
 }
 
 #[cfg_attr(not(feature = "studio"), allow(dead_code))]
@@ -207,7 +229,7 @@ fn llama(
     donde: &mut dyn Write,
     se_escribe: impl FnOnce(u16) -> bool,
     mut progreso: impl FnMut(u64, Option<u64>),
-) -> Result<u16, Unanswered> {
+) -> Result<(u16, Option<String>), Unanswered> {
     /// Que venga comprimido, si quiere: gzip y deflate.
     const COMPRIMIDO: u32 = 3;
     let antes_de_salir = |why| Unanswered { why, may_have_arrived: false };
@@ -278,6 +300,7 @@ fn llama(
     })
     .map_err(ya_fuera)?;
 
+    let moved = if (300..400).contains(&estado) { moved_to(&abierta) } else { None };
     let entero = lo_que_mide(&abierta);
     let se_escribe = se_escribe(estado as u16);
     let (mut dicho, mut trozo) = (0_u64, vec![0_u8; 64 * 1024]);
@@ -288,7 +311,7 @@ fn llama(
             .map_err(ya_fuera)?;
         if leido == 0 {
             // One cut halfway is not a whole answer.
-            return if entero.is_some_and(|entero| entero != dicho) { Err(ya_fuera(Fallo::NoLlega)) } else { Ok(estado as u16) };
+            return if entero.is_some_and(|entero| entero != dicho) { Err(ya_fuera(Fallo::NoLlega)) } else { Ok((estado as u16, moved)) };
         }
         dicho += u64::from(leido);
         if dicho > peticion.tope as u64 {

@@ -49,6 +49,10 @@ pub enum Mando {
     FocusView,
     CierraHueco,
     Split,
+    /// The main button of the update's card (`taller/updates.rs`).
+    UpdateNow,
+    LookForUpdates,
+    Updates(crate::updates::Mode),
 }
 
 #[derive(Debug, Clone, PartialEq)]

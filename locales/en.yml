@@ -361,6 +361,11 @@ sidebar:
   finish_grain: "Grain"
   finish_clean: "Clean"
   text_size: "Text size %{size}"
+  updates: "Updates"
+  updates_tell: "Tell me"
+  updates_itself: "Update by itself"
+  updates_never: "Never look"
+  updates_look: "Look now"
   show_in_discord: "Show in Discord"
   discord_shows: "Others see your AI, threads and time"
 phone:
@@ -485,6 +490,21 @@ palette:
     folder: "folder project"
     copies: "git worktree branches remove keep"
   command:
+    update_now:
+      name: "Update kiri"
+      words: "upgrade new version install restart"
+    update_look:
+      name: "Updates: look now"
+      words: "check new version upgrade"
+    update_tell:
+      name: "Updates: tell me"
+      words: "upgrade new version notify ask"
+    update_itself:
+      name: "Updates: update by itself"
+      words: "upgrade new version automatic"
+    update_never:
+      name: "Updates: never look"
+      words: "upgrade new version off stop github"
     focus_view:
       name: "Focus view"
       words: "focus quiet hide steps only answers"
@@ -3072,6 +3092,34 @@ rig_engine:
   not_in_list: "Something chosen in this project is not in the list, so it is not counted."
   found: "A machine called %{name} is already on at RunPod, so no other is rented. kiri did not write it down and does not turn it off by itself."
   not_ours: "kiri did not make the machine called %{name}, so it does not turn it off. Do it in RunPod's console."
+update:
+  ready: "kiri %{version} is ready"
+  update: "Update"
+  get_it: "Download it"
+  later: "Later"
+  not_now: "Not now"
+  getting: "Getting kiri %{version}"
+  downloaded: "kiri %{version} is downloaded"
+  restart_now: "Restart now"
+  on_close: "When I close kiri"
+  restarting: "Restarting kiri…"
+  try_again: "Try again"
+  waits_answer: "An AI is waiting for your answer. kiri restarts after that."
+  waits_ai: "An AI is working. kiri restarts when it's done."
+  waits_terminal: "A terminal is running something. kiri restarts when it ends."
+  waits_file: "A file has unsaved changes. kiri restarts once it's saved."
+  waits_pictures: "You have a picture you haven't sent. kiri restarts once it's gone."
+  waits_other: "kiri is in the middle of something. It restarts when that's done."
+  failed_download: "The download didn't finish. Check your connection."
+  failed_mismatch: "What arrived isn't what was signed, so kiri threw it away."
+  failed_disk: "kiri couldn't save the new version on this computer. Nothing was changed."
+  went_back: "kiri %{version} didn't open, so kiri went back to the version before."
+  not_installed: "kiri couldn't put %{version} in place. Nothing was changed."
+  available: "kiri %{version} is available"
+  at_close: "kiri %{version} goes in when you close kiri"
+  newest: "You have the newest kiri (%{version})."
+  unreachable: "kiri couldn't reach GitHub to look for a new version."
+  unsigned: "kiri %{version} is out, but it isn't signed as kiri's releases are, so kiri leaves it alone."
 tray:
   tip: "kiri: %{what}"
   idle: "nothing working"

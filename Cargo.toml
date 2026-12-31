@@ -19,6 +19,8 @@ measure = ["manejo", "gpui-kit/driver-in-release"]
 gpui-kit = { version = "=1.1.0", features = ["syntect"] }
 alacritty_terminal = "=0.26.0"
 qrcodegen = "=1.8.0"
+# What unpacks the program from a release's zip (`src/updates/zip.rs`). It already comes with gpui-kit.
+flate2 = "1"
 # The spring of what changes once (`src/motion/spring.rs`, the only place that uses it).
 gpui-animation = "=0.3.2"
 # Already comes with gpui-kit: the texts in `locales/`, in the language both of them are set to.

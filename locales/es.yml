@@ -360,6 +360,11 @@ sidebar:
   finish_grain: "Grano"
   finish_clean: "Liso"
   text_size: "Letra a %{size}"
+  updates: "Actualizaciones"
+  updates_tell: "Avisarme"
+  updates_itself: "Actualizarse solo"
+  updates_never: "No mirar nunca"
+  updates_look: "Mirar ahora"
   show_in_discord: "Que se vea en Discord"
   discord_shows: "Otros ven tu IA, tus hilos y desde cuándo"
 phone:
@@ -484,6 +489,21 @@ palette:
     folder: "carpeta proyecto"
     copies: "git worktree ramas quitar quedarme"
   command:
+    update_now:
+      name: "Actualizar kiri"
+      words: "actualizar versión nueva instalar reiniciar"
+    update_look:
+      name: "Actualizaciones: mirar ahora"
+      words: "comprobar versión nueva actualizar"
+    update_tell:
+      name: "Actualizaciones: avisarme"
+      words: "versión nueva actualizar aviso preguntar"
+    update_itself:
+      name: "Actualizaciones: actualizarse solo"
+      words: "versión nueva actualizar automático"
+    update_never:
+      name: "Actualizaciones: no mirar nunca"
+      words: "versión nueva actualizar apagar quitar github"
     focus_view:
       name: "Vista enfocada"
       words: "enfocar foco tranquila ocultar pasos solo respuestas"
@@ -3071,6 +3091,34 @@ rig_engine:
   not_in_list: "Algo elegido en este proyecto no está en la lista, así que no se cuenta."
   found: "En RunPod ya hay encendida una máquina llamada %{name}, así que no se alquila otra. kiri no la tenía anotada y no la apaga por su cuenta."
   not_ours: "La máquina llamada %{name} no la hizo kiri, así que no la apaga. Hazlo en la consola de RunPod."
+update:
+  ready: "kiri %{version} está listo"
+  update: "Actualizar"
+  get_it: "Descargarlo"
+  later: "Más tarde"
+  not_now: "Ahora no"
+  getting: "Trayendo kiri %{version}"
+  downloaded: "kiri %{version} está descargado"
+  restart_now: "Reiniciar ahora"
+  on_close: "Al cerrar kiri"
+  restarting: "Reiniciando kiri…"
+  try_again: "Probar otra vez"
+  waits_answer: "Una IA espera tu respuesta. kiri se reinicia después."
+  waits_ai: "Una IA está trabajando. kiri se reinicia cuando acabe."
+  waits_terminal: "Hay algo en marcha en una terminal. kiri se reinicia cuando acabe."
+  waits_file: "Un archivo tiene cambios sin guardar. kiri se reinicia cuando se guarden."
+  waits_pictures: "Tienes una imagen sin mandar. kiri se reinicia cuando ya no esté."
+  waits_other: "kiri está a mitad de algo. Se reinicia cuando acabe."
+  failed_download: "La descarga no ha terminado. Mira la conexión."
+  failed_mismatch: "Lo que ha llegado no es lo firmado, así que kiri lo ha tirado."
+  failed_disk: "kiri no ha podido guardar la versión nueva en este ordenador. No se ha cambiado nada."
+  went_back: "kiri %{version} no llegó a abrirse, así que kiri ha vuelto a la versión de antes."
+  not_installed: "kiri no ha podido poner %{version} en su sitio. No se ha cambiado nada."
+  available: "Hay un kiri %{version}"
+  at_close: "kiri %{version} se pone al cerrar kiri"
+  newest: "Tienes el kiri más nuevo (%{version})."
+  unreachable: "kiri no ha podido llegar a GitHub para mirar si hay una versión nueva."
+  unsigned: "Ha salido kiri %{version}, pero no está firmado como las versiones de kiri, así que kiri no lo toca."
 tray:
   tip: "kiri: %{what}"
   idle: "nada en marcha"

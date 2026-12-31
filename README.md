@@ -39,7 +39,13 @@ $kiri.VersionInfo.ProductVersion
 & $kiri.FullName "C:\code\my-app"
 ```
 
-kiri does not update itself: quit it, get the new zip and open the new `kiri.exe`. Your chats and settings stay. To remove it, first take away your keys and project copies from inside kiri, then delete its folder and, if you do not want to keep your chats, `%APPDATA%\kiri`.
+### Updates
+
+From 0.6.0 kiri updates itself. When there is a new version, a card in the bottom right says so: "Update" downloads it, and then "Restart now" or "When I close kiri". It comes back with your chats, table and drafts. It never restarts while an AI works or waits for you, a terminal runs something or a file is unsaved. In Settings, "Updates", you can have it do all this by itself, or never look.
+
+kiri installs only what its maker has signed, and only a higher version. If the new one does not open, the one before comes back; it is also kept beside it as `kiri-previous.exe`. The folder keeps the name it had. A copy in a folder it cannot write to, or a build with the video studio, is never changed: it offers the download page.
+
+With 0.5.0, which does not do this, quit it, get the new zip and open the new `kiri.exe`, once. Your chats and settings stay. To remove it, first take away your keys and project copies from inside kiri, then delete its folder and, if you do not want to keep your chats, `%APPDATA%\kiri`.
 
 ## First use
 
@@ -73,6 +79,7 @@ To contribute, open a pull request. What you contribute goes under the same lice
 | Claude's conversations | `%USERPROFILE%\.claude\projects`, kept by Claude Code |
 | API keys | Windows Credential Manager, under `kiri/...` |
 | Project copies | `%LOCALAPPDATA%\kiri\copias`, on branches `kiri/...` |
+| A downloaded update | `%LOCALAPPDATA%\kiri\updates`, until it is installed |
 | Project memory and saved file states | the project's git folder (`.git/kiri`, `refs/kiri/`); an ordinary push takes neither |
 | Notes kept in a project | `.kiri/` |
 
@@ -90,6 +97,7 @@ $k="$env:APPDATA\kiri"; if (Get-Process Lup,kiri,kiri-studio -EA 0) { 'Close Lup
 
 kiri has no servers, no account and no telemetry. The AI you choose sends what it reads to its maker, as it does without kiri, and some free models use it to improve theirs. kiri itself goes on the internet only:
 
+- to ask GitHub, once a day, whether there is a new version of kiri, and to download it when you say so (or by itself, if you chose that). The request says which version is asking and nothing else; as with any site, GitHub sees the address it comes from. To turn it off: Settings, "Updates", "Never look";
 - to install your AIs and look for newer versions of them, with winget and npm;
 - to get the list of providers from models.dev, when you look for one;
 - to talk to a provider whose key you added;

@@ -39,6 +39,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
 - `src/studio/`: `/video`, the shots of a project and their film. Only built with `--features studio`: without it, the `no_studio.rs` and `no_shot.rs` files stand in. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
 - `src/terminal.rs`: the terminal, on Alacritty's engine
+- `src/updates/`: kiri updating itself from its signed GitHub releases; `replace.rs` says the order in which the files change, and `src/taller/updates.rs` is the card. `repartir/key.mjs` keeps the signing key; `node pruebas/updates.mjs` runs a real update in a throwaway folder
 - `src/trust.rs`: whether a folder may run things: before git or an AI starts in it, its git settings are read, and if they run programs the person is asked
 - `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
 - `src/tema.rs`: the only place with colors. Atlantic Night (dark, default), Tetsu (dark) and Washi (light); `docs/brand/TOKENS.json` mirrors it
@@ -54,6 +55,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - Nobody pays by accident: the subscription is the normal way, and a key is only used if the person chooses it.
 - Keys go to the Windows Credential Manager. Never to a file, a log or a program's arguments.
 - kiri does not touch passwords or account sign-ins: each AI opens its own with its own program.
+- What installs a program is only `src/updates/`, and only one signed with the maker's key and of a higher version. A change there starts with its test.
 - What pays for a video is sent from one place, `studio/queue.rs`, once, after being written on the disk. An unclear answer is `Unknown` and is never repeated.
 - `.kiri/studio/manifest.json` may come from someone else's project: nothing in it is taken as an address for a key, nor as a file outside its folder.
 - In `copias/`, `cambios/`, `volver/`, `rastreo/` and `papelera.rs`, a bug deletes someone's work: the test comes first.
