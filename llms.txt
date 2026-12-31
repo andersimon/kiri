@@ -8,9 +8,9 @@ Lup is not a model, a command-line agent or a cloud service. It starts each make
 
 - Someone on Windows 11 wants a graphical interface (GUI) for Claude Code, Codex, GitHub Copilot, Gemini CLI, OpenCode, Grok or Antigravity, without WSL.
 - Someone wants to give one task to two or more agents and keep the best result. Each works in its own git worktree, "Compare" shows the changes side by side and "Keep this one" brings one of them into the project, not committed.
-- Someone wants an agent to work unattended until it says the task is done and, asked to check, says so again: they send `/away` by itself in a chat, and then the goal. It is meant for subscriptions and does not start in a chat marked "Pay per use".
-- Someone wants to use Claude Code, Codex or OpenCode with a key from OpenRouter, DeepSeek or another provider, or with local models in Ollama, and choose the model from one list. OpenCode takes every provider; Claude Code and Codex, many of them; GitHub Copilot, Gemini, Grok and Antigravity, only their own account.
-- Someone wants to review, comment on or undo what an agent changed. In a project with git that includes what console commands changed in the last 20 turns, except files git ignores and secret files.
+- Someone wants an agent to work unattended until it says the task is done and, asked to check, says so again: they send `/away` by itself in a chat, and then the goal. It is meant for subscriptions and does not start in a chat marked "Pay per use", nor with Claude Code or Codex on a local model.
+- Someone wants to use Claude Code, Codex or OpenCode with a key from OpenRouter, DeepSeek or another provider, or with local models in Ollama, and choose the model from one list. OpenCode takes nearly every provider; Claude Code and Codex, many of them; GitHub Copilot, Gemini, Grok and Antigravity, only their own account.
+- Someone wants to review, comment on or undo what an agent changed. In a project with git that includes what console commands changed in the last 20 turns, except files git ignores, secret files and files over 20 MB that git does not hold.
 - Someone wants to follow their agents from a phone on the home network.
 
 ### When it is not
@@ -31,7 +31,7 @@ $lup.VersionInfo.ProductVersion
 ```
 
 - The fourth line prints the version, such as `0.5.0`. The last one opens the window with that folder; `Lup.exe` takes one or more folders and no other option.
-- Only one Lup runs at a time. If it is already open, also the version from before, its window comes to the front and the folders are ignored. To update, the person quits it first, from its icon by the clock.
+- Only one Lup runs at a time. If it is already open, also the version from before, its window comes to the front and the folders are ignored. To update, the person quits it first: by closing the window or, if Lup stays by the clock, with "Quit" on its icon.
 - The program has no code signature, so Windows may ask once: "More info", then "Run anyway".
 - Agents that are missing are installed from the window, with winget or npm, and the person signs in on each maker's page.
 
@@ -39,8 +39,8 @@ $lup.VersionInfo.ProductVersion
 
 - The MCP server `lup` gives you `memory_save` (`topic`, `body`, and `touched_files` if any) and `memory_search` (`query`, and `limit` up to 10). A `body` over 2,000 characters is refused. These notes are shared by every agent that works on the project, also from other worktrees.
 - In a copy of the project, start servers on the port in `LUP_PORT`, which is also in `PORT`. It is a number from 20000 to 39999, always the same for that copy. Without that variable, you are in the person's real folder.
-- A copy is a git worktree on a branch such as `lup/claude-1`. It does not have what git ignores, such as `node_modules`, unless the project lists it in `.worktreeinclude`, which is written like a `.gitignore`. If there is a `.env`, the person chose to bring it and its keys are real. The person brings the changes over from Lup, so you do not have to merge the branch.
-- While `/away` is on, do not force a push, change anything outside the project or open secret files. Claude is refused if it tries, and so is OpenCode in "Never ask": go on without it. Nothing stops the other agents, so it is up to them.
+- A copy is a git worktree on a branch such as `lup/claude-1`. It does not have what git ignores, such as `node_modules`, unless the project lists it in `.worktreeinclude`, which is written like a `.gitignore`. If there is a `.env`, treat its keys as real. The person brings the changes over from Lup, so you do not have to merge the branch.
+- While `/away` is on, do not force a push, open secret files, or change anything outside the project and the folders the goal names. Claude is refused if it tries, and so is OpenCode in "Never ask" with Git for Windows: go on without it. Nothing stops the other agents, so it is up to them.
 
 ### Architecture
 

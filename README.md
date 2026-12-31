@@ -41,7 +41,7 @@ $lup.VersionInfo.ProductVersion
 
 ### Update or remove Lup
 
-- **Update:** Lup does not update itself. Quit it, download the new zip and open the new `Lup.exe`: your chats and settings stay. Closing the window can leave Lup working by the clock, so to quit it, right-click its icon there and choose "Quit".
+- **Update:** Lup does not update itself. Quit it, download the new zip and open the new `Lup.exe`: your chats and settings stay. Closing the window quits it, unless an AI is working or waiting for you: then Lup stays by the clock, where you right-click its icon and choose "Quit".
 - **Remove:** in Lup, take away your keys and the copies of your projects. Then delete its folder and, if you don't want to keep your chats and settings, `%APPDATA%\Lup`.
 
 ## Examples: what you do and what you get
@@ -77,9 +77,9 @@ Done and checked. Time: 41 min 08 s. Rounds: 5.
 What it does while you are out has limits:
 
 - **It can be taken back.** In a project with git, Lup saves the files before it starts, and "Go back" returns them.
-- **Some things are refused:** forced pushes, changes outside the project and secret files such as `.env`. Lup goes by what each command says, so this is a safety net and not a sandbox. It holds Claude, and OpenCode in "Never ask"; the other agents are not held.
-- **A permission nobody answers is a no,** after 2 minutes. If it gets stuck, it stops.
-- **It does not start in a chat marked "Pay per use".** With a model marked "May cost money" it does, so look before you leave.
+- **Some things are refused:** forced pushes, secret files such as `.env`, and changes outside the project and the folders your goal names. Lup goes by what each command says, so this is a safety net and not a sandbox. It holds Claude, and OpenCode in "Never ask" if you have Git for Windows; the other agents are not held.
+- **A permission nobody answers is a no,** after 2 minutes. It stops if the agent says twice that it can't go on without you, or does nothing for 3 turns. After an error it keeps trying.
+- **It does not start in a chat marked "Pay per use",** nor with Claude or Codex on a local model. With a model marked "May cost money" it does, so look before you leave.
 
 ### Run the same web app in two worktrees without a port conflict
 
@@ -106,7 +106,7 @@ core.fsmonitor: ./setup.sh
 [Choose another]  [Trust this folder]
 ```
 
-It covers git's settings and hooks. It does not check what an agent runs by its own settings in that folder, such as Claude Code's hooks or MCP servers.
+It is asked once, the first time Lup sees the folder, and covers git's settings and hooks. It does not check what an agent runs by its own settings in that folder, such as Claude Code's hooks or MCP servers.
 
 ### Undo what an AI agent changed, console commands included
 
@@ -183,7 +183,7 @@ GitHub Copilot, Gemini CLI, Antigravity and Grok go with their own account. Wind
 No. Lup is a Windows 11 app, and that is the only system it is tested on. It does not need WSL: it runs the Windows version of each agent.
 
 ### Does Lup use my Claude or ChatGPT subscription, or an API key?
-Your subscription, unless you choose a key. Lup starts Claude Code or Codex signed in with your account, as you would in a terminal, and an API key you add is only used where you pick it. The list of models says how each one is paid: "Your account", "Free", "Pay per use" or "May cost money". Look at it in two cases: an agent that already had a key of its own, in its settings or in Windows, may use that one, and OpenCode with no model chosen may take one that runs on your key.
+Your subscription, unless you choose a key. Lup starts Claude Code or Codex signed in with your account, as you would in a terminal, and an API key you add is only used where you pick it. The list of models says how each one is paid: "Your account", "Free", "Pay per use" or "May cost money". Look at it in two cases: an agent that already had a key of its own, in its settings or in Windows, may use that one (Lup keeps Claude Code from using one in Windows), and OpenCode with no model chosen may take one that runs on your key.
 
 ### Does Lup send my code anywhere?
 Not to Lup: it has no servers, no account and no telemetry. The AI you choose sends what it reads to its maker, as it does without Lup, and some free models use it to improve. Lup itself goes on the internet only for this:
@@ -201,6 +201,7 @@ Not to chat, edit or use the terminal. You need [Git for Windows](https://git-sc
 - **Keys:** in the Windows Credential Manager.
 - **Copies of your projects:** in `%LOCALAPPDATA%\Lup\copias`.
 - **In each project's git folder:** the memory its AIs share, in `.git/lup`, and the saved states of its files, under `refs/lup/`. An ordinary push takes neither.
+- **In each project:** when a chat gets a clean context, a note and what you wrote in it, in `.lup/handoff`, which git ignores.
 
 If you turn on "Show in Discord", which is off at first, your profile shows which AI you are with, how many chats and for how long; never which folder or what it is about.
 
