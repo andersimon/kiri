@@ -511,7 +511,7 @@ palette:
       words: "keys and providers api key own openrouter vercel near openai anthropic google deepseek qwen ollama local model pay per use"
     helper:
       name: "Writing help and titles"
-      words: "tidy up improve enhance prompt suggest next message titles catch up ordenar mejorar clear names chats steps list cheap model haiku automatic settings"
+      words: "helper tidy up improve enhance prompt suggest next message titles catch up ordenar mejorar clear names chats steps list cheap model haiku automatic settings"
     setup:
       name: "Your setup"
       words: "settings configure instructions claude.md agents.md variables env keys permissions connections mcp skills commands agents hooks scripts"
