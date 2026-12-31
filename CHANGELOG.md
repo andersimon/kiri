@@ -12,6 +12,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
 - Splitting the screen can be seen now. A button at the top of each chat opens a half beside it that asks which chat goes there, or "New chat". A thread of the list, or a panel by its header, can be dragged onto the left or right half of another, which turns blue where it will land. With the mouse over a thread in the list, a small button opens it alongside. "Move left" and "Move right" only show when the move would do something.
 - Lup takes much less memory with several chats open. The AI of a chat that has been idle for ten minutes, or three if it is not on the screen, closes with the tools it had opened, and opens again when you start typing, where it was. It stays open while it works or waits for you, with something left running, on `/away`, from the phone, and when you have allowed something only for that session.
+- OpenCode chats in different folders share one OpenCode instead of opening one each: with three, about a third of the memory. Two chats in the same folder, one with other keys, one in a copy and one on `/away` keep their own.
 
 ## 0.5.0
 
