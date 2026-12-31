@@ -255,6 +255,7 @@ status:
   agents: "%{count} agents"
   cut_off: "Cut off"
   permission: "Waiting for permission"
+  waiting_short: "Waiting"
   hibernated: "Hibernated"
 rail:
   working_one: "1 agent working"
