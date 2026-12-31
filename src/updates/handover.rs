@@ -334,9 +334,15 @@ pub fn watches(pid: u32, version: &str, how: Option<How>) {
     }
 }
 
+/// Whether the new kiri is to go before it touches anything: it cannot read the settings, or a test says it does not
+/// open.
+pub fn gives_up(site: &Path) -> bool {
+    for_tests("KIRI_UPDATE_BROKEN").is_some() || !settings_read(site)
+}
+
 /// Whether the settings can be read as they are, without touching them. A new kiri that cannot must go before it sets
 /// them aside as broken.
-pub fn settings_read(site: &Path) -> bool {
+fn settings_read(site: &Path) -> bool {
     match guardado::insiste(10, || fs::read(site.join("memoria.json"))) {
         Ok(bytes) => serde_json::from_slice::<Memoria>(&bytes).is_ok(),
         Err(error) => error.kind() == io::ErrorKind::NotFound,
@@ -354,7 +360,7 @@ impl Render for Unseen {
 
 /// Reads the settings, opens a window that is never shown, says so and goes. Nothing is written but that.
 pub fn proves(site: &Path, ready: &Path) {
-    if for_tests("KIRI_UPDATE_BROKEN").is_some() || !settings_read(site) {
+    if gives_up(site) {
         std::process::exit(1);
     }
     let ready = ready.to_path_buf();
