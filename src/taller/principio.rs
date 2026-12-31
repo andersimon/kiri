@@ -56,10 +56,10 @@ impl Taller {
     /// No se pinta lo de debajo: así tampoco se le puede dar con el ratón ni llegar con el tabulador.
     pub(super) fn pinta_el_principio(&self, lanzador: Entity<Lanzador>, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
+        // No ground of its own: it stands on the chassis.
         div()
             .relative()
             .size_full()
-            .bg(t.base())
             .child(lanzador)
             .child(
                 Button::new("vuelve")

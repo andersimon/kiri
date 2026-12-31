@@ -15,16 +15,37 @@ use super::carry::{Carried, label};
 use super::pestanas::boton_de_guardar;
 use super::{Puesto, Taller, Vivo};
 use crate::capas;
+use crate::chassis;
 use crate::copias::Copias;
 use crate::hilo::{Estado, glifo};
 use crate::ias::Ia;
 use crate::mesa::corre_hasta;
-use crate::motion::working;
+use crate::motion::{spring, working};
 use crate::piezas::{boton, nombre_de, ruta_corta};
 use crate::tema::ConTintes as _;
 
 /// Lo mínimo para que en una columna se pueda leer y escribir.
 const COLUMNA: f32 = 300.;
+/// How much of an AI at work there is on its plate: of its hairline, and of the light at its top, which is gone by `LIT`.
+const LIVE_LINE: f32 = 0.35;
+const LIVE_LIGHT: f32 = 0.035;
+const LIT: f32 = 120.;
+
+/// The narrowest a column of the table can be: its plate, with half a gap on each side.
+fn narrowest_column() -> f32 {
+    COLUMNA + f32::from(chassis::GAP)
+}
+
+/// What each column is given before it has been measured: its share of the table, and never less than the narrowest.
+fn unmeasured(table: Pixels, columns: usize) -> Vec<Pixels> {
+    vec![px(narrowest_column()).max(table / columns as f32); columns]
+}
+
+/// Where a column begins and ends in the table.
+fn span(widths: &[Pixels], column: usize) -> (f32, f32) {
+    let left = widths[..column].iter().fold(px(0.), |sum, width| sum + *width);
+    (left.into(), (left + widths[column]).into())
+}
 
 impl Taller {
     pub(super) fn pinta_la_mesa(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -45,16 +66,22 @@ impl Taller {
                 let huecos: Vec<AnyElement> =
                     columna.huecos.iter().map(|hueco| self.hueco(hueco.id, &hueco.cosa, solo, window, cx)).collect();
                 v_resizable(("columna", columna.id))
+                    .with_handle_appearance(chassis::handle())
                     // El número de huecos va en la clave: al cambiar, se vuelven a repartir.
                     .with_state(&self.altos[&columna.id])
-                    .children(huecos.into_iter().map(|hueco| resizable_panel().size_range(px(120.)..Pixels::MAX).child(hueco)))
+                    .children(huecos.into_iter().map(|hueco| {
+                        let room = div().size_full().p(chassis::HALF_GAP).child(hueco);
+                        resizable_panel().size_range(px(120.)..Pixels::MAX).child(room)
+                    }))
                     .into_any_element()
             })
             .collect();
-        let ancho = px(COLUMNA * columnas.len() as f32);
+        let ancho = px(narrowest_column() * columnas.len() as f32);
+        let range = px(narrowest_column())..Pixels::MAX;
         let mesa = h_resizable("mesa")
+            .with_handle_appearance(chassis::handle())
             .with_state(&self.anchos)
-            .children(columnas.into_iter().map(|columna| resizable_panel().size_range(px(COLUMNA)..Pixels::MAX).child(columna)));
+            .children(columnas.into_iter().map(|columna| resizable_panel().size_range(range.clone()).child(columna)));
         div()
             .id("mesa-entera")
             .size_full()
@@ -80,10 +107,9 @@ impl Taller {
         self.a_la_vista = false;
         let Some(activo) = self.mesa.activo().map(|hueco| hueco.id) else { return };
         let Some(cual) = self.columna_de_un_hueco(activo) else { return };
-        let anchos = self.lo_que_miden(cx);
-        let izquierda = anchos[..cual].iter().fold(px(0.), |suma, ancho| suma + *ancho);
+        let (izquierda, derecha) = span(&self.lo_que_miden(cx), cual);
         let ahora = self.corre.offset();
-        let queda = corre_hasta(ahora.x.into(), ancho.into(), izquierda.into(), (izquierda + anchos[cual]).into());
+        let queda = corre_hasta(ahora.x.into(), ancho.into(), izquierda, derecha);
         self.corre.set_offset(point(px(queda), ahora.y));
     }
 
@@ -91,17 +117,17 @@ impl Taller {
         self.mesa.columnas().iter().position(|columna| columna.huecos.iter().any(|hueco| hueco.id == id))
     }
 
-    /// El ancho de cada columna. Hasta que se pintan, el que les toca.
+    /// El ancho de cada columna, con la mitad del hueco a cada lado. Hasta que se pintan, el que les toca.
     fn lo_que_miden(&self, cx: &App) -> Vec<Pixels> {
         let cuantas = self.mesa.columnas().len();
         let medidas = self.anchos.read(cx).sizes();
         if medidas.len() == cuantas {
             return medidas.to_vec();
         }
-        vec![px(COLUMNA).max(self.corre.bounds().size.width / cuantas as f32); cuantas]
+        unmeasured(self.corre.bounds().size.width, cuantas)
     }
 
-    fn hueco(&self, id: u64, puesto: &Puesto, solo: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn hueco(&self, id: u64, puesto: &Puesto, solo: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let activo = self.mesa.activo().is_some_and(|hueco| hueco.id == id);
         let dentro = match puesto {
@@ -132,15 +158,40 @@ impl Taller {
             }
             _ => Some(self.cabecera(id, puesto, activo, solo, cx).into_any_element()),
         };
+        // A new thread alone on the table is the start screen: it stands on the chassis, with no plate.
+        let bare = arriba.is_none();
+        // What is washed from side to side as it scrolls stops short of the plate's corners: it is cut square.
+        let short = matches!(puesto, Puesto::Archivos(..) | Puesto::Cambios(..));
+        let body = div().flex_1().min_h_0().when(short, |body| body.pb(px(6.))).child(dentro);
+        let content = div().relative().v_flex().size_full();
+        let inside = if bare {
+            content.child(body).into_any_element()
+        } else {
+            // While its AI works, its hairline turns to the color of that, and a light of it comes from the top.
+            let live = match puesto {
+                Puesto::Hilo(hilo) => {
+                    let working = self.estado(*hilo, cx) == Estado::Trabaja;
+                    spring::toward(("live", *hilo), working, window, cx)
+                }
+                _ => 0.,
+            };
+            let quiet = if activo && !solo { t.line_strong() } else { t.line() };
+            let border = chassis::mix(quiet, t.live().opacity(LIVE_LINE), live);
+            // Painted first: behind the header and behind all that is read.
+            let light = (live > 0.).then(|| {
+                let from = linear_color_stop(t.live().opacity(LIVE_LIGHT * live), 0.);
+                let to = linear_color_stop(t.live().opacity(0.), 1.);
+                let light = div().absolute().top_0().left_0().right_0().h(px(LIT)).max_h(relative(1.));
+                light.rounded_t(chassis::INSIDE).bg(linear_gradient(180., from, to))
+            });
+            chassis::plate(content.children(light).children(arriba).child(body), border, &t).into_any_element()
+        };
         div()
             .id(("hueco", id))
-            .v_flex()
             .size_full()
-            .bg(t.base())
             .capture_any_mouse_down(cx.listener(move |este, _, window, cx| este.activa_hueco(id, window, cx)))
             .on_drag_move(cx.listener(move |este, moved: &DragMoveEvent<Carried>, _, cx| este.carried_over(id, moved, cx)))
-            .children(arriba)
-            .child(div().flex_1().min_h_0().child(dentro))
+            .child(inside)
             .into_any_element()
     }
 
@@ -349,6 +400,8 @@ impl Taller {
             .gap_2()
             .px_4()
             .h(px(48.))
+            // It is at the foot of its plate.
+            .rounded_b(chassis::INSIDE)
             .bg(t.card())
             .child(div().flex_1().text_sm().text_color(t.ink_soft()).child(t!("panel.terminal_closed")))
             .child(Button::new(("fuera", id)).small().ghost().label(t!("panel.remove_it")).on_click(
@@ -367,3 +420,22 @@ impl Taller {
     }
 }
 
+#[cfg(test)]
+mod pruebas {
+    use gpui_kit::px;
+
+    use super::{corre_hasta, span, unmeasured};
+
+    #[test]
+    fn a_column_keeps_room_for_its_plate_and_the_table_runs_to_the_whole_of_it() {
+        // Three in a table of 800: none under 300 of plate and 8 of gap, so it runs sideways.
+        let widths = unmeasured(px(800.), 3);
+        assert_eq!(widths, [px(308.); 3]);
+        let (left, right) = span(&widths, 2);
+        assert_eq!((left, right), (616., 924.));
+        assert_eq!(corre_hasta(0., 800., left, right), -124.);
+        // With room to spare they share it, and nothing runs.
+        let wide = unmeasured(px(1200.), 3);
+        assert_eq!(corre_hasta(0., 1200., span(&wide, 2).0, span(&wide, 2).1), 0.);
+    }
+}

@@ -326,7 +326,6 @@ impl Tintes {
         see_through(self.line, self.line_alpha)
     }
 
-    #[allow(dead_code)] // The plates of the redesign's next step.
     pub fn edge(&self) -> Hsla {
         see_through(self.edge, self.edge_alpha)
     }

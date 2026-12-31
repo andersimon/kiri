@@ -13,7 +13,7 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
@@ -34,7 +34,7 @@ use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
 use crate::motion::working;
 use crate::motor::{ClasePermiso, Imagen, ONLY_IF_RISKY, VACIA, lee_a_mitad};
-use crate::piezas::{boton, duracion};
+use crate::piezas::{boton, duracion, key_action};
 use crate::sugerencias::ahead::{first_word, to_walk};
 use crate::sugerencias::{Gris, named, nombrado, typed};
 use crate::tema::ConTintes as _;
@@ -804,13 +804,11 @@ impl Conversacion {
                     true => t!("chat.box.send_hint", send = nombre),
                     false => nombre.clone(),
                 };
-                Button::new("manda")
-                    .primary()
+                key_action(Button::new("manda"), !vacio && self.abierta_en.is_none(), cx)
                     .small()
                     .icon(Icon::new(IconName::ArrowUp))
                     .tooltip(explica)
                     .accessibility_label(nombre)
-                    .disabled(vacio || self.abierta_en.is_some())
                     .on_click(cx.listener(|este, _, window, cx| este.envia(false, window, cx)))
             })
     }

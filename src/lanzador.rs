@@ -22,6 +22,7 @@ use rust_i18n::t;
 
 use crate::ayuda::{Tidy, Ayuda, Preparador};
 use crate::brand;
+use crate::chassis;
 use crate::claves::{Claves, Cobro};
 use crate::conversacion::video_order;
 use crate::conversacion::{
@@ -29,7 +30,7 @@ use crate::conversacion::{
 };
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::flotante::{Junto, ancho_en_un_cuadro};
-use crate::guardado::Gusto;
+use crate::guardado::{Finish, Gusto};
 use crate::historial::{self, Vieja};
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
@@ -39,12 +40,12 @@ use crate::motion::{self, Entrance, smoke};
 use crate::conversacion::FocusView;
 use crate::own_commands::Own;
 use crate::motor::Capacidades;
-use crate::piezas::{Pulsable as _, hace_en, nombre_de};
+use crate::piezas::{Pulsable as _, hace_en, key_action, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
 use crate::sugerencias::ahead::{Sent, first_word};
 use crate::sugerencias::typed::{self, Typed};
 use crate::sugerencias::{Contexto, Elegido, Gris, Sugerencias, named, nombra, nombrado, pon_aparte};
-use crate::tema::ConTintes as _;
+use crate::tema::{ATLANTIC, ConTintes as _};
 use crate::under_way::UnderWay;
 use crate::viewer::{Viewer, ViewerEvent};
 use copias::AlEmpezar;
@@ -84,6 +85,8 @@ pub struct Lanzador {
     pub gustos: Vec<Gusto>,
     pub modo: String,
     pub copias: AlEmpezar,
+    /// What is chosen about the ground: with a clean one, nothing is painted behind the name either.
+    pub finish: Finish,
     proyectos: Vec<PathBuf>,
     entrada: Entity<TextareaState>,
     /// Lo que dice el cuadro cuando está vacío.
@@ -133,11 +136,14 @@ impl Focusable for Lanzador {
 
 const VIEJAS: usize = 7;
 
-/// The name over the title and the smoke behind it. In a window lower than `NAME_NEEDS` they give way: what is needed is
-/// the box.
+/// The name over the title and what is behind it: the glass in Atlantic Night, the smoke in the other themes. In a
+/// window lower than `NAME_NEEDS` they give way: what is needed is the box.
 const SEAL: f32 = 112.;
+/// Wider and taller than what it takes up, so that its light reaches past the name before it is gone.
+const GLASS: (f32, f32) = (260., 208.);
+const NAME_BLOCK: f32 = 144.;
 const NAME: f32 = 44.;
-const NAME_NEEDS: Pixels = px(720.);
+const NAME_NEEDS: Pixels = px(752.);
 
 /// Lo que tarda en aparecer cada conversación de otro día, y lo que espera a la de encima, en segundos.
 const FILA: f32 = 0.22;
@@ -195,6 +201,7 @@ impl Lanzador {
             gustos,
             modo,
             copias: AlEmpezar::default(),
+            finish: Finish::default(),
             proyectos: vec![],
             entrada,
             dice: "".into(),
@@ -802,10 +809,9 @@ impl Lanzador {
                     .child(a_la_izquierda().child(self.donde(cx)).children(modo))
                     .children(self.boton_de_ordenar(cx))
                     .child(
-                        Button::new("empieza").primary()
+                        key_action(Button::new("empieza"), self.puede(cx), cx)
                             .small()
                             .label(letrero)
-                            .disabled(!self.puede(cx))
                             .on_click(cx.listener(|este, _, window, cx| este.empieza(window, cx))),
                     ),
             )
@@ -993,9 +999,18 @@ impl Render for Lanzador {
         let entered = self.entrance.entered();
         let roomy = window.viewport_size().height >= NAME_NEEDS;
         let name = roomy.then(|| {
-            let behind = div().absolute().inset_0().flex().justify_center().opacity(0.7).child(smoke::seal(SEAL));
-            let name = div().relative().h(px(SEAL)).flex().justify_center().items_center();
-            name.opacity(entered).child(behind).child(brand::wordmark(NAME, cx))
+            // With the finish clean there is nothing behind it: no gradients there either.
+            let behind = (self.finish != Finish::Clean).then(|| {
+                let glass = cx.t() == ATLANTIC;
+                let tall = if glass { GLASS.1 } else { SEAL };
+                let behind = div().absolute().left_0().right_0().top(px((NAME_BLOCK - tall) / 2.)).flex().justify_center();
+                match glass {
+                    true => behind.child(chassis::glass(GLASS.0, GLASS.1)),
+                    false => behind.opacity(0.7).child(smoke::seal(SEAL)),
+                }
+            });
+            let name = div().relative().h(px(NAME_BLOCK)).flex().justify_center().items_center();
+            name.opacity(entered).children(behind).child(brand::wordmark(NAME, cx))
         });
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);

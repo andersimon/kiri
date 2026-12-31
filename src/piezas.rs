@@ -2,9 +2,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Selectable as _, Sizable as _, StyledExt as _};
+use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::*;
 use rust_i18n::t;
 
@@ -107,6 +107,18 @@ pub trait Pulsable: StatefulInteractiveElement {
 }
 
 impl<T: StatefulInteractiveElement> Pulsable for T {}
+
+/// The key action of a screen, such as starting or sending: coral while it can be pressed, and as any other main button
+/// while it cannot.
+pub fn key_action(boton: Button, can: bool, cx: &App) -> Button {
+    if !can {
+        return boton.primary().disabled(true);
+    }
+    let t = cx.t();
+    let coral = ButtonCustomVariant::new(cx).foreground(t.on_accent()).hover(t.accent_hover()).active(t.accent_hover());
+    // At rest the kit only tints a button of one's own: the fill is said apart.
+    boton.custom(coral).bg(t.accent())
+}
 
 /// El botón de cuando alguien te está esperando. El azul macizo solo se usa para eso: el botón
 /// principal de todo lo demás es `.primary()`, blanco sobre negro o negro sobre blanco.

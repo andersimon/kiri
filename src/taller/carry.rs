@@ -5,6 +5,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{Puesto, Taller};
+use crate::chassis;
 use crate::tema::ConTintes as _;
 
 #[derive(Clone, Copy)]
@@ -82,7 +83,8 @@ impl Taller {
         let at = moved.event.position;
         // A table that runs sideways has panels that go on beyond what is seen of it.
         let table = self.corre.bounds();
-        let over = moved.bounds.contains(&at) && table.contains(&at);
+        // Half the gap around a panel is still that panel: crossing from one to the next, there is no dead strip.
+        let over = moved.bounds.dilate(chassis::HALF_GAP).contains(&at) && table.contains(&at);
         let side = over.then(|| self.side_for(*moved.drag(cx), pane, at.x >= moved.bounds.center().x)).flatten();
         let landing = side.map(|side| {
             let mut area = moved.bounds;
@@ -164,7 +166,8 @@ impl Taller {
             .justify_center()
             // Above the middle, which is where the mouse tends to be with the name it carries under it.
             .pb(px(96.))
-            .rounded(px(8.))
+            // Inside the plate's corners, along the same curve.
+            .rounded(px(6.))
             .border_2()
             .border_color(t.accent())
             .bg(t.accent().opacity(0.22))

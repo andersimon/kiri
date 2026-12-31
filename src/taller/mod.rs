@@ -1028,6 +1028,7 @@ impl Taller {
         let lanzador = cx.new(|cx| Lanzador::nuevo(preferidas, gustos, modo, &borrador, window, cx));
         let (proyecto, proyectos) = (self.memoria.proyecto.clone(), self.memoria.proyectos.clone());
         lanzador.update(cx, |lanzador, cx| {
+            lanzador.finish = self.memoria.finish();
             lanzador.copias.sin_ellas = self.memoria.sin_copias;
             lanzador.copias.con_claves = self.memoria.con_claves.clone();
             lanzador.pon_proyecto(proyecto, proyectos, cx);
@@ -1096,11 +1097,12 @@ impl Taller {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ancho = f32::from(window.viewport_size().width) - if self.memoria.lateral { 270. } else { 0. };
+        let lateral = if self.memoria.lateral { SIDE_BAR + f32::from(chassis::GAP) } else { 0. };
+        let ancho = f32::from(window.viewport_size().width) - lateral - f32::from(chassis::GAP);
         // Lo que ya hay en la mesa también ocupa, menos lo que deja su sitio.
         let primer_sitio = self.sitio_para_un_hilo();
         let ocupadas = self.mesa.columnas().len() - usize::from(primer_sitio == Donde::Aqui);
-        let caben = ((ancho / ANCHO_COMODO) as usize).saturating_sub(ocupadas);
+        let caben = ((ancho / (ANCHO_COMODO + f32::from(chassis::GAP))) as usize).saturating_sub(ocupadas);
         let reparto = reparte(ias.len(), caben);
         let mut quedan = ias.into_iter();
         let mut primero = None;
@@ -1500,6 +1502,12 @@ impl Taller {
 
     fn sets_finish(&mut self, finish: Finish, cx: &mut Context<Self>) {
         self.memoria.finish = Some(finish);
+        if let Some(lanzador) = &self.lanzador {
+            lanzador.update(cx, |lanzador, cx| {
+                lanzador.finish = finish;
+                cx.notify();
+            });
+        }
         self.guarda(cx);
         cx.notify();
     }
@@ -1712,6 +1720,9 @@ fn para_guardar(puesto: &Puesto, cx: &App) -> Option<HuecoGuardado> {
 
 /// Lo estrecha que puede quedar una columna sin que moleste leer en ella.
 const ANCHO_COMODO: f32 = 440.;
+/// How wide the side bar's plate is to begin with, and as narrow and as wide as it can be made.
+const SIDE_BAR: f32 = 270.;
+const SIDE_BAR_RANGE: (f32, f32) = (210., 460.);
 
 /// Lo que se corta si se cierra kiri, con su nombre y cada cosa en su línea. `None`: no se corta nada.
 fn que_se_corta(hilos: &[String], archivos: &[String], imagenes: usize, terminales: &[String]) -> Option<String> {
@@ -1790,7 +1801,12 @@ impl Render for Taller {
             (_, Some(lanzador)) if self.mesa.tapada() => self.pinta_el_principio(lanzador, cx),
             _ => self.pinta_la_mesa(window, cx),
         };
-        let lateral = self.memoria.lateral.then(|| self.lateral(cx).into_any_element());
+        // The panel of the side bar holds its plate and the room around it.
+        let lateral = self.memoria.lateral.then(|| {
+            let plate = chassis::plate(self.lateral(cx), t.line(), &t);
+            div().size_full().p(chassis::HALF_GAP).child(plate).into_any_element()
+        });
+        let gap = f32::from(chassis::GAP);
         div()
             .v_flex()
             .relative()
@@ -1825,17 +1841,20 @@ impl Render for Taller {
             .on_action(cx.listener(|este, _: &TextNormal, window, cx| este.text_size_to(text_size::NORMAL, window, cx)))
             .on_action(cx.listener(|este, _: &MueveDerecha, _, cx| este.al_mover(true, cx)))
             .on_action(cx.listener(|este, _: &MueveIzquierda, _, cx| este.al_mover(false, cx)))
-            // Behind all of it: the title bar and the side bar let it be seen.
+            // Behind all of it: it is seen around the plates and through the title bar.
             .child(chassis::chassis(self.memoria.finish()))
             .child(self.barra(window, cx))
+            // Half a gap here and half in each panel: a whole one around the plates and between them, and the middle of
+            // each is where it is taken hold of. Above, the title bar has room of its own. The status rail goes under it.
             .child(
-                div().flex_1().min_h_0().child(
+                div().flex_1().min_h_0().px(chassis::HALF_GAP).pb(chassis::HALF_GAP).child(
                     h_resizable("cuerpo")
+                        .with_handle_appearance(chassis::handle())
                         .with_state(&self.cuerpo)
                         .when_some(lateral, |cuerpo, lateral| {
-                            cuerpo.child(
-                                resizable_panel().size(px(270.)).size_range(px(210.)..px(460.)).fixed().child(lateral),
-                            )
+                            let range = px(SIDE_BAR_RANGE.0 + gap)..px(SIDE_BAR_RANGE.1 + gap);
+                            let side = resizable_panel().size(px(SIDE_BAR + gap)).size_range(range).fixed();
+                            cuerpo.child(side.child(lateral))
                         })
                         .child(resizable_panel().child(delante)),
                 ),
