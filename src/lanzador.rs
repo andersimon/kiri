@@ -143,8 +143,8 @@ impl Focusable for Lanzador {
 const VIEJAS: usize = 7;
 
 /// The mascot and the name over the title, and what is behind them: the glass in Atlantic Night, behind both; the smoke
-/// in the other themes, behind the name. In a short window the mascot gives way first and then the name: what is needed
-/// is the box.
+/// in the other themes, behind the name. In a short window, as on a laptop with its screen at 150%, both are smaller, and
+/// in a shorter one they give way: what is needed is the box.
 const SEAL: f32 = 112.;
 /// Wider and taller than what it takes up, so that its light reaches past the name before it is gone.
 const GLASS: (f32, f32) = (260., 208.);
@@ -165,6 +165,35 @@ const PAIR_GLASS: f32 = PAIR_BLOCK + 32.;
 /// tall enough for the box to stay in sight with it.
 const MASCOT_NEEDS: Pixels = px(SHORT + (PAIR_BLOCK - NAME_BLOCK));
 const MASCOT_ROOM: Pixels = px(600.);
+/// The two in a short window or panel, and the least that each of those can measure.
+const SMALL: Pair = Pair { mascot: 60., name: 30., gap: 10., block: 112., glass: (190., 144.) };
+const SMALL_NEEDS: Pixels = px(600.);
+const SMALL_ROOM: Pixels = px(440.);
+
+/// How large the mascot and the name are, what is between them, the block that holds them and the glass behind.
+#[derive(Clone, Copy)]
+struct Pair {
+    mascot: f32,
+    name: f32,
+    gap: f32,
+    block: f32,
+    glass: (f32, f32),
+}
+
+impl Pair {
+    /// What fits in a window and in a panel of those heights; that of the panel is not known until it is first placed.
+    /// With no room for the mascot, its side is nothing.
+    fn that_fits(window: Pixels, panel: Option<Pixels>) -> Option<Self> {
+        let fits = |needs, room| window >= needs && panel.is_none_or(|tall| tall >= room);
+        let full = Self { mascot: MASCOT, name: NAME, gap: BREATH, block: PAIR_BLOCK, glass: (GLASS.0, PAIR_GLASS) };
+        match () {
+            _ if fits(MASCOT_NEEDS, MASCOT_ROOM) => Some(full),
+            _ if fits(SMALL_NEEDS, SMALL_ROOM) => Some(SMALL),
+            _ if window >= NAME_NEEDS => Some(Self { mascot: 0., block: NAME_BLOCK, glass: GLASS, ..full }),
+            _ => None,
+        }
+    }
+}
 
 /// Lo que tarda en aparecer cada conversación de otro día, y lo que espera a la de encima, en segundos.
 const FILA: f32 = 0.22;
@@ -1022,28 +1051,27 @@ impl Render for Lanzador {
             window.request_animation_frame();
         }
         let entered = self.entrance.entered();
-        let roomy = window.viewport_size().height >= NAME_NEEDS;
-        let mascot = window.viewport_size().height >= MASCOT_NEEDS && self.tall.get().is_none_or(|tall| tall >= MASCOT_ROOM);
-        let name = roomy.then(|| {
-            let (block, glass_tall) = if mascot { (PAIR_BLOCK, PAIR_GLASS) } else { (NAME_BLOCK, GLASS.1) };
+        let pair = Pair::that_fits(window.viewport_size().height, self.tall.get());
+        let roomy = pair.is_some();
+        let name = pair.map(|Pair { mascot, name, gap, block, glass: (glass_wide, glass_tall) }| {
             // With the finish clean there is nothing behind it: no gradients there either.
             let (mut glass, mut seal) = (None, None);
             if self.finish != Finish::Clean {
                 let centered = |top: f32| div().absolute().left_0().right_0().top(px(top)).flex().justify_center();
                 if cx.t() == ATLANTIC {
-                    glass = Some(centered((block - glass_tall) / 2.).child(chassis::glass(GLASS.0, glass_tall)));
+                    glass = Some(centered((block - glass_tall) / 2.).child(chassis::glass(glass_wide, glass_tall)));
                 } else {
-                    seal = Some(centered((NAME - SEAL) / 2.).opacity(0.7).child(smoke::seal(SEAL)));
+                    seal = Some(centered((name - SEAL) / 2.).opacity(0.7).child(smoke::seal(SEAL)));
                 }
             }
-            let word = div().relative().h(px(NAME)).w_full().flex().justify_center();
-            let word = word.children(seal).child(brand::wordmark(NAME, cx));
-            let mascot = mascot.then(|| {
+            let word = div().relative().h(px(name)).w_full().flex().justify_center();
+            let word = word.children(seal).child(brand::wordmark(name, cx));
+            let mascot = (mascot > 0.).then(|| {
                 let risen = spring::comes_in("start-mascot-rise", self.entrance.entering(), window, cx);
-                let mascot = MascotStatus::new("start-mascot", mascot::told(cx), px(MASCOT)).seen(entered);
+                let mascot = MascotStatus::new("start-mascot", mascot::told(cx), px(mascot)).seen(entered);
                 div().flex_none().relative().top(px(RISE * (1. - risen))).child(mascot)
             });
-            let pair = div().relative().h(px(block)).v_flex().justify_center().items_center().gap(px(BREATH));
+            let pair = div().relative().h(px(block)).v_flex().justify_center().items_center().gap(px(gap));
             pair.opacity(entered).children(glass).children(mascot).child(word)
         });
         let selector = self.selector_abierto(cx);
