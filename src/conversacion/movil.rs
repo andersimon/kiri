@@ -113,14 +113,14 @@ impl Conversacion {
         cx.emit(AvisoHilo::Cambia);
     }
 
-    /// El botón, solo en los chats que se pueden seguir. En azul mientras se sigue.
+    /// El botón, solo en los chats que se pueden seguir. Mint while it is followed.
     pub(super) fn boton_del_movil(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         if self.hilo.ia != Ia::Claude {
             return None;
         }
         let t = cx.t();
         let (color, dice) = match self.movil.como {
-            Movil::Puesto(_) => (Some(t.accent_ink()), t!("mobile.following")),
+            Movil::Puesto(_) => (Some(t.good()), t!("mobile.following")),
             Movil::Conecta => (None, t!("mobile.connecting_phone")),
             Movil::Cortado => (None, t!("mobile.cut")),
             Movil::Apagado | Movil::Falla(_) => (None, nombre_del_movil()),

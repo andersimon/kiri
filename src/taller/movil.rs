@@ -418,7 +418,7 @@ impl Taller {
             n => t!("phone.inside", count = n),
         }
         .into_owned();
-        let icono = Icon::new(IconName::Smartphone).text_color(if dentro > 0 { t.accent_ink() } else { t.ink_soft() });
+        let icono = Icon::new(IconName::Smartphone).text_color(if dentro > 0 { t.good() } else { t.ink_soft() });
         let abre = Button::new("movil-encendido")
             .ghost()
             .small()

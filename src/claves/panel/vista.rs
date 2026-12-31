@@ -231,7 +231,7 @@ impl Contenido {
                 let lado = match &puesto.tapada {
                     Some(tapada) => lado.font_family(FIJA).text_color(t.ink_muted()).child(tapada.clone()),
                     None if puesto.listo() => lado.text_color(t.ink_muted()).child(t!("payment.no_key")),
-                    None => lado.text_color(t.accent_ink()).child(t!("keys.missing")),
+                    None => lado.text_color(t.waits()).child(t!("keys.missing")),
                 };
                 let abierto = self.abierto.as_ref().is_some_and(|abierto| abierto.id == uno.id);
                 let dentro = abierto.then(|| self.detalle_de_uno_puesto(puesto, cx));

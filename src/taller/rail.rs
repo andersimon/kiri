@@ -9,8 +9,21 @@ use rust_i18n::t;
 use super::{Taller, Vivo};
 use crate::hilo::Estado;
 use crate::mascot::{MascotState, MascotStatus};
+use crate::motor::{Held, Program};
 use crate::piezas::peso_en;
 use crate::tema::ConTintes as _;
+
+/// One chat or terminal, as the rail counts it.
+#[derive(Clone)]
+struct One {
+    state: Estado,
+    /// It has an AI or a terminal open.
+    open: bool,
+    /// The shared program its open AI runs in.
+    runs_in: Option<Program>,
+    /// Whether it hibernates, and what that gave back, if Windows said.
+    hibernated: Option<Option<Held>>,
+}
 
 /// What the rail says, out of how each chat and terminal is going.
 #[derive(Debug, Default, PartialEq)]
@@ -18,21 +31,43 @@ struct Seen {
     alert: bool,
     working: usize,
     hibernated: usize,
-    /// The bytes the hibernated ones gave back, of those Windows said it for.
-    given_back: u64,
+    /// The bytes the hibernated ones gave back of their own, of those Windows said it for.
+    own: u64,
+    /// And those that gave back a whole shared program.
+    whole: Vec<(Program, u64)>,
+    /// The shared programs that open chats run in.
+    running: Vec<Program>,
     /// Those with an AI or a terminal open.
     open: usize,
 }
 
 impl Seen {
-    /// One more: how it goes, whether it has something open, and if it hibernates what it gave back.
-    fn counts(mut self, (state, open, hibernated): (Estado, bool, Option<Option<u64>>)) -> Self {
-        self.alert |= matches!(state, Estado::Espera | Estado::Fallo);
-        self.working += usize::from(state == Estado::Trabaja);
-        self.open += usize::from(open);
-        self.hibernated += usize::from(hibernated.is_some());
-        self.given_back += hibernated.flatten().unwrap_or(0);
+    /// One more.
+    fn counts(mut self, one: One) -> Self {
+        self.alert |= matches!(one.state, Estado::Espera | Estado::Fallo);
+        self.working += usize::from(one.state == Estado::Trabaja);
+        self.open += usize::from(one.open);
+        self.running.extend(one.runs_in);
+        self.hibernated += usize::from(one.hibernated.is_some());
+        match one.hibernated.flatten() {
+            Some(Held { bytes, program: Some(program) }) => self.whole.push((program, bytes)),
+            Some(Held { bytes, program: None }) => self.own += bytes,
+            None => {}
+        }
         self
+    }
+
+    /// What has been given back, never more. A whole shared program counts once, however many of its chats saw it go,
+    /// and not at all while another like it runs again.
+    fn given_back(&self) -> u64 {
+        let mut programs: Vec<(&Program, u64)> = vec![];
+        for (program, bytes) in self.whole.iter().filter(|(program, _)| !self.running.contains(program)) {
+            match programs.iter_mut().find(|(one, _)| *one == program) {
+                Some((_, most)) => *most = (*most).max(*bytes),
+                None => programs.push((program, *bytes)),
+            }
+        }
+        self.own + programs.iter().map(|(_, bytes)| bytes).sum::<u64>()
     }
 
     fn words(&self, locale: &str) -> Vec<String> {
@@ -45,8 +80,9 @@ impl Seen {
             count => t!("rail.hibernated", locale = locale, count = count).into_owned(),
         });
         // Under a megabyte is not worth saying, and would read as nothing.
-        let given_back = (self.hibernated > 0 && self.given_back >= 1_000_000)
-            .then(|| t!("rail.given_back", locale = locale, memory = peso_en(self.given_back, locale)).into_owned());
+        let bytes = self.given_back();
+        let given_back = (bytes >= 1_000_000)
+            .then(|| t!("rail.given_back", locale = locale, memory = peso_en(bytes, locale)).into_owned());
         [working, hibernated, given_back].into_iter().flatten().collect()
     }
 }
@@ -55,11 +91,16 @@ impl Taller {
     pub(super) fn rail(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
         let seen = self.vivos.iter().fold(Seen::default(), |seen, (id, alive)| {
-            let (open, hibernated) = match alive {
-                Vivo::Charla(chat) => (chat.read(cx).has_engine(), chat.read(cx).hibernated()),
-                Vivo::Terminal { ventana, .. } => (!ventana.read(cx).acabado, None),
-            };
-            seen.counts((self.estado(*id, cx), open, hibernated))
+            let state = self.estado(*id, cx);
+            seen.counts(match alive {
+                Vivo::Charla(chat) => {
+                    let chat = chat.read(cx);
+                    One { state, open: chat.has_engine(), runs_in: chat.shared_program(), hibernated: chat.hibernated() }
+                }
+                Vivo::Terminal { ventana, .. } => {
+                    One { state, open: !ventana.read(cx).acabado, runs_in: None, hibernated: None }
+                }
+            })
         });
         let mascot = MascotState::of(seen.alert, seen.working > 0, seen.hibernated, seen.open);
         let words = seen.words(&crate::i18n::current());
@@ -82,23 +123,26 @@ impl Taller {
 
 #[cfg(test)]
 mod tests {
-    use super::Seen;
+    use super::{Held, One, Seen};
     use crate::hilo::Estado;
 
     #[test]
     fn what_hibernating_chats_gave_back_goes_up_and_down_with_them() {
-        let awake = (Estado::Quieta, true, None);
-        let rested = |held| (Estado::Quieta, false, Some(held));
-        let count = |chats: &[_]| chats.iter().copied().fold(Seen::default(), Seen::counts);
-        let two = count(&[rested(Some(300_000_000)), rested(Some(112_000_000)), awake]);
+        let awake = One { state: Estado::Quieta, open: true, runs_in: None, hibernated: None };
+        let rested = |bytes: Option<u64>| {
+            let held = bytes.map(|bytes| Held { bytes, program: None });
+            One { open: false, hibernated: Some(held), ..awake.clone() }
+        };
+        let count = |chats: &[One]| chats.iter().cloned().fold(Seen::default(), Seen::counts);
+        let two = count(&[rested(Some(300_000_000)), rested(Some(112_000_000)), awake.clone()]);
         assert_eq!(two.words("en"), ["2 chats hibernated", "412 MB given back"]);
         // One wakes: its share goes.
-        let one = count(&[rested(Some(300_000_000)), awake, awake]);
+        let one = count(&[rested(Some(300_000_000)), awake.clone(), awake.clone()]);
         assert_eq!(one.words("en"), ["1 chat hibernated", "300 MB given back"]);
         // Windows did not say: only the count. And nothing at all says nothing.
-        assert_eq!(count(&[rested(None), awake]).words("en"), ["1 chat hibernated"]);
-        assert!(count(&[awake, awake]).words("en").is_empty());
-        let working = count(&[(Estado::Trabaja, true, None), rested(None)]);
+        assert_eq!(count(&[rested(None), awake.clone()]).words("en"), ["1 chat hibernated"]);
+        assert!(count(&[awake.clone(), awake.clone()]).words("en").is_empty());
+        let working = count(&[One { state: Estado::Trabaja, ..awake.clone() }, rested(None)]);
         assert_eq!(working.words("en"), ["1 agent working", "1 chat hibernated"]);
     }
 }
