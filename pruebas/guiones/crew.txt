@@ -21,6 +21,11 @@ pausa 1500
 click label:"Suggested"
 pausa 1200
 screenshot 02-panel.png
+click label:"Claude · Haiku 5.5"
+pausa 1500
+screenshot 02b-models.png
+key escape
+pausa 700
 key escape
 pausa 700
 ha oído
