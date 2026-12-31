@@ -2,11 +2,13 @@
 //!
 //! "Restart now", in this order:
 //!
-//! 1. The running kiri checks the download again and writes the new program as `kiri-next.exe`.
+//! 1. The running kiri, away from its window, checks the download again and writes the new program as `kiri-next.exe`,
+//!    which it holds so that nobody can write or move it.
 //! 2. It runs that one only to prove that it can open (`--proves-update`): it reads the settings, opens a window nobody
 //!    sees, says so and goes. If it does not, nothing is changed.
-//! 3. It copies the settings aside (`guardado::keeps_aside`), puts the new one in place, starts itself (now
-//!    `kiri-previous.exe`) as a watcher, and quits.
+//! 3. If nothing is under way by then, it saves, copies the settings aside (`guardado::keeps_aside`), lets the new one go
+//!    to put it in place, checks that what has the name is what proved itself, starts itself (now `kiri-previous.exe`) as
+//!    a watcher, and quits.
 //! 4. The watcher waits until it has gone, copies the settings again, opens the new one and waits 30 s at most for it to
 //!    say that its window has opened and its settings were read. If it does not, or it dies, the watcher puts the old one
 //!    and its settings back, opens it, and leaves a note for it to tell the person. If it cannot put it back, it opens it
@@ -20,6 +22,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read as _};
 use std::os::windows::ffi::OsStrExt as _;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -27,7 +30,9 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext as _, Context, IntoElement, Render, Window, WindowOptions, div};
 use windows_sys::Win32::Foundation::CloseHandle;
-use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_SHARE_READ, GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+};
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
@@ -173,15 +178,67 @@ pub enum Refused {
     DoesNotOpen,
 }
 
-/// Checks the download once more and puts its program in place of `program`, once it has proved that it opens. The bytes
-/// checked are the ones unpacked: the file is read once. If anything fails, `program` is as it was.
-pub fn apply(
+/// A new program written beside the one there is, that has proved that it opens. Nobody can write or move it while this is
+/// held.
+pub struct Proven {
+    beside: Beside,
+    held: fs::File,
+    sha256: String,
+}
+
+/// Opens it sharing it only to be read, and checks through that handle that it is those bytes.
+fn holds(program: &Path, sha256: &str) -> Result<fs::File, Refused> {
+    let mut how = fs::OpenOptions::new();
+    how.read(true).share_mode(FILE_SHARE_READ);
+    let mut held = guardado::insiste(10, || how.open(program)).map_err(|_| Refused::Disk)?;
+    let mut bytes = vec![];
+    held.read_to_end(&mut bytes).map_err(|_| Refused::Disk)?;
+    if signed::sha256(&bytes) != sha256 {
+        return Err(Refused::Mismatch);
+    }
+    Ok(held)
+}
+
+/// Holds the staged one and asks whether it will do. If not, it is removed.
+fn proven(beside: Beside, sha256: String, asks: impl FnOnce(&Path) -> Result<(), Refused>) -> Result<Proven, Refused> {
+    match holds(&beside.next(), &sha256).and_then(|held| asks(&beside.next()).map(|()| held)) {
+        Ok(held) => Ok(Proven { beside, held, sha256 }),
+        Err(why) => {
+            fs::remove_file(beside.next()).ok();
+            Err(why)
+        }
+    }
+}
+
+impl Proven {
+    /// Copies the settings aside and gives it the program's name. It has to be let go to be renamed, so what has the name
+    /// afterwards is checked again. If anything fails, the program is as it was.
+    pub fn swaps_in(self, site: &Path) -> Result<Beside, Refused> {
+        let Self { beside, held, sha256 } = self;
+        let kept = guardado::keeps_aside(site);
+        drop(held);
+        if kept.and_then(|()| replace::puts_in_place(&Windows, &beside)).is_err() {
+            fs::remove_file(beside.next()).ok();
+            return Err(Refused::Disk);
+        }
+        if let Err(why) = holds(&beside.program(), &sha256) {
+            replace::puts_back(&Windows, &beside).ok();
+            return Err(why);
+        }
+        Ok(beside)
+    }
+}
+
+/// Checks the download once more, writes its program beside `program` and proves that it opens. The bytes checked are the
+/// ones unpacked: the file is read once. It takes as long as the new one takes to open: never on the window's thread while
+/// the window is there.
+pub fn prepares(
     program: &Path,
     release: &Release,
     zip: &Path,
     key: Option<&PublicKey>,
     running: Version,
-) -> Result<Beside, Refused> {
+) -> Result<Proven, Refused> {
     if !release.is_for(key, running) {
         return Err(Refused::Mismatch);
     }
@@ -199,26 +256,23 @@ pub fn apply(
     }
     let beside = Beside::of(program).ok_or(Refused::Disk)?;
     replace::stages(&Windows, &beside, &new).map_err(|_| Refused::Disk)?;
-    // What the program says of itself is the version that was signed, or it is some other program.
-    if file_version(&beside.next()) != Some(version.numbers()) {
-        fs::remove_file(beside.next()).ok();
-        return Err(Refused::Mismatch);
-    }
-    swaps_in(&beside, &guardado::sitio(), proves_itself)?;
-    Ok(beside)
+    proven(beside, signed::sha256(&new), |next| match () {
+        // What the program says of itself is the version that was signed, or it is some other program.
+        _ if file_version(next) != Some(version.numbers()) => Err(Refused::Mismatch),
+        _ if !proves_itself(next) => Err(Refused::DoesNotOpen),
+        _ => Ok(()),
+    })
 }
 
-/// The staged one takes the program's name only if it opens, and with the settings copied aside first.
-fn swaps_in(beside: &Beside, site: &Path, opens: impl FnOnce(&Path) -> bool) -> Result<(), Refused> {
-    let done = if !opens(&beside.next()) {
-        Err(Refused::DoesNotOpen)
-    } else {
-        guardado::keeps_aside(site).and_then(|()| replace::puts_in_place(&Windows, beside)).map_err(|_| Refused::Disk)
-    };
-    if done.is_err() {
-        fs::remove_file(beside.next()).ok();
-    }
-    done
+/// All of the change at once, as at a quit, where nothing waits on it.
+pub fn apply(
+    program: &Path,
+    release: &Release,
+    zip: &Path,
+    key: Option<&PublicKey>,
+    running: Version,
+) -> Result<Beside, Refused> {
+    prepares(program, release, zip, key, running)?.swaps_in(&guardado::sitio())
 }
 
 /// Runs it only to prove that it can open.
@@ -597,18 +651,29 @@ mod tests {
     }
 
     #[test]
-    fn only_a_new_one_that_opens_takes_the_programs_name() {
+    fn only_a_new_one_that_opens_and_that_nobody_can_change_takes_the_programs_name() {
         let temp = Temp::new();
-        let beside = Beside::of(&temp.0.join("kiri.exe")).unwrap();
-        fs::write(beside.program(), b"old").unwrap();
-        fs::write(beside.next(), b"new").unwrap();
-        assert_eq!(swaps_in(&beside, &temp.0, |_| false), Err(Refused::DoesNotOpen));
-        assert_eq!(fs::read(beside.program()).unwrap(), b"old");
-        assert!(!beside.next().exists() && !beside.previous().exists());
-        fs::write(beside.next(), b"new").unwrap();
-        let asked = |next: &Path| fs::read(next).unwrap() == b"new" && fs::read(beside.program()).unwrap() == b"old";
-        assert_eq!(swaps_in(&beside, &temp.0, asked), Ok(()), "asked before the change");
-        assert_eq!(fs::read(beside.program()).unwrap(), b"new");
+        let beside = || Beside::of(&temp.0.join("kiri.exe")).unwrap();
+        let [program, next] = [beside().program(), beside().next()];
+        let tried = |sha: &[u8], asks: &dyn Fn(&Path) -> Result<(), Refused>| {
+            fs::write(&next, b"new").unwrap();
+            proven(beside(), signed::sha256(sha), asks)
+        };
+        fs::write(&program, b"old").unwrap();
+        for (sha, why) in [(&b"new"[..], Refused::DoesNotOpen), (b"other", Refused::Mismatch)] {
+            assert_eq!(tried(sha, &|_| Err(Refused::DoesNotOpen)).err(), Some(why));
+            assert_eq!(fs::read(&program).unwrap(), b"old");
+            assert!(!next.exists() && !beside().previous().exists());
+        }
+        let cannot_change = |next: &Path| {
+            assert!(fs::write(next, b"bad").is_err() && fs::remove_file(next).is_err(), "it is not held");
+            Ok(())
+        };
+        let new = tried(b"new", &cannot_change).ok().unwrap();
+        assert!(fs::write(&next, b"bad").is_err(), "let go before the change");
+        assert_eq!(fs::read(&program).unwrap(), b"old");
+        assert_eq!(new.swaps_in(&temp.0).map(drop), Ok(()));
+        assert_eq!(fs::read(&program).unwrap(), b"new");
     }
 
     #[test]

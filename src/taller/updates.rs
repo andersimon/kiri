@@ -22,6 +22,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::IsIconic;
 
 use super::{Taller, Vivo};
 use crate::chassis;
+use crate::guardado;
 use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
 use crate::mascot::{MascotState, MascotStatus};
@@ -30,7 +31,7 @@ use crate::piezas::{ahora, key_action};
 use crate::sistema;
 use crate::tema::ConTintes as _;
 use crate::tray::{Desk as _, WindowsDesk};
-use crate::updates::handover::{self, AtQuit, How, Note, Refused};
+use crate::updates::handover::{self, AtQuit, How, Note, Proven, Refused};
 use crate::updates::net::{self, Looked, Problem};
 use crate::updates::replace::{self, Beside};
 use crate::updates::{self, LATER, Mode, Release, Shows, Version, for_tests, signed};
@@ -88,6 +89,8 @@ enum Phase {
     Downloading(Arc<AtomicU64>),
     Downloaded,
     Waiting(Busy),
+    /// The new one is being written and proved, since then.
+    Preparing(Instant),
     Restarting,
     Failed(Problem),
 }
@@ -118,6 +121,18 @@ fn nobody_for() -> Duration {
 }
 
 /// The one of a release already downloaded, whole. It is checked when it is put in place.
+/// Paints the card again while something that moves its meter is under way.
+fn paints_while_it_goes(taller: WeakEntity<Taller>, cx: &mut AsyncWindowContext) -> Task<()> {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_millis(200)).await;
+            if taller.update(cx, |_, cx| cx.notify()).is_err() {
+                return;
+            }
+        }
+    })
+}
+
 fn is_downloaded(release: &Release) -> bool {
     let zip = net::zip_of(&updates::folder(), &release.version);
     std::fs::metadata(zip).is_ok_and(|file| file.len() == release.size)
@@ -274,15 +289,7 @@ impl Taller {
         let download = cx.background_executor().spawn(async move { net::downloads(&release, &updates::folder(), &come) });
         self.updater.working = Some(cx.spawn_in(window, async move |this, cx| {
             // The meter moves while it comes.
-            let meter = this.clone();
-            let moves = cx.spawn(async move |cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_millis(200)).await;
-                    if meter.update(cx, |_, cx| cx.notify()).is_err() {
-                        return;
-                    }
-                }
-            });
+            let moves = paints_while_it_goes(this.clone(), cx);
             let done = download.await;
             drop(moves);
             this.update(cx, |this, cx| {
@@ -309,7 +316,7 @@ impl Taller {
                 self.downloads_update(window, cx);
             }
             Phase::Downloaded => self.restarts_when_free(How::Front, window, cx),
-            Phase::Downloading(_) | Phase::Waiting(_) | Phase::Restarting => self.updater.asked = true,
+            Phase::Downloading(_) | Phase::Waiting(_) | Phase::Preparing(_) | Phase::Restarting => self.updater.asked = true,
         }
         self.vuelve(window, cx);
     }
@@ -356,11 +363,12 @@ impl Taller {
         }
     }
 
-    /// "Restart now": at once if nothing is under way; if something is, when it is over.
+    /// "Restart now": when nothing is under way, the new one is written and proved, away from the window. If still nothing
+    /// is, it goes in place and kiri restarts.
     fn restarts_when_free(&mut self, how: How, window: &mut Window, cx: &mut Context<Self>) {
         self.updater.phase = match self.keeps_it_waiting(cx) {
             Some(busy) => Phase::Waiting(busy),
-            None => Phase::Restarting,
+            None => Phase::Preparing(Instant::now()),
         };
         self.updater.working = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -368,23 +376,33 @@ impl Taller {
                 let waiting = this.update(cx, |this, _| matches!(this.updater.phase, Phase::Waiting(_)));
                 let pause = if matches!(waiting, Ok(true)) { 1000 } else { 150 };
                 cx.background_executor().timer(Duration::from_millis(pause)).await;
-                let goes_on = this.update_in(cx, |this, window, cx| match this.keeps_it_waiting(cx) {
-                    Some(busy) => {
-                        this.updater.phase = Phase::Waiting(busy);
-                        cx.notify();
-                        true
-                    }
-                    None => {
-                        this.restarts(how, window, cx);
-                        false
-                    }
-                });
+                let Ok(getting_ready) = this.update(cx, |this, cx| this.gets_ready(cx)) else { return };
+                let Some(getting_ready) = getting_ready else { continue };
+                let moves = paints_while_it_goes(this.clone(), cx);
+                let proven = getting_ready.await;
+                drop(moves);
+                let goes_on = this.update_in(cx, |this, window, cx| this.restarts(proven, how, window, cx));
                 if !matches!(goes_on, Ok(true)) {
                     return;
                 }
             }
         }));
         cx.notify();
+    }
+
+    /// If nothing is under way, starts writing and proving the new one.
+    fn gets_ready(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<Proven, Refused>>> {
+        cx.notify();
+        if let Some(busy) = self.keeps_it_waiting(cx) {
+            self.updater.phase = Phase::Waiting(busy);
+            return None;
+        }
+        let (release, program) = (self.memoria.updates.found.clone()?, self.updater.program.clone()?);
+        self.updater.phase = Phase::Preparing(Instant::now());
+        let zip = net::zip_of(&updates::folder(), &release.version);
+        let (key, running) = (signed::kiri_key(), Version::running());
+        let work = async move { handover::prepares(&program, &release, &zip, key.as_ref(), running) };
+        Some(cx.background_executor().spawn(work))
     }
 
     /// A version that did not open is said, its download goes, and it is not tried again by itself.
@@ -395,49 +413,68 @@ impl Taller {
         self.guarda(cx);
     }
 
-    /// Nothing is under way: what there is is saved, the new one goes in place, and this kiri leaves to a watcher that opens
-    /// it. Done at once, so that nothing starts halfway through.
-    fn restarts(&mut self, how: How, window: &mut Window, cx: &mut Context<Self>) {
-        self.updater.phase = Phase::Downloaded;
+    /// The new one has proved itself, or not. If something started meanwhile, it waits again (true). If not, what there is
+    /// is saved, the new one goes in place, and this kiri leaves to a watcher that opens it, all at once, so that nothing
+    /// starts halfway through.
+    fn restarts(&mut self, proven: Result<Proven, Refused>, how: How, window: &mut Window, cx: &mut Context<Self>) -> bool {
         cx.notify();
-        let (Some(release), Some(program)) = (self.memoria.updates.found.clone(), self.updater.program.clone()) else {
-            return;
+        let Some(release) = self.memoria.updates.found.clone() else { return false };
+        let proven = match proven {
+            Ok(proven) => proven,
+            Err(refused) => {
+                self.could_not_restart(refused, release.version, cx);
+                return false;
+            }
         };
+        if let Some(busy) = self.keeps_it_waiting(cx) {
+            self.updater.phase = Phase::Waiting(busy);
+            return true;
+        }
         // If it cannot be saved, it says so and stays.
         if self.se_despide(cx) {
-            return;
+            self.updater.phase = Phase::Downloaded;
+            return false;
         }
-        let zip = net::zip_of(&updates::folder(), &release.version);
-        let key = signed::kiri_key();
-        let started = handover::apply(&program, &release, &zip, key.as_ref(), Version::running()).and_then(|beside| {
+        // It may have been sent out of sight, or brought back, meanwhile.
+        let how = match how {
+            _ if self.tray.hidden() => How::Tray,
+            How::Tray => How::Front,
+            how => how,
+        };
+        let started = proven.swaps_in(&guardado::sitio()).and_then(|beside| {
             handover::starts_watcher(&beside, &release.version, Some(how)).map_err(|_| {
                 replace::puts_back(&replace::Windows, &beside).ok();
                 Refused::Disk
             })
         });
         if let Err(refused) = started {
-            self.updater.phase = match refused {
-                Refused::Mismatch => {
-                    net::forgets_downloads(&updates::folder());
-                    Phase::Failed(Problem::Mismatch)
-                }
-                Refused::Disk => Phase::Failed(Problem::Disk),
-                // Windows, closing, ended the proof: that says nothing about the new one.
-                Refused::DoesNotOpen if sistema::is_shutting_down() => Phase::Downloaded,
-                Refused::DoesNotOpen => {
-                    let said = t!("update.did_not_open", version = release.version).into_owned();
-                    self.sets_aside(release.version, said, cx);
-                    Phase::Rest
-                }
-            };
-            self.updater.asked = matches!(self.updater.phase, Phase::Failed(_));
-            return;
+            self.could_not_restart(refused, release.version, cx);
+            return false;
         }
         self.updater.phase = Phase::Restarting;
         (self.memoria.updates.at_quit, self.memoria.updates.failed) = (false, String::new());
         self.escribe(cx);
         self.ends_what_is_left(cx);
         window.remove_window();
+        false
+    }
+
+    fn could_not_restart(&mut self, refused: Refused, version: String, cx: &mut Context<Self>) {
+        self.updater.phase = match refused {
+            Refused::Mismatch => {
+                net::forgets_downloads(&updates::folder());
+                Phase::Failed(Problem::Mismatch)
+            }
+            Refused::Disk => Phase::Failed(Problem::Disk),
+            // Windows, closing, ended the proof: that says nothing about the new one.
+            Refused::DoesNotOpen if sistema::is_shutting_down() => Phase::Downloaded,
+            Refused::DoesNotOpen => {
+                let said = t!("update.did_not_open", version = version).into_owned();
+                self.sets_aside(version, said, cx);
+                Phase::Rest
+            }
+        };
+        self.updater.asked = matches!(self.updater.phase, Phase::Failed(_));
     }
 
     /// "Update by itself", with it downloaded: restarts once kiri has been out of sight, or nobody at the computer, for a
@@ -467,7 +504,7 @@ impl Taller {
                 _ if self.activa => How::Front,
                 _ => How::Behind,
             };
-            self.restarts(how, window, cx);
+            self.restarts_when_free(how, window, cx);
         }
     }
 
@@ -507,7 +544,7 @@ impl Taller {
     }
 
     fn shown(&self) -> Shows {
-        let downloaded = matches!(self.updater.phase, Phase::Downloaded | Phase::Waiting(_) | Phase::Restarting);
+        let downloaded = matches!(self.updater.phase, Phase::Downloaded | Phase::Waiting(_) | Phase::Preparing(_) | Phase::Restarting);
         let replaceable = self.updater.program.is_some();
         updates::shows(&self.memoria.updates, replaceable, self.updater.asked, downloaded, ahora())
     }
@@ -543,6 +580,7 @@ impl Taller {
             Phase::Downloading(_) => (t!("update.getting", version = version), None),
             Phase::Downloaded => (downloaded, None),
             Phase::Waiting(busy) => (downloaded, Some(busy.said())),
+            Phase::Preparing(_) => (t!("update.preparing", version = version), None),
             Phase::Restarting => (t!("update.restarting"), None),
             Phase::Failed(problem) => {
                 let why = match problem {
@@ -555,14 +593,16 @@ impl Taller {
         };
         let title = SharedString::from(title.into_owned());
         let narrow = window.viewport_size().width < px(NARROW);
-        let meter = match &self.updater.phase {
-            Phase::Downloading(come) => {
-                let part = (come.load(Ordering::Relaxed) as f32 / release.size.max(1) as f32).clamp(0., 1.);
-                let come = div().h_full().rounded_full().w(relative(part)).bg(t.accent());
-                Some(div().h(px(2.)).w_full().rounded_full().bg(t.line_strong()).child(come))
-            }
+        let part = match &self.updater.phase {
+            Phase::Downloading(come) => Some(come.load(Ordering::Relaxed) as f32 / release.size.max(1) as f32),
+            // How long the new one takes to open is not known: it fills more slowly the longer it goes, and never ends.
+            Phase::Preparing(since) => Some(since.elapsed().as_secs_f32()).map(|seconds| seconds / (seconds + 2.)),
             _ => None,
         };
+        let meter = part.map(|part| {
+            let come = div().h_full().rounded_full().w(relative(part.clamp(0., 1.))).bg(t.accent());
+            div().h(px(2.)).w_full().rounded_full().bg(t.line_strong()).child(come)
+        });
         let main = |label: std::borrow::Cow<'static, str>, cx: &mut Context<Self>| {
             let button = Button::new("update-main").small().label(label.into_owned());
             key_action(button, true, cx).on_click(cx.listener(|this, _, window, cx| this.acts_on_update(window, cx)))
@@ -586,7 +626,7 @@ impl Taller {
             Phase::Downloading(_) => vec![later(t!("update.later"), cx)],
             Phase::Downloaded => vec![main(t!("update.restart_now"), cx), on_close(cx)],
             Phase::Waiting(_) => vec![on_close(cx), later(t!("update.not_now"), cx)],
-            Phase::Restarting => vec![],
+            Phase::Preparing(_) | Phase::Restarting => vec![],
             Phase::Failed(_) => vec![main(t!("update.try_again"), cx), later(t!("update.later"), cx)],
         };
         let buttons = div().h_flex().flex_none().flex_wrap().gap_2().children(buttons);

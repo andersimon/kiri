@@ -3102,6 +3102,7 @@ update:
   restart_now: "Reiniciar ahora"
   on_close: "Al cerrar kiri"
   restarting: "Reiniciando kiri…"
+  preparing: "Preparando kiri %{version}"
   try_again: "Probar otra vez"
   waits_answer: "Una IA espera tu respuesta. kiri se reinicia después."
   waits_ai: "Una IA está trabajando. kiri se reinicia cuando acabe."

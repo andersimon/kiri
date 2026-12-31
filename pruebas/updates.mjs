@@ -186,6 +186,11 @@ try {
     check(!first_gone, 'the one that was open stays')
   } else {
     await click('Restart now')
+    // The window answers while the new one proves that it opens. The driver does not find the card's words: they are in
+    // the photo.
+    await sleep(300)
+    check((await send('find label:"Restart now"')).includes('"count":0'), 'the window answers, and the button has gone')
+    await photo('2-getting-ready.png')
     socket.destroy()
     await until(() => first_gone, 'the first one to leave')
     const wanted = what === 'dies' ? '--reopens' : '--updated'
