@@ -16,6 +16,7 @@ mod dicho;
 mod disco;
 mod discord;
 mod copias;
+mod crew;
 mod cuentas;
 mod motion;
 mod enlace;

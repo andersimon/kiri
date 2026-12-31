@@ -174,7 +174,10 @@ mod tests {
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
     /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
     /// Spanish letter is one of those.
-    const WORD_LISTS: [&str; 5] = [
+    const WORD_LISTS: [&str; 7] = [
+        // The programs a role may not run, and what kiri tells an AI when it says no.
+        "crew/guard.rs",
+        "crew/mod.rs",
         "motor/asks_first.rs",
         "motor/en_llano.rs",
         "esquema/clases.rs",
@@ -198,7 +201,8 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 16] = [
+    const FOR_AN_AI: [&str; 17] = [
+        "crew/tell.rs",
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
