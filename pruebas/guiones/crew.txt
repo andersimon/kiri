@@ -1,0 +1,57 @@
+# The agent crew: the roles after a leading @, the panel, a handoff whose result goes with the person's next message, a
+# read-only role that asks to write and is told no, one that changed files, and @code waiting its turn.
+# With the fake Claude only: nothing is spent. Give it no folder: it makes its own.
+repositorio {}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+hasta label:"Opus 5.6"
+pausa 900
+type hola
+key enter
+pausa 4000
+type @
+pausa 900
+screenshot 01-at.png
+key secondary-a backspace
+key secondary-k
+type agent crew
+pausa 700
+key enter
+pausa 1500
+click label:"Suggested"
+pausa 1200
+screenshot 02-panel.png
+key escape
+pausa 700
+ha oído
+type @review piensa 3
+key enter
+pausa 1500
+screenshot 03-working.png
+pausa 6000
+screenshot 04-done.png
+ha oído
+type gracias
+key enter
+pausa 4000
+ha oído
+type @review permiso
+key enter
+pausa 7000
+screenshot 05-told-no.png
+ha oído
+type @review cambia
+key enter
+pausa 8000
+screenshot 06-changed.png
+type trabaja 4
+key enter
+pausa 900
+type @code piensa 1
+key enter
+pausa 1200
+screenshot 07-code-waits.png
+pausa 10000
+screenshot 08-code-done.png
+ha oído
+cierra

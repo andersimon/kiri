@@ -140,6 +140,9 @@ impl Taller {
         let suyo = |hilo: &&HiloGuardado| Copias::proyecto_de(&hilo.proyecto, cx) == proyecto;
         let mut hilos: Vec<&HiloGuardado> = self.memoria.hilos.iter().filter(suyo).collect();
         hilos.sort_by_key(|hilo| std::cmp::Reverse((hilo.cuando, hilo.id)));
+        let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.map(|hang| hang.of))).collect();
+        let order = crate::crew::under_their_callers(&hung);
+        hilos.sort_by_key(|hilo| order.iter().position(|id| *id == hilo.id));
         let total = hilos.len();
         if !self.enteros.contains(proyecto) {
             hilos.truncate(DE_ENTRADA);
@@ -320,6 +323,8 @@ impl Taller {
             .gap_2()
             .px_2()
             .py(px(7.))
+            // A role's chat hangs from the one above.
+            .when(hilo.crew.is_some(), |row| row.ml(px(16.)))
             .rounded(px(7.))
             .cursor_pointer()
             .when(activo, |fila| fila.bg(t.selected()))
@@ -458,7 +463,7 @@ impl Taller {
                         (t!("sidebar.theme_system"), Tema::Sistema),
                     ];
                     let (ias, claves, ayuda) = (este.clone(), este.clone(), este.clone());
-                    let (sistema, movil) = (este.clone(), este.clone());
+                    let (sistema, movil, crew) = (este.clone(), este.clone(), este.clone());
                     let menu = menu
                         .item(PopupMenuItem::new(t!("sidebar.your_ais")).icon(Icon::new(IconName::Bot)).on_click(move |_, window, cx| {
                             ias.update(cx, |este, cx| este.abre_tus_ias(None, None, window, cx)).ok();
@@ -466,6 +471,11 @@ impl Taller {
                         .item(PopupMenuItem::new(t!("sidebar.keys")).icon(Icon::new(IconName::KeyRound)).on_click(
                             move |_, window, cx| {
                                 claves.update(cx, |este, cx| este.abre_las_claves(window, cx)).ok();
+                            },
+                        ))
+                        .item(PopupMenuItem::new(t!("sidebar.crew")).icon(Icon::new(IconName::Bot)).on_click(
+                            move |_, window, cx| {
+                                crew.update(cx, |este, cx| este.open_crew(window, cx)).ok();
                             },
                         ))
                         .item(PopupMenuItem::new(t!("sidebar.writing_help")).icon(Icon::new(IconName::Sparkles)).on_click(
@@ -738,6 +748,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::Bot, "ais", none(), Mando::TusIas),
         mando(IconName::KeyRound, "keys", none(), Mando::Claves),
         mando(IconName::Sparkles, "helper", none(), Mando::Ayuda),
+        mando(IconName::Bot, "crew", none(), Mando::Crew),
         mando(IconName::SlidersHorizontal, "setup", none(), Mando::TuSistema),
         mando(IconName::Smartphone, "phone", none(), Mando::Movil),
         mando(IconName::PanelLeft, "sidebar", "Ctrl B".into(), Mando::Lateral),

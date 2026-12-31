@@ -35,6 +35,8 @@ pub enum Mando {
     TusIas,
     Claves,
     Ayuda,
+    /// "Agent crew": who does each role.
+    Crew,
     TuSistema,
     Movil,
     Lateral,

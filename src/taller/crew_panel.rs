@@ -1,0 +1,275 @@
+//! "Agent crew": who does each role, with which model, and the profile of `@review`. Opened from Ctrl K and the gear menu.
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Escape;
+use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use rust_i18n::t;
+
+use super::Taller;
+use crate::claves::Claves;
+use crate::crew::{self, Profile, Role};
+use crate::cuentas::{Cuentas, Situacion};
+use crate::flotante::Junto;
+use crate::guardado::Gusto;
+use crate::ias::{Ia, Instaladas};
+use crate::listas::Listas;
+use crate::modelos::Uso;
+use crate::selector::{AvisoSelector, Cual, Para, Selector, colgador};
+use crate::tema::ConTintes as _;
+
+pub(super) struct CrewPanel {
+    foco: FocusHandle,
+    /// The list of models, while it is open, and whose slot it is for.
+    selector: Option<(Role, Entity<Selector>, Subscription)>,
+    decepticon: bool,
+}
+
+impl Taller {
+    pub(super) fn open_crew(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let foco = cx.focus_handle();
+        foco.focus(window, cx);
+        let folder = self.memoria.proyecto.clone();
+        if let Some(folder) = &folder {
+            Listas::recuerda(Ia::Claude, folder, cx);
+        }
+        let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+        let files = [home.map(|home| home.join(".claude.json")), folder.map(|folder| folder.join(".mcp.json"))];
+        let decepticon = files.into_iter().flatten().any(|file| std::fs::read_to_string(file).is_ok_and(|read| crew::has_decepticon(&read)));
+        self.crew_panel = Some(CrewPanel { foco, selector: None, decepticon });
+        cx.notify();
+    }
+
+    pub(super) fn close_crew(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.crew_panel = None;
+        self.vuelve(window, cx);
+        cx.notify();
+    }
+
+    fn crew_models(&self, ia: Ia, slot: Option<&Gusto>, cx: &App) -> Option<String> {
+        let folder = self.memoria.proyecto.clone().unwrap_or_default();
+        let own = Listas::de(ia, &folder, cx).unwrap_or_default();
+        let known = Claves::sabe(ia, slot.and_then(|slot| slot.clave_de.as_deref()), own, cx);
+        slot.and_then(|slot| Uso::sin_empezar(slot.clone()).nombre(&known))
+    }
+
+    /// Claude's models, if there is an account of Claude's here to suggest them for.
+    fn crew_suggestion(&self, cx: &App) -> std::collections::BTreeMap<Role, Gusto> {
+        let here = Instaladas::cuales(cx).contains(&Ia::Claude) && Cuentas::como_esta(Ia::Claude, cx) != Situacion::FaltaEntrar;
+        let folder = self.memoria.proyecto.clone().unwrap_or_default();
+        let known = Listas::de(Ia::Claude, &folder, cx).filter(|_| here).unwrap_or_default();
+        crew::suggested(&known.modelos)
+    }
+
+    fn crew_list(&self, role: Role, cx: &App) -> Para {
+        let slot = self.memoria.crew.slots.get(&role);
+        let usos: Vec<Uso> = Instaladas::cuales(cx)
+            .into_iter()
+            .filter(|ia| ia.conversa())
+            .map(|ia| {
+                let chosen = slot.filter(|slot| slot.ia == ia).or_else(|| self.memoria.gustos.iter().find(|gusto| gusto.ia == ia));
+                Uso::sin_empezar(chosen.cloned().unwrap_or(Gusto { ia, modelo: None, esfuerzo: None, clave_de: None }))
+            })
+            .collect();
+        let ia = slot.map(|slot| slot.ia).or_else(|| usos.first().map(|uso| uso.gusto.ia)).unwrap_or(Ia::Claude);
+        Para::Todos { usos, cambia: Some(ia), elegidas: vec![ia], carpeta: self.memoria.proyecto.clone() }
+    }
+
+    fn crew_slot(&mut self, role: Role, gusto: Option<Gusto>, cx: &mut Context<Self>) {
+        match gusto {
+            Some(gusto) => self.memoria.crew.slots.insert(role, gusto),
+            None => self.memoria.crew.slots.remove(&role),
+        };
+        self.guarda(cx);
+    }
+
+    fn crew_chooses(&mut self, role: Role, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.crew_panel.as_ref().and_then(|panel| panel.selector.as_ref()).is_some_and(|(open, ..)| *open == role);
+        if open {
+            return self.crew_list_closes(window, cx);
+        }
+        let para = self.crew_list(role, cx);
+        let selector = cx.new(|cx| Selector::nuevo(para, "", window, cx));
+        let hears = cx.subscribe_in(&selector, window, move |this, _, said, window, cx| {
+            match said {
+                AvisoSelector::Marca(ia) => this.crew_slot(role, Some(Gusto { ia: *ia, modelo: None, esfuerzo: None, clave_de: None }), cx),
+                AvisoSelector::Modelo(gusto) => this.crew_slot(role, Some(gusto.clone()), cx),
+                // The list stays open: how much it thinks, or what it is paid with.
+                AvisoSelector::Piensa(gusto) | AvisoSelector::Paga(gusto) => return this.crew_slot(role, Some(gusto.clone()), cx),
+                AvisoSelector::Claves => this.abre_las_claves(window, cx),
+                AvisoSelector::Conecta(ia, paso) => {
+                    this.crew_panel = None;
+                    return this.abre_tus_ias(*ia, *paso, window, cx);
+                }
+                _ => {}
+            }
+            this.crew_list_closes(window, cx);
+        });
+        if let Some(panel) = &mut self.crew_panel {
+            panel.selector = Some((role, selector, hears));
+        }
+        cx.notify();
+    }
+
+    fn crew_list_closes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = &mut self.crew_panel {
+            panel.selector = None;
+            panel.foco.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The list of models over the panel.
+    pub(super) fn crew_list_shown(&self, cx: &mut Context<Self>) -> Option<Deferred> {
+        let (role, selector, _) = self.crew_panel.as_ref()?.selector.as_ref()?;
+        let para = self.crew_list(*role, cx);
+        Selector::flota(selector, para, |button| Junto::a(button), cx).map(|list| list.with_priority(2))
+    }
+
+    fn crew_row(&self, role: Role, cx: &mut Context<Self>) -> Div {
+        let t = cx.t();
+        let slot = self.memoria.crew.slots.get(&role).cloned();
+        let label = match &slot {
+            None => t!("crew.same").into_owned(),
+            Some(slot) => {
+                let mut said = slot.ia.nombre().to_string();
+                for more in [self.crew_models(slot.ia, Some(slot), cx), slot.esfuerzo.clone()].into_iter().flatten() {
+                    said = format!("{said} · {more}");
+                }
+                said
+            }
+        };
+        let percha = self.crew_panel.as_ref().and_then(|panel| panel.selector.as_ref()).and_then(|(open, selector, _)| {
+            let selector = selector.read(cx);
+            let cual: Cual = selector.cual();
+            selector.percha(cual).filter(|_| *open == role)
+        });
+        let button = Button::new(("crew-model", role as usize))
+            .outline()
+            .small()
+            .label(label)
+            .on_click(cx.listener(move |this, _, window, cx| this.crew_chooses(role, window, cx)));
+        let paid = slot.as_ref().is_some_and(|slot| slot.clave_de.is_some());
+        let clear = slot.map(|_| {
+            Button::new(("crew-clear", role as usize))
+                .ghost()
+                .xsmall()
+                .label("×")
+                .accessibility_label(t!("crew.same"))
+                .on_click(cx.listener(move |this, _, _, cx| this.crew_slot(role, None, cx)))
+        });
+        let profiles = (role == Role::Review).then(|| {
+            div().h_flex().gap(px(2.)).p(px(2.)).rounded(px(9.)).border_1().border_color(t.line()).children(Profile::ALL.map(|profile| {
+                let on = self.memoria.crew.profile == profile;
+                Button::new(("crew-profile", profile as usize))
+                    .xsmall()
+                    .when(on, |button| button.primary())
+                    .when(!on, |button| button.ghost())
+                    .label(t!(format!("crew.profile.{}", profile.name())))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.memoria.crew.profile = profile;
+                        this.guarda(cx);
+                    }))
+            }))
+        });
+        div()
+            .v_flex()
+            .gap(px(6.))
+            .py(px(10.))
+            .border_b_1()
+            .border_color(t.line())
+            .child(
+                div()
+                    .h_flex()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(div().w(px(70.)).flex_none().font_weight(FontWeight::SEMIBOLD).child(role.sign()))
+                    .child(div().flex_1().min_w_0().text_sm().text_color(t.ink_muted()).child(t!(role.does())))
+                    .child(colgador(percha, button))
+                    .children(clear),
+            )
+            .children(paid.then(|| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.paid_row"))))
+            .children(profiles.map(|profiles| div().h_flex().pl(px(82.)).child(profiles)))
+    }
+
+    pub(super) fn crew_panel_shown(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let panel = self.crew_panel.as_ref()?;
+        let t = cx.t();
+        let suggestion = self.crew_suggestion(cx);
+        let rows: Vec<Div> = Role::ALL.into_iter().map(|role| self.crew_row(role, cx)).collect();
+        let head = div()
+            .h_flex()
+            .items_start()
+            .gap(px(12.))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(div().text_size(rems(1.25)).font_weight(FontWeight::SEMIBOLD).child(t!("crew.title")))
+                    .child(div().text_sm().text_color(t.ink_muted()).child(t!("crew.how"))),
+            )
+            .child(
+                Button::new("crew-close")
+                    .ghost()
+                    .small()
+                    .label("×")
+                    .accessibility_label(t!("crew.close"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_crew(window, cx))),
+            );
+        let foot = div()
+            .h_flex()
+            .gap(px(12.))
+            .pt(px(12.))
+            .child(
+                Button::new("crew-suggested")
+                    .small()
+                    .outline()
+                    .label(t!("crew.suggested"))
+                    .tooltip(t!("crew.suggested_help"))
+                    .disabled(suggestion.is_empty())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.memoria.crew.slots.extend(suggestion.clone());
+                        this.guarda(cx);
+                    })),
+            )
+            .children(panel.decepticon.then(|| div().text_sm().text_color(t.ink_muted()).child(t!("crew.decepticon"))));
+        let veil = div()
+            .id("crew-veil")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(black().opacity(if t.oscuro { 0.35 } else { 0.18 }))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_crew(window, cx)))
+            .child(
+                div()
+                    .id("crew-panel")
+                    .v_flex()
+                    .mx_auto()
+                    .mt(px(64.))
+                    .w(px(660.))
+                    .max_w(relative(0.94))
+                    .max_h(relative(0.86))
+                    .overflow_y_scroll()
+                    .p(px(20.))
+                    .rounded(px(14.))
+                    .border_1()
+                    .border_color(t.line_strong())
+                    .bg(t.card())
+                    .shadow_lg()
+                    .track_focus(&panel.foco)
+                    .key_context("Input")
+                    .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                        cx.stop_propagation();
+                        this.close_crew(window, cx);
+                    }))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(head)
+                    .children(rows)
+                    .child(foot),
+            );
+        Some(veil.into_any_element())
+    }
+}

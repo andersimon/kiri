@@ -28,7 +28,7 @@ impl Taller {
 
     /// Esc, cuando no es de nadie más: deja como estaba el nombre que se estaba cambiando, o sale del principio.
     pub(super) fn al_escapar(&mut self, _: &Escapa, window: &mut Window, cx: &mut Context<Self>) {
-        let hay_ventana = [self.tus_ias.is_some(), self.ayuda.is_some(), self.tu_sistema.is_some()].contains(&true);
+        let hay_ventana = [self.tus_ias.is_some(), self.ayuda.is_some(), self.tu_sistema.is_some(), self.crew_panel.is_some()].contains(&true);
         if self.paleta.is_some() || hay_ventana || self.movil.con_panel() {
             // El buscador la oye y la deja seguir, pero era para cerrarlo a él.
             return;

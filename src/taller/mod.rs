@@ -11,6 +11,7 @@ mod choose;
 mod comparar;
 mod copias;
 mod crew;
+mod crew_panel;
 mod cuentas;
 mod discord;
 mod esquema;
@@ -201,6 +202,8 @@ pub struct Taller {
     /// The handoffs of the agent crew under way, and those that wait to start, each with who asked.
     crew_pending: HashMap<u64, crew::Pending>,
     crew_waiting: Vec<(u64, crate::conversacion::Ask)>,
+    /// "Agent crew", while it is open.
+    crew_panel: Option<crew_panel::CrewPanel>,
     memoria: Memoria,
     cuaderno: Cuaderno,
     vivos: HashMap<u64, Vivo>,
@@ -345,6 +348,7 @@ impl Taller {
             ayuda: None,
             crew_pending: Default::default(),
             crew_waiting: vec![],
+            crew_panel: None,
             tu_sistema: None,
             movil: movil::ConElMovil::default(),
             titula: Task::ready(()),
@@ -1716,6 +1720,7 @@ impl Taller {
                 Mando::TusIas => self.abre_tus_ias(None, None, window, cx),
                 Mando::Claves => self.abre_las_claves(window, cx),
                 Mando::Ayuda => self.abre_la_ayuda(window, cx),
+                Mando::Crew => self.open_crew(window, cx),
                 Mando::FocusView => FocusView::switch(cx),
                 Mando::TuSistema => self.abre_tu_sistema(window, cx),
                 Mando::Movil => self.abre_el_movil(window, cx),
@@ -1910,6 +1915,8 @@ impl Render for Taller {
             .children(self.paleta.as_ref().map(|(paleta, _)| deferred(paleta.clone()).with_priority(1)))
             .children(self.ayuda.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
             .children(self.el_panel_del_movil())
+            .children(self.crew_panel_shown(cx).map(|panel| deferred(panel).with_priority(1)))
+            .children(self.crew_list_shown(cx))
             // Also opened from the writing help: over it.
             .children(self.tus_ias.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
     }

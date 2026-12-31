@@ -387,6 +387,7 @@ impl Lanzador {
             modo: self.modo.clone(),
             modos: modos_de(&con),
             modelo: self.la_que_elige_modelo(cx).map(|ia| (ia, self.modelo_de(ia, cx))),
+            crew: self.proyecto.is_some(),
             con,
         }
     }

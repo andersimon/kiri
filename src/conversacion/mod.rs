@@ -932,6 +932,7 @@ impl Conversacion {
             modo: self.hilo.modo.clone(),
             modos: modos(ia),
             modelo: Some((ia, self.uso().nombre(&self.sabe(cx)).unwrap_or_else(|| default_label().into_owned()))),
+            crew: self.hilo.crew.is_none(),
         }
     }
 

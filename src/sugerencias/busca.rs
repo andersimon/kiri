@@ -17,6 +17,7 @@ use crate::ias::Ia;
 use crate::motor::claude::AGENTE;
 use crate::motor::herramienta::{nombre_de_archivo, recorta};
 use crate::motor::{Agente, DeQuien, Modelo, OrdenDeIa};
+use crate::crew::Role;
 use crate::own_commands::{FREEZE_IS_LISTED, Own};
 use crate::selector::para_que;
 
@@ -40,6 +41,8 @@ pub struct Contexto {
     pub modos: &'static [Modo],
     /// A cuál se le cambia aquí el modelo, y con cuál va, como se lee.
     pub modelo: Option<(Ia, String)>,
+    /// Whether work can be handed to the agent crew from here: its roles come first after a leading `@`.
+    pub crew: bool,
 }
 
 /// Todo lo que hay para elegir.
@@ -114,6 +117,7 @@ pub struct Grupo {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Clase {
+    Crew,
     Ias,
     DelProyecto,
     Tuyas,
@@ -127,6 +131,7 @@ pub enum Clase {
 impl Clase {
     fn nombre(self) -> String {
         match self {
+            Self::Crew => t!("crew.title"),
             Self::Ias => t!("suggest.who"),
             Self::DelProyecto => t!("suggest.this_project"),
             Self::Tuyas => t!("suggest.yours"),
@@ -157,7 +162,7 @@ impl Clase {
             Self::Agentes => t!("suggest.see_agents", count = cuantas),
             Self::Carpetas => t!("suggest.see_folders", count = cuantas),
             Self::Archivos => t!("suggest.see_files", count = cuantas),
-            Self::Ias | Self::DeKiri => t!("suggest.see_all", count = cuantas),
+            Self::Ias | Self::DeKiri | Self::Crew => t!("suggest.see_all", count = cuantas),
         }
         .into_owned()
     }
@@ -280,6 +285,7 @@ enum Candidata<'a> {
     Orden(&'a OrdenDeIa),
     DeKiri(DeKiri),
     Agente(&'a Agente),
+    Role(Role),
     /// Un archivo o, si acaba en «/», una carpeta. Y cuánto de su ruta es la carpeta en la que ya se está.
     Ruta(&'a str, usize),
 }
@@ -293,7 +299,7 @@ pub fn lista(escrito: &AMedias, hay: &Hay, abierto: Option<Clase>) -> Vec<Grupo>
         Que::Nombre(pide) if pide.is_empty() => {
             hay.por_grupos(hay.nombres_por_grupos(escrito.trozo.start == 0), abierto)
         }
-        Que::Nombre(pide) => hay.busca_nombres(pide),
+        Que::Nombre(pide) => hay.busca_nombres(pide, escrito.trozo.start == 0),
     }
 }
 
@@ -416,6 +422,9 @@ impl<'a> Hay<'a> {
         ];
         // En mitad de una frase lo normal es nombrar un archivo.
         grupos.insert(if al_principio { 0 } else { grupos.len() }, ias);
+        if al_principio && self.contexto.crew {
+            grupos.insert(0, (Clase::Crew, Role::ALL.into_iter().map(Candidata::Role).collect()));
+        }
         grupos
     }
 
@@ -429,7 +438,7 @@ impl<'a> Hay<'a> {
                 let cuantas = todas.len();
                 let salen = match abierto {
                     // Las de kiri se ven siempre todas.
-                    None if cuantas > POCAS && clase != Clase::DeKiri => POCAS - 1,
+                    None if cuantas > POCAS && !matches!(clase, Clase::DeKiri | Clase::Crew) => POCAS - 1,
                     _ => TODAS,
                 };
                 let mut cosas: Vec<Cosa> =
@@ -528,7 +537,7 @@ impl<'a> Hay<'a> {
         junto(&heading, modos.map(|modo| con(modo, Encaje::default(), false)).collect())
     }
 
-    fn busca_nombres(&self, pide: &str) -> Vec<Grupo> {
+    fn busca_nombres(&self, pide: &str, al_principio: bool) -> Vec<Grupo> {
         if let Some(ultima) = pide.rfind('/')
             && let Some(carpeta) = self.indice.carpeta(&pide[..=ultima])
         {
@@ -551,7 +560,12 @@ impl<'a> Hay<'a> {
             let encaje = encaja(pide.strip_prefix(AGENTE).unwrap_or(pide), &agente.nombre)?;
             Some((puntos(&encaje), self.cosa(&Candidata::Agente(agente), encaje)))
         });
-        junto("", ias.chain(agentes).chain(self.busca_rutas(pide, "")).collect())
+        let roles = Role::ALL.into_iter().filter(|_| al_principio && self.contexto.crew).filter_map(|role| {
+            let encaje = encaja(pide, role.name())?;
+            // Ahead of an AI or an agent that starts the same.
+            Some((puntos(&encaje).saturating_add(1), self.cosa(&Candidata::Role(role), encaje)))
+        });
+        junto("", roles.chain(ias).chain(agentes).chain(self.busca_rutas(pide, "")).collect())
     }
 
     fn busca_rutas(&self, pide: &str, carpeta: &str) -> impl Iterator<Item = (i32, Cosa)> {
@@ -623,6 +637,7 @@ impl<'a> Hay<'a> {
                 };
                 (Renglon { valor: valor.into(), ..renglon(icono, nombre, &detalle) }, hace)
             }
+            Candidata::Role(role) => (renglon(IconName::Bot, role.name(), &t!(role.does())), escribe(role.sign())),
             Candidata::Agente(agente) => {
                 (renglon(IconName::Bot, &agente.nombre, &agente.detalle), escribe(format!("@{}", agente.nombre)))
             }
@@ -799,6 +814,7 @@ mod pruebas {
                     modo: "plan".into(),
                     modos: modos(Ia::Claude),
                     modelo: Some((Ia::Claude, "Sonnet 5.6".into())),
+                    crew: false,
                 },
                 modelos: vec![
                     modelo("default", "Default (recommended)", false),
@@ -1186,6 +1202,17 @@ mod pruebas {
         assert!(todo.nombres("/").contains(&"See all 7 of yours".to_string()));
         todo.ordenes.iter_mut().for_each(|one| one.de = DeQuien::Proyecto);
         assert!(todo.nombres("/").contains(&"See all 7 from this project".to_string()));
+    }
+
+    #[test]
+    fn a_leading_at_offers_the_crew_before_anything() {
+        let mut todo = Todo::en_un_hilo();
+        todo.contexto.crew = true;
+        assert_eq!(todo.nombres("@")[..7], ["Agent crew:", "plan", "code", "web", "scout", "review", "Agents:"]);
+        assert_eq!(todo.primera("@rev").ve.nombre, "review");
+        assert!(!todo.nombres("mira @").contains(&"Agent crew:".to_string()));
+        todo.contexto.crew = false;
+        assert!(!todo.nombres("@").contains(&"Agent crew:".to_string()));
     }
 
     #[test]
