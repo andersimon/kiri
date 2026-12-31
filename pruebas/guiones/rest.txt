@@ -1,0 +1,57 @@
+# An idle chat's AI is closed, and comes back with the next message: the chat looks the same (01 and 02), takes up the same
+# conversation and the message arrives once. With a command in the background, or a program its AI left running without
+# saying so, it stays. "6,4" in LUP_REST are the seconds idle on the table and off it. Run it with a throwaway folder.
+memoria {"mesa":[[1],[2]],"ias":{"1":"Claude"},"nuevos":[1],"piezas":8}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","LUP_REST":"6,4"}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude","opencode"]}
+claude de mentira
+pausa 3000
+key ctrl-1
+type trabaja 2
+pausa 3000
+key enter
+pausa 7000
+sigue rest.mjs there
+screenshot 01-open.png
+pausa 8000
+sigue rest.mjs gone
+screenshot 02-rested.png
+# Sent at once, with the program only just starting.
+type again
+key enter
+pausa 3000
+sigue rest.mjs resumed
+screenshot 03-again.png
+ha oído
+pausa 10000
+sigue rest.mjs gone
+# A command said to be in the background. A person takes a moment to write: the program is well up when its first tool
+# comes, which the fake announces at once.
+type agentes 2
+pausa 3000
+key enter
+pausa 22000
+sigue rest.mjs there
+screenshot 04-background.png
+pausa 42000
+sigue rest.mjs gone
+# A program left running that nothing is said of.
+type leaves 30
+pausa 3000
+key enter
+pausa 17000
+sigue rest.mjs there
+screenshot 05-left-running.png
+pausa 28000
+sigue rest.mjs gone
+# One of the others, taken up with session/load: what was said is not told twice.
+key ctrl-2
+type go on
+key enter
+pausa 4000
+sigue rest.mjs there opencode
+screenshot 06-opencode.png
+pausa 10000
+sigue rest.mjs gone opencode
+screenshot 07-opencode-rested.png
+cierra

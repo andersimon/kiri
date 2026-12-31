@@ -27,6 +27,7 @@
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
 //   escribe a b  writes those files. Opened with hooks, it asks before each one, as the real one, and obeys the answer
 //   corre …      wants to run the rest as a command, asking the same way: it never runs it
+//   leaves 30    a step that leaves a program of its own running for those seconds, and says nothing of it
 // Con una casa de mentira (CLAUDE_CASA) lo apunta todo como el de verdad, y entonces sabe seguir una conversación por la
 // mitad y devolver los archivos a como estaban (apuntes.mjs).
 // Con la orden «cuentas» del guion dice además los modelos del de verdad (2.1.358) y lo gastado del plan, y sabe entrar.
@@ -37,6 +38,7 @@
 // Asked for the note of "Go back with a note", in its process apart, it tries a tool, writes down whether it was let,
 // and answers after a few seconds. If the message it is about says "slow" it never does, and with "broken" it fails.
 // Lo que le llega lo apunta en el archivo CLAUDE_OYE.
+import { spawn } from 'node:child_process'
 import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -430,6 +432,7 @@ async function turno(todo) {
   if (que === '/noisy') return skillApart()
   if (que === '/compact') return compacta()
   if (que === 'images') return conImagenes(id)
+  if (que === 'leaves') await leaves(id, Number(cuanto || 30))
   if (TANDAS[que]) await cambia_archivos(que, id)
   if (que === 'escribe') {
     for (const [n, nombre] of texto.trim().split(/\s+/).slice(1).entries()) {
@@ -460,6 +463,14 @@ async function turno(todo) {
   manda({ type: 'result', subtype: 'success', is_error: false })
   // As the real one: a moment after the answer, and only if it was asked for.
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
+}
+
+/// As a tool that Lup hears nothing from: a real program, still running when the turn is over.
+async function leaves(id, seconds) {
+  dePrincipal([{ type: 'tool_use', id: `${id}-left`, name: 'Bash', input: { command: 'npm start', description: 'Start the server' } }])
+  await pausa(300)
+  spawn('ping', ['-n', String(seconds + 1), '127.0.0.1'], { stdio: 'ignore', windowsHide: true, detached: true }).unref()
+  contesta(`${id}-left`, 'Started')
 }
 
 /// Changes the files of the project for real (cambia.mjs), each with its step.
