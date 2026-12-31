@@ -649,6 +649,13 @@ impl Motor {
 
     /// When the first thing its AI ran was announced, if anything: nothing it runs is older than that.
     pub fn first_tool(&self) -> Option<u64> {
+        match &self.runs {
+            Runs::Own { .. } => self.own_first_tool(),
+            Runs::Shared(seat) => seat.first_tool(self.own_first_tool()),
+        }
+    }
+
+    fn own_first_tool(&self) -> Option<u64> {
         Some(self.first_tool.load(Ordering::SeqCst)).filter(|at| *at != 0)
     }
 
@@ -656,7 +663,7 @@ impl Motor {
     pub fn running(&self) -> Option<Vec<sistema::Running>> {
         match &self.runs {
             Runs::Own { atadura, pid, .. } => sistema::running(atadura, *pid),
-            Runs::Shared(seat) => seat.running(),
+            Runs::Shared(seat) => seat.running(self.own_first_tool()),
         }
     }
 
@@ -689,7 +696,7 @@ impl Drop for Motor {
         let (hijo, atadura) = match &self.runs {
             Runs::Own { hijo, atadura, .. } => (hijo.clone(), atadura.clone()),
             // Its program goes on while others are in it.
-            Runs::Shared(seat) => return seat.leaves(),
+            Runs::Shared(seat) => return seat.leaves(self.own_first_tool()),
         };
         std::thread::spawn(move || {
             for _ in 0..20 {

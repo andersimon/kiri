@@ -1,6 +1,6 @@
 // Whether the installed OpenCode still does what sharing one process among chats rests on (src/motor/shared.rs): several
-// conversations in one process, what keeps one chat's apart from another's, what keeps a project's folder locked, and
-// what a closed conversation leaves running. Run it after OpenCode updates:
+// conversations in one process, what keeps one chat's apart from another's, what keeps a project's folder locked, what a
+// closed conversation leaves running and how each command says whose it is. Run it after OpenCode updates:
 //
 //   node pruebas/opencode-shared.mjs
 //
@@ -146,6 +146,20 @@ async function looks() {
   await pause(800)
   await one.prompts(a, notes)
   checks['in one folder a later session\'s server replaces an earlier one\'s (so: one chat for each folder)'] = noted().at(-1) === `C ${a}`
+
+  // Whose each command is, which is what Lup goes by to end what a chat has left.
+  const says = name => join(home, name).replaceAll('\\', '/')
+  const tells = name => ({ command: `echo $OPENCODE_SESSION_ID > "${says(name)}"` })
+  for (const call of [
+    { name: 'shell', args: tells('straight') },
+    { name: 'shell', args: { ...tells('behind'), background: true } },
+    { name: 'execute', args: { code: `return await tools.shell({command:${JSON.stringify(tells('code').command)}, background:true})` } },
+    { name: 'subagent', args: { agent: 'general', description: 'd', prompt: `DO:${JSON.stringify({ name: 'shell', args: tells('helper') })}` } },
+  ]) await one.prompts(a, `DO:${JSON.stringify(call)}`)
+  await pause(3000)
+  const told = name => (existsSync(says(name)) ? readFileSync(says(name), 'utf8').trim() : '')
+  checks['every command says in OPENCODE_SESSION_ID whose it is, a helper\'s its own session'] =
+    ['straight', 'behind', 'code'].every(name => told(name) === a) && told('helper').startsWith('ses_') && told('helper') !== a
 
   // A command left running from code mode, which the client is not told of.
   const pid = join(home, 'left.pid')

@@ -79,9 +79,21 @@ pub struct Router {
     /// What the program has asked and no chat has answered: its number, and whom.
     wants: Vec<(Value, Chat)>,
     hello: Option<Hello>,
+    /// The program is one chat's alone: a refusal goes to it, as there is nowhere else for it to go.
+    of_one: bool,
 }
 
 impl Router {
+    /// For a program that is one chat's alone.
+    pub fn of_one() -> Self {
+        Self { of_one: true, ..Self::default() }
+    }
+
+    /// The sessions that are that chat's, its helpers' among them.
+    pub fn sessions_of(&self, chat: Chat) -> Vec<String> {
+        self.sessions.iter().filter(|(_, whose)| **whose == chat).map(|(session, _)| session.clone()).collect()
+    }
+
     pub fn sits(&mut self, chat: Chat) {
         self.seated.insert(chat, Seated { opening: Some(vec![]), ..Seated::default() });
     }
@@ -230,6 +242,13 @@ impl Router {
         let failed = line.get("error").is_some();
         let mut acts = if signed_out(&line["error"]) { vec![Act::Retire] } else { vec![] };
         match asked.kind {
+            Kind::Hello if failed && self.of_one => {
+                self.hello = None;
+                if here {
+                    line["id"] = asked.theirs;
+                    acts.push(Act::Chat(asked.chat, line));
+                }
+            }
             Kind::Hello => {
                 let waiting = self.hello.as_mut().map(|hello| std::mem::take(&mut hello.waiting)).unwrap_or_default();
                 if failed {
@@ -257,7 +276,7 @@ impl Router {
                         acts.push(self.closes(asked.chat, &session));
                     }
                     acts.push(Act::Late(asked.chat));
-                } else if failed {
+                } else if failed && !self.of_one {
                     acts.push(self.alone(asked.chat));
                 } else {
                     if let (Some(session), Some(seated)) = (session, self.seated.get_mut(&asked.chat)) {
@@ -536,6 +555,22 @@ mod tests {
         let no = json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "no"}});
         assert_eq!(router.from_program(no), [Act::Alone(1), Act::Alone(2)]);
         assert_eq!((router.takes(1), router.takes(2)), (vec![hello(1)], vec![hello(1)]));
+    }
+
+    #[test]
+    fn in_a_program_of_its_own_a_refusal_goes_to_the_chat_under_its_number() {
+        for method in [HELLO, NEW, LOAD] {
+            let mut router = Router::of_one();
+            router.sits(1);
+            if method != HELLO {
+                router.from_chat(1, hello(1));
+                router.from_program(result(1, json!({"protocolVersion": 1})));
+            }
+            let asks = if method == HELLO { hello(9) } else { request(9, method, json!({"sessionId": "ses_x"})) };
+            let number = sent(&router.from_chat(1, asks))[0]["id"].clone();
+            let no = |id: Value| json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "no"}});
+            assert_eq!(router.from_program(no(number)), [Act::Chat(1, no(json!(9)))], "{method}");
+        }
     }
 
     #[test]

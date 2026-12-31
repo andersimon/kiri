@@ -31,7 +31,8 @@
 // Lo que le llega, tal cual, queda en oido.txt, con la memoria de la prueba.
 // One process holds as many conversations as it is asked for, each in its folder, as OpenCode 2.6.7 does. With
 // LUP_FAILS_SHARED it opens none in a process Lup meant to share (its config says to leave `.git` unwatched), and with
-// "dies" for its value it closes instead of saying so.
+// "dies" for its value it closes instead of saying so. With LUP_REFUSES, "initialize" or "session", it refuses that in
+// every process. `behind 20 ../b` leaves its command working in that folder.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -311,7 +312,9 @@ async function contesta(id, texto) {
   } else if (que === 'behind') {
     const toolCallId = `behind-${Date.now()}`
     const rawInput = { command: 'watch the batch', background: true }
-    const left = spawn('ping', ['-n', String(segundos + 1), '127.0.0.1'], { cwd: esta().cwd, stdio: 'ignore', windowsHide: true })
+    // With the session in its environment, as OpenCode 2.6.7 runs every command.
+    const left = spawn('ping', ['-n', String(segundos + 1), '127.0.0.1'], { cwd: join(esta().cwd, pedido.trim().split(/\s+/)[2] ?? ''),
+      env: { ...process.env, OPENCODE_SESSION_ID: esta().id }, stdio: 'ignore', windowsHide: true })
     const { pid } = left
     left.on('exit', () => dice('It has ended, and I have collected it.'))
     novedad({ sessionUpdate: 'tool_call', toolCallId, title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
@@ -354,7 +357,10 @@ const meantShared = () => process.env.LUP_FAILS_SHARED && (process.env.OPENCODE_
 for await (const linea of createInterface({ input: process.stdin })) {
   if (!linea.trim()) continue
   const { id, method, params, result } = JSON.parse(linea)
-  if (method === 'initialize') {
+  const refused = () => manda({ id, error: { code: -32603, message: 'No, not here' } })
+  if (method === 'initialize' && process.env.LUP_REFUSES === 'initialize') refused()
+  else if (/^session\/(new|load)$/.test(method) && process.env.LUP_REFUSES === 'session') refused()
+  else if (method === 'initialize') {
     asksForHelpers = Boolean(params.clientCapabilities?._meta?.['opencode/child-session-updates'])
     manda({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
   }

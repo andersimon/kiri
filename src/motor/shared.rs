@@ -10,8 +10,9 @@
 //!   replace an earlier one's under the same name. A process has one chat for each folder, and none inside another's.
 //! - What it watches in a folder keeps Windows from renaming that folder until the process ends. `.git/HEAD` is left
 //!   unwatched (`watcher.ignore`); a folder with the other things it watches gets a process to itself.
-//! - `session/close` stops nothing a session has left running. What works in a chat's folder is closed here as it goes,
-//!   unless it was the last, whose going ends the process and all of it.
+//! - `session/close` stops nothing a session has left running. It is closed here as the chat goes, unless it was the
+//!   last, whose going ends the process and all of it. Each command says whose it is (`OPENCODE_SESSION_ID`), wherever
+//!   it works; what says nobody's, as a server, is of the folder it works in. In doubt it is left, to go with the process.
 
 mod route;
 
@@ -41,6 +42,9 @@ const NOT_AGAIN_FOR: Duration = Duration::from_secs(2);
 /// When a folder is looked at once more: a turn being stopped may have started something just then.
 const LOOKS_AGAIN: Duration = Duration::from_secs(1);
 const CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
+/// OpenCode 2.6.7 puts the session in the environment of every command it runs, also one from code mode, and a helper's
+/// has the helper's session.
+const SESSION: &str = "OPENCODE_SESSION_ID";
 
 /// What a chat that may share says of itself.
 pub struct Wants {
@@ -79,6 +83,8 @@ struct State {
     swept: Vec<(String, Instant)>,
     /// The folders of those that left while their session was being opened.
     left: HashMap<Chat, String>,
+    /// The first thing run by any of those that have gone, as `sistema::now_as_windows` counts.
+    ran_since: Option<u64>,
     /// Nobody else sits down here.
     over: bool,
 }
@@ -192,16 +198,18 @@ impl Seat {
         Says { seat: self.clone(), rest: vec![] }
     }
 
-    /// The chat closes. The process goes with the last one; while others are in it, only what was this one's is closed.
-    pub fn leaves(&self) {
+    /// The chat closes, `ran_since` being when it first ran something. The process goes with the last one; while others
+    /// are in it, only what was this one's is closed.
+    pub fn leaves(&self, ran_since: Option<u64>) {
         let at = &self.0;
         // Held to the end: it is not moved while it goes.
         let held = at.process.lock().unwrap();
         let process = held.clone();
         let mut pool = POOL.lock().unwrap();
-        let (opening, acts) = {
+        let (opening, sessions, acts) = {
             let mut state = process.state.lock().unwrap();
-            (state.router.opening(at.number), state.router.leaves(at.number))
+            let (opening, sessions) = (state.router.opening(at.number), state.router.sessions_of(at.number));
+            (opening, sessions, state.router.leaves(at.number))
         };
         for act in acts {
             if let Act::Program(line) = act {
@@ -210,31 +218,46 @@ impl Seat {
         }
         let Some(member) = process.takes_out(&mut pool, at.number) else { return };
         let mut state = process.state.lock().unwrap();
+        state.ran_since = state.ran_since.into_iter().chain(ran_since).min();
         if state.chats.is_empty() {
             return;
         }
+        let gone = Gone { folder: member.folder, sessions };
         if opening {
-            state.left.insert(at.number, member.folder.clone());
+            state.left.insert(at.number, gone.folder.clone());
         }
-        process.sweeps(&mut state, &member.folder);
+        process.sweeps(&mut state, &gone);
         drop(state);
         std::thread::spawn(move || {
             std::thread::sleep(LOOKS_AGAIN);
-            process.sweeps(&mut process.state.lock().unwrap(), &member.folder);
+            process.sweeps(&mut process.state.lock().unwrap(), &gone);
         });
     }
 
-    /// What closing this chat may end: everything, if it is alone in its process, and else what works in its folder.
-    pub fn running(&self) -> Option<Vec<Running>> {
+    /// When the first thing was run that closing this chat may end. Alone in its process, that of any chat that has been
+    /// there, as what they left goes with it.
+    pub fn first_tool(&self, own: Option<u64>) -> Option<u64> {
         let process = self.0.process.lock().unwrap().clone();
-        let mut all = sistema::running(&process.knot, process.pid)?;
         let state = process.state.lock().unwrap();
-        if let Some(mine) = state.chats.get(&self.0.number)
-            && state.chats.len() > 1
-        {
-            all.retain(|one| works_within(one.pid, &mine.folder));
+        match state.chats.len() {
+            0 | 1 => own.into_iter().chain(state.ran_since).min(),
+            _ => own,
         }
-        Some(all)
+    }
+
+    /// What closing this chat may end (`may_end`). `own` is when it first ran something.
+    pub fn running(&self, own: Option<u64>) -> Option<Vec<Running>> {
+        let process = self.0.process.lock().unwrap().clone();
+        let all = process.seen()?;
+        let state = process.state.lock().unwrap();
+        let Some(mine) = state.chats.get(&self.0.number) else {
+            return Some(all.into_iter().map(|one| one.running).collect());
+        };
+        let others = state.chats.iter().filter(|(number, _)| **number != self.0.number);
+        let sessions = state.router.sessions_of(self.0.number);
+        let others = others.map(|(_, one)| one.folder.as_str()).collect();
+        let going = Going { sessions: &sessions, folder: &mine.folder, others };
+        Some(may_end(&all, &going, own).into_iter().map(|one| one.running.clone()).collect())
     }
 
     /// The number of the program it sits in.
@@ -272,6 +295,8 @@ impl Process {
     /// opens it as a chat's own always is.
     fn opens(arranque: &Arranque, shared: Option<(Key, PathBuf, String)>) -> std::io::Result<Arc<Self>> {
         let mut order = super::order(arranque);
+        // Not one that Lup was opened with: it would make everything that session's.
+        order.env_remove(SESSION);
         let key = shared.map(|(key, neutral, config)| {
             // Not in a project's folder, which it would hold.
             order.current_dir(neutral).env(CONFIG, config);
@@ -283,7 +308,9 @@ impl Process {
         let last_words = super::last_words(child.stderr.take().expect("piped"))?;
         let (out, to_write) = mpsc::channel::<Option<Value>>();
         let pid = child.id();
-        let process = Arc::new(Self { key, out, child: Mutex::new(child), knot, pid, state: Mutex::default() });
+        let router = if key.is_some() { Router::default() } else { Router::of_one() };
+        let state = Mutex::new(State { router, ..State::default() });
+        let process = Arc::new(Self { key, out, child: Mutex::new(child), knot, pid, state });
         std::thread::Builder::new().name("shared-writes".into()).spawn(move || {
             while let Ok(Some(line)) = to_write.recv() {
                 if writeln!(input, "{line}").and_then(|()| input.flush()).is_err() {
@@ -316,7 +343,8 @@ impl Process {
                 Act::Late(chat) => {
                     let mut state = self.state.lock().unwrap();
                     if let Some(folder) = state.left.remove(&chat) {
-                        self.sweeps(&mut state, &folder);
+                        // Nothing has been run in it: only its servers can be there.
+                        self.sweeps(&mut state, &Gone { folder, sessions: vec![] });
                     }
                 }
                 Act::Alone(chat) => self.moves_out(chat),
@@ -333,14 +361,21 @@ impl Process {
     /// It did not open here for that chat: it gets a process of its own, and says again what it had said.
     fn moves_out(self: &Arc<Self>, chat: Chat) {
         let Some(at) = self.state.lock().unwrap().chats.get(&chat).and_then(|member| member.at.upgrade()) else { return };
+        // Opened before anything is held: whoever drops a chat waits for its place, and a program takes a moment to start.
+        let own = Self::opens(&at.arranque, None);
         // Held until it has said it all again: nothing of its gets in between.
         let mut process = at.process.lock().unwrap();
         let mut pool = POOL.lock().unwrap();
         let said = self.state.lock().unwrap().router.takes(chat);
-        // It may have left by now.
-        let Some(member) = self.takes_out(&mut pool, chat) else { return };
+        let Some(member) = self.takes_out(&mut pool, chat) else {
+            // It has left meanwhile.
+            if let Ok(own) = own {
+                own.closes();
+            }
+            return;
+        };
         drop(pool);
-        let own = match Self::opens(&at.arranque, None) {
+        let own = match own {
             Ok(own) => own,
             Err(error) => return drop(member.hears.send(Heard::Ended(Some(error.to_string())))),
         };
@@ -400,37 +435,142 @@ impl Process {
         self.state.lock().unwrap().chats.clear();
     }
 
-    /// Closes what works in a folder nobody here is in any more: the commands a session left running, which
-    /// `session/close` does not end, and its servers. All of it was opened by this process, for that folder. What has
-    /// been cut loose from it on purpose is left, as closing a process of its own leaves it.
-    fn sweeps(&self, state: &mut State, folder: &str) {
-        if state.chats.values().any(|one| overlaps(&one.folder, folder)) {
-            return;
-        }
-        let Some(all) = sistema::running(&self.knot, self.pid) else { return };
+    /// Closes what a chat that has gone left (`goes_with`). `session/close` ends none of it. What has been cut loose on
+    /// purpose is left, as closing a process of its own leaves it.
+    fn sweeps(&self, state: &mut State, gone: &Gone) {
+        let others = state.chats.values().map(|one| one.folder.as_str()).collect();
+        let going = Going { sessions: &gone.sessions, folder: &gone.folder, others };
+        let Some(all) = self.seen() else { return };
+        // Each by itself: what is below one may be somebody else's.
+        let ends = reached(&all, self.pid).into_iter().filter(|one| goes_with(&all, one, &going));
         let mut closed = false;
-        for one in under(&all, self.pid) {
-            if works_within(one.pid, folder) {
-                sistema::closes_with_its_own(one.pid, one.born);
-                closed = true;
-            }
+        for one in ends {
+            sistema::closes_if_still(one.running.pid, one.running.born);
+            closed = true;
         }
         if closed {
             state.swept.retain(|(_, when)| when.elapsed() < NOT_AGAIN_FOR);
-            state.swept.push((folder.into(), Instant::now()));
+            state.swept.push((gone.folder.clone(), Instant::now()));
+        }
+    }
+
+    /// Its processes, with what can be told of each. `None` if Windows does not say which they are.
+    fn seen(&self) -> Option<Vec<One>> {
+        let running = sistema::running(&self.knot, self.pid)?;
+        let one = |running: Running| {
+            let session = sistema::variable_of(running.pid, SESSION);
+            let folder = sistema::works_in(running.pid).and_then(|at| named(&at));
+            let name = running.name.to_ascii_lowercase();
+            // The program itself, what it serves with and what it keeps terminals in. An `opencode` a command runs names
+            // a session.
+            let engine = running.pid == self.pid
+                || name.starts_with("opencode-pty")
+                || name == "opencode.exe" && session == Some(None);
+            One { running, engine, session, folder }
+        };
+        Some(running.into_iter().map(one).collect())
+    }
+}
+
+/// A chat that has gone, and what was its.
+struct Gone {
+    folder: String,
+    sessions: Vec<String>,
+}
+
+/// A chat that goes, or may: its sessions, its folder, and the folders of those that stay.
+struct Going<'a> {
+    sessions: &'a [String],
+    folder: &'a str,
+    others: Vec<&'a str>,
+}
+
+/// One process of a shared program, and what is known of it.
+struct One {
+    running: Running,
+    /// It is the program's own: never ended with a chat.
+    engine: bool,
+    /// The session its environment names, or that it names none. `None`: Windows does not say.
+    session: Option<Option<String>>,
+    /// Where it works, as folders are compared. `None`: Windows does not say.
+    folder: Option<String>,
+}
+
+enum Whose<'a> {
+    Session(&'a str),
+    Nobody,
+    Unknown,
+}
+
+/// Those that opened it, nearest first, as far as they are still there and are not the program's own.
+fn above<'a>(all: &'a [One], one: &'a One) -> impl Iterator<Item = &'a One> {
+    let up = move |here: &&'a One| {
+        let (parent, born, pid) = (here.running.parent, here.running.born, here.running.pid);
+        all.iter().find(|up| up.running.pid == parent && up.running.born <= born && up.running.pid != pid)
+    };
+    std::iter::successors(up(&one), up).take(all.len()).take_while(|up| !up.engine)
+}
+
+/// The session it is of: the one it names, or the nearest above it names.
+fn whose<'a>(all: &'a [One], one: &'a One) -> Whose<'a> {
+    let chain = || std::iter::once(one).chain(above(all, one));
+    match chain().find_map(|here| here.session.as_ref()?.as_deref()) {
+        Some(session) => Whose::Session(session),
+        None if chain().any(|here| here.session.is_none()) => Whose::Unknown,
+        None => Whose::Nobody,
+    }
+}
+
+fn works_inside(one: &One, folder: &str) -> bool {
+    one.folder.as_deref().is_some_and(|at| within(at, folder))
+}
+
+/// Whether closing that chat ends it. In doubt it does not: what is left goes with the program.
+fn goes_with(all: &[One], one: &One, going: &Going) -> bool {
+    if one.engine {
+        return false;
+    }
+    match whose(all, one) {
+        Whose::Session(session) => going.sessions.iter().any(|its| its == session),
+        Whose::Unknown => false,
+        // No command: a server, say, which is of the folder it works in, unless somebody else is there too.
+        Whose::Nobody => {
+            works_inside(one, going.folder)
+                && !going.others.iter().any(|other| overlaps(going.folder, other))
+                && !above(all, one).any(|up| going.others.iter().any(|other| works_inside(up, other)))
         }
     }
 }
 
+/// What closing that chat may end, for whoever looks whether it can rest (`conversacion/rest.rs`). Alone in its program,
+/// all of it but what its own folder had before it first ran something, which are its servers. With others, what would
+/// be ended and what cannot be told.
+fn may_end<'a>(all: &'a [One], going: &Going, own: Option<u64>) -> Vec<&'a One> {
+    let may = |one: &&'a One| {
+        if going.others.is_empty() {
+            let from_the_start = own.is_none_or(|first| one.running.born < first);
+            return !(matches!(whose(all, one), Whose::Nobody) && works_inside(one, going.folder) && from_the_start);
+        }
+        !one.engine
+            && match whose(all, one) {
+                Whose::Unknown => true,
+                Whose::Nobody => one.folder.is_none() || goes_with(all, one, going),
+                Whose::Session(_) => goes_with(all, one, going),
+            }
+    };
+    all.iter().filter(may).collect()
+}
+
 /// Those reached from that one through parents that are still there, without it.
-fn under(all: &[Running], root: u32) -> Vec<&Running> {
-    let mut found: Vec<&Running> = all.iter().filter(|one| one.pid == root).collect();
+fn reached(all: &[One], root: u32) -> Vec<&One> {
+    let mut found: Vec<&One> = all.iter().filter(|one| one.running.pid == root).collect();
     let mut next = 0;
-    while let Some(parent) = found.get(next).copied() {
+    while let Some(parent) = found.get(next).map(|one| &one.running) {
         let its = all.iter().filter(|one| {
-            one.parent == parent.pid && one.born >= parent.born && !found.iter().any(|known| known.pid == one.pid)
+            let one = &one.running;
+            one.parent == parent.pid && one.born >= parent.born && !found.iter().any(|known| known.running.pid == one.pid)
         });
-        let its: Vec<&Running> = its.collect();
+        let its: Vec<&One> = its.collect();
         found.extend(its);
         next += 1;
     }
@@ -450,10 +590,6 @@ fn within(inner: &str, outer: &str) -> bool {
 
 fn overlaps(one: &str, other: &str) -> bool {
     within(one, other) || within(other, one)
-}
-
-fn works_within(pid: u32, folder: &str) -> bool {
-    sistema::works_in(pid).and_then(|at| named(&at)).is_some_and(|at| within(&at, folder))
 }
 
 /// Whether OpenCode would keep something of that folder open that it cannot be told to leave.
@@ -549,14 +685,80 @@ mod tests {
         }
     }
 
+    fn one(pid: u32, parent: u32, born: u64, session: Option<Option<&str>>, folder: Option<&str>) -> One {
+        let running = Running { pid, parent, born, name: "x.exe".into(), path: None };
+        let session = session.map(|named| named.map(String::from));
+        One { running, engine: false, session, folder: folder.map(String::from) }
+    }
+
+    fn pids(all: Vec<&One>) -> Vec<u32> {
+        all.into_iter().map(|one| one.running.pid).collect()
+    }
+
     #[test]
     fn what_has_been_cut_loose_is_not_among_those_under_it() {
-        let one = |pid, parent, born| Running { pid, parent, born, name: "x.exe".into(), path: None };
+        let plain = |pid, parent, born| one(pid, parent, born, Some(None), None);
         // 4's parent has gone; 6 says 2 opened it, and is older than the 2 there is now.
-        let all = [one(1, 0, 10), one(2, 1, 20), one(3, 2, 30), one(4, 9, 30), one(6, 2, 5)];
-        let pids: Vec<u32> = under(&all, 1).iter().map(|one| one.pid).collect();
-        assert_eq!(pids, [2, 3]);
-        assert!(under(&all, 77).is_empty());
+        let all = [plain(1, 0, 10), plain(2, 1, 20), plain(3, 2, 30), plain(4, 9, 30), plain(6, 2, 5)];
+        assert_eq!(pids(reached(&all, 1)), [2, 3]);
+        assert!(reached(&all, 77).is_empty());
+    }
+
+    /// Two chats, in `c:\a` and `c:\b`: the program (1), what keeps its terminals (2) and what it serves with (3).
+    fn shared_by_two() -> Vec<One> {
+        let (a, none) = (Some(Some("ses_a")), Some(None));
+        let engine = |pid, parent| One { engine: true, ..one(pid, parent, 1, Some(None), None) };
+        vec![
+            engine(1, 0),
+            engine(2, 3),
+            engine(3, 1),
+            // A command of a's that went into b's folder, and one opened there, with what it opened saying nothing.
+            one(10, 2, 20, a, Some("c:\\a")),
+            one(11, 10, 21, a, Some("c:\\b")),
+            one(20, 2, 20, a, Some("c:\\b")),
+            one(21, 20, 21, none, Some("c:\\b\\sub")),
+            // A server left by a chat that has gone, in b's folder.
+            one(30, 2, 20, Some(Some("ses_gone")), Some("c:\\b")),
+            // Nothing can be read of one, and only the folder of another cannot.
+            one(40, 3, 20, none, None),
+            one(41, 3, 20, None, None),
+            // The servers of each, and what a's opened in b's folder.
+            one(50, 3, 5, none, Some("c:\\b")),
+            one(51, 3, 5, none, Some("c:\\a")),
+            one(60, 51, 22, none, Some("c:\\b")),
+        ]
+    }
+
+    #[test]
+    fn closing_a_chat_ends_its_commands_wherever_they_work_and_nobody_elses() {
+        let all = shared_by_two();
+        let ends = |session: &str, folder: &str, others: &[&str]| {
+            let sessions = [session.to_string()];
+            let going = Going { sessions: &sessions, folder, others: others.to_vec() };
+            pids(all.iter().filter(|one| goes_with(&all, one, &going)).collect())
+        };
+        // Also into b's folder, or opened there. Not what cannot be told.
+        assert_eq!(ends("ses_a", "c:\\a", &["c:\\b"]), [10, 11, 20, 21, 51]);
+        // Its server, and nothing of a's though it works there: nor what a's server opened, nor what the gone one left.
+        assert_eq!(ends("ses_b", "c:\\b", &["c:\\a"]), [50]);
+        // The same chat twice in a folder, as at a fresh session: the servers stay.
+        assert_eq!(ends("ses_b", "c:\\b", &["c:\\b"]), [] as [u32; 0]);
+    }
+
+    #[test]
+    fn to_rest_counts_what_cannot_be_told_and_when_alone_what_was_left_behind() {
+        let all = shared_by_two();
+        let sessions = ["ses_b".to_string()];
+        let with = Going { sessions: &sessions, folder: "c:\\b", others: vec!["c:\\a"] };
+        // Its server, and the two of which something cannot be read.
+        assert_eq!(pids(may_end(&all, &with, Some(10))), [40, 41, 50]);
+        // Alone, closing it ends everything: all but what was in its folder from the start.
+        let alone = Going { others: vec![], ..with };
+        let left = pids(may_end(&all, &alone, Some(10)));
+        assert!(left.contains(&30) && left.contains(&10) && left.contains(&60), "{left:?}");
+        assert!(!left.contains(&50), "{left:?}");
+        // With nothing run of its own, what others left is still there.
+        assert!(pids(may_end(&all, &alone, None)).contains(&30));
     }
 }
 
@@ -790,19 +992,41 @@ mod with_a_fake {
         a.is_open();
         b.is_open();
         assert_eq!(a.motor.pid(), b.motor.pid());
-        for chat in [&mut a, &mut b] {
-            chat.writes("behind 40");
+        // a's works in b's folder: it is a's all the same.
+        for (chat, command) in [(&mut a, "behind 40 ../b"), (&mut b, "behind 40")] {
+            chat.writes(command);
             chat.hears(|event| matches!(event, Suceso::DeFondo(left) if !left.is_empty()));
         }
         assert!(until(|| a.leftover().len() == 1 && b.leftover().len() == 1), "{:?} {:?}", a.leftover(), b.leftover());
         let (left_by_a, left_by_b) = (a.leftover()[0], b.leftover()[0]);
         assert_ne!(left_by_a, left_by_b, "each sees what closing it may end, and no more");
+        let first = a.motor.first_tool().unwrap();
+        assert!(b.motor.first_tool().unwrap() >= first);
         drop(a);
         assert!(gone(left_by_a));
         assert!(sistema::nacio(left_by_b).is_some());
+        assert_eq!(b.motor.first_tool(), Some(first), "the last one answers for what was run before it too");
         let program = b.motor.pid();
         drop(b);
         assert!(gone(left_by_b) && gone(program));
+    }
+
+    #[test]
+    fn what_is_refused_twice_is_said_once_and_no_more_programs_are_opened() {
+        for what in ["initialize", "session"] {
+            let mut lab = Lab::new(&format!("refuses-{what}"));
+            lab.extra = vec![("LUP_REFUSES".into(), what.into())];
+            let mut chat = lab.opens("a", "1");
+            let closed = chat.hears(|event| matches!(event, Suceso::Cerrado(Some(_))));
+            std::thread::sleep(Duration::from_secs(1));
+            while let Ok(event) = chat.hears.try_recv() {
+                assert!(!matches!(event, Suceso::Cerrado(_)), "{event:?}");
+            }
+            assert_eq!(closed.iter().filter(|event| matches!(event, Suceso::Cerrado(_))).count(), 1);
+            // Each program writes a line as it opens.
+            let opened = std::fs::read_to_string(lab.root.join("data/claves-que-ve.txt")).unwrap();
+            assert_eq!(opened.lines().count(), 2, "{what}: {opened}");
+        }
     }
 
     #[test]
