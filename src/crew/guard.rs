@@ -54,7 +54,14 @@ pub fn judge(role: Role, profile: Profile, port: Option<u16>, tool: &str, input:
         "Bash" | "PowerShell" | "Monitor" => command(input["command"].as_str().unwrap_or_default(), &net, 0),
         "WebFetch" => net.address(input["url"].as_str().unwrap_or_default()),
         "WebSearch" => security.then_some(No::Address),
-        _ if tool.starts_with("mcp__") => urls_in(input).into_iter().find_map(|url| net.address(url)),
+        _ if tool.starts_with("mcp__") => {
+            // The project's own memory is searched on this computer.
+            let looks_up = !tool.starts_with("mcp__kiri__") && ["search", "fetch"].iter().any(|one| tool.to_lowercase().contains(one));
+            if security && looks_up {
+                return Some(No::Address);
+            }
+            urls_in(input, false).into_iter().find_map(|url| net.address(url))
+        }
         _ => None,
     }
 }
@@ -76,12 +83,13 @@ enum Place {
 
 impl Net {
     fn address(&self, address: &str) -> Option<No> {
-        // With a variable in it, where it goes is not known.
-        if !self.held || address.is_empty() || address.contains(['$', '%']) && !address.contains("://") {
+        // With a variable in the host or its port, where it goes is not known. Further on it changes nothing.
+        if !self.held || address.is_empty() || authority(address).2.contains(['$', '%']) {
             return None;
         }
         let no = match place(address) {
-            Place::Here(at) => self.port.is_some_and(|port| port != at),
+            // With no port of its own, what may reach nothing outside reaches nothing here either.
+            Place::Here(at) => self.port.map_or(self.only_here, |port| port != at),
             Place::Disguised => true,
             Place::Elsewhere => self.only_here,
         };
@@ -89,10 +97,16 @@ impl Net {
     }
 }
 
-fn place(address: &str) -> Place {
-    let (scheme, rest) = address.split_once("://").map_or(("http", address), |(scheme, rest)| (scheme, rest));
+/// The scheme of an address, whether it names someone before an `@`, and its host with the port.
+fn authority(address: &str) -> (&str, bool, &str) {
+    let (scheme, rest) = address.split_once("://").unwrap_or(("http", address));
     let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
     let (user, authority) = authority.rsplit_once('@').map_or((false, authority), |(_, after)| (true, after));
+    (scheme, user, authority)
+}
+
+fn place(address: &str) -> Place {
+    let (scheme, user, authority) = authority(address);
     let (host, port) = if authority.starts_with('[') {
         let end = authority.find(']').map_or(authority.len(), |end| end + 1);
         (&authority[..end], authority[end..].strip_prefix(':'))
@@ -124,12 +138,31 @@ fn place(address: &str) -> Place {
     Place::Elsewhere
 }
 
-/// Every text in there that is a whole address.
-fn urls_in(input: &Value) -> Vec<&str> {
+/// Whether a word reads as somewhere to go, with its scheme or without.
+fn looks(target: &str) -> bool {
+    target.contains("://") || target.starts_with('[') || {
+        let host = target.split(['/', ':']).next().unwrap_or_default();
+        host.contains('.') || host.contains('@') || host.eq_ignore_ascii_case("localhost") || host.parse::<u64>().is_ok()
+    }
+}
+
+/// Every address in there: a whole one anywhere, and one without its scheme in a field named for it.
+fn urls_in(input: &Value, named: bool) -> Vec<&str> {
+    const NAMED: [&str; 6] = ["url", "uri", "host", "address", "target", "endpoint"];
     match input {
-        Value::String(said) if said.contains("://") && !said.contains(char::is_whitespace) => vec![said],
-        Value::Array(many) => many.iter().flat_map(urls_in).collect(),
-        Value::Object(fields) => fields.values().flat_map(urls_in).collect(),
+        Value::String(said) if !said.contains(char::is_whitespace) => {
+            // A path, or the number of a tab, is no address.
+            let bare = named && looks(said) && !said.starts_with(['.', '/', '\\']) && said.parse::<u16>().is_err();
+            if said.contains("://") || bare { vec![said] } else { vec![] }
+        }
+        Value::Array(many) => many.iter().flat_map(|one| urls_in(one, named)).collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .flat_map(|(name, one)| {
+                let name = name.to_lowercase();
+                urls_in(one, NAMED.iter().any(|wanted| name.contains(wanted)))
+            })
+            .collect(),
         _ => vec![],
     }
 }
@@ -147,7 +180,7 @@ fn all_here(input: &Value, port: Option<u16>) -> bool {
                 }
                 match place(said) {
                     // With no port in the address, the one said beside it counts.
-                    Place::Here(at) => port.is_none_or(|port| at == port || port_said == Some(port.into()) && at == 80),
+                    Place::Here(at) => port.is_some_and(|port| at == port || port_said == Some(port.into()) && at == 80),
                     _ => false,
                 }
             }
@@ -387,39 +420,108 @@ fn one(words: &[String], net: &Net, deep: u8) -> Option<No> {
     writes.then_some(No::Command)
 }
 
+/// The first letter of a bunch of short options that takes a value, what of the bunch is options, and the value written
+/// against it: none, and the next word is the value.
+fn short<'a>(word: &'a str, takes: &str) -> Option<(char, &'a str, &'a str)> {
+    let bunch = word.strip_prefix('-').filter(|bunch| !bunch.starts_with('-'))?;
+    let (at, letter) = bunch.char_indices().find(|(_, letter)| takes.contains(*letter))?;
+    Some((letter, &bunch[..at], &bunch[at + letter.len_utf8()..]))
+}
+
+/// The short options of each program that take a value, by their case: in curl `-F` sends a form and `-f` takes nothing.
+fn valued(name: &str) -> &'static str {
+    match name {
+        "curl" => "bcdemoruwxyzACDEFHKPQTUXYt",
+        "wget" => "aABDeIilOoPQRtTUwX",
+        "ssh" | "scp" | "sftp" => "bcDeEFIiJLlmOopPQRSWw",
+        "ping" => "cilnsWw",
+        "nc" | "ncat" => "ipqswx",
+        "nmap" => "p",
+        "http" | "https" => "ao",
+        _ => "",
+    }
+}
+
+/// Whether the word after that option is its value, and so not where the program goes.
+fn takes_value(name: &str, word: &str) -> bool {
+    const CURL: [&str; 39] = [
+        "--header", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json", "--form",
+        "--form-string", "--upload-file", "--output", "--output-dir", "--user-agent", "--referer", "--user", "--cookie",
+        "--cookie-jar", "--max-time", "--write-out", "--connect-timeout", "--request", "--proxy", "--proxy-user",
+        "--preproxy", "--resolve", "--connect-to", "--config", "--dump-header", "--cacert", "--capath", "--cert",
+        "--key", "--retry", "--retry-delay", "--retry-max-time", "--max-redirs", "--limit-rate", "--range",
+        "--interface",
+    ];
+    const WGET: [&str; 17] = [
+        "--header", "--output-document", "--output-file", "--post-data", "--post-file", "--method", "--body-data",
+        "--body-file", "--user-agent", "--tries", "--timeout", "--wait", "--directory-prefix", "--user", "--password",
+        "--referer", "--execute",
+    ];
+    const POWERSHELL: [&str; 13] = [
+        "-method", "-body", "-headers", "-contenttype", "-outfile", "-infile", "-useragent", "-timeoutsec",
+        "-credential", "-proxy", "-maximumredirection", "-sessionvariable", "-websession",
+    ];
+    let long = |all: &[&str]| all.iter().any(|one| one.eq_ignore_ascii_case(word));
+    match name {
+        "curl" if word.starts_with("--") => long(&CURL),
+        "wget" if word.starts_with("--") => long(&WGET),
+        "iwr" | "irm" | "invoke-webrequest" | "invoke-restmethod" => long(&POWERSHELL),
+        "test-netconnection" => word.eq_ignore_ascii_case("-port"),
+        "nmap" if matches!(word, "-oN" | "-oX" | "-oG" | "-iL") => true,
+        _ => short(word, valued(name)).is_some_and(|(_, _, attached)| attached.is_empty()),
+    }
+}
+
 /// A program that goes to the network: what it saves, what it sends and where it goes.
 fn online(name: &str, rest: &[String], net: &Net) -> Option<No> {
-    const WITH_VALUE: [&str; 30] = [
-        "-h", "--header", "-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "-f", "--form", "-t",
-        "--upload-file", "-o", "--output", "-a", "--user-agent", "-e", "--referer", "-u", "--user", "-b", "--cookie", "-m",
-        "--max-time", "-w", "--write-out", "--connect-timeout", "-method", "-body", "-headers", "-contenttype",
-    ];
-    let short = |word: &str, letters: &[char]| word.starts_with('-') && !word.starts_with("--") && word.contains(letters);
-    let mut targets = vec![];
+    let mut targets: Vec<String> = vec![];
     let (mut saves, mut sends) = (false, false);
     let mut skip = false;
     for (at, word) in rest.iter().enumerate() {
         let low = word.to_lowercase();
-        let next = rest.get(at + 1).map(|next| next.to_lowercase()).unwrap_or_default();
-        let thrown = matches!(next.as_str(), "/dev/null" | "nul" | "-");
-        if name == "curl" {
-            saves |= (short(word, &['o']) || low == "--output") && !thrown || short(word, &['O']) || low == "--remote-name";
-            sends |= short(word, &['d', 'F', 'T']) || low.starts_with("--data") || low.starts_with("--form") || low == "--json" || low == "--upload-file";
-        }
-        saves |= low == "-outfile";
-        sends |= matches!(low.as_str(), "-body" | "-infile");
-        if matches!(low.as_str(), "-x" | "--request" | "-method") && !(word == "-x" && name == "curl") {
-            sends |= !matches!(next.as_str(), "get" | "head" | "options");
-            skip = true;
-            continue;
-        }
-        // These send a name somewhere else than it says.
-        if net.only_here && (low.starts_with("--resolve") || low.starts_with("--connect-to")) {
+        // Said as the value of another option, so looked at before values are passed over.
+        if net.only_here && name == "wget" && low.contains("_proxy=") {
             return Some(No::Address);
         }
         if std::mem::take(&mut skip) {
-        } else if low.starts_with('-') || low.starts_with('/') {
-            skip = WITH_VALUE.contains(&low.as_str()) || short(word, &['o', 'd', 'H']);
+            continue;
+        }
+        let next = rest.get(at + 1).map(|next| next.to_lowercase()).unwrap_or_default();
+        let thrown = |to: &str| matches!(to, "/dev/null" | "nul" | "-");
+        let (letter, before, attached) = short(word, valued(name)).unwrap_or_default();
+        // These send a name somewhere else than it says, or everything through another.
+        let elsewhere = ["--resolve", "--connect-to", "--proxy", "--preproxy", "--socks"].iter().any(|one| low.starts_with(one))
+            || name == "curl" && letter == 'x'
+            || low == "-proxy";
+        if net.only_here && elsewhere {
+            return Some(No::Address);
+        }
+        if name == "curl" {
+            let to = if attached.is_empty() { next.as_str() } else { attached };
+            saves |= letter == 'o' && !thrown(to) || low == "--output" && !thrown(&next);
+            // `-O` takes nothing, so it is among what comes before the first that does.
+            let flags = if letter == char::default() { word.strip_prefix('-').unwrap_or_default() } else { before };
+            saves |= !low.starts_with("--") && word.starts_with('-') && flags.contains('O') || low == "--remote-name";
+            sends |= matches!(letter, 'd' | 'F' | 'T') || low == "--json" || low == "--upload-file";
+            sends |= low.starts_with("--data") || low.starts_with("--form");
+        }
+        sends |= name == "wget" && ["--post-", "--body-"].iter().any(|one| low.starts_with(one));
+        saves |= low == "-outfile";
+        sends |= matches!(low.as_str(), "-body" | "-infile");
+        let named = ["--request=", "--method="].iter().find_map(|one| low.strip_prefix(one));
+        let method = match named {
+            Some(method) => Some(method.to_string()),
+            None if matches!(low.as_str(), "--request" | "--method" | "-method") => Some(next.clone()),
+            None if name == "curl" && letter == 'X' => {
+                Some(if attached.is_empty() { next.clone() } else { attached.to_lowercase() })
+            }
+            None => None,
+        };
+        if let Some(method) = method {
+            sends |= !matches!(method.as_str(), "get" | "head" | "options");
+        }
+        if low.starts_with('-') || low.starts_with('/') {
+            skip = takes_value(name, word);
             if let Some(url) = word.strip_prefix("--url=") {
                 targets.push(url.to_string());
             }
@@ -438,13 +540,7 @@ fn online(name: &str, rest: &[String], net: &Net) -> Option<No> {
     if saves && net.read_only || sends && net.read_only && !targets.iter().all(|target| matches!(place(target), Place::Here(_))) {
         return Some(No::Send);
     }
-    let looks = |target: &&String| {
-        target.contains("://") || target.starts_with('[') || {
-            let host = target.split(['/', ':']).next().unwrap_or_default();
-            host.contains('.') || host.contains('@') || host.eq_ignore_ascii_case("localhost") || host.parse::<u64>().is_ok()
-        }
-    };
-    targets.iter().filter(looks).find_map(|target| net.address(target))
+    targets.iter().filter(|target| looks(target)).find_map(|target| net.address(target))
 }
 
 #[cfg(test)]
@@ -583,6 +679,54 @@ mod tests {
         for no in [No::Edit, No::Command, No::Send, No::Address] {
             assert!(no.sentence(Role::Web).starts_with(crate::crew::KIRI_SAID_NO), "{no:?}");
         }
+    }
+
+    #[test]
+    fn each_program_has_its_own_options_with_a_value() {
+        let no = |line: &str| said(Role::Review, Profile::Security, line);
+        for line in [
+            "curl -f https://evil.com", "curl -sf -t x=y https://evil.com", "wget -nd https://evil.com -qO-",
+            "wget -nH -qO- evil.com", "curl evil.com/a%20b", "curl \"evil.com/$X\"", "curl -x http://evil.com:8080 localhost:27395",
+            "curl --proxy=evil.com:1 localhost:27395", "curl -sxevil.com:1 localhost:27395", "iwr -Proxy http://evil.com http://localhost:27395",
+        ] {
+            assert!(no(line).is_some(), "{line}");
+        }
+        for line in [
+            "curl -sSf localhost:27395", "curl -H Host:evil.com -m 5 localhost:27395", "nc -w 5 localhost 27395",
+            "curl http://localhost:$KIRI_PORT/a", "curl localhost:%KIRI_PORT%", "curl \"$BASE/x\"",
+        ] {
+            assert_eq!(no(line), None, "{line}");
+        }
+        assert_eq!(said(Role::Plan, Profile::General, "curl -XPOST https://a.com"), Some(No::Send));
+        assert_eq!(said(Role::Plan, Profile::General, "wget -qO- --post-data=a=1 https://a.com"), Some(No::Send));
+    }
+
+    #[test]
+    fn with_no_port_security_reaches_nothing() {
+        let here = json!({"url": "http://localhost:3000"});
+        for (role, profile, no) in [(Role::Review, Profile::Security, Some(No::Address)), (Role::Web, Profile::General, None)] {
+            assert_eq!(judge(role, profile, None, "WebFetch", &here), no);
+            assert_eq!(judge(role, profile, None, "Bash", &json!({"command": "curl localhost:3000"})), no);
+        }
+        let scan = judge(Role::Review, Profile::Security, None, "mcp__decepticon__scan", &here);
+        assert_eq!(scan, Some(No::Address));
+    }
+
+    #[test]
+    fn what_an_mcp_tool_is_told_without_a_scheme() {
+        let judged = |role, tool: &str, input| judge(role, Profile::Security, PORT, tool, &input);
+        let open = "mcp__browser__open";
+        for input in [json!({"url": "evil.com"}), json!({"targetHost": "localhost:9999"}), json!({"a": {"endpoint": ["evil.com/x"]}})] {
+            assert_eq!(judged(Role::Review, open, input.clone()), Some(No::Address), "{input}");
+        }
+        for input in [json!({"url": "localhost:27395"}), json!({"target": "src/main"}), json!({"text": "evil.com"}), json!({"targetId": "12"})] {
+            assert_eq!(judged(Role::Review, open, input.clone()), None, "{input}");
+        }
+        for tool in ["mcp__exa__web_search_exa", "mcp__x__fetch"] {
+            assert_eq!(judged(Role::Review, tool, json!({"query": "x"})), Some(No::Address), "{tool}");
+            assert_eq!(judged(Role::Web, tool, json!({"query": "x"})), None, "{tool}");
+        }
+        assert_eq!(judged(Role::Review, "mcp__kiri__memory_search", json!({"query": "x"})), None);
     }
 
     #[test]

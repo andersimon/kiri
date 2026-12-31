@@ -151,6 +151,7 @@ impl Taller {
             .label(label)
             .on_click(cx.listener(move |this, _, window, cx| this.crew_chooses(role, window, cx)));
         let paid = slot.as_ref().is_some_and(|slot| slot.clave_de.is_some());
+        let unguarded = slot.as_ref().is_some_and(|slot| !crate::conversacion::guards(role, slot.ia));
         let clear = slot.map(|_| {
             Button::new(("crew-clear", role as usize))
                 .ghost()
@@ -190,6 +191,7 @@ impl Taller {
                     .children(clear),
             )
             .children(paid.then(|| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.paid_row"))))
+            .children(unguarded.then(|| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.unguarded"))))
             .children(profiles.map(|profiles| div().h_flex().pl(px(82.)).child(profiles)))
     }
 

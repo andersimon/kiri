@@ -427,6 +427,7 @@ impl Conversacion {
             }
         }
         (self.hilo.sesion, self.hilo.corte, self.hilo.lleno) = (None, None, None);
+        self.hilo.forgets_job();
         let copy = Copias::de(&self.hilo.proyecto, cx).map(nota::al_empezar_en);
         self.hilo.mudado = juntas([copy, self.hilo.mudado.take(), Some(prepared.note)]);
         self.hilo.remind_of_lock();

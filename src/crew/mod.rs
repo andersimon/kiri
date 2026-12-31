@@ -102,6 +102,9 @@ pub struct Hang {
     /// The profile it was last told.
     #[serde(default)]
     pub told: Profile,
+    /// Whether its session has been told its job: a new session has not.
+    #[serde(default)]
+    pub job_told: bool,
 }
 
 /// A slot for each role among Claude's models, paid with the person's account and never with a key. A role whose model is

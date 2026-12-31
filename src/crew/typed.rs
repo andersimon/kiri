@@ -11,10 +11,22 @@ pub fn typed(message: &str) -> Option<(Role, &str)> {
     Some((role, rest[end..].trim()))
 }
 
+/// Whether a message goes to a chat that opens for it. One that hands work goes to the first only, or the role would be
+/// given it once for each.
+pub fn reaches(message: &str, first: bool) -> bool {
+    first || typed(message).is_none()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::typed;
+    use super::{reaches, typed};
     use crate::crew::Role;
+
+    #[test]
+    fn work_is_handed_off_once_however_many_chats_open() {
+        assert!(reaches("@plan x", true) && !reaches("@plan x", false));
+        assert!(reaches("plan x", true) && reaches("plan x", false));
+    }
 
     #[test]
     fn only_at_the_start_and_only_a_whole_name() {

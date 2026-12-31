@@ -113,8 +113,16 @@ impl HiloGuardado {
         }
     }
 
+    /// Its session is a new one: a role of the crew has to be told its job again.
+    pub fn forgets_job(&mut self) {
+        if let Some(hang) = &mut self.crew {
+            hang.job_told = false;
+        }
+    }
+
     /// Empieza de cero. Lo hablado se sigue pudiendo leer.
     pub fn empieza_otra(&mut self) {
+        self.forgets_job();
         let (corte, shown_from) = (self.corte.take(), self.shown_from.take());
         if let Some(sesion) = self.sesion.take() {
             let hasta = corte.and_then(|corte| corte.antes_de);

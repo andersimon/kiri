@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 use super::{Taller, Vivo};
 use crate::cambios::Turnos;
-use crate::conversacion::{Ask, CardState, Conversacion, CrewNote};
+use crate::conversacion::{Ask, CardState, Conversacion, CrewNote, guards};
 use crate::crew::{Hang, Profile, Role, tell};
 use crate::guardado::Gusto;
 use crate::hilo::Estado;
@@ -42,6 +42,7 @@ impl Taller {
                 self.crew_next(window, cx);
             }
             CrewNote::Turn { well, stopped } => self.crew_turn(id, *well, *stopped, window, cx),
+            CrewNote::GiveBack(card) => self.crew_gives_back(id, *card, window, cx),
             CrewNote::Open(chat) => self.abre_hilo(*chat, true, window, cx),
             CrewNote::Undo(chat) => {
                 self.abre_hilo(*chat, true, window, cx);
@@ -57,8 +58,12 @@ impl Taller {
     pub(super) fn crew_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut at = 0;
         while let Some((caller, ask)) = self.crew_waiting.get(at) {
-            let at_work = ask.role == Role::Code && self.chat(*caller).is_some_and(|chat| chat.read(cx).trabaja());
-            let busy = self.crew_pending.values().any(|one| one.caller == *caller && one.role == ask.role);
+            let halfway = |id: u64| self.chat(id).is_some_and(|chat| chat.read(cx).is_halfway());
+            let at_work = ask.role == Role::Code && halfway(*caller);
+            // Its chat may be at work on something the person asked of it by hand.
+            let hung = |hang: Hang| hang.of == *caller && hang.role == ask.role;
+            let busy = self.crew_pending.values().any(|one| one.caller == *caller && one.role == ask.role)
+                || self.memoria.hilos.iter().any(|hilo| hilo.crew.is_some_and(hung) && halfway(hilo.id));
             if at_work || busy {
                 at += 1;
                 continue;
@@ -98,6 +103,10 @@ impl Taller {
         };
         let gusto = self.memoria.crew.gusto(role, own);
         let profile = self.memoria.crew.profile_of(role);
+        if !guards(role, gusto.ia) {
+            self.crew_card_is(caller, card, CardState::Unguarded, cx);
+            return self.crew_gives_back(caller, card, window, cx);
+        }
         let mode = if role == Role::Code { asking.modo.clone() } else { "default".to_string() };
         let had = self.memoria.hilos.iter().find(|hilo| hilo.crew.is_some_and(|hang| hang.of == caller && hang.role == role));
         let had = had.map(|hilo| (hilo.id, hilo.ia == gusto.ia && hilo.proyecto == asking.proyecto));
@@ -110,7 +119,7 @@ impl Taller {
                 }
                 let id = self.apunta(gusto.clone(), asking.proyecto.clone(), mode.clone());
                 if let Some(hilo) = self.guardado_mut(id) {
-                    hilo.crew = Some(Hang { of: caller, role, told: profile });
+                    hilo.crew = Some(Hang { of: caller, role, told: profile, job_told: false });
                     (hilo.titulo, hilo.titulo_a_mano) = (role.sign(), true);
                 }
                 id
@@ -160,9 +169,16 @@ impl Taller {
         .detach();
     }
 
+    fn crew_gives_back(&mut self, caller: u64, card: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(chat) = self.chat(caller) {
+            chat.update(cx, |chat, cx| chat.crew_gives_back(card, window, cx));
+        }
+    }
+
     fn crew_fails(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(one) = self.crew_pending.remove(&id) else { return };
         self.crew_card_is(one.caller, one.card, CardState::Failed, cx);
+        self.crew_gives_back(one.caller, one.card, window, cx);
         self.crew_next(window, cx);
     }
 
@@ -186,11 +202,15 @@ impl Taller {
 
     fn crew_turn(&mut self, id: u64, well: bool, stopped: bool, window: &mut Window, cx: &mut Context<Self>) {
         // With nothing pending, the person wrote in the role's chat themselves.
-        let Some(one) = self.crew_pending.remove(&id) else { return };
+        // Its turn was the person's: what waited for this chat to be free can start.
+        let Some(one) = self.crew_pending.remove(&id) else { return self.crew_next(window, cx) };
         let Some(chat) = self.chat(id) else { return };
         if !well {
             let state = if stopped { CardState::Stopped } else { CardState::Failed };
             self.crew_card_is(one.caller, one.card, state, cx);
+            if !stopped {
+                self.crew_gives_back(one.caller, one.card, window, cx);
+            }
             return self.crew_next(window, cx);
         }
         // With whoever asked at work too, what changed without a step of the role's saying so may be theirs.
@@ -239,6 +259,10 @@ impl Taller {
         self.crew_pending.retain(|_, one| one.caller != id);
         let hung = self.memoria.hilos.iter().filter(|hilo| hilo.crew.is_some_and(|hang| hang.of == id));
         for role in hung.map(|hilo| hilo.id).collect::<Vec<_>>() {
+            // Its limits are about to come off: nothing of it goes on without them.
+            if let Some(chat) = self.chat(role) {
+                chat.update(cx, |chat, cx| chat.crew_stops(cx));
+            }
             self.crew_unhangs(role, cx);
         }
     }

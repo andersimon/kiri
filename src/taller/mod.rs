@@ -1150,8 +1150,10 @@ impl Taller {
                     _ => Donde::Debajo,
                 };
                 let hueco = self.pone(Puesto::Hilo(id), donde, window, cx);
+                let first = primero.is_none();
                 primero.get_or_insert(hueco);
-                if let Some(Vivo::Charla(charla)) = self.vivos.get(&id) {
+                let chat = self.vivos.get(&id).filter(|_| crate::crew::typed::reaches(&recado.texto, first));
+                if let Some(Vivo::Charla(charla)) = chat {
                     charla.clone().update(cx, |charla, cx| charla.encarga(recado.clone(), cx));
                 }
             }

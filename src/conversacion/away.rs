@@ -307,7 +307,7 @@ impl Conversacion {
     }
 
     /// Whether what it was asked for is under way. A command left running, as a server, is no turn under way.
-    fn is_halfway(&self) -> bool {
+    pub fn is_halfway(&self) -> bool {
         let helped = self.agentes.en_corto().is_some() || !self.helpers.is_empty();
         self.trabaja() || self.limit.waits() || self.refresh.midway.stopped() || helped
     }

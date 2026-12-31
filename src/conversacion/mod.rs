@@ -141,7 +141,7 @@ enum Opens {
     Aside,
 }
 
-pub use crew::{Ask, CardState, CrewNote};
+pub use crew::{Ask, CardState, CrewNote, guards};
 
 /// Lo que la conversación le cuenta al taller.
 pub enum AvisoHilo {
@@ -375,6 +375,7 @@ impl Conversacion {
         Listas::recuerda(hilo.ia, &hilo.proyecto, cx);
         let lista = cx.new(|cx| MessageScrollerState::new(0, cx));
         cx.observe(&lista, |_, _, cx| cx.notify()).detach();
+        cx.observe_self(Self::crew_settles).detach();
         let mut este = Self {
             estado: if de_antes { Estado::Duerme } else { Estado::Quieta },
             charla: Charla::default(),
@@ -709,7 +710,16 @@ impl Conversacion {
                 // Of these, only OpenCode can be opened to ask kiri about everything, for `/away`.
                 if ia == Ia::OpenCode {
                     let (limits, asks) = self.holds_opencode(&mut paga);
-                    (acp, away_held) = (acp.held_to(limits, asks).in_company(), asks);
+                    // A role that changes nothing is opened the same way: or else it would act without being asked about.
+                    let role = self.crew_reads_only();
+                    if role && !asks && !away_limits::hold_for_role(&mut paga) {
+                        return Some(Err(t!("crew.unguarded").into_owned()));
+                    }
+                    (acp, away_held) = (acp.held_to(limits, asks), asks);
+                    // And then with a process to itself: a shared one was opened with something else.
+                    if !role {
+                        acp = acp.in_company();
+                    }
                 }
                 (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(acp))
             }
@@ -816,7 +826,9 @@ impl Conversacion {
             }
             // Its AI may move itself out of asking, as after a plan: a role that changes nothing is put back.
             Suceso::Modo(modo) if self.crew_reads_only() && !matches!(modo.as_str(), "default" | "plan") => {
-                self.manda_al_motor(Some(Orden::Modo("default".into())), cx);
+                if crew::puts_back(self.hilo.ia, &modo, &mut self.crew.put_back) {
+                    self.manda_al_motor(Some(Orden::Modo("default".into())), cx);
+                }
             }
             Suceso::Modo(modo) if self.hace_caso_al_modo(&modo) => {
                 self.hilo.modo = modo;
@@ -1047,10 +1059,7 @@ impl Conversacion {
         }
         self.maybe_refresh(cx);
         self.notes_the_turn_over(error.is_none() && !closed_halfway, closed_halfway, cx);
-        // Not while it goes on by itself: with agents still out, or waiting for a limit, its turn has not ended.
-        if self.hilo.crew.is_some() && !self.trabaja() && self.agentes.en_corto().is_none() && !self.limit.waits() {
-            cx.emit(AvisoHilo::Crew(CrewNote::Turn { well: error.is_none() && !closed_halfway && !stopped, stopped }));
-        }
+        self.crew_turn_ends(error.is_none() && !closed_halfway && !stopped, stopped, cx);
     }
 
     /// Lo que no guarda Claude lo guarda kiri. Si no puede, se dice aquí mismo una vez, no en cada turno.
@@ -1184,8 +1193,11 @@ impl Conversacion {
 
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
+        // First, so that one handed to a role is offered again too.
+        self.remembers_sent(&recado.texto, cx);
         let Some(recado) = self.hands_off(recado, cx) else { return };
         self.crew_person_writes();
+        self.crew_wait_over(cx);
         self.the_person_is_here(cx);
         self.refresh.midway.person_writes();
         self.limit.person_writes();
@@ -1196,7 +1208,6 @@ impl Conversacion {
         }
         self.stops_writing(cx);
         self.suggestion.forget();
-        self.remembers_sent(&recado.texto, cx);
         let Some(recado) = self.waits_for_the_copy(recado, ya, false, cx) else { return };
         self.delivers(recado, ya, cx);
     }

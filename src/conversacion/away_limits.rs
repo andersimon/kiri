@@ -39,6 +39,16 @@ fn opencode_has() -> Option<String> {
     std::env::var("OPENCODE_CONFIG_CONTENT").ok()
 }
 
+/// Whether OpenCode can be opened to ask about everything, as a role that changes nothing needs.
+pub(super) fn can_guard_opencode() -> bool {
+    can_hold_opencode(opencode_has().as_deref())
+}
+
+/// Opens it that way, for such a role. Says whether it could.
+pub(super) fn hold_for_role(given: &mut Entorno) -> bool {
+    hold_opencode(given, opencode_has())
+}
+
 /// Whether that AI can be held to the limits, in one mode or in all.
 fn can_hold(ia: Ia) -> bool {
     holds(ia) || ia == Ia::OpenCode && can_hold_opencode(opencode_has().as_deref())
