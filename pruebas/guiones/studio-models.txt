@@ -1,0 +1,26 @@
+# Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
+# Run it with a tall window: TAM=1600x1400
+# The two lists of models, each with what it is best at, and the warning before the dear ones. Nothing is sent.
+memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
+studio {"looks":0}
+pausa 1500
+key secondary-shift-m
+pausa 1200
+click label:"Wan 3.0, fal.ai"
+pausa 700
+screenshot 01-video.png
+click label:"Seedance 2.6  720p / 1080p. Acting, dialogue, many references · $30.33 to $74.65 a minute"
+pausa 900
+type a wolf in the snow
+pausa 900
+screenshot 02-dear.png
+click label:"Stills and keyframes…"
+pausa 800
+click label:"FLUX 3.1 Image Quality"
+pausa 700
+screenshot 03-stills.png
+click label:"GPT Image 2.6 Sunburst, max  $0.221. Finest typography, slow and precise"
+pausa 800
+screenshot 04-dear-still.png
+studio heard
+cierra

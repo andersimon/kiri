@@ -50,7 +50,9 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
       }
       if (who === 'api.fal.ai') {
         const { duration, resolution } = sent.items[0].input
-        const total = (duration * (resolution === '1080p' ? 0.2 : 0.05)).toFixed(9)
+        // Seedance 2.6 is ten times dearer than the rest.
+        const [draft, master] = sent.items[0].endpoint_id.includes('seedance-2.6/') ? [0.50544, 1.24416] : [0.05, 0.2]
+        const total = (duration * (resolution === '1080p' ? master : draft)).toFixed(9)
         return setTimeout(() => answer(200, { currency: 'USD', confidence: 'exact', cost_total: total, items: [{ status: 'complete' }] }), slow)
       }
       if (who !== 'queue.fal.run') return answer(404, { detail: 'Not here' })

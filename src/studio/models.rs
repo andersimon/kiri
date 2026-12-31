@@ -516,6 +516,9 @@ pub struct StillModel {
     pub micro: [u64; 2],
     /// What each picture it starts from adds.
     pub micro_per_reference: u64,
+    /// What every thousand letters begun add, where the words are charged by the token: at two letters each, as some
+    /// alphabets need.
+    pub micro_per_thousand_letters: u64,
     pub family: Family,
     /// In letters. None where its page gives no limit.
     pub longest_prompt: Option<usize>,
@@ -533,6 +536,7 @@ pub static STILL_MODELS: [StillModel; 8] = [
         from_pictures: "edit-image",
         micro: [30_000, 60_000],
         micro_per_reference: 0,
+        micro_per_thousand_letters: 0,
         family: Family::Flux,
         longest_prompt: None,
     },
@@ -544,6 +548,7 @@ pub static STILL_MODELS: [StillModel; 8] = [
         from_pictures: "fast/edit-image",
         micro: [15_000, 40_000],
         micro_per_reference: 0,
+        micro_per_thousand_letters: 0,
         family: Family::Flux,
         longest_prompt: None,
     },
@@ -555,6 +560,7 @@ pub static STILL_MODELS: [StillModel; 8] = [
         from_pictures: "edit-image",
         micro: [48_000, 100_000],
         micro_per_reference: 0,
+        micro_per_thousand_letters: 0,
         family: Family::Flux,
         longest_prompt: None,
     },
@@ -566,6 +572,7 @@ pub static STILL_MODELS: [StillModel; 8] = [
         from_pictures: "edit",
         micro: [12_000, 24_000],
         micro_per_reference: 8_000,
+        micro_per_thousand_letters: 0,
         family: Family::Qwen,
         longest_prompt: Some(5_000),
     },
@@ -577,6 +584,7 @@ pub static STILL_MODELS: [StillModel; 8] = [
         from_pictures: "edit",
         micro: [10_000, 10_000],
         micro_per_reference: 0,
+        micro_per_thousand_letters: 0,
         family: Family::Muse,
         longest_prompt: None,
     },
@@ -586,10 +594,11 @@ pub static STILL_MODELS: [StillModel; 8] = [
         app: "google/nano-banana-3",
         from_words: Some(""),
         from_pictures: "edit",
-        // By the token at fal: $35.294 a million, and Google counts 1,120 for a picture at 1K and 1,680 at 2K. With some more
-        // for what it thinks.
-        micro: [42_000, 62_000],
-        micro_per_reference: 0,
+        // By the token at fal: $35.294 a million, and Google counts 1,120 for a picture at 1K and 1,680 at 2K. With a
+        // thousand more, at $8.823 a million, for what it thinks, and as many for each picture as one of its own.
+        micro: [49_000, 69_000],
+        micro_per_reference: 2_000,
+        micro_per_thousand_letters: 1_000,
         family: Family::Banana,
         longest_prompt: Some(50_000),
     },
@@ -599,10 +608,12 @@ pub static STILL_MODELS: [StillModel; 8] = [
         app: "openai/gpt-image-2.6",
         from_words: Some("flare/text-to-image"),
         from_pictures: "flare/edit",
-        // By the token. These are of the square, the dearest shape, from the table at the foot of its page. fal adds the
-        // words, and the pictures to start from by what they weigh: its own example counts a thousand tokens.
-        micro: [53_000, 108_000],
+        // By the token. These are of the square, the dearest shape, from the table at the foot of its page, and a thousand
+        // tokens more, $0.01, for what it thinks. The pictures to start from go by what they weigh: a thousand tokens each in
+        // the page's own example.
+        micro: [63_000, 118_000],
         micro_per_reference: 8_000,
+        micro_per_thousand_letters: 2_500,
         family: Family::Gpt("high"),
         longest_prompt: Some(32_000),
     },
@@ -612,9 +623,10 @@ pub static STILL_MODELS: [StillModel; 8] = [
         app: "openai/gpt-image-2.6",
         from_words: Some("sunburst/text-to-image"),
         from_pictures: "sunburst/edit",
-        // From the same table.
-        micro: [211_000, 429_000],
+        // From the same table, with the same added.
+        micro: [221_000, 439_000],
         micro_per_reference: 8_000,
+        micro_per_thousand_letters: 2_500,
         family: Family::Gpt("max"),
         longest_prompt: Some(32_000),
     },

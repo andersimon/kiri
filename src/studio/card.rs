@@ -314,7 +314,8 @@ impl ShotCard {
                 (order.model, order.provider) = (model.id, provider);
                 order.seconds = model.nearest_length(order.seconds);
                 if model.route(provider).is_some_and(Route::one_size) {
-                    order.quality = Quality::Draft;
+                    // And then it is nobody's master, also if the person goes on to another model from there.
+                    (order.quality, order.master_of) = (Quality::Draft, None);
                 }
             },
             cx,
@@ -965,8 +966,12 @@ impl ShotCard {
         let next_seed = self.order.seed.filter(|_| seeded).map(|seed| quiet(t!("studio.take.next_seed", seed = seed), cx));
         let rewrites = Model::of(self.order.model).filter(|model| model.rewrites);
         let rewrites = rewrites.map(|model| quiet(t!("studio.rewrites", model = model.name), cx));
-        // By the price that is on the button, whichever model it is.
-        let second = price.map(|price| price.micro / u64::from(self.order.seconds.max(1))).filter(|second| *second >= DEAR_SECOND);
+        // By the price that is on the button or the one published, whichever is more: a low guess does not take it away.
+        let published = self.order.route().and_then(|(_, route)| match route.size(self.order.quality).rate {
+            Rate::Written(micro) => Some(micro),
+            Rate::Card(_) => None,
+        });
+        let second = price.map(|price| price.micro / u64::from(self.order.seconds.max(1))).max(published).filter(|second| *second >= DEAR_SECOND);
         let dear = second.map(|second| dear_line(t!("studio.dear", price = shown(second * 60)), cx));
         let no_end = no_end.then(|| wrong_line(t!("studio.wrong.no_end"), cx));
         let elsewhere = self.elsewhere.clone().map(|told| quiet(told, cx));

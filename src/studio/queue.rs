@@ -512,15 +512,18 @@ impl Queue {
         let (_, route) = order.route()?;
         let live = hold(&self.live);
         let estimate = live.estimates.get(&order.kindred()).filter(|(_, when)| when.elapsed() <= price::FRESH);
-        if let Some((Some(price), _)) = estimate {
-            return Some(*price);
+        let estimate = estimate.and_then(|(price, _)| *price);
+        // An offer is only believed when fal is sure of it: a guess is never under what its page says.
+        if let Some(price) = estimate.filter(|price| !price.about) {
+            return Some(price);
         }
         let card = live.cards.get(route.card).and_then(|(card, _)| card.as_ref());
-        let price = price::of(route.size(order.quality), order.seconds, card)?;
-        Some(match (order.with(), route.dearer_cast) {
-            (With::Cast(many), Some((free, each))) => Price { micro: price.micro + each * many.saturating_sub(free) as u64, ..price },
-            _ => price,
-        })
+        let Some(price) = price::of(route.size(order.quality), order.seconds, card) else { return estimate };
+        let apart = match (order.with(), route.dearer_cast) {
+            (With::Cast(many), Some((free, each))) => each * many.saturating_sub(free) as u64,
+            _ => 0,
+        };
+        Some(Price { micro: (price.micro + apart).max(estimate.map_or(0, |guess| guess.micro)), ..price })
     }
 
     /// Whether its provider has never been asked, or was too long ago.
@@ -882,7 +885,7 @@ impl Queue {
     /// called that same amount exact.
     pub fn still_price(&self, order: &StillOrder) -> Option<Price> {
         let model = StillModel::of(order.model)?;
-        let published = price::still(model, order.resolution, order.references.len());
+        let published = price::still(model, order.resolution, order.references.len(), order.prompt.trim().chars().count());
         let said = hold(&self.live).still_prices.get(&(model.id, order.resolution, order.references.len())).copied();
         let Some(said) = said else { return Some(published) };
         let micro = said.micro.max(published.micro);
@@ -1378,7 +1381,7 @@ mod tests {
             (Order { first_frame: frame(".lup/studio/pictures/notes.png"), ..order() }, NotShot::Picture("notes.png".into())),
             (Order { first_frame: frame("secret.png"), ..order() }, NotShot::Picture("secret.png".into())),
             // Its last picture is not left out quietly.
-            (Order { model: "muse-video-2", first_frame: frame("a.png"), last_frame: frame("b.png"), ..order() }, NotShot::NotOffered),
+            (Order { model: "pixverse-v7", first_frame: frame("a.png"), last_frame: frame("b.png"), ..order() }, NotShot::NotOffered),
         ];
         for (order, why) in cases {
             assert_eq!(shoot(&queue, order).unwrap_err(), why);
@@ -1791,6 +1794,13 @@ mod tests {
         let micro = |model, cast| queue.price(&Order { model, cast, ..order() }).unwrap().micro;
         assert_eq!([0, 5, 6, 9].map(|cast| micro("h3", cast)), [300_000, 300_000, 380_000, 620_000]);
         assert_eq!(micro("muse-video-2", 9), 400_000);
+        // Nor does a low guess of fal's take it away. What it is sure of, as an offer, is the price.
+        let six = Order { model: "h3", cast: 6, ..order() };
+        for (guess, shown) in [((90_000, true), 380_000), ((500_000, true), 500_000), ((90_000, false), 90_000)] {
+            let guess = Price { micro: guess.0, about: guess.1 };
+            hold(&queue.live).estimates.insert(six.kindred(), (Some(guess), Instant::now()));
+            assert_eq!(queue.price(&six).unwrap().micro, shown, "{guess:?}");
+        }
     }
 
     #[test]

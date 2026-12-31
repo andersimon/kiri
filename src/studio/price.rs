@@ -44,9 +44,10 @@ pub fn shown(micro: u64) -> String {
 
 /// What a still costs by fal's published price, with so many pictures to start from. Its page gives it to the thousandth
 /// of a dollar, so it is said and compared whole. It is a list with a date: only about that until fal says it itself.
-pub fn still(model: &StillModel, resolution: Resolution, references: usize) -> Price {
+pub fn still(model: &StillModel, resolution: Resolution, references: usize, letters: usize) -> Price {
     let each = model.micro[usize::from(resolution == Resolution::Two)];
-    Price { micro: each + model.micro_per_reference * references as u64, about: true }
+    let words = model.micro_per_thousand_letters * letters.div_ceil(1_000) as u64;
+    Price { micro: each + model.micro_per_reference * references as u64 + words, about: true }
 }
 
 /// "$0.015": every decimal it has, and never fewer than two. For a price that is paid as it is read.
@@ -255,13 +256,16 @@ mod tests {
 
     #[test]
     fn a_still_costs_what_fals_page_says_and_is_read_whole() {
-        let of = |id: &str, resolution, references| still(StillModel::of(id).unwrap(), resolution, references).micro;
+        let of = |id: &str, resolution, references| still(StillModel::of(id).unwrap(), resolution, references, 0).micro;
         let (one, two) = (Resolution::One, Resolution::Two);
         assert_eq!([of("flux-3.1", one, 0), of("flux-3.1", one, 10), of("flux-3.1", two, 3)], [30_000, 30_000, 60_000]);
         assert_eq!([of("flux-3.1-fast", one, 0), of("flux-3.1-fast", two, 10)], [15_000, 40_000]);
         assert_eq!([of("qwen-image-3.5", one, 0), of("qwen-image-3.5", one, 1), of("qwen-image-3.5", two, 3)], [12_000, 20_000, 48_000]);
         assert_eq!([of("flux-3-edit", one, 1), of("flux-3-edit", two, 10), of("muse-image-2", two, 0)], [48_000, 100_000, 10_000]);
-        assert_eq!([of("gpt-image-2.6-flare", one, 0), of("gpt-image-2.6-sunburst", one, 0), of("gpt-image-2.6-sunburst", two, 1)], [53_000, 211_000, 437_000]);
+        assert_eq!([of("gpt-image-2.6-flare", one, 0), of("gpt-image-2.6-sunburst", one, 0), of("gpt-image-2.6-sunburst", two, 1)], [63_000, 221_000, 447_000]);
+        // The words cost where they go by the token.
+        let long = |id: &str, letters| still(StillModel::of(id).unwrap(), one, 0, letters).micro;
+        assert_eq!([long("gpt-image-2.6-flare", 1), long("gpt-image-2.6-flare", 32_000), long("flux-3.1", 32_000)], [65_500, 143_000, 30_000]);
         assert_eq!([15_000, 30_000, 28_000, 1_000_000, 1_234_567].map(exactly), ["$0.015", "$0.03", "$0.028", "$1.00", "$1.234567"]);
     }
 

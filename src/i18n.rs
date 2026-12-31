@@ -749,6 +749,7 @@ mod tests {
         "LUP_CLAVE_{}",
         "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
         "OPENCODE_CONFIG_CONTENT",
+        "OPENCODE_SESSION_ID",
         "XDG_CACHE_HOME",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
@@ -950,6 +951,7 @@ mod tests {
         "COMPLETED",
         // How a model knows the pictures it is sent.
         "Image {}",
+        "Image{}",
         // What ffmpeg says of a file.
         "Stream #",
         " Audio: ",

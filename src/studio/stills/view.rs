@@ -345,7 +345,8 @@ impl StillsView {
     fn foot(&self, cx: &mut Context<Self>) -> Div {
         let reel = self.reel.read(cx);
         let (has_key, usable) = (reel.has_key(Provider::Fal), reel.is_usable());
-        let price = reel.queue().still_price(&self.order);
+        // With its words, which some models charge for: it is what is agreed to on the button.
+        let price = reel.queue().still_price(&StillOrder { prompt: self.prompt.read(cx).value().to_string(), ..self.order.clone() });
         let purse = self.order.video.as_ref().and_then(|video| reel.purse(video));
         let over = purse.filter(|purse| price.is_some_and(|price| !purse.fits(price)));
         let wrong = match over {
