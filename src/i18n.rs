@@ -652,6 +652,7 @@ mod tests {
         "Comparar",
         "Ctrl S",
         "LUP_DELANTE",
+        "LUP_REST",
         "LUP_VENTANA",
         "LUP_TRAY_ICON",
         "LUP_TOASTS",

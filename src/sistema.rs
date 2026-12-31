@@ -1,29 +1,31 @@
 //! Lo poco que hay que pedirle directamente a Windows.
 
-use std::os::windows::ffi::OsStrExt as _;
+use std::collections::BTreeSet;
+use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::windows::io::AsRawHandle as _;
 use std::os::windows::process::{ChildExt as _, CommandExt as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, SYSTEMTIME,
+    CloseHandle, ERROR_MORE_DATA, FILETIME, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, SYSTEMTIME,
 };
 use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    TerminateJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
+    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, GetExitCodeProcess, GetProcessTimes, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, ResumeThread, TerminateProcess,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetSystemMetrics, IDRETRY, IsIconic, MB_ICONINFORMATION, MB_RETRYCANCEL, MB_SETFOREGROUND, MessageBoxW, SM_SHUTTINGDOWN, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
@@ -185,13 +187,66 @@ impl Atadura {
         // SAFETY: es suya y sigue sin soltar.
         unsafe { TerminateJobObject(self.0, 1) };
     }
+
+    /// The numbers of the processes tied here, also those of what they tie in turn. `None` if Windows does not say.
+    fn pids(&self) -> Option<Vec<u32>> {
+        let mut room = 64;
+        while room <= 1 << 16 {
+            // The list is as long as is asked for: the single place in the struct is only where it starts.
+            let bytes = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() + room * size_of::<usize>();
+            let mut buffer = vec![0usize; bytes.div_ceil(size_of::<usize>())];
+            let list = buffer.as_mut_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+            // SAFETY: the buffer is ours, aligned for the struct, at least as long as said, and filled with zeros.
+            let (ok, total, there) = unsafe {
+                let ok = QueryInformationJobObject(
+                    self.0,
+                    JobObjectBasicProcessIdList,
+                    list.cast(),
+                    bytes as u32,
+                    std::ptr::null_mut(),
+                ) != 0;
+                if !ok && GetLastError() != ERROR_MORE_DATA {
+                    return None;
+                }
+                (ok, (*list).NumberOfAssignedProcesses as usize, (*list).NumberOfProcessIdsInList as usize)
+            };
+            if ok && there >= total {
+                // SAFETY: it has written that many numbers there, within the buffer.
+                let pids = unsafe {
+                    std::slice::from_raw_parts((&raw const (*list).ProcessIdList).cast::<usize>(), there.min(room))
+                };
+                return Some(pids.iter().map(|pid| *pid as u32).collect());
+            }
+            room = total.max(room) * 2;
+        }
+        None
+    }
 }
 
 /// Abre un programa atado a este: al cerrarse Lup, aunque sea de golpe, se cierran él y lo que haya abierto. Con la
 /// atadura que devuelve se pueden cerrar antes.
 pub fn abre_atado(orden: &mut Command) -> std::io::Result<(Child, Atadura)> {
-    static TODOS: OnceLock<Atadura> = OnceLock::new();
     TODOS.get_or_init(|| Atadura::nueva(true)).abre(orden, Atadura::nueva(false))
+}
+
+/// What closes with Lup.
+static TODOS: OnceLock<Atadura> = OnceLock::new();
+
+/// Whether Lup opened that process to close with itself, or something it opened did. What one of those still holds is not
+/// held by another program, also when it is on its way out.
+pub fn is_ours(pid: u32) -> bool {
+    let Some(ours) = TODOS.get() else { return false };
+    // SAFETY: the handle is closed right here, and the number that is filled in is of this function.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let mut inside = 0;
+        let asked = IsProcessInJob(process, ours.0, &mut inside) != 0;
+        CloseHandle(process);
+        asked && inside != 0
+    }
 }
 
 /// Lo mismo, pero lo que abra él no se cierra con Lup ni con él: al entrar con una cuenta es el navegador de la
@@ -262,6 +317,65 @@ pub fn nacio(numero: u32) -> Option<u64> {
         CloseHandle(proceso);
         (bien && salida == STILL_ACTIVE as u32)
             .then_some(u64::from(horas[0].dwHighDateTime) << 32 | u64::from(horas[0].dwLowDateTime))
+    }
+}
+
+/// One of the processes of a knot, as it runs now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub pid: u32,
+    /// Which one opened it, as Windows noted it then: that one may be gone, and its number given to another.
+    pub parent: u32,
+    /// When it started, counted as `now_as_windows` does. `u64::MAX` if Windows does not say.
+    pub born: u64,
+    /// The name of its file, with its `.exe`.
+    pub name: String,
+    /// Where that file is, if Windows lets us see it.
+    pub path: Option<PathBuf>,
+}
+
+/// This moment, as Windows counts when a process started: ten million a second since 1601.
+pub fn now_as_windows() -> u64 {
+    const FROM_1601_TO_1970: u64 = 11_644_473_600 * 10_000_000;
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    FROM_1601_TO_1970 + (since.as_nanos() / 100) as u64
+}
+
+/// Every process still running that is tied to that knot, also the ones whose parent has gone, and those below `root`
+/// that broke away from it. `None` if Windows does not say: then nothing is known.
+pub fn running(knot: &Atadura, root: u32) -> Option<Vec<Running>> {
+    let all = procesos();
+    let mut pids: BTreeSet<u32> = knot.pids()?.into_iter().collect();
+    let mut below = if nacio(root).is_some() { vec![root] } else { vec![] };
+    let mut next = 0;
+    while let Some(parent) = below.get(next).copied() {
+        let new: Vec<u32> = los_de(parent, all.clone(), nacio).iter().map(|child| child.pid).collect();
+        below.extend(new.into_iter().filter(|pid| !below.contains(pid)).collect::<Vec<_>>());
+        next += 1;
+    }
+    pids.extend(below);
+    let running = pids.into_iter().filter_map(|pid| {
+        // Not in the list any more: it has just ended.
+        let (parent, one) = all.iter().find(|(_, one)| one.pid == pid)?;
+        let born = nacio(pid).unwrap_or(u64::MAX);
+        Some(Running { pid, parent: *parent, born, name: one.programa.clone(), path: file_of(pid) })
+    });
+    Some(running.collect())
+}
+
+/// The file a process runs.
+fn file_of(pid: u32) -> Option<PathBuf> {
+    // SAFETY: the handle is closed right here, and the buffer is as long as said.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut name = vec![0u16; 1 << 15];
+        let mut length = name.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut length) != 0;
+        CloseHandle(process);
+        ok.then(|| std::ffi::OsString::from_wide(&name[..length as usize]).into())
     }
 }
 
@@ -483,6 +597,57 @@ mod pruebas {
         assert!(nacio(navegador).is_some(), "se ha llevado por delante el navegador");
         cierra(navegador);
         assert!(hasta_que(|| nacio(navegador).is_none()), "no se deja cerrar");
+    }
+
+    #[test]
+    fn what_runs_in_a_knot_is_listed_also_when_its_parent_has_gone() {
+        let knot = Atadura::nueva(true);
+        let order = |args: &[&str]| {
+            let mut order = crate::motor::orden_sin_ventana("cmd".as_ref());
+            order.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            order
+        };
+        let (child, _own) = knot.abre(&mut order(&["/c", "ping", "-n", "60", "127.0.0.1"]), Atadura::nueva(false)).unwrap();
+        let root = child.id();
+        let pings = || {
+            let all = running(&knot, root).expect("Windows says");
+            all.into_iter().filter(|one| one.name.eq_ignore_ascii_case("ping.exe")).collect::<Vec<_>>()
+        };
+        assert!(hasta_que(|| pings().len() == 1), "{:?}", running(&knot, root));
+        // Windows counts when a process started in steps of some milliseconds: well apart from them.
+        std::thread::sleep(Duration::from_millis(100));
+        let before = now_as_windows();
+        std::thread::sleep(Duration::from_millis(100));
+        // `start` leaves a ping running, and the cmd that opened it goes at once: nobody is its parent any more.
+        let mut left = order(&["/c", "start", "/b", "ping", "-n", "60", "127.0.0.1"]);
+        let (mut gone, _its) = knot.abre(&mut left, Atadura::nueva(false)).unwrap();
+        gone.wait().unwrap();
+        assert!(hasta_que(|| pings().len() == 2), "{:?}", running(&knot, root));
+        let pings = pings();
+        let of_root = pings.iter().find(|one| one.parent == root).expect("the one below the root");
+        let orphan = pings.iter().find(|one| one.parent == gone.id()).expect("the orphan");
+        assert!(orphan.born >= before && orphan.born <= now_as_windows(), "{orphan:?} {before}");
+        assert!(of_root.born < before, "{of_root:?} {before}");
+        assert!(orphan.path.as_ref().is_some_and(|path| path.ends_with("PING.EXE") || path.ends_with("ping.exe")));
+        let orphan = orphan.pid;
+        drop(knot);
+        assert!(hasta_que(|| nacio(root).is_none() && nacio(orphan).is_none()), "they go with the knot");
+    }
+
+    #[test]
+    fn what_lup_opens_is_its_own_and_lup_itself_is_not() {
+        let mut order = crate::motor::orden_sin_ventana("cmd".as_ref());
+        order.args(["/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null());
+        let (mut child, knot) = abre_atado(&mut order).unwrap();
+        let (mine, outside) = (is_ours(child.id()), uno_que_espera());
+        let others = is_ours(outside.id());
+        let mut outside = outside;
+        knot.corta();
+        outside.kill().unwrap();
+        child.wait().unwrap();
+        outside.wait().unwrap();
+        assert!(mine, "what it opened");
+        assert!(!others && !is_ours(std::process::id()));
     }
 
     #[test]

@@ -22,6 +22,7 @@ mod preguntar;
 mod principio;
 mod rastreo;
 mod repetidas;
+mod rest;
 mod revisar;
 #[cfg_attr(not(feature = "studio"), path = "no_studio.rs")]
 mod studio;
@@ -412,6 +413,7 @@ impl Taller {
         este.refresca(window, cx);
         este.cuenta(cx);
         este.cuenta_en_discord(cx);
+        este.watches_idle_chats(cx);
         if let Some(aviso) = cx.default_global::<Copias>().aviso() {
             este.avisa(Notification::error(aviso).autohide(false), cx);
         }

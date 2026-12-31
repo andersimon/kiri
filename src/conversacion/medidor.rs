@@ -294,6 +294,7 @@ impl Conversacion {
             return false;
         }
         self.refresh.begins();
+        self.rest.stirs();
         self.ya_no_se_deshace(cx);
         self.notes_a_turn(cx);
         if let Some(motor) = &self.motor {
