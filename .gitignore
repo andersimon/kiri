@@ -9,3 +9,12 @@
 /.env
 /.env.*
 /repartir/salida/
+
+# Private: never in a commit. Cast photos, chat notes, security tests, demo material.
+.lup/
+.kiri/
+redteam/
+.env
+docs/work/demo/
+*.zip
+*.exe
