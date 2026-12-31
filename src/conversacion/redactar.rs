@@ -248,6 +248,7 @@ impl Conversacion {
             self.arranca(cx);
         }
         self.typed.changed();
+        self.rest.stirs();
         cx.notify();
     }
 

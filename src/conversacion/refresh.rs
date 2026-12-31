@@ -100,6 +100,20 @@ impl Refresh {
         self.ended_behind = true;
     }
 
+    /// Whether something was allowed "always" that lasts only as long as the engine that is open.
+    pub fn has_allowed_for_the_session(&self) -> bool {
+        self.allowed
+    }
+
+    /// How the last turn ended is of the conversation, not of the engine: closed while idle, it opens again where it was.
+    pub fn ended_well(&self) -> bool {
+        self.ended_well
+    }
+
+    pub fn keeps_how_it_ended(&mut self, ended_well: bool) {
+        self.ended_well = ended_well;
+    }
+
     pub fn works_by_itself(&self) -> bool {
         self.by_itself.is_some_and(|(heard, tool_open)| tool_open || heard.elapsed() < GOES_ON)
     }
@@ -428,6 +442,7 @@ impl Conversacion {
         }
         self.empieza_otro_archivo();
         self.motor = Some(motor);
+        self.rest.new_engine();
         self.abierta_con = self.hilo.clave_de.clone();
         self.abierta_lock = self.hilo.lock.clone();
         self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);

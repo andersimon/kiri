@@ -34,6 +34,7 @@ mod permiso;
 mod piezas;
 mod redactar;
 mod refresh;
+mod rest;
 mod retrato;
 #[cfg_attr(not(feature = "studio"), path = "no_shot.rs")]
 mod shot;
@@ -100,6 +101,7 @@ use volver::{Volver, juntas};
 pub use volver::Aparte;
 use permiso::Borrador;
 pub use desde_fuera::nombre_del_estado;
+pub use rest::looks_every;
 pub use hojas::Hoja;
 #[cfg(feature = "studio")]
 pub use pasos::{DeDonde, open_picture};
@@ -225,6 +227,8 @@ pub struct Conversacion {
     refresh: Refresh,
     /// The plan's limit, and the wait until it resets.
     limit: limit::Limit,
+    /// The count towards closing its AI while it is idle.
+    rest: rest::Rest,
     /// `/away`: whether it works on until it is done with nobody in front.
     away: away::AwayMode,
     /// The turn that is on has been stopped by the person: it is not one cut off.
@@ -394,6 +398,7 @@ impl Conversacion {
             nota: Nota::default(),
             refresh: Refresh::default(),
             limit: Default::default(),
+            rest: Default::default(),
             away: away::AwayMode::opened(hilo.id),
             stopped_by_the_person: false,
             saves_alone: None,
@@ -646,6 +651,7 @@ impl Conversacion {
             None => return false,
         };
         self.motor = Some(motor);
+        self.rest.new_engine();
         self.abierta_con = self.hilo.clave_de.clone();
         self.abierta_lock = self.hilo.lock.clone();
         self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
@@ -766,6 +772,9 @@ impl Conversacion {
     fn pasa(&mut self, suceso: Suceso, cx: &mut Context<Self>) {
         self.away.heard();
         self.engine_heard = Instant::now();
+        if rest::stirs(&suceso) {
+            self.rest.stirs();
+        }
         let suceso = match suceso {
             // Aunque se vaya sin quejarse, lo que se le mandó se queda sin contestar.
             Suceso::Cerrado(None) if self.trabaja() => Suceso::Cerrado(Some(t!("chat.closed_halfway").into_owned())),
@@ -1344,6 +1353,7 @@ impl Conversacion {
         }
         if !self.helpers.is_empty() {
             self.helpers.clear();
+            self.rest.gives_up_on_a_helper();
             let said = t!("chat.helper_lost", ai = self.hilo.ia.nombre()).into_owned();
             self.nueva_pieza(Pieza::Aviso(said), cx);
             cx.emit(AvisoHilo::Cambia);

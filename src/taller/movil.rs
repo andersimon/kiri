@@ -52,6 +52,11 @@ impl ConElMovil {
     pub(super) fn con_panel(&self) -> bool {
         self.panel.is_some()
     }
+
+    /// Whether someone has that chat in front of them on a phone.
+    pub(super) fn follows(&self, chat: u64) -> bool {
+        self.mirados.contains_key(&chat)
+    }
 }
 
 /// Una carpeta sin decir su ruta, que lleva el nombre de quien usa el ordenador.
