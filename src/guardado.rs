@@ -27,6 +27,7 @@ use crate::lleno::{Lleno, Tope};
 use crate::pestanas::Juntos;
 use crate::sistema;
 use crate::tray::OnClose;
+use crate::crew;
 use crate::updates;
 use crate::ventana::Ventana;
 use crate::volver::{Corte, Tramo, Vuelta, los_de_antes};
@@ -94,6 +95,9 @@ pub struct Memoria {
     pub updates: updates::Saved,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
+    /// The agent crew: who does each role.
+    #[serde(deserialize_with = "si_se_conoce")]
+    pub crew: crew::Crew,
 }
 
 impl Memoria {
@@ -143,6 +147,7 @@ impl Default for Memoria {
             told_of_tray: false,
             updates: updates::Saved::default(),
             ventana: None,
+            crew: Default::default(),
         }
     }
 }
@@ -263,6 +268,12 @@ pub struct HiloGuardado {
     /// slashes, so that it holds when the chat moves to a copy of it.
     #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
     pub lock: Option<String>,
+    /// For the chat of a role of the crew: whom it hangs from.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
+    pub crew: Option<crew::Hang>,
+    /// What roles this chat asked have answered, waiting to go in front of the person's next message.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Vec::is_empty")]
+    pub crew_results: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -547,7 +558,7 @@ mod pruebas {
             clave_de: Some("openrouter".into()), modo: "plan".into(), cuando: 9, borrador: "Y también".into(),
             antes: vec![Tramo::entero("r")], lleno: Lleno::nuevo(76_000, 200_000, true),
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
-            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None,
+            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None, crew: None, crew_results: vec![],
             lock: Some("src/studio".into()),
         });
         memoria.finish = Some(Finish::Grain);

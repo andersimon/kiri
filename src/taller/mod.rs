@@ -841,6 +841,8 @@ impl Taller {
             handoff: Default::default(),
             shown_from: None,
             lock: None,
+            crew: None,
+            crew_results: vec![],
         });
         id
     }

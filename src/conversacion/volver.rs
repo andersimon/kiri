@@ -659,6 +659,8 @@ impl Conversacion {
             corte: None,
             vueltas: vec![],
             handoff: Default::default(),
+            crew: None,
+            crew_results: vec![],
             ..self.hilo.clone()
         };
         let numero = hasta.and_then(|ix| match &self.charla.piezas[ix] {
