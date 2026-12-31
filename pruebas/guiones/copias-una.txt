@@ -17,7 +17,7 @@ pausa 1200
 screenshot 2-uno-abierto.png
 key ctrl-w
 pausa 500
-click 870 876
+click 870 905
 type mira @oto
 pausa 1200
 screenshot 3-la-arroba.png

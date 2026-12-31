@@ -210,6 +210,8 @@ pub struct Taller {
     corre: ScrollHandle,
     a_la_vista: bool,
     altos: HashMap<u64, Entity<ResizableState>>,
+    /// The panels just added to the table, until they are first drawn: those come in moving.
+    coming: HashSet<u64>,
     vista: Vista,
     arbol: Arbol,
     archivos: Arc<Vec<String>>,
@@ -315,6 +317,7 @@ impl Taller {
             corre: ScrollHandle::new(),
             a_la_vista: true,
             altos: HashMap::new(),
+            coming: HashSet::new(),
             vista: Vista::Hilos,
             arbol: Arbol::default(),
             archivos: Arc::default(),
@@ -427,6 +430,8 @@ impl Taller {
         // With the chats on the table back. What was asked for goes first: those it names get nothing else.
         let named = este.picks_up_after_restart(window, cx);
         este.picks_up_what_was_cut(&named, window, cx);
+        // What kiri opens with is simply there: nothing moves.
+        este.coming.clear();
         este
     }
 
@@ -887,6 +892,10 @@ impl Taller {
     fn pone(&mut self, puesto: Puesto, donde: Donde, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         let antes = self.mesa.columnas().len();
         let (id, replaced) = self.mesa.pone(puesto, donde);
+        // One that takes the place of another is not added: it is simply there.
+        if replaced.is_none() {
+            self.coming.insert(id);
+        }
         self.left_the_table(replaced, cx);
         if self.mesa.columnas().len() != antes {
             self.iguala(cx);

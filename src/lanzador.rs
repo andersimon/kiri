@@ -685,14 +685,17 @@ impl Lanzador {
         let explica = por_uso.or_else(puede).unwrap_or_else(|| t!("start.goes_with", ai = ia.nombre()).into_owned());
         let modelo = Button::new(("modelo-de", n))
             .primary()
+            // In a narrow column the name is cut: what it may cost, never.
+            .flex_shrink_1()
+            .min_w_0()
             .rounded(ButtonRounded::None)
             .rounded_l(ESQUINA)
             .when(!varios, |boton| boton.rounded_r(ESQUINA))
             .child(casa.logo(14., cx.t().de_marca_en_macizo(casa, cx.t().base())))
-            .child(letrero.clone())
-            .children(uso.nivel(&sabe).map(|nivel| div().opacity(0.6).child(nivel)))
+            .child(div().min_w_0().truncate().child(letrero.clone()))
+            .children(uso.nivel(&sabe).map(|nivel| div().flex_none().opacity(0.6).child(nivel)))
             .children(cobro.puede_costar().then(|| en_macizo(cobro.dicho(), cx)))
-            .child(Icon::new(IconName::ChevronDown).size(px(13.)))
+            .child(Icon::new(IconName::ChevronDown).size(px(13.)).flex_none())
             .accessibility_label(letrero.clone())
             .aria_expanded(percha.is_some())
             .when(percha.is_none(), |boton| boton.tooltip(explica))
@@ -711,7 +714,7 @@ impl Lanzador {
                 .tooltip_placement(Placement::Bottom)
                 .on_click(cx.listener(move |este, _, window, cx| este.elige(ia, window, cx)))
         });
-        colgador(percha, div().h_flex().gap(px(1.)).child(modelo).children(quita)).flex_none().into_any_element()
+        colgador(percha, div().h_flex().gap(px(1.)).child(modelo).children(quita)).min_w_0().max_w_full().into_any_element()
     }
 
     /// Con qué modelos se empieza, y el botón de añadir otro o, sin ninguno, el de elegir el primero.
@@ -1050,7 +1053,7 @@ impl Render for Lanzador {
                             .opacity(entered)
                             .child(t!("start.title").into_owned()),
                     )
-                    .child(div().pr(px(124.)).child(self.quien(cx)))
+                    .child(self.quien(cx))
                     .children(self.asks_for_trust(cx))
                     .child(colgador(borde, self.cuadro(window, cx)))
                     .children(self.tarjeta_de_ordenar(cx))

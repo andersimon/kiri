@@ -31,6 +31,8 @@ const COLUMNA: f32 = 300.;
 const LIVE_LINE: f32 = 0.35;
 const LIVE_LIGHT: f32 = 0.035;
 const LIT: f32 = 120.;
+/// How far below its place a panel that has just been added starts.
+const RISE: f32 = 8.;
 
 /// The narrowest a column of the table can be: its plate, with half a gap on each side.
 fn narrowest_column() -> f32 {
@@ -59,13 +61,17 @@ impl Taller {
             }
         }
         let solo = self.mesa.cuantos() == 1;
+        let coming = std::mem::take(&mut self.coming);
         let columnas: Vec<AnyElement> = self
             .mesa
             .columnas()
             .iter()
             .map(|columna| {
-                let huecos: Vec<AnyElement> =
-                    columna.huecos.iter().map(|hueco| self.hueco(hueco.id, &hueco.cosa, solo, window, cx)).collect();
+                let huecos: Vec<AnyElement> = columna
+                    .huecos
+                    .iter()
+                    .map(|hueco| self.hueco(hueco.id, &hueco.cosa, solo, coming.contains(&hueco.id), window, cx))
+                    .collect();
                 v_resizable(("columna", columna.id))
                     .with_handle_appearance(chassis::handle())
                     // El número de huecos va en la clave: al cambiar, se vuelven a repartir.
@@ -128,7 +134,15 @@ impl Taller {
         unmeasured(self.corre.bounds().size.width, cuantas)
     }
 
-    fn hueco(&self, id: u64, puesto: &Puesto, solo: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn hueco(
+        &self,
+        id: u64,
+        puesto: &Puesto,
+        solo: bool,
+        new: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = cx.t();
         let activo = self.mesa.activo().is_some_and(|hueco| hueco.id == id);
         let dentro = match puesto {
@@ -187,9 +201,16 @@ impl Taller {
             });
             chassis::plate(content.children(light).children(arriba).child(body), border, &t).into_any_element()
         };
+        // One just added rises into its place as it appears. It is only moved, never resized: its text is laid out once.
+        let arrived = spring::comes_in(("enter", id), new, window, cx);
+        if arrived < 1. {
+            // A chat kept painted from the last frame would keep how faint it was then.
+            capas::all_again(cx);
+        }
         div()
             .id(("hueco", id))
             .size_full()
+            .when(arrived < 1., |plate| plate.relative().top(px(RISE * (1. - arrived))).opacity(arrived))
             .capture_any_mouse_down(cx.listener(move |este, _, window, cx| este.activa_hueco(id, window, cx)))
             .on_drag_move(cx.listener(move |este, moved: &DragMoveEvent<Carried>, _, cx| este.carried_over(id, moved, cx)))
             .child(inside)

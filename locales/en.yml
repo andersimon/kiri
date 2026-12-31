@@ -553,10 +553,10 @@ palette:
       words: "background chassis texture gradient light grain depth"
     finish_grain:
       name: "Grain finish"
-      words: "background chassis texture"
+      words: "background chassis texture matte grain"
     finish_clean:
       name: "Clean finish"
-      words: "background chassis flat plain no texture"
+      words: "background chassis flat plain no texture pure matte"
     text_size:
       name: "Text size"
       words: "bigger smaller larger zoom size font letra texto"

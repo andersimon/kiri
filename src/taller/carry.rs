@@ -123,7 +123,7 @@ impl Taller {
 
     pub(super) fn drop_carried(&mut self, carried: Carried, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Landing { pane, side, .. }) = self.landing.take() else { return };
-        let columns = self.mesa.columnas().len();
+        let (columns, panels) = (self.mesa.columnas().len(), self.mesa.cuantos());
         let landed = match (self.panel_of(carried), carried) {
             (Some(from), _) if side == Side::Whole => {
                 let gone = self.mesa.carry_into(from, pane);
@@ -140,6 +140,10 @@ impl Taller {
             (None, _) => None,
         };
         let Some(landed) = landed else { return };
+        // Only a chat brought from the list is new on the table: a panel that moves does so at once.
+        if self.mesa.cuantos() > panels {
+            self.coming.insert(landed);
+        }
         if self.mesa.columnas().len() != columns {
             self.iguala(cx);
         }

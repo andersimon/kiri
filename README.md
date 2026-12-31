@@ -18,7 +18,7 @@ kiri is a free Windows 11 desktop app that runs several AI coding agents side by
 - **A memory per project,** shared by its agents.
 - **An editor, a terminal and git changes** in the same window.
 - **Your phone** on the same home network, to read, reply and give permission.
-- **Two themes:** Tetsu (dark, the default) and Washi (light).
+- **Three themes:** Atlantic Night (a deep navy, the one kiri opens with), Tetsu (dark) and Washi (light).
 
 Each of these, with its limits, is in [GUIDE.md](GUIDE.md).
 

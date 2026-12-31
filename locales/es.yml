@@ -552,10 +552,10 @@ palette:
       words: "fondo chasis textura degradado luz grano profundidad"
     finish_grain:
       name: "Acabado Grano"
-      words: "fondo chasis textura"
+      words: "fondo chasis textura mate grano"
     finish_clean:
       name: "Acabado Liso"
-      words: "fondo chasis plano sin textura"
+      words: "fondo chasis plano sin textura mate puro"
     text_size:
       name: "Tamaño de la letra"
       words: "bigger smaller zoom size letra texto grande pequeña"

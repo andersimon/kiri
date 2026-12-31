@@ -19,7 +19,7 @@ const mono = size => inline('mark.svg', 'mono', `width="${size}" height="${size}
 const icon = size => inline('icon.svg', 'mono', `width="${size}" height="${size}"`)
 const [, , W, H] = read(ROOT, 'assets', 'brand', 'wordmark.svg').match(/viewBox="([^"]+)"/)[1].split(' ').map(Number)
 const wordPath = read(ROOT, 'assets', 'brand', 'wordmark.svg').match(/<path[^>]* d="([^"]+)"/)[1]
-const night = T.color.tetsu, paper = T.color.washi
+const night = T.color.atlantic, tetsu = T.color.tetsu, paper = T.color.washi
 const vars = theme => Object.entries(theme).map(([name, { $value }]) => `--${name.replaceAll('_', '-')}:${$value}`).join(';')
 
 const channel = c => ((c /= 255) <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
@@ -41,6 +41,13 @@ const clear = `<svg class="clear" viewBox="${-M - 4} ${-M - 4} ${W + 2 * M + 8} 
 </svg>`
 
 // ---- Color
+const ATLANTIC_FAMILIES = [
+  ['Tetsu', '鉄', 'Deep navy. The chassis the window stands on, the plates on it and the wells one writes in.'],
+  ['Urushi', '漆', 'A step lighter, so a card is felt as nearer without a shadow.'],
+  ['Hinoki', '桧', 'Hairlines, the light on top of a plate, what is chosen, and the mint of what a change adds.'],
+  ['Rice paper', '紙', 'Warm ink instead of white. It fades in steps, and the faintest is never for reading.'],
+  ['Pigment', '柿', 'Coral says an AI is at work. Butter waits for you and measures. Rose says that something failed, and nothing else.'],
+]
 const FAMILIES = [
   ['Tetsu', '鉄', 'Blue iron. The night it all happens in: the work surface, the bars and the wells one writes in.'],
   ['Urushi', '漆', 'Smoked lacquer. A warmer dark than the ground, so a card is felt as nearer without a shadow.'],
@@ -50,11 +57,12 @@ const FAMILIES = [
 ]
 const chip = (theme, name) => {
   const { $value, $description, family } = theme[name], ground = theme.base.$value
-  const text = contrast($value, theme.ink.$value) > contrast($value, theme.base.$value) ? 'var(--ink)' : 'var(--base)'
+  // One that lets through is read on what is under it, the base: its own letters do not count.
+  const text = $value.length > 7 || contrast($value, theme.ink.$value) > contrast($value, theme.base.$value) ? 'var(--ink)' : 'var(--base)'
   const reads = (family === 'Rice paper' || family === 'Pigment' || name === 'moss') && !['accent', 'accent_hover', 'on_accent', 'ink_hover'].includes(name)
   return `<button class="chip" data-copy="${$value}" style="background:${$value};color:${text}"><b>${name}</b><span>${$description}</span><code>${$value}${reads ? ` <i>${contrast($value, ground).toFixed(1)}:1</i>` : ''}</code></button>`
 }
-const families = theme => FAMILIES.map(([name, sign, says]) => {
+const families = (theme, told = FAMILIES) => told.map(([name, sign, says]) => {
   const own = Object.keys(theme).filter(key => theme[key].family === name)
   return `<div class="family"><div class="who"><h3>${name} <span lang="ja">${sign}</span></h3><p>${says}</p></div><div class="chips n${own.length}">${own.map(key => chip(theme, key)).join('')}</div></div>`
 }).join('')
@@ -76,6 +84,7 @@ const html = `<!doctype html>
 <style>
 ${font(400)}${font(500)}${font(600)}${code}
 :root{${vars(night)}}
+.tetsu{${vars(tetsu)}}
 .washi{${vars(paper)}}
 *{box-sizing:border-box;margin:0}
 html{background:var(--base);scroll-behavior:smooth;scroll-padding-top:72px}
@@ -183,10 +192,14 @@ footer{padding:48px clamp(20px,5vw,72px);background:var(--chrome);color:var(--in
 </div></section>
 
 <section id="color"><div class="in">
-  <div class="head"><h2>Tetsu, for the night</h2><p>Pigments of Japanese craft rather than grey. What is read passes 4.5:1 on the surfaces it sits on, and a test in the program checks it. The ratio shown is against the base. Press a color to copy it.</p></div>
-  ${families(night)}
+  <div class="head"><h2>Atlantic Night, the one it opens with</h2><p>A deep navy. What is read passes 4.5:1 on the surfaces it sits on, and a test in the program checks it. The ratio shown is against the base. Press a color to copy it.</p></div>
+  ${families(night, ATLANTIC_FAMILIES)}
   <div class="share" role="img" aria-label="Share of each color on a screen: 95 percent ground and ink, 5 percent accent"><div style="flex:62;background:var(--base)">Ground, 62%</div><div style="flex:18;background:var(--card)">Cards, 18%</div><div style="flex:15;background:var(--ink);color:var(--base)">Ink, 15%</div><div style="flex:5;background:var(--accent)"></div></div>
   <p class="note">The accent, the brass and all texture together stay under 5% of any screen.</p>
+</div></section>
+<section class="tetsu"><div class="in">
+  <div class="head"><h2>Tetsu, for the night</h2><p>Pigments of Japanese craft rather than grey: the same roles on blue iron, with persimmon and aged brass.</p></div>
+  ${families(tetsu)}
 </div></section>
 <section class="washi"><div class="in">
   <div class="head"><h2>Washi, for the day</h2><p>The same roles on warm paper. The pigments go darker, not brighter, so that they read on it as ink does.</p></div>
@@ -195,9 +208,9 @@ footer{padding:48px clamp(20px,5vw,72px);background:var(--chrome);color:var(--in
 
 <section id="texture"><div class="in">
   <div class="head"><h2>Smoke with a grain</h2><p>Persimmon burns to brass and cools to cypress. It is computed, never a picture: slow noise for the smoke, an 8 by 8 dither and a fine grain on top. It does not glow. It has a few small places, and no more.</p></div>
-  <div class="samples"><div class="panel tall"><div class="seal"><canvas data-seal width="440" height="440"></canvas>${word}</div><div><h3>The seal</h3><p>Behind the name on the start screen. A third of its strength at most, gone before its edge.</p></div></div>
+  <div class="samples"><div class="panel tall"><div class="seal"><canvas data-seal width="440" height="440"></canvas>${word}</div><div><h3>The seal</h3><p>Behind the name on the start screen in Tetsu and Washi; Atlantic Night has ribbed glass there instead. A third of its strength at most, gone before its edge.</p></div></div>
   <div class="panel"><div class="pill">Working<canvas data-strip width="320" height="4"></canvas></div><div><h3>The working pill</h3><p>Two pixels along the bottom of the one agent that is at work.</p></div></div>
-  <div class="panel"><div class="metered"><div>Context used <span>62%</span></div><div class="meter"><canvas data-strip width="640" height="4"></canvas></div></div><div><h3>The meter</h3><p>Two pixels high. Past its warning it turns to solid persimmon, with no texture.</p></div></div></div>
+  <div class="panel"><div class="metered"><div>Context used <span>62%</span></div><div class="meter"><canvas data-strip width="640" height="4"></canvas></div></div><div><h3>The meter</h3><p>Two pixels high. Past its warning it turns to solid brass, with no texture.</p></div></div></div>
   <div class="steps"><div><canvas class="zoom" data-stage="0" width="150" height="40"></canvas><h3>1. Gradient</h3><p>Accent, brass, line. Always in that order.</p></div><div><canvas class="zoom" data-stage="1" width="150" height="40"></canvas><h3>2. Smoke</h3><p>Slow noise moves where each color falls.</p></div><div><canvas class="zoom" data-stage="2" width="150" height="40"></canvas><h3>3. Dither and grain</h3><p>So that it looks like pigment on paper, not light.</p></div></div>
 </div></section>
 
@@ -207,9 +220,9 @@ footer{padding:48px clamp(20px,5vw,72px);background:var(--chrome);color:var(--in
 </div></section>
 
 <section id="motion"><div class="in">
-  <div class="head"><h2>Almost nothing moves</h2><p>The name stands still, everywhere. What moves says that something is happening, and stops when it does.</p></div>
+  <div class="head"><h2>Almost nothing moves</h2><p>The name stands still, everywhere. What moves says that something is happening, and stops when it does. What changes once does so with a short spring, without a bounce.</p></div>
   <div class="motion"><div class="panel"><div class="demo"><canvas data-flow width="640" height="4"></canvas>${box('')}</div><p>The hairline over the chat box, while an agent works.</p></div>
-  <div class="panel"><table><tr><th>Settle</th><td>${T.motion.settle_ms} ms</td><td>A screen or a card appearing: one fade, no bounce.</td></tr><tr><th>Working hairline</th><td>${T.motion.hairline_pass_ms} ms</td><td>One pass over the chat box, two pixels high. Solid persimmon when it waits for you, solid rose if it failed, nothing at rest.</td></tr><tr><th>Reduced motion</th><td>0 ms</td><td>Everything stands still, already in its final place.</td></tr></table><p>No mascot, no floating lines, nothing inside the box.</p></div></div>
+  <div class="panel"><table><tr><th>Settle</th><td>${T.motion.settle_ms} ms</td><td>A screen or a card appearing: one fade, no bounce.</td></tr><tr><th>Working hairline</th><td>${T.motion.hairline_pass_ms} ms</td><td>One pass over the chat box, two pixels high. Solid brass when it waits for you, solid rose if it failed, nothing at rest.</td></tr><tr><th>Reduced motion</th><td>0 ms</td><td>Everything stands still, already in its final place.</td></tr></table><p>No floating lines, nothing inside the box. The mascot keeps to the strip at the bottom.</p></div></div>
 </div></section>
 ${shown ? `<section id="use"><div class="in"><div class="head"><h2>In the program</h2><p>Real windows of kiri, with made-up AIs in them.</p></div><div class="screens">${shown}</div></div></section>` : ''}
 <section id="rules"><div class="in">
@@ -218,7 +231,7 @@ ${shown ? `<section id="use"><div class="in"><div class="head"><h2>In the progra
     ${rule(true, `<div style="width:120px">${word}</div>`, 'use one flat ink, on a flat ground.')}
     ${rule(true, `<div class="seal" style="width:180px"><canvas data-seal width="440" height="440"></canvas>${word}</div>`, 'keep the seal quiet, and only on the start screen.')}
     ${rule(true, box(''), 'leave the chat box empty. It is for words.')}
-    ${rule(true, `<button class="btn" tabindex="-1" style="font:600 14px Madefor;background:var(--accent);color:var(--on-accent);border:0;border-radius:7px;padding:10px 18px">Allow once</button>`, 'fill one thing with persimmon: the one that waits for the person.')}
+    ${rule(true, `<button class="btn" tabindex="-1" style="font:600 14px Madefor;background:var(--brass);color:var(--on-accent);border:0;border-radius:7px;padding:10px 18px">Allow once</button>`, 'fill one thing with brass: the one that waits for the person.')}
     ${rule(false, type('', 'KIRI Kiri'), 'write the name with capitals.')}
     ${rule(false, `<div style="width:120px;filter:drop-shadow(0 0 14px #E05D3A) drop-shadow(0 0 5px #D6A14E)">${word}</div>`, 'make it glow.')}
     ${rule(false, box(mono(20)), 'put a mark inside the chat box, nor on its edge.')}
@@ -231,8 +244,8 @@ ${shown ? `<section id="use"><div class="in"><div class="head"><h2>In the progra
 </div></section>
 
 <section id="tokens"><div class="in">
-  <div class="head"><h2>One to one with the code</h2><p>Each name is a field of <code>Tintes</code> in <code>src/tema.rs</code>, in <code>TETSU</code> and <code>WASHI</code>. <code>docs/brand/TOKENS.json</code> has the same ones, and a test fails if they ever differ.</p></div>
-  <div class="scroll"><table>${Object.keys(night).map(name => `<tr><th><code>${name}</code></th><td><span class="swatch" style="background:${night[name].$value}"></span><code>${night[name].$value}</code></td><td><span class="swatch" style="background:${paper[name].$value}"></span><code>${paper[name].$value}</code></td><td>${night[name].family}</td><td>${night[name].$description}</td></tr>`).join('')}</table></div>
+  <div class="head"><h2>One to one with the code</h2><p>Each name is a field of <code>Tintes</code> in <code>src/tema.rs</code>, in <code>ATLANTIC</code>, <code>TETSU</code> and <code>WASHI</code>. <code>docs/brand/TOKENS.json</code> has the same ones, and a test fails if they ever differ.</p></div>
+  <div class="scroll"><table>${Object.keys(night).map(name => `<tr><th><code>${name}</code></th><td><span class="swatch" style="background:${night[name].$value}"></span><code>${night[name].$value}</code></td><td><span class="swatch" style="background:${tetsu[name].$value}"></span><code>${tetsu[name].$value}</code></td><td><span class="swatch" style="background:${paper[name].$value}"></span><code>${paper[name].$value}</code></td><td>${night[name].family}</td><td>${night[name].$description}</td></tr>`).join('')}</table></div>
 </div></section>
 <footer><div>kiri is made by Ander Simón. The code is Apache-2.0; the name is not. Made from <code>docs/brand/TOKENS.json</code> and <code>assets/brand/</code> with <code>node docs/brand/make.mjs</code>.</div></footer>
 <div class="said" role="status"></div>

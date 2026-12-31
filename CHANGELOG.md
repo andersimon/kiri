@@ -8,6 +8,15 @@ The latest one is on top. The number is the one in `Cargo.toml`, and has three p
 
 Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/kiri.rc`.
 
+## Unreleased
+
+- **A new default theme, Atlantic Night:** a deep navy with coral for an AI at work, butter for what waits for you and mint for what is added. Tetsu and Washi stay. If you had never chosen a theme, kiri now opens in Atlantic Night.
+- **Finish,** under the themes and in `Ctrl K`: Silk, Grain or Clean, for the ground behind the panels.
+- **Panels are plates,** with gaps between them that resize them. The one whose AI works is lit in coral (the accent of the theme), and a panel you add comes in with a short spring.
+- **The header of a chat** says its state in a word and how much of the last answer came out of the cache.
+- **A strip at the bottom** says how many AIs are working, how many chats hibernate and how much memory that gave back.
+- **The start screen** has ribbed glass behind the name in Atlantic Night, and "Start" and the send button are in the accent color.
+
 ## 0.5.0 — kiri
 
 2026-12-31. The first version of kiri, an independent derivative of [Lup](https://github.com/imdaricky/LUP).

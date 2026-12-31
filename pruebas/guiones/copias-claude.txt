@@ -23,7 +23,7 @@ screenshot 5-sin-copia.png
 reabre
 pausa 2500
 screenshot 6-reabierto.png
-click 870 876
+click 870 905
 type Sin usar herramientas: ¿qué palabra pusiste y en qué carpeta trabajas ahora? Contesta en una línea.
 key enter
 pausa 25000

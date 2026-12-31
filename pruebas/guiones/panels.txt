@@ -93,7 +93,7 @@ key enter
 pausa 800
 screenshot 19-split-from-palette.png
 # A chat of the list dragged over the panel that asks: all of it is tinted.
-down 135 194
+down 135 237
 move 500 500
 move 1400 500
 pausa 300
