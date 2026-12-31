@@ -13,6 +13,7 @@ pub mod conexiones;
 pub mod en_llano;
 pub mod herramienta;
 pub mod permisos_claude;
+pub mod shared;
 pub mod told;
 
 use crate::kept::Picture;
