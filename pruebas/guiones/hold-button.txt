@@ -1,0 +1,32 @@
+# A dangerous permission: a press that is too short says nothing, a whole one with the mouse says yes, and so does Enter held
+# with the mouse resting on the button. It clicks by coordinates: TAM=3200x2000 with Windows at 200%.
+claude de mentira
+conversaciones {}
+pausa 1500
+click 100 186
+pausa 2500
+click 700 876
+type delicado
+key enter
+hasta label:"No"
+drag 560 866 to 600 866 duration=500
+pausa 900
+screenshot 01-too-short.png
+ha oído
+drag 560 866 to 600 866 duration=1500
+pausa 900
+screenshot 02-by-mouse.png
+ha oído
+type delicado
+key enter
+hasta label:"No"
+key shift-tab
+key shift-tab
+pausa 200
+move 580 866
+pausa 200
+aprieta 13 1500 28 33
+pausa 900
+screenshot 03-by-key.png
+ha oído
+cierra

@@ -13,22 +13,61 @@ use crate::tema::ConTintes as _;
 
 /// How long it has to be held.
 const WHOLE: Duration = Duration::from_millis(900);
+/// If the window was stuck and the timer is heard later than this, nobody knows whether it was still held: it says nothing.
+/// Windows covers a window that is stuck for five seconds with one of its own, and that one keeps the letting go.
+const TOO_LATE: Duration = Duration::from_secs(3);
+/// How long to wait for what Windows has not handed over yet.
+const UNREAD: Duration = Duration::from_millis(10);
 
 type Then = Rc<dyn Fn(&mut Window, &mut App)>;
+
+#[derive(Clone, Copy, PartialEq)]
+enum With {
+    Mouse,
+    Key,
+}
 
 /// One time of holding it.
 struct Attempt {
     began: Instant,
-    /// It began with the window in front, so the window has to stay there.
-    needs_front: bool,
+    with: With,
+    /// The window has been seen in front, so it has to stay there. The click that brings it there is told before.
+    seen_in_front: bool,
     /// Dropping it stops it.
     _timer: Task<()>,
 }
 
 impl Attempt {
-    fn stands(needs_front: bool, focused: bool, in_front: bool) -> bool {
-        focused && (in_front || !needs_front)
+    fn stands(seen_in_front: bool, focused: bool, in_front: bool) -> bool {
+        focused && (in_front || !seen_in_front)
     }
+
+    /// Typing hides the mouse, which is told as the mouse leaving: that does not stop a key.
+    fn stops_if_the_mouse_leaves(&self) -> bool {
+        self.with == With::Mouse
+    }
+
+    /// Whether it says yes at the end: only in front, except for the scripts, whose window is never there.
+    fn grants(&self, focused: bool, in_front: bool) -> bool {
+        Self::stands(self.seen_in_front, focused, in_front) && (in_front || cfg!(feature = "manejo")) && self.began.elapsed() < TOO_LATE
+    }
+}
+
+/// Whether Windows has a window of kiri in front right now. gpui is told later, and after the window was busy that may
+/// still be on its way: then whoever let go did it in another program, and kiri never hears of it.
+fn kiri_in_front() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut whose = 0;
+    // SAFETY: with no window in front it is null, which the second one answers with nothing written, and `whose` outlives it.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut whose) };
+    whose == std::process::id()
+}
+
+/// Whether a key or a button of the mouse is still to be read. A timer is heard before them, so after the window was busy
+/// the letting go may be there, waiting.
+fn input_unread() -> bool {
+    // SAFETY: it takes nothing, and only looks at the queue of the thread that asks, which here is the window's.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetInputState() != 0 }
 }
 
 fn part_of(held: Duration) -> f32 {
@@ -41,24 +80,34 @@ struct Holding {
 }
 
 impl Holding {
-    fn start(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
+    fn start(&mut self, with: With, then: Then, window: &mut Window, cx: &mut Context<Self>) {
         // A key that repeats, or the mouse while a key holds it, does not begin again.
         if self.attempt.is_some() {
             return;
         }
         let timer = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(WHOLE).await;
+            // Letting go drops this very task, wherever it is waiting.
+            while cx.update(|_, _| input_unread()).unwrap_or(false) {
+                cx.background_executor().timer(UNREAD).await;
+            }
             this.update_in(cx, |this, window, cx| {
                 let Some(attempt) = this.attempt.take() else { return };
                 cx.notify();
-                if Attempt::stands(attempt.needs_front, this.focus.is_focused(window), window.is_window_active()) {
+                if attempt.grants(this.focus.is_focused(window), window.is_window_active() && kiri_in_front()) {
                     window.defer(cx, move |window, cx| then(window, cx));
                 }
             })
             .ok();
         });
-        self.attempt = Some(Attempt { began: Instant::now(), needs_front: window.is_window_active(), _timer: timer });
+        self.attempt = Some(Attempt { began: Instant::now(), with, seen_in_front: window.is_window_active(), _timer: timer });
         cx.notify();
+    }
+
+    fn mouse_leaves(&mut self, cx: &mut Context<Self>) {
+        if self.attempt.as_ref().is_some_and(Attempt::stops_if_the_mouse_leaves) {
+            self.stop(cx);
+        }
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
@@ -88,25 +137,27 @@ impl RenderOnce for Hold {
         let holding = window.use_keyed_state(id.clone(), cx, |_, cx| Holding { focus: cx.focus_handle().tab_stop(true), attempt: None });
         let focus = holding.read(cx).focus.clone();
         let (focused, in_front) = (focus.is_focused(window), window.is_window_active());
-        let done = match &holding.read(cx).attempt {
-            Some(attempt) if Attempt::stands(attempt.needs_front, focused, in_front) => Some(part_of(attempt.began.elapsed())),
-            Some(_) => {
-                holding.update(cx, |holding, _| holding.attempt = None);
-                None
-            }
-            None => None,
-        };
+        let done = holding.update(cx, |holding, _| {
+            holding.attempt.take_if(|attempt| !Attempt::stands(attempt.seen_in_front, focused, in_front));
+            let attempt = holding.attempt.as_mut()?;
+            attempt.seen_in_front |= in_front;
+            Some(part_of(attempt.began.elapsed()))
+        });
         if done.is_some() {
             window.request_animation_frame();
         }
 
         let start = {
             let holding = holding.clone();
-            move |window: &mut Window, cx: &mut App| holding.update(cx, |holding, cx| holding.start(then.clone(), window, cx))
+            move |with, window: &mut Window, cx: &mut App| holding.update(cx, |holding, cx| holding.start(with, then.clone(), window, cx))
+        };
+        let left = {
+            let holding = holding.clone();
+            move |cx: &mut App| holding.update(cx, |holding, cx| holding.mouse_leaves(cx))
         };
         let stop = move |cx: &mut App| holding.update(cx, |holding, cx| holding.stop(cx));
         let (by_mouse, by_key) = (start.clone(), start);
-        let (up, up_out, left, key_up) = (stop.clone(), stop.clone(), stop.clone(), stop);
+        let (up, up_out, key_up) = (stop.clone(), stop.clone(), stop);
         // Under the words, a bar along the bottom that gets to the end when it counts.
         let bar = done.map(|done| div().absolute().left_0().bottom_0().h(px(3.)).w(relative(done)).bg(t.accent()));
         div()
@@ -136,7 +187,7 @@ impl RenderOnce for Hold {
                 // What is around it can be selected, and would take the keyboard away from it.
                 cx.stop_propagation();
                 window.focus(&focus, cx);
-                by_mouse(window, cx);
+                by_mouse(With::Mouse, window, cx);
             })
             .on_mouse_up(MouseButton::Left, move |_, _, cx| up(cx))
             .on_mouse_up_out(MouseButton::Left, move |_, _, cx| up_out(cx))
@@ -151,7 +202,7 @@ impl RenderOnce for Hold {
                     cx.stop_propagation();
                 }
                 if holds && !event.is_held {
-                    by_key(window, cx);
+                    by_key(With::Key, window, cx);
                 }
             })
             .on_key_up(move |_, _, cx| key_up(cx))
@@ -160,7 +211,7 @@ impl RenderOnce for Hold {
 
 #[cfg(test)]
 mod tests {
-    use super::{Attempt, Duration, WHOLE, part_of};
+    use super::{Attempt, Duration, Instant, TOO_LATE, Task, WHOLE, With, part_of};
 
     #[test]
     fn it_is_full_only_when_the_whole_time_has_gone_by() {
@@ -175,7 +226,26 @@ mod tests {
     fn it_does_not_stand_without_the_keyboard_nor_if_the_window_goes_behind() {
         assert!(Attempt::stands(true, true, true));
         assert!(!Attempt::stands(true, false, true) && !Attempt::stands(true, true, false));
-        // One that began with the window behind does not mind it staying there.
+        // The click that brings the window in front is told before the window is.
         assert!(Attempt::stands(false, true, false) && !Attempt::stands(false, false, false));
+    }
+
+    fn attempt(with: With, ago: Duration) -> Attempt {
+        Attempt { began: Instant::now() - ago, with, seen_in_front: false, _timer: Task::ready(()) }
+    }
+
+    #[test]
+    fn it_grants_only_in_front_and_in_time() {
+        let held = attempt(With::Mouse, WHOLE);
+        assert!(held.grants(true, true) && !held.grants(false, true));
+        // Never seen in front: only the scripts may.
+        assert_eq!(held.grants(true, false), cfg!(feature = "manejo"));
+        assert!(!attempt(With::Mouse, TOO_LATE).grants(true, true), "the window was stuck");
+    }
+
+    #[test]
+    fn the_mouse_leaving_stops_the_mouse_and_not_a_key() {
+        assert!(attempt(With::Mouse, WHOLE).stops_if_the_mouse_leaves());
+        assert!(!attempt(With::Key, WHOLE).stops_if_the_mouse_leaves());
     }
 }
