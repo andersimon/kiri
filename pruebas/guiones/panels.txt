@@ -1,0 +1,108 @@
+# Splitting the screen and dragging: the split button, the panel that asks, the icon on a row, a drag midway and after
+# the drop, and the menu of a thread with one panel and with two. With TAM=3200x2000 on a screen at 200%: it clicks by
+# place. With a throwaway folder. Nothing is sent to any AI.
+memoria {"mesa":[[1]],"guardados":5,"en_otra":[3],"english":true}
+pausa 1500
+screenshot 01-one-panel.png
+click label:"More for this thread"
+pausa 500
+screenshot 02-menu-one-panel.png
+key escape
+pausa 400
+# Over a chat that is not on the table.
+move 135 195
+pausa 900
+screenshot 03-hover-row.png
+click label:"Split the screen"
+pausa 800
+screenshot 04-chooser.png
+# The keyboard: from "New chat" to the second chat, and Enter.
+key tab
+key tab
+pausa 300
+screenshot 05-chooser-keyboard.png
+key enter
+pausa 1200
+screenshot 06-chosen.png
+# The menu with two panels: the one on the right only goes left.
+find label:"More for this thread"
+click 1537 60
+pausa 500
+screenshot 07-menu-two-panels.png
+key escape
+pausa 400
+# A chat of the list to the right half of the first panel, held midway.
+down 135 348
+move 500 500
+move 690 500
+pausa 500
+screenshot 08-drag-chat-midway.png
+up 690 500
+pausa 1200
+screenshot 09-after-drop.png
+# A panel by its header, to the left of the first one: held, and then Esc.
+down 1400 60
+move 900 400
+move 400 400
+pausa 500
+screenshot 10-drag-header-midway.png
+key escape
+pausa 500
+screenshot 11-after-esc.png
+up 400 400
+pausa 300
+# The same, dropped.
+down 1400 60
+move 900 400
+move 400 400
+up 400 400
+pausa 800
+screenshot 12-header-dropped.png
+# Onto the list: nothing changes, nothing stays tinted.
+down 500 60
+move 700 400
+move 100 500
+pausa 300
+screenshot 13-over-the-list.png
+up 100 500
+pausa 500
+screenshot 14-dropped-outside.png
+# The chooser again: a click on a chat of the list fills it.
+click label:"Split the screen" nth=0
+pausa 800
+screenshot 15-chooser-among-three.png
+click 135 296
+pausa 1200
+screenshot 16-filled-from-the-list.png
+# Esc closes it.
+click label:"Split the screen" nth=0
+pausa 800
+key escape
+pausa 600
+screenshot 17-closed-with-esc.png
+key secondary-w
+pausa 600
+key secondary-w
+pausa 600
+# From the palette, and "New chat" puts the launcher there.
+key secondary-k
+type split the
+pausa 500
+screenshot 18-palette.png
+key enter
+pausa 800
+screenshot 19-split-from-palette.png
+# A chat of the list dragged over the panel that asks: all of it is tinted.
+down 135 194
+move 500 500
+move 1400 500
+pausa 300
+move 1410 500
+pausa 500
+screenshot 20-drag-over-chooser.png
+key escape
+up 1410 500
+pausa 400
+click label:"New chat"
+pausa 1200
+screenshot 21-new-chat.png

@@ -8,6 +8,10 @@ The latest one is on top. The number is the one in `Cargo.toml`, and has three p
 
 Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
 
+## Unreleased
+
+- Splitting the screen can be seen now. A button at the top of each chat opens a half beside it that asks which chat goes there, or "New chat". A thread of the list, or a panel by its header, can be dragged onto the left or right half of another, which turns blue where it will land. With the mouse over a thread in the list, a small button opens it alongside. "Move left" and "Move right" only show when the move would do something.
+
 ## 0.5.0
 
 - "Go back here" now also lists what console commands, or you, changed since that message: files rewritten, renamed, deleted or new. They are not ticked, so your own edits stay unless you tick them; what you tick goes back as it was before that turn, and "Undo" reverses it with the rest. The list says what it does not cover: files git ignores, secrets such as `.env`, files over 20 MB that git does not hold, locked files and anything behind a folder link. In folders with git, for the last 20 turns of each chat.
