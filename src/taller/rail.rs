@@ -117,6 +117,8 @@ impl Taller {
             .text_color(t.ink_muted())
             .child(MascotStatus::new("rail-mascot", mascot, px(16.)))
             .children(words.into_iter().map(|words| div().flex_none().child(words)))
+            .child(div().flex_1())
+            .children(self.update_line(cx))
             .into_any_element()
     }
 }

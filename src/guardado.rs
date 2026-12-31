@@ -27,6 +27,7 @@ use crate::lleno::{Lleno, Tope};
 use crate::pestanas::Juntos;
 use crate::sistema;
 use crate::tray::OnClose;
+use crate::updates;
 use crate::ventana::Ventana;
 use crate::volver::{Corte, Tramo, Vuelta, los_de_antes};
 
@@ -88,6 +89,9 @@ pub struct Memoria {
     pub on_close: OnClose,
     /// Whether it has been said once that kiri goes on in the notification area.
     pub told_of_tray: bool,
+    /// How kiri is kept up to date, and what it has found.
+    #[serde(deserialize_with = "si_se_conoce")]
+    pub updates: updates::Saved,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
 }
@@ -137,6 +141,7 @@ impl Default for Memoria {
             con_claves: vec![],
             on_close: OnClose::default(),
             told_of_tray: false,
+            updates: updates::Saved::default(),
             ventana: None,
         }
     }
@@ -768,6 +773,25 @@ mod pruebas {
             let memoria: Memoria = serde_json::from_str(saved).unwrap();
             assert_eq!((memoria.on_close, memoria.told_of_tray), (on_close, told), "{saved}");
             // And what is written is read back.
+            let again: Memoria = serde_json::from_str(&serde_json::to_string(&memoria).unwrap()).unwrap();
+            assert_eq!(again, memoria);
+        }
+    }
+
+    #[test]
+    fn a_memory_from_before_updates_says_to_tell_and_what_is_chosen_is_kept() {
+        use updates::Mode;
+        for (saved, mode) in [
+            ("{}", Mode::Tell),
+            (r#"{"updates":{}}"#, Mode::Tell),
+            (r#"{"updates":{"mode":"Itself"}}"#, Mode::Itself),
+            (r#"{"updates":{"mode":"Never","found":"odd"}}"#, Mode::Never),
+            // A later kiri with something else to choose, or something else altogether.
+            (r#"{"updates":{"mode":"Weekly","looked":5}}"#, Mode::Tell),
+            (r#"{"updates":"odd"}"#, Mode::Tell),
+        ] {
+            let memoria: Memoria = serde_json::from_str(saved).unwrap();
+            assert_eq!(memoria.updates.mode, mode, "{saved}");
             let again: Memoria = serde_json::from_str(&serde_json::to_string(&memoria).unwrap()).unwrap();
             assert_eq!(again, memoria);
         }

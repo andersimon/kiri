@@ -30,6 +30,7 @@ mod studio;
 mod text_size;
 mod tray;
 mod tu_sistema;
+mod updates;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -87,6 +88,7 @@ use comparar::Comparar;
 use copias::EnMarcha;
 use pestanas::{PestanaAnterior, PestanaSiguiente, Tira};
 use repetidas::Repetidas;
+pub use updates::CameBack;
 
 actions!(
     kiri,
@@ -264,6 +266,8 @@ pub struct Taller {
     tray: tray::InTray,
     /// Where what is carried with the mouse would land, if it is over a panel.
     landing: Option<carry::Landing>,
+    /// A new version of kiri: looked for, offered, downloaded.
+    updater: updates::Updater,
 }
 
 /// Si la ventana es la que tiene delante la persona. En las pruebas va fuera de la pantalla, y el guion puede decir que sí.
@@ -353,6 +357,7 @@ impl Taller {
             suscripciones: vec![],
             tray: Default::default(),
             landing: None,
+            updater: Default::default(),
         };
         este.pon_tema(window, cx);
         este.wakes_the_shots(cx);
@@ -430,6 +435,7 @@ impl Taller {
         // With the chats on the table back. What was asked for goes first: those it names get nothing else.
         let named = este.picks_up_after_restart(window, cx);
         este.picks_up_what_was_cut(&named, window, cx);
+        este.starts_updating(window, cx);
         // What kiri opens with is simply there: nothing moves.
         este.coming.clear();
         este
@@ -1711,6 +1717,9 @@ impl Taller {
                 Mando::TextSize => self.open_text_size(window, cx),
                 Mando::CierraHueco => self.al_cerrar_hueco(&CierraHueco, window, cx),
                 Mando::Split => self.split(window, cx),
+                Mando::UpdateNow => self.acts_on_update(window, cx),
+                Mando::LookForUpdates => self.looks_for_updates(true, window, cx),
+                Mando::Updates(mode) => self.sets_updates(mode, window, cx),
             },
         }
     }
@@ -1806,10 +1815,19 @@ impl Render for Taller {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         capas::empieza(cx);
         let t = cx.t();
+        // The card of an update, where there is one: under the last column of the table, or under what is there instead.
+        let mut shelf = self.update_shelf(window, cx);
         let delante = match (&self.comparando, self.lanzador.clone()) {
             (Some(comparar), _) if self.mesa.tapada() => self.pinta_lo_comparado(comparar, window, cx),
             (_, Some(lanzador)) if self.mesa.tapada() => self.pinta_el_principio(lanzador, cx),
-            _ => self.pinta_la_mesa(window, cx),
+            _ => self.pinta_la_mesa(&mut shelf, window, cx),
+        };
+        let delante = match shelf {
+            Some(shelf) => {
+                let above = div().flex_1().min_h_0().child(delante);
+                div().v_flex().size_full().child(above).child(shelf).into_any_element()
+            }
+            None => delante,
         };
         // The panel of the side bar holds its plate and the room around it.
         let lateral = self.memoria.lateral.then(|| {

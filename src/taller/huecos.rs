@@ -51,7 +51,13 @@ fn span(widths: &[Pixels], column: usize) -> (f32, f32) {
 }
 
 impl Taller {
-    pub(super) fn pinta_la_mesa(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// `shelf`: the card of an update, taken if it goes under the last column.
+    pub(super) fn pinta_la_mesa(
+        &mut self,
+        shelf: &mut Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.corre_a_la_activa(window, cx);
         for columna in self.mesa.columnas() {
             if !self.altos.contains_key(&columna.id) {
@@ -62,7 +68,7 @@ impl Taller {
         }
         let solo = self.mesa.cuantos() == 1;
         let coming = std::mem::take(&mut self.coming);
-        let columnas: Vec<AnyElement> = self
+        let mut columnas: Vec<AnyElement> = self
             .mesa
             .columnas()
             .iter()
@@ -84,6 +90,18 @@ impl Taller {
             })
             .collect();
         let ancho = px(narrowest_column() * columnas.len() as f32);
+        // Only the column under it gives up room. With the table running off to the side, that one may be out of sight.
+        if ancho <= self.corre.bounds().size.width
+            && let Some(last) = columnas.pop()
+        {
+            columnas.push(match shelf.take() {
+                Some(card) => {
+                    let above = div().flex_1().min_h_0().child(last);
+                    div().v_flex().size_full().child(above).child(card).into_any_element()
+                }
+                None => last,
+            });
+        }
         let range = px(narrowest_column())..Pixels::MAX;
         let mesa = h_resizable("mesa")
             .with_handle_appearance(chassis::handle())

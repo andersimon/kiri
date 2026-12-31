@@ -246,6 +246,18 @@ mod tests {
 
     /// Texts in the code that are not translated, and why.
     const ALLOWED: &[&str] = &[
+        // kiri's updates: variables only a driven build reads, the marks of a program and of a zip, the headers of a
+        // request, and what GitHub writes at the end of a release's notes.
+        "KIRI_UPDATE_KEY",
+        "KIRI_UPDATE_IDLE",
+        "KIRI_UPDATE_BROKEN",
+        "MZ",
+        "PKx05x06",
+        "PKx01x02",
+        "PKx03x04",
+        "User-Agent",
+        "Accept",
+        "Full Changelog",
         // What Claude says of its models: it is matched, not shown.
         "For complex work and everyday tasks",
         "For your toughest challenges",

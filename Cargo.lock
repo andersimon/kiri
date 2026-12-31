@@ -4117,6 +4117,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "embed-resource",
+ "flate2",
  "gpui-animation",
  "gpui-kit",
  "image",

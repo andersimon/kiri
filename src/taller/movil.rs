@@ -53,6 +53,11 @@ impl ConElMovil {
         self.panel.is_some()
     }
 
+    /// Whether kiri is open to phones.
+    pub(super) fn is_on(&self) -> bool {
+        self.servidor.is_some()
+    }
+
     /// Whether someone has that chat in front of them on a phone.
     pub(super) fn follows(&self, chat: u64) -> bool {
         self.mirados.contains_key(&chat)

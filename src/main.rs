@@ -63,6 +63,7 @@ mod tray;
 mod trust;
 mod tu_sistema;
 mod under_way;
+mod updates;
 mod ventana;
 mod viewer;
 mod volver;
@@ -79,6 +80,7 @@ use crate::guardado::Cuaderno;
 use crate::handoff::at_work::Book;
 use crate::taller::Taller;
 use crate::tema::Tintes;
+use crate::updates::handover::{self, How, Start};
 use crate::ventana::Ventana;
 
 rust_i18n::i18n!("locales", fallback = "en");
@@ -94,6 +96,11 @@ fn main() {
     if tray::answers_about_consoles() {
         return;
     }
+    // Opened by kiri to see a new version in, or to go back: no window of its own.
+    let start = handover::start();
+    if let Start::Watches { pid, version, how } = &start {
+        return handover::watches(*pid, version, *how);
+    }
     // SAFETY: es lo primero que se hace, sin más hilos en marcha.
     // Si kiri se abre desde un terminal de Claude, el Claude de dentro creería que ya hay otro.
     unsafe {
@@ -105,8 +112,20 @@ fn main() {
         }
     }
     let sitio = guardado::sitio();
+    // How it comes back after an update, and, for the new one, where it says that it opened.
+    let (comes_back, ready) = match start {
+        Start::Proves { ready } => return handover::proves(&sitio, &ready),
+        Start::Updated { how, ready } => (Some(how), Some(ready)),
+        Start::Reopens { how } => (Some(how), None),
+        Start::Usual | Start::Watches { .. } => (None, None),
+    };
+    // A new kiri that cannot read the settings goes before it touches them: the one from before comes back.
+    if ready.is_some() && !handover::settings_read(&sitio) {
+        std::process::exit(1);
+    }
     let abre: Vec<PathBuf> = std::env::args_os()
         .skip(1)
+        .filter(|_| comes_back.is_none())
         .filter_map(|ruta| std::path::absolute(ruta).ok())
         .filter(|ruta| ruta.is_dir())
         .collect();
@@ -114,7 +133,19 @@ fn main() {
     // Dos a la vez se pisarían la memoria: si ya hay uno, se trae delante.
     std::fs::create_dir_all(&sitio).ok();
     let cerrojo = std::fs::File::create(sitio.join(guardado::ABIERTO)).ok();
-    if cerrojo.as_ref().is_some_and(|cerrojo| cerrojo.try_lock().is_err()) {
+    // After an update, the one that was open may still be going: it is waited for a while.
+    let mut tries = if comes_back.is_some() { 150 } else { 0 };
+    while cerrojo.as_ref().is_some_and(|cerrojo| cerrojo.try_lock().is_err()) {
+        if tries > 0 {
+            tries -= 1;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            continue;
+        }
+        // Another kiri is open, which is this same new one: it has opened.
+        if let Some(ready) = &ready {
+            handover::says_ready(ready);
+            return;
+        }
         // In sight or in the notification area, the one that is open shows itself.
         if !tray::asks_to_open(&sitio) {
             sistema::trae_el_abierto(NOMBRE);
@@ -159,13 +190,18 @@ fn main() {
         tema::pon(Tintes::de(memoria.tema, true), memoria.letra, cx);
 
         let de_prueba = de_prueba();
-        let delante = de_prueba.is_none();
+        // One that comes back as it was does not put itself in front of what the person is at.
+        let in_sight = comes_back.is_none_or(|how| matches!(how, How::Front | How::Behind));
+        let delante = de_prueba.is_none() && comes_back.is_none_or(|how| how == How::Front);
+        if let Some(how) = comes_back {
+            cx.set_global(taller::CameBack(how));
+        }
         let (caja, pantalla) = donde_se_abre(memoria.ventana, cx);
         let mut opciones = WindowOptions {
             window_bounds: Some(caja),
             display_id: pantalla,
             focus: delante,
-            show: delante,
+            show: de_prueba.is_none() && in_sight,
             window_min_size: Some(size(px(720.), px(480.))),
             app_id: Some(NOMBRE.into()),
             ..TitleBar::window_options()
@@ -179,10 +215,15 @@ fn main() {
         });
         cx.spawn(async move |cx| {
             let (ventana, _) = abriendo.await?;
-            if let Some(sitio) = de_prueba {
+            if let Some(sitio) = de_prueba.filter(|_| in_sight) {
                 let asa = ventana.update(cx, |_, window, _| sistema::asa(window))?;
                 // Fuera de `update`: si no, la ventana no se entera de que ha cambiado de tamaño.
                 sistema::aparta(asa, sitio);
+            }
+            // The window is there and the settings were read: it is said once it has lasted a moment.
+            if let Some(ready) = ready {
+                cx.background_executor().timer(handover::SETTLED).await;
+                handover::says_ready(&ready);
             }
             anyhow::Ok(())
         })
@@ -192,6 +233,8 @@ fn main() {
         }
     });
     drop(cerrojo);
+    // Chosen in the window: the new version goes in once it has gone.
+    handover::finishes_at_quit();
 }
 
 /// Para las pruebas: «x,y,ancho,alto», por ejemplo fuera de la pantalla. Así no se pone delante.
