@@ -1,0 +1,30 @@
+# Two OpenCode chats in two folders share one program: both ask at once and each gets its own answer (01). When the program
+# dies under them both are told, and with their next messages they meet again in one (02, 03). Run it with a throwaway
+# folder; `shared.mjs` says Right or WRONG.
+memoria {"mesa":[[1],[2]],"en_otra":[2],"piezas":8}
+pausa 3000
+sigue shared.mjs apart
+key ctrl-1
+type di first-of-one
+key enter
+key ctrl-2
+type di first-of-two
+key enter
+pausa 6000
+sigue shared.mjs 1 1=first-of-one 2=first-of-two
+screenshot 01-both.png
+key ctrl-1
+type vete
+key enter
+pausa 6000
+sigue shared.mjs 0
+screenshot 02-died.png
+type di back-to-one
+key enter
+key ctrl-2
+type di back-to-two
+key enter
+pausa 6000
+sigue shared.mjs 1 1=back-to-one 2=back-to-two
+screenshot 03-again.png
+cierra
