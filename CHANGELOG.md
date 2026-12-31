@@ -10,6 +10,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/kiri.rc`.
 
 ## Unreleased
 
+- **kiri updates itself.** A card in the bottom right says there is a new version; "Update" downloads it and "Restart now" or "When I close kiri" puts it in place, with your chats, table and drafts as they were. In Settings, "Updates": tell me, update by itself or never look, and "Look now". It never restarts in the middle of work, installs only releases signed by their maker and of a higher version, and goes back to the one before if the new one does not open. With 0.5.0, this one is downloaded by hand.
 - **A new default theme, Atlantic Night:** a deep navy with coral for an AI at work, butter for what waits for you and mint for what is added. Tetsu and Washi stay. If you had never chosen a theme, kiri now opens in Atlantic Night.
 - **Finish,** under the themes and in `Ctrl K`: Silk, Grain or Clean, for the ground behind the panels.
 - **Panels are plates,** with gaps between them that resize them. The one whose AI works is lit in coral (the accent of the theme), and a panel you add comes in with a short spring.
