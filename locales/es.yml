@@ -254,6 +254,7 @@ status:
   agents: "%{count} agentes"
   cut_off: "A medias"
   permission: "Espera tu permiso"
+  waiting_short: "Espera"
   hibernated: "Hibernado"
 rail:
   working_one: "1 agente trabajando"

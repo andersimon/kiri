@@ -297,6 +297,11 @@ impl Conversacion {
         true
     }
 
+    /// Whether what waits for the person is a permission, and not a question or a plan.
+    pub fn waits_for_permission(&self) -> bool {
+        self.permisos.front().is_some_and(|permiso| permiso.clase == ClasePermiso::Accion)
+    }
+
     fn contesta_preguntas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(permiso) = self.permisos.front() else { return };
         let ClasePermiso::Preguntas(preguntas) = &permiso.clase else { return };

@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel, v_resizable};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -269,13 +270,11 @@ impl Taller {
         };
         let cache = chat.and_then(|chat| chat.cache_readout(cx));
         let hibernated = chat.is_some_and(|chat| chat.hibernated().is_some());
-        // Beside the title and the name: how a thread is going, or what has to be known of a file.
-        let estado = match puesto {
-            Puesto::Hilo(hilo) => self.state_pill(*hilo, hibernated, window, cx),
-            _ => importa.map(|(texto, color)| div().flex_none().text_sm().text_color(color).child(texto).into_any_element()),
-        };
         let archivos = if let Puesto::Archivos(pestanas, _) = puesto { Some(pestanas) } else { None };
         let de_paso = archivos.filter(|pestanas| pestanas.todas()[0].de_paso).map(|pestanas| pestanas.activa().clone());
+        // What the buttons of some threads take on top of the usual three, in text sizes: the width under which the
+        // header counts as narrow grows with them.
+        let mut extra = 0.;
         // Pressing a button of the header does not take hold of the panel.
         let buttons = div()
             .h_flex()
@@ -288,6 +287,8 @@ impl Taller {
                 let copia = self.guardado(hilo).and_then(|hilo| Self::copia_de(hilo, cx)).cloned();
                 let cabe = self.columna_de_un_hueco(id).is_some_and(|cual| self.lo_que_miden(cx)[cual] >= px(480.));
                 let conmutador = self.conmutador(id, hilo, cabe, cx);
+                extra += if conmutador.is_some() { 5. } else { 0. };
+                extra += if copia.is_some() { 7. } else { 0. };
                 fila.children(conmutador)
                     .children(copia.map(|copia| {
                         let varias = Copias::del_encargo(copia.encargo, cx).len() > 1;
@@ -316,6 +317,14 @@ impl Taller {
                 boton(("cierra", id), IconName::X, t!("panel.close"))
                     .on_click(cx.listener(move |este, _, window, cx| este.cierra_hueco(id, window, cx))),
             );
+        let narrow = self
+            .columna_de_un_hueco(id)
+            .is_some_and(|cual| self.lo_que_miden(cx)[cual] < window.rem_size() * (28. + extra));
+        // Beside the title and the name: how a thread is going, or what has to be known of a file.
+        let estado = match puesto {
+            Puesto::Hilo(hilo) => self.state_pill(*hilo, hibernated, narrow, window, cx),
+            _ => importa.map(|(texto, color)| div().flex_none().text_sm().text_color(color).child(texto).into_any_element()),
+        };
         // What does not fit drops to the line below, which is not seen. The name goes under before the title is cut.
         let mut names = div()
             .flex()
@@ -392,13 +401,23 @@ impl Taller {
     }
 
     /// How a thread is going, in a word or two beside its name: a pill while it works, waits for the person or
-    /// hibernates, and plain words once it has finished or failed. Each new one fades in.
-    fn state_pill(&self, hilo: u64, hibernated: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// hibernates, and plain words once it has finished or failed. It is never cut: in a narrow header the one that
+    /// waits says it in a word, with the rest in its tooltip. Each new one fades in.
+    fn state_pill(
+        &self,
+        hilo: u64,
+        hibernated: bool,
+        narrow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let t = cx.t();
         let estado = self.estado(hilo, cx);
-        // A terminal waits because it rang, which is not asking for a permission.
+        // A question, a plan or a terminal that rang wait too, and ask for no permission.
+        let permission =
+            matches!(self.vivos.get(&hilo), Some(Vivo::Charla(chat)) if chat.read(cx).waits_for_permission());
         let palabra = match estado {
-            Estado::Espera if matches!(self.vivos.get(&hilo), Some(Vivo::Charla(_))) => t!("status.permission").into_owned(),
+            Estado::Espera if permission => t!("status.permission").into_owned(),
             _ => self.palabra(hilo, cx),
         };
         let resting = hibernated && palabra.is_empty();
@@ -408,7 +427,9 @@ impl Taller {
         if dicho.is_empty() {
             return None;
         }
-        let words = div().min_w_0().truncate().child(dicho);
+        let short = narrow && estado == Estado::Espera;
+        let said = if short { t!("status.waiting_short").into_owned() } else { dicho.clone() };
+        let words = div().whitespace_nowrap().child(said);
         let outline = |color: Hsla| {
             div().h(px(24.)).flex().items_center().px_2().rounded(px(7.)).border_1().border_color(color).text_sm()
         };
@@ -418,7 +439,11 @@ impl Taller {
             _ if resting => outline(t.line_strong()).text_color(t.ink_muted()).child(words),
             _ => div().text_sm().text_color(estado.color(&t)).child(words),
         };
-        Some(pill.flex_initial().min_w_0().opacity(shown).into_any_element())
+        let pill = div().id(("state", hilo)).flex_none().opacity(shown).child(pill);
+        let pill = pill.when(short, |pill| {
+            pill.tooltip(move |window, cx| Tooltip::new(dicho.clone()).build(window, cx))
+        });
+        Some(pill.into_any_element())
     }
 
     /// Lo que se puede hacer con un hilo, igual desde su cabecera que desde la lista.
