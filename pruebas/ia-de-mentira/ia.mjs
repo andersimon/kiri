@@ -315,6 +315,12 @@ async function contesta(id, texto) {
   } else if (/^(edita|crea|borra|ordena)$/.test(que)) {
     // A no ends the turn where it is.
     if (!await edita(pedido)) return manda({ id, result: { stopReason: 'cancelled' } })
+  } else if (que === 'pays') {
+    // It goes on with a model that costs, without being told to: as when the free one that was chosen is withdrawn.
+    novedad({ sessionUpdate: 'config_option_update',
+      configOptions: [opcion('model', 'Model', 'model', 'opencode/gpt-6', [['opencode/gpt-6', 'OpenCode Zen / GPT 6']])] })
+    for (const fin = Date.now() + segundos * 1000; Date.now() < fin && !parada;) await pausa(100)
+    if (parada) writeFileSync(join(process.cwd(), 'stopped.txt'), 'yes\n')
   } else if (que === 'unasked') {
     await unasked(pedido.trim().slice(que.length).trim())
   } else if (que === 'helper') {

@@ -1,6 +1,7 @@
 # /away starts only where nothing is, or may be, paid for each use. Four chats: OpenCode on a model marked "May cost money",
 # Gemini with a key in Windows, OpenCode with no model known, and OpenCode on a free one, the only one where it starts.
-# "find" says how many "Stop" there are: none after the first three, one after the last.
+# "find" says how many "Stop" there are: none after the first three, one after the last. Then that one goes on with a model
+# that costs, halfway through a turn: the turn is stopped, and /away goes off.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1],[2],[3],[4]],"ias":{"1":"OpenCode","2":"Gemini","3":"OpenCode","4":"OpenCode"},"models":{"1":"opencode/gpt-6","4":"opencode/big-pickle"},"nuevos":[1,2,3,4],"english":true}
 entorno {"USERPROFILE":"{datos}/home","GEMINI_API_KEY":"not-a-real-key"}
@@ -22,9 +23,18 @@ pausa 900
 find label:"Stop"
 screenshot 01-refused-in-three.png
 key secondary-4
+# A first message, apart: it carries the note about the project's memory, and the fake one reads one note.
+type piensa 1
+key enter
+pausa 3000
 type /away
 key enter
 pausa 900
 find label:"Stop"
 screenshot 02-starts-with-a-free-model.png
+type pays 40
+key enter
+pausa 5500
+screenshot 03-stopped-once-it-costs.png
+dice stopped.txt yes
 cierra

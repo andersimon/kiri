@@ -67,6 +67,12 @@ impl Conversacion {
         })
     }
 
+    /// The same of the engine that is open: with the key it was opened with, and the model it says it goes with.
+    pub(super) fn open_one_may_cost(&self, cx: &App) -> bool {
+        let said = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
+        Claves::cobro(self.hilo.ia, self.abierta_con.as_deref(), self.modelo_en_uso.as_deref(), &said, cx).puede_costar()
+    }
+
     /// Lo que cuenta de sí misma al abrirse. Si resulta que cobra por uso y no se sabía, se dice en el chat.
     pub(super) fn dice_lo_que_sabe(&mut self, dice: Capacidades, cx: &mut Context<Self>) {
         let (ia, proyecto) = (self.hilo.ia, self.hilo.proyecto.clone());

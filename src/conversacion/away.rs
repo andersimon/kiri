@@ -78,6 +78,8 @@ struct On {
     asked: Vec<(String, Instant)>,
     /// Lup has stopped the turn that is on, for spending usage credits.
     spent_credits: bool,
+    /// When it was last looked at, what it goes with was, or might be, paid for each use.
+    seen_paid: bool,
     /// It came back on by itself after Lup went away, and nothing has been sent since.
     resuming: bool,
     /// What there was of the repository as it started, and what of it is saved: what it may change besides the project.
@@ -278,6 +280,7 @@ impl Conversacion {
             over_at: None,
             asked: vec![],
             spent_credits: false,
+            seen_paid: false,
             resuming: false,
             scope,
             copy: FirstCopy::Not,
@@ -467,9 +470,24 @@ impl Conversacion {
         if !self.away.is_on() {
             return false;
         }
-        if self.is_paid_per_use(cx) {
-            self.away_off(t!("away.paid").into_owned(), cx);
-            self.pasa_a(Estado::Lista, cx);
+        let paid = self.is_paid_per_use(cx);
+        let seen = self.away.on.as_mut().is_some_and(|on| std::mem::replace(&mut on.seen_paid, paid));
+        if paid {
+            // As it opens, an engine says its usual model before the one chosen: only what the next look finds too counts.
+            if !seen {
+                return true;
+            }
+            // With a key just chosen, the turn that is on ends as it began, on the plan. One that costs is stopped.
+            let costs = self.open_one_may_cost(cx) && (self.trabaja() || self.has_behind());
+            if costs {
+                self.para_lo_de_fondo(cx);
+                self.stops_turn(cx);
+            }
+            let why = if costs { t!("away.paid_stopped") } else { t!("away.paid") };
+            self.away_off(why.into_owned(), cx);
+            if !self.trabaja() {
+                self.pasa_a(Estado::Lista, cx);
+            }
             return false;
         }
         self.away_answers_what_waits(cx);
