@@ -1,5 +1,5 @@
 //! The breath of a light while an AI works: from dim to full and back, slowly. There is one for all, in the moving layer,
-//! so that the eyes of the crow in the rail and on the start screen breathe together and nothing still is painted again.
+//! so that the hairline of the emblem in the rail and on the start screen go together and nothing still is painted again.
 //! It goes on only while something asks for it (`clock`).
 
 use std::f32::consts::TAU;
@@ -10,9 +10,9 @@ use gpui_kit::*;
 use super::{SeMueve, WORKING, clock};
 
 /// How long from dim to dim, in seconds.
-const PERIOD: f32 = 2.4;
+const PERIOD: f32 = 3.6;
 /// The least of the light there is.
-const DIM: f32 = 0.35;
+const DIM: f32 = 0.25;
 
 /// Where in its breath it is, from 0 to 1.
 #[derive(Default)]

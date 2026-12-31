@@ -1,10 +1,9 @@
-//! A PNG that comes inside the program (the mark, the mascot), painted sharp at whatever size it is asked for. The engine
+//! A PNG that comes inside the program (the mark), painted sharp at whatever size it is asked for. The engine
 //! stretches images with a linear filter and no mipmaps: one of 256 px painted straight at 24 comes out grainy. So it is
 //! shrunk here, once, to the pixels of the screen it will take, with each color weighed by how much it covers so that
 //! what is transparent leaves no fringe; it is kept, and painted one pixel of its own to one of the screen.
 //!
-//! Two things are made of the pictures too: what of one covers fully, to lay over another of the same outline, and the
-//! light one has that another does not (`Picture`).
+//! A hairline along its edge is made of it too, in one color (`Picture::Rim`).
 //!
 //! The engine paints an image as strong as it is, unless what holds it says otherwise, and that cannot be said in the
 //! moving layer: a fainter one is made of it, in a few steps, and kept too.
@@ -14,27 +13,22 @@ use std::sync::Arc;
 use gpui_kit::*;
 use image::imageops::FilterType;
 
-use crate::motion::suave;
-
 /// The steps from nothing to all of a fainter one.
 const STEPS: u32 = 32;
 /// The most that are kept: more than the pictures, sizes and steps of what breathes, unless the screen changes its scale.
 const KEPT: usize = 96;
 
-/// What is painted: a PNG, or something made of one or two.
+/// What is painted: a PNG, or something made of one.
 #[derive(Clone, Copy)]
 pub enum Picture {
     /// The PNG as it is.
     Whole(&'static [u8]),
-    /// Only what of it covers fully: laid over one of the same outline, the soft rim is not covered twice.
-    Inside(&'static [u8]),
-    /// The light that `lit` has and `rest` does not: clear where they are alike and where `rest` does not cover fully.
-    Light { rest: &'static [u8], lit: &'static [u8] },
+    /// A hairline just inside its edge, in that color (red, green, blue).
+    Rim { png: &'static [u8], color: [u8; 3] },
 }
 
-/// How far apart, in the channel where they are farthest, a pixel of two pictures is no light at all, and all light.
-const ALIKE: f32 = 14.;
-const UNLIKE: f32 = 44.;
+/// The side of a picture for each pixel its hairline is thick: 1 when small, 3 at the size of the start screen.
+const RIM: u32 = 96;
 
 /// Which picture, in how many pixels of the screen and in which step.
 type Key = ((u8, usize, usize), u32, u32);
@@ -51,8 +45,7 @@ impl Picture {
         let at = |png: &[u8]| png.as_ptr() as usize;
         match self {
             Self::Whole(png) => (0, at(png), 0),
-            Self::Inside(png) => (1, at(png), 0),
-            Self::Light { rest, lit } => (2, at(lit), at(rest)),
+            Self::Rim { png, color: [red, green, blue] } => (1, at(png), u32::from_be_bytes([0, red, green, blue]) as usize),
         }
     }
 
@@ -60,12 +53,7 @@ impl Picture {
     fn made(self, room: u32) -> Option<image::RgbaImage> {
         match self {
             Self::Whole(png) => Some(shrunk(&read(png)?, room)),
-            Self::Inside(png) => {
-                let mut inside = shrunk(&read(png)?, room);
-                inside.pixels_mut().filter(|pixel| pixel[3] < 255).for_each(|pixel| pixel[3] = 0);
-                Some(inside)
-            }
-            Self::Light { rest, lit } => Some(shrunk(&light(&read(rest)?, &read(lit)?)?, room)),
+            Self::Rim { png, color } => Some(rim(&shrunk(&read(png)?, room), (room / RIM).max(1), color)),
         }
     }
 }
@@ -118,15 +106,19 @@ fn read(png: &[u8]) -> Option<image::RgbaImage> {
     Some(image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.into_rgba8())
 }
 
-/// `lit` where it is unlike `rest`, the more the farther apart, with a soft step between. Nothing if their sizes differ.
-fn light(rest: &image::RgbaImage, lit: &image::RgbaImage) -> Option<image::RgbaImage> {
-    (rest.dimensions() == lit.dimensions()).then(|| {
-        image::RgbaImage::from_fn(lit.width(), lit.height(), |x, y| {
-            let (under, over) = (rest.get_pixel(x, y), lit.get_pixel(x, y));
-            let apart = (0..3).map(|channel| under[channel].abs_diff(over[channel])).max().unwrap_or(0);
-            let part = if under[3] == 255 { suave((f32::from(apart) - ALIKE) / (UNLIKE - ALIKE)) } else { 0. };
-            image::Rgba([over[0], over[1], over[2], (part * f32::from(over[3])).round() as u8])
-        })
+/// A line that thick just inside the edge of a picture, blue first: what it covers there less the least it covers around.
+fn rim(shape: &image::RgbaImage, thick: u32, [red, green, blue]: [u8; 3]) -> image::RgbaImage {
+    let reach = thick as i32;
+    let covers = |x: i32, y: i32| match (u32::try_from(x), u32::try_from(y)) {
+        (Ok(x), Ok(y)) => shape.get_pixel_checked(x, y).map_or(0, |pixel| pixel[3]),
+        _ => 0,
+    };
+    let round = |(x, y): &(i32, i32)| x * x + y * y <= reach * reach;
+    let around: Vec<_> = (-reach..=reach).flat_map(|y| (-reach..=reach).map(move |x| (x, y))).filter(round).collect();
+    image::RgbaImage::from_fn(shape.width(), shape.height(), |x, y| {
+        let (x, y) = (x as i32, y as i32);
+        let least = around.iter().map(|(right, down)| covers(x + right, y + down)).min().unwrap_or(0);
+        image::Rgba([blue, green, red, covers(x, y) - least])
     })
 }
 
@@ -165,7 +157,7 @@ fn shrunk(drawn: &image::RgbaImage, room: u32) -> image::RgbaImage {
 
 #[cfg(test)]
 mod tests {
-    use super::{light, shrunk};
+    use super::{rim, shrunk};
 
     /// A red square with soft edges among transparent green, as editors leave color in what cannot be seen.
     #[test]
@@ -187,12 +179,17 @@ mod tests {
     }
 
     #[test]
-    fn the_light_is_only_what_one_has_and_the_other_does_not() {
-        let grey = |level, covers| image::Rgba([level, level, level, covers]);
-        let rest = image::RgbaImage::from_fn(3, 1, |x, _| grey(10, if x == 2 { 200 } else { 255 }));
-        let lit = image::RgbaImage::from_fn(3, 1, |x, _| grey(if x == 0 { 22 } else { 200 }, 255));
-        let light = light(&rest, &lit).unwrap();
-        // Alike, unlike, and unlike where the body does not cover fully.
-        assert_eq!([0, 1, 2].map(|x| light.get_pixel(x, 0)[3]), [0, 255, 0]);
+    fn the_hairline_runs_inside_the_edge_and_nowhere_else() {
+        let shape = image::RgbaImage::from_fn(9, 9, |x, y| {
+            let inside = (1..8).contains(&x) && (1..8).contains(&y);
+            image::Rgba([9, 9, 9, if inside { 255 } else { 0 }])
+        });
+        let line = rim(&shape, 1, [1, 2, 3]);
+        // Outside, on the edge, and further in.
+        assert_eq!([0, 1, 2, 4].map(|x| line.get_pixel(x, 4)[3]), [0, 255, 0, 0]);
+        assert_eq!(line.get_pixel(1, 4).0[..3], [3, 2, 1], "blue first");
+        // One that reaches the side of the picture has it there too.
+        let full = image::RgbaImage::from_pixel(9, 9, image::Rgba([9, 9, 9, 255]));
+        assert_eq!([0, 1].map(|x| rim(&full, 1, [1, 2, 3]).get_pixel(x, 4)[3]), [255, 0]);
     }
 }

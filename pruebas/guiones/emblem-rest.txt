@@ -1,0 +1,19 @@
+# The emblem dimmed, on the start screen and in the strip, once the only chat hibernates. Run it with a throwaway folder.
+# TAM=3200x2000 with Windows at 200%.
+memoria {"mesa":[[1],[2]],"ias":{"1":"Claude"},"nuevos":[1],"piezas":8}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","KIRI_REST":"6,4"}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude","opencode"]}
+claude de mentira
+pausa 3000
+key ctrl-1
+type trabaja 2
+pausa 3000
+key enter
+pausa 7000
+sigue rest.mjs there
+screenshot 01-open.png
+pausa 8000
+sigue rest.mjs gone
+key alt-home
+pausa 1500
+screenshot 03-start.png

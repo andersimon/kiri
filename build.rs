@@ -1,5 +1,5 @@
-//! Puts in the program its icon and its card (what is seen in Properties), chooses which files are the mark, and takes in
-//! the mascot's drawings if there are any.
+//! Puts in the program its icon and its card (what is seen in Properties), and chooses which files are
+//! the mark.
 
 use std::fs;
 use std::path::PathBuf;
@@ -13,7 +13,6 @@ fn main() {
     let macros: &[&str] = if studio { &["KIRI_STUDIO"] } else { &[] };
     embed_resource::compile("recursos/kiri.rc", macros).manifest_optional().expect("the icon");
     mark();
-    mascot();
 }
 
 /// The folder of the project and the one where what is written here goes.
@@ -38,20 +37,4 @@ fn mark() {
         None => ("image/svg+xml", there("icon.svg").unwrap_or(name)),
     };
     fs::write(to.join("phone_mark.rs"), format!("({kind:?}, include_bytes!({file:?}) as &[u8])")).expect("the phone's mark");
-}
-
-/// Writes which of the mascot's drawings are there, for `src/mascot.rs` to take in. See `assets/mascot/README.md`.
-fn mascot() {
-    // The folder, so that a drawing added, changed or taken away is noticed.
-    println!("cargo::rerun-if-changed=assets/mascot");
-    let [from, to] = folders();
-    // In the order of `MascotState`.
-    let drawings = ["idle", "working", "hibernating", "alert"].map(|name| {
-        let file = from.join("assets/mascot").join(format!("{name}.png"));
-        match file.is_file() {
-            true => format!("Some(include_bytes!({file:?}) as &[u8])"),
-            false => "None".into(),
-        }
-    });
-    fs::write(to.join("mascot.rs"), format!("[{}]", drawings.join(", "))).expect("the mascot's drawings");
 }

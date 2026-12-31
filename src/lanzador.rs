@@ -142,26 +142,30 @@ impl Focusable for Lanzador {
 
 const VIEJAS: usize = 7;
 
-/// The mascot and the name over the title, and what is behind them: the glass in Atlantic Night, behind both; the smoke
+/// The emblem and the name over the title, and what is behind them: the glass in Atlantic Night, behind both; the smoke
 /// in the other themes, behind the name. In a short window, as on a laptop with its screen at 150%, both are smaller, and
 /// in a shorter one they give way: what is needed is the box.
 const SEAL: f32 = 112.;
 const NAME: f32 = 44.;
-const MASCOT: f32 = 96.;
+const MASCOT: f32 = 144.;
 /// How far it rises into its place as the screen comes in.
 const RISE: f32 = 8.;
 /// Between the mascot and the name.
-const BREATH: f32 = 14.;
+const BREATH: f32 = 16.;
 /// The block that holds the two, and the glass behind them: wider and taller than what it takes up, so that its light
 /// reaches past them before it is gone, and taller than the block by the gap under it on each side, so that it stays
 /// inside the panel and never runs under the title.
-const PAIR_BLOCK: f32 = 200.;
-const PAIR_GLASS: (f32, f32) = (260., PAIR_BLOCK + 32.);
+const PAIR_BLOCK: f32 = 248.;
+const PAIR_GLASS: (f32, f32) = (340., PAIR_BLOCK + 32.);
 /// The window, and the panel, which may be one over another, have to be tall enough for the box to stay in sight.
-const MASCOT_NEEDS: Pixels = px(808.);
-const MASCOT_ROOM: Pixels = px(600.);
+const MASCOT_NEEDS: Pixels = px(856.);
+const MASCOT_ROOM: Pixels = px(648.);
+/// The two in a window that is not as tall.
+const MIDDLE: Pair = Pair { mascot: 108., name: 38., gap: 12., block: 200., glass: (270., 232.) };
+const MIDDLE_NEEDS: Pixels = px(808.);
+const MIDDLE_ROOM: Pixels = px(600.);
 /// The two in a short window or panel, and the least that each of those can measure.
-const SMALL: Pair = Pair { mascot: 60., name: 30., gap: 10., block: 112., glass: (190., 144.) };
+const SMALL: Pair = Pair { mascot: 68., name: 28., gap: 8., block: 112., glass: (190., 144.) };
 const SMALL_NEEDS: Pixels = px(600.);
 const SMALL_ROOM: Pixels = px(440.);
 
@@ -182,6 +186,7 @@ impl Pair {
         let full = Self { mascot: MASCOT, name: NAME, gap: BREATH, block: PAIR_BLOCK, glass: PAIR_GLASS };
         match () {
             _ if fits(MASCOT_NEEDS, MASCOT_ROOM) => Some(full),
+            _ if fits(MIDDLE_NEEDS, MIDDLE_ROOM) => Some(MIDDLE),
             _ if fits(SMALL_NEEDS, SMALL_ROOM) => Some(SMALL),
             _ => None,
         }

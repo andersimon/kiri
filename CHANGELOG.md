@@ -17,7 +17,7 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/kiri.rc`.
 - **Panels are plates,** with gaps between them that resize them. The one whose AI works is lit in coral (the accent of the theme), and a panel you add comes in with a short spring.
 - **The header of a chat** says its state in a word and how much of the last answer came out of the cache.
 - **A strip at the bottom** says how many AIs are working, how many chats hibernate and how much memory that gave back.
-- **A crow** is kiri's mark and mascot. It has a face for each state, in the strip at the bottom and large on the start screen, and its eyes breathe while an AI works.
+- **A crow** is kiri's mark, in the strip at the bottom and large on the start screen. A hairline of light along its edge breathes while an AI works and stands still when one needs you; with all the chats resting, it is dimmed.
 - **The start screen** has it over the name, with ribbed glass behind them in Atlantic Night, and "Start" and the send button are in the accent color.
 
 ## 0.5.0 — kiri

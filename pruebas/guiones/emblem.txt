@@ -1,0 +1,34 @@
+# The emblem on the start screen and in the strip, in each state: nothing going on, an AI at work (its edge breathes: 02
+# to 04), done (05) and one that waits for the person. At rest: emblem-rest.txt. With a fake Claude. TAM=3200x2000 with Windows at 200%.
+memoria {"english":true,"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","KIRI_REST":"4,4"}
+cuentas {"puestas":["claude"],"dentro":["claude"]}
+claude de mentira
+pausa 2000
+key alt-home
+pausa 1500
+screenshot 01-idle.png
+key escape
+pausa 500
+key ctrl-1
+type trabaja 9
+key enter
+pausa 1500
+key alt-home
+pausa 1200
+screenshot 02-working.png
+pausa 900
+screenshot 03-working.png
+pausa 900
+screenshot 04-working.png
+pausa 14000
+screenshot 05-done.png
+key escape
+pausa 500
+key ctrl-1
+type permiso
+key enter
+pausa 3000
+key alt-home
+pausa 1200
+screenshot 06-waits.png

@@ -53,6 +53,14 @@ pub fn mark(side: f32, cx: &App) -> AnyElement {
     }
 }
 
+/// The PNG the mark is, when it is one.
+pub fn picture() -> Option<&'static [u8]> {
+    match MARK {
+        Mark::Picture(png) => Some(png),
+        Mark::Drawing(_) => None,
+    }
+}
+
 /// The name, in the ink of the theme.
 pub fn wordmark(high: f32, cx: &App) -> Img {
     painted(WORDMARK, *WIDE, high, cx)
