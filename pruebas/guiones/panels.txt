@@ -106,3 +106,10 @@ pausa 400
 click label:"New chat"
 pausa 1200
 screenshot 21-new-chat.png
+# An unsteady click, a few pixels long, on a chat of the list: it opens as with a steady one.
+down 135 297
+move 137 298
+move 139 300
+up 139 300
+pausa 1200
+screenshot 22-unsteady-click.png

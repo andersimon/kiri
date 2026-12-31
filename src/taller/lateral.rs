@@ -309,6 +309,12 @@ impl Taller {
             .relative()
             .pulsable(if palabra.is_empty() { titulo.clone() } else { format!("{titulo}. {palabra}") })
             .on_drag(Carried::Chat(id), label(titulo.clone()))
+            // A click with an unsteady hand is taken for a drag after two pixels: let go of on its own row, it was a click.
+            .on_drop(cx.listener(move |este, carried: &Carried, window, cx| {
+                if matches!(carried, Carried::Chat(own) if *own == id) {
+                    este.abre_hilo(id, window.modifiers().control, window, cx);
+                }
+            }))
             .h_flex()
             .items_start()
             .gap_2()
