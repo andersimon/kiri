@@ -142,21 +142,75 @@ impl<T> Mesa<T> {
         ids.get((aqui + paso).rem_euclid(ids.len() as isize) as usize).copied()
     }
 
+    /// Whether `mueve` would do anything: out of a stack always, and a column of its own only if there is one on that side.
+    pub fn can_move(&self, id: u64, right: bool) -> bool {
+        self.sitio(id).filter(|_| !self.tapada).is_some_and(|(c, _)| {
+            self.columnas[c].huecos.len() > 1 || if right { c + 1 < self.columnas.len() } else { c > 0 }
+        })
+    }
+
     /// Lo lleva una columna más allá, o lo saca de su pila a una columna suya. Tapada no se mueve nada: no se vería.
     pub fn mueve(&mut self, id: u64, a_la_derecha: bool) -> bool {
-        let Some((c, h)) = self.sitio(id).filter(|_| !self.tapada) else { return false };
+        let Some((c, h)) = self.sitio(id).filter(|_| self.can_move(id, a_la_derecha)) else { return false };
         if self.columnas[c].huecos.len() > 1 {
             let hueco = self.columnas[c].huecos.remove(h);
             let columna = Columna { id: self.numero(), huecos: vec![hueco] };
             self.columnas.insert(if a_la_derecha { c + 1 } else { c }, columna);
             return true;
         }
-        let otra = if a_la_derecha { c + 1 } else { c.wrapping_sub(1) };
-        if otra >= self.columnas.len() {
+        self.columnas.swap(c, if a_la_derecha { c + 1 } else { c - 1 });
+        true
+    }
+
+    /// Whether `carry_beside` would change anything: a column of its own that is already there stays as it is.
+    pub fn can_carry(&self, id: u64, target: u64, right: bool) -> bool {
+        let (Some((from, _)), Some((to, _))) = (self.sitio(id).filter(|_| !self.tapada), self.sitio(target)) else {
+            return false;
+        };
+        let there = if right { Some(to + 1) } else { to.checked_sub(1) };
+        self.columnas[from].huecos.len() > 1 || (from != to && Some(from) != there)
+    }
+
+    /// Takes it to a column of its own on that side of the column of `target`, and leaves it active.
+    pub fn carry_beside(&mut self, id: u64, target: u64, right: bool) -> bool {
+        if !self.can_carry(id, target, right) {
             return false;
         }
-        self.columnas.swap(c, otra);
+        let (Some((from, h)), Some((to, _))) = (self.sitio(id), self.sitio(target)) else { return false };
+        let beside = self.columnas[to].id;
+        // One that is alone takes its column with it, and with it the heights kept under its number.
+        let column = if self.columnas[from].huecos.len() == 1 {
+            self.columnas.remove(from)
+        } else {
+            let hueco = self.columnas[from].huecos.remove(h);
+            Columna { id: self.numero(), huecos: vec![hueco] }
+        };
+        let at = self.columnas.iter().position(|column| column.id == beside).map_or(self.columnas.len(), |at| at + usize::from(right));
+        self.columnas.insert(at, column);
+        self.activo = Some(id);
         true
+    }
+
+    /// Something new in a column of its own on that side of the column of `target`, left active.
+    pub fn put_beside(&mut self, cosa: T, target: u64, right: bool) -> Option<u64> {
+        let (to, _) = self.sitio(target).filter(|_| !self.tapada)?;
+        let id = self.numero();
+        let column = Columna { id: self.numero(), huecos: vec![Hueco { id, cosa }] };
+        self.columnas.insert(to + usize::from(right), column);
+        self.activo = Some(id);
+        Some(id)
+    }
+
+    /// Puts it in the place of `target`, and leaves it active. Gives back what was there.
+    pub fn carry_into(&mut self, id: u64, target: u64) -> Option<T> {
+        if self.tapada || id == target || self.sitio(target).is_none() {
+            return None;
+        }
+        let cosa = self.quita(id)?;
+        let (c, h) = self.sitio(target)?;
+        let replaced = std::mem::replace(&mut self.columnas[c].huecos[h], Hueco { id, cosa });
+        self.activo = Some(id);
+        Some(replaced.cosa)
     }
 }
 
@@ -297,6 +351,115 @@ mod pruebas {
         let b = mesa.activo().unwrap().id;
         assert_eq!(mesa.quita(b), Some("b"));
         assert_eq!((dibujo(&mesa).as_str(), mesa.tapada()), ("[a]", true));
+    }
+
+    /// The table with those columns, and the number of each thing by its name. The first one is active.
+    fn table(columns: &[&[&'static str]]) -> (Mesa<&'static str>, impl Fn(&str) -> u64 + use<>) {
+        let mut mesa = Mesa::default();
+        for column in columns {
+            let mut place = Donde::AlLado;
+            for name in *column {
+                mesa.pone(*name, place);
+                place = Donde::Debajo;
+            }
+        }
+        let ids: Vec<(&str, u64)> = mesa.huecos().map(|hueco| (hueco.cosa, hueco.id)).collect();
+        mesa.activa(ids[0].1);
+        (mesa, move |name: &str| ids.iter().find(|(other, _)| *other == name).unwrap().1)
+    }
+
+    #[test]
+    fn can_move_says_what_mueve_does() {
+        let shapes: [&[&[&str]]; 4] = [&[&["a"]], &[&["a"], &["b"]], &[&["a"], &["b"], &["c"]], &[&["a"], &["b", "c"]]];
+        for shape in shapes {
+            for name in shape.concat() {
+                for right in [false, true] {
+                    let (mut mesa, id) = table(shape);
+                    let said = mesa.can_move(id(name), right);
+                    let before = dibujo(&mesa);
+                    assert_eq!(said, mesa.mueve(id(name), right), "{shape:?} {name} {right}");
+                    assert_eq!(said, dibujo(&mesa) != before, "{shape:?} {name} {right}");
+                }
+            }
+        }
+        let (mesa, id) = table(&[&["a"]]);
+        assert!(!mesa.can_move(id("a"), false) && !mesa.can_move(id("a"), true) && !mesa.can_move(99, true));
+        let (mesa, id) = table(&[&["a"], &["b"]]);
+        assert!(!mesa.can_move(id("a"), false) && mesa.can_move(id("a"), true));
+        let (mesa, id) = table(&[&["a", "b"]]);
+        assert!(mesa.can_move(id("a"), false) && mesa.can_move(id("b"), true));
+        let covered = tapada();
+        let b = covered.activo().unwrap().id;
+        assert!(!covered.can_move(b, false));
+    }
+
+    #[test]
+    fn carried_to_a_side_of_another() {
+        for (shape, what, target, right, then) in [
+            // The edges, and from one end to the other.
+            (&[&["a"][..], &["b"], &["c"]][..], "c", "a", false, "[c] a b"),
+            (&[&["a"], &["b"], &["c"]], "a", "c", true, "b c [a]"),
+            (&[&["a"], &["b"], &["c"]], "a", "c", false, "b [a] c"),
+            (&[&["a"], &["b"]], "b", "a", false, "[b] a"),
+            // Out of a stack, beside another column and beside its own.
+            (&[&["a", "b"], &["c"]], "b", "c", true, "a c [b]"),
+            (&[&["a", "b"], &["c"]], "b", "a", false, "[b] a c"),
+            (&[&["a", "b"]], "a", "a", true, "b [a]"),
+            (&[&["a", "b"]], "a", "a", false, "[a] b"),
+            (&[&["a"], &["b", "c"]], "a", "b", true, "b/c [a]"),
+        ] {
+            let (mut mesa, id) = table(shape);
+            assert!(mesa.can_carry(id(what), id(target), right), "{shape:?} {what} {target} {right}");
+            assert!(mesa.carry_beside(id(what), id(target), right));
+            assert_eq!(dibujo(&mesa), then, "{shape:?} {what} {target} {right}");
+        }
+    }
+
+    #[test]
+    fn where_nothing_would_change_nothing_is_done() {
+        for (shape, what, target, right) in [
+            (&[&["a"][..]][..], "a", "a", false),
+            (&[&["a"]], "a", "a", true),
+            (&[&["a"], &["b"]], "a", "a", true),
+            // Already on that side of it.
+            (&[&["a"], &["b"]], "a", "b", false),
+            (&[&["a"], &["b"]], "b", "a", true),
+            (&[&["a"], &["b", "c"]], "a", "c", false),
+        ] {
+            let (mut mesa, id) = table(shape);
+            let before = dibujo(&mesa);
+            assert!(!mesa.can_carry(id(what), id(target), right), "{shape:?} {what} {target} {right}");
+            assert!(!mesa.carry_beside(id(what), id(target), right));
+            assert_eq!(dibujo(&mesa), before);
+        }
+        let (mut mesa, id) = table(&[&["a"], &["b"]]);
+        assert!(!mesa.carry_beside(99, id("a"), true) && !mesa.carry_beside(id("a"), 99, true));
+        assert!(mesa.put_beside("x", 99, true).is_none());
+        assert!(mesa.carry_into(99, id("a")).is_none() && mesa.carry_into(id("a"), 99).is_none());
+        assert!(mesa.carry_into(id("a"), id("a")).is_none());
+        assert_eq!(dibujo(&mesa), "[a] b");
+    }
+
+    #[test]
+    fn something_new_goes_to_either_side_and_something_there_can_take_a_place() {
+        let (mut mesa, id) = table(&[&["a"], &["b", "c"]]);
+        mesa.put_beside("left", id("c"), false);
+        assert_eq!(dibujo(&mesa), "a [left] b/c");
+        mesa.put_beside("right", id("a"), true);
+        assert_eq!(dibujo(&mesa), "a [right] left b/c");
+        assert_eq!(mesa.carry_into(id("c"), id("a")), Some("a"));
+        assert_eq!(dibujo(&mesa), "[c] right left b");
+        assert_eq!(mesa.busca(|name| *name == "c"), Some(id("c")));
+    }
+
+    #[test]
+    fn covered_nothing_is_carried_behind_your_back() {
+        let mut mesa = tapada();
+        let b = mesa.activo().unwrap().id;
+        let a = mesa.busca(|name| *name == "a").unwrap();
+        assert!(!mesa.can_carry(b, a, false) && !mesa.carry_beside(b, a, false));
+        assert!(mesa.put_beside("x", a, false).is_none() && mesa.carry_into(b, a).is_none());
+        assert_eq!(dibujo(&mesa), "a [b]");
     }
 
     #[test]
