@@ -67,6 +67,17 @@ impl Conversacion {
         })
     }
 
+    /// As `is_paid_per_use`, but going by the model chosen when there is one: an engine that opens says its usual one
+    /// before that, and a single look could find it.
+    pub(super) fn is_chosen_paid(&self, cx: &App) -> bool {
+        let (ia, clave_de, chosen) = (self.hilo.ia, self.hilo.clave_de.as_deref(), self.hilo.modelo.as_deref());
+        if clave_de.is_some() || chosen.is_none() {
+            return self.is_paid_per_use(cx);
+        }
+        let said = Listas::de(ia, &self.hilo.proyecto, cx).unwrap_or_default();
+        Claves::cobro(ia, clave_de, chosen, &said, cx).puede_costar()
+    }
+
     /// The same of the engine that is open: with the key it was opened with, and the model it says it goes with.
     pub(super) fn open_one_may_cost(&self, cx: &App) -> bool {
         let said = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();

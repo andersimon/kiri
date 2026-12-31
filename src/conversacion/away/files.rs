@@ -111,8 +111,8 @@ impl Conversacion {
         if !self.away.is_taking() {
             return;
         }
-        // A key chosen meanwhile: what waits would be paid for each use.
-        if self.is_paid_per_use(cx) {
+        // A key or a model chosen meanwhile: what waits would be paid for each use.
+        if self.is_chosen_paid(cx) {
             return self.away_off(t!("away.paid").into_owned(), cx);
         }
         let (thread, project) = (self.hilo.id, self.hilo.proyecto.clone());

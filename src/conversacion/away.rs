@@ -480,11 +480,17 @@ impl Conversacion {
             // With a key just chosen, the turn that is on ends as it began, on the plan. One that costs is stopped.
             let costs = self.open_one_may_cost(cx) && (self.trabaja() || self.has_behind());
             if costs {
+                // What waits in line would be paid too: it stays there for the person. As in `away_ran_unasked`, before
+                // the turn is stopped, or its end would send it.
+                self.limit.no_longer();
+                self.no_carrying_on();
+                self.line_waits = true;
+                self.away_off(t!("away.paid_stopped").into_owned(), cx);
                 self.para_lo_de_fondo(cx);
                 self.stops_turn(cx);
+            } else {
+                self.away_off(t!("away.paid").into_owned(), cx);
             }
-            let why = if costs { t!("away.paid_stopped") } else { t!("away.paid") };
-            self.away_off(why.into_owned(), cx);
             if !self.trabaja() {
                 self.pasa_a(Estado::Lista, cx);
             }

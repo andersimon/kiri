@@ -32,9 +32,14 @@ key enter
 pausa 900
 find label:"Stop"
 screenshot 02-starts-with-a-free-model.png
+# And what was in line behind it stays there: it would be paid too.
 type pays 40
 key enter
-pausa 5500
+pausa 700
+type crea late.txt x
+key enter
+pausa 6500
 screenshot 03-stopped-once-it-costs.png
 dice stopped.txt yes
+no está late.txt
 cierra
