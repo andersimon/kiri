@@ -26,7 +26,7 @@ use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
 use crate::mascot::{MascotState, MascotStatus};
 use crate::motion::spring;
-use crate::piezas::{Pulsable as _, ahora, key_action};
+use crate::piezas::{ahora, key_action};
 use crate::sistema;
 use crate::tema::ConTintes as _;
 use crate::tray::{Desk as _, WindowsDesk};
@@ -231,6 +231,10 @@ impl Taller {
         }
         if by_hand && release.is_some() {
             self.updater.asked = true;
+            // Offered afresh, also after a try that failed.
+            if matches!(self.updater.phase, Phase::Failed(_)) {
+                self.updater.phase = Phase::Rest;
+            }
             (self.memoria.updates.later_until, self.memoria.updates.failed) = (0, String::new());
         }
         self.memoria.updates.found = release;
@@ -483,19 +487,12 @@ impl Taller {
             true => t!("update.at_close", version = version),
             false => t!("update.available", version = version),
         };
-        let said = SharedString::from(said.into_owned());
-        let line = div()
-            .id("update-line")
-            .pulsable(said.clone())
-            .tab_index(0)
-            .flex_none()
-            .cursor_pointer()
-            .hover(|line| line.text_color(cx.t().ink()))
-            .child(said)
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.updater.asked = true;
-                this.vuelve(window, cx);
-            }));
+        // A button of the kit, so that the keyboard reaches it and a screen reader names it.
+        let line = Button::new("update-line").ghost().xsmall().label(said.into_owned()).text_color(cx.t().ink_muted());
+        let line = line.on_click(cx.listener(|this, _, window, cx| {
+            this.updater.asked = true;
+            this.vuelve(window, cx);
+        }));
         Some(line.into_any_element())
     }
 

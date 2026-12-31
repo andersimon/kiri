@@ -12,6 +12,8 @@
 //   sistema {}               antes de abrir, una casa y un proyecto con todo lo de «Tu sistema» (sistema.mjs). Se trabaja
 //                            en ese proyecto, y no en la carpeta que se diga
 //   proveedores {"puestos":["openrouter"]}   antes de abrir, unos proveedores de mentira (proveedores.mjs). Va la última
+//   github {"version":"0.6.0"}   before opening, a fake GitHub with a new version (github.mjs). With "replaces": true,
+//                            the program is called kiri.exe, so that it may change itself
 //   studio {"looks":3}      antes de abrir, un fal.ai y un Runware de mentira (studio.mjs): se hacen planos sin gastar
 //   entorno {"ANTHROPIC_API_KEY":"…"}   antes de abrir, lo que la persona tendría en las variables de Windows
 //                            with "{datos}/home" in one, a folder of its own in the script's throwaway memory
@@ -54,6 +56,7 @@ import { repositorio } from './repositorio.mjs'
 import { sistema } from './sistema.mjs'
 import { proveedores } from './proveedores.mjs'
 import { studio } from './studio.mjs'
+import { github } from './github.mjs'
 
 const aqui = fileURLToPath(new URL('.', import.meta.url))
 const [guion, ...carpetas] = process.argv.slice(2)
@@ -71,10 +74,6 @@ if (process.env.DATOS) {
     writeFileSync(ruta, readFileSync(ruta, 'utf8').replaceAll('CARPETA', () => carpeta))
   }
 }
-// Una copia: así se puede volver a compilar con la prueba en marcha.
-const programa = join(sitio, 'kiri-prueba.exe')
-copyFileSync(process.env.KIRI_EXE ?? join(aqui, '..', 'target', 'debug', 'kiri.exe'), programa)
-
 const ordenes = readFileSync(guion, 'utf8').split(/\r?\n/).filter(orden => orden.trim() && !orden.startsWith('#'))
 const con_git = ordenes.findIndex(orden => orden.startsWith('repositorio '))
 if (con_git >= 0) carpetas[0] = repositorio(datos, JSON.parse(ordenes.splice(con_git, 1)[0].slice('repositorio '.length)))
@@ -133,6 +132,14 @@ if (conClave >= 0) Object.assign(entorno, await proveedores(datos, JSON.parse(or
 
 const filming = ordenes.findIndex(orden => orden.startsWith('studio '))
 if (filming >= 0) Object.assign(entorno, await studio(datos, JSON.parse(ordenes.splice(filming, 1)[0].slice('studio '.length))))
+
+const released = ordenes.findIndex(orden => orden.startsWith('github '))
+const como_github = released >= 0 ? JSON.parse(ordenes.splice(released, 1)[0].slice('github '.length)) : null
+if (como_github) Object.assign(entorno, await github(datos, como_github))
+
+// Una copia: así se puede volver a compilar con la prueba en marcha.
+const programa = join(sitio, como_github?.replaces ? 'kiri.exe' : 'kiri-prueba.exe')
+copyFileSync(process.env.KIRI_EXE ?? join(aqui, '..', 'target', 'debug', 'kiri.exe'), programa)
 
 const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
 const esperan = []

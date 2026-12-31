@@ -50,6 +50,9 @@ fn span(widths: &[Pixels], column: usize) -> (f32, f32) {
     (left.into(), (left + widths[column]).into())
 }
 
+/// The narrowest column the card of an update is put under.
+const ROOM_FOR_A_CARD: f32 = 520.;
+
 impl Taller {
     /// `shelf`: the card of an update, taken if it goes under the last column.
     pub(super) fn pinta_la_mesa(
@@ -90,8 +93,10 @@ impl Taller {
             })
             .collect();
         let ancho = px(narrowest_column() * columnas.len() as f32);
-        // Only the column under it gives up room. With the table running off to the side, that one may be out of sight.
+        // Only the column under it gives up room. With the table running off to the side, that one may be out of sight;
+        // and under a narrow one there is no room for the card's words.
         if ancho <= self.corre.bounds().size.width
+            && self.lo_que_miden(cx).last().is_some_and(|width| *width >= px(ROOM_FOR_A_CARD))
             && let Some(last) = columnas.pop()
         {
             columnas.push(match shelf.take() {
