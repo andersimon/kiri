@@ -35,6 +35,10 @@ use crate::volver::{Corte, Tramo, Vuelta, los_de_antes};
 pub struct Memoria {
     #[serde(deserialize_with = "si_se_conoce")]
     pub tema: Tema,
+    /// How the chassis behind the plates is finished. Only a file from before there was one to choose lacks it: that is
+    /// how `open_in_atlantic` knows it.
+    #[serde(default, deserialize_with = "a_finish", skip_serializing_if = "Option::is_none")]
+    pub finish: Option<Finish>,
     pub letra: f32,
     #[serde(deserialize_with = "los_conocidos")]
     pub proyectos: Vec<PathBuf>,
@@ -89,6 +93,10 @@ pub struct Memoria {
 }
 
 impl Memoria {
+    pub fn finish(&self) -> Finish {
+        self.finish.unwrap_or_default()
+    }
+
     /// A number no thread has or has had. `saved` is the highest with a saved chat.
     pub fn next_thread(&self, saved: u64) -> u64 {
         let open = self.hilos.iter().map(|hilo| hilo.id).max().unwrap_or(0);
@@ -104,7 +112,8 @@ impl Memoria {
 impl Default for Memoria {
     fn default() -> Self {
         Self {
-            tema: Tema::Negro,
+            tema: Tema::Atlantic,
+            finish: Some(Finish::Silk),
             letra: 15.,
             proyectos: vec![],
             proyecto: None,
@@ -135,10 +144,41 @@ impl Default for Memoria {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tema {
+    /// Atlantic Night.
     #[default]
+    Atlantic,
+    /// Tetsu. It is saved by the name it had when it was the only dark theme.
     Negro,
+    /// Washi.
     Blanco,
     Sistema,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Finish {
+    /// A gradient, a soft light and a grain.
+    #[default]
+    Silk,
+    /// Only the grain.
+    Grain,
+    /// The flat color.
+    Clean,
+}
+
+/// One that is there and is not understood is still there: it counts as the usual one.
+fn a_finish<'de, D: Deserializer<'de>>(lee: D) -> Result<Option<Finish>, D::Error> {
+    Ok(Some(si_se_conoce(lee)?))
+}
+
+/// A file from before there was a finish to choose says `Negro` for everyone, also for who never chose a theme: it opens
+/// in Atlantic, once. With a finish written, `Negro` is Tetsu, chosen.
+fn open_in_atlantic(memoria: &mut Memoria) {
+    if memoria.finish.is_none() {
+        if memoria.tema == Tema::Negro {
+            memoria.tema = Tema::Atlantic;
+        }
+        memoria.finish = Some(Finish::default());
+    }
 }
 
 /// Con qué modelo se usa una IA y cuánto piensa. Lo que va vacío es lo suyo de siempre.
@@ -284,6 +324,7 @@ impl Cuaderno {
         };
         let letra = memoria.letra.clamp(12., 20.);
         let mut memoria = Memoria { letra, ..memoria };
+        open_in_atlantic(&mut memoria);
         undo_copies_from_here(&mut memoria, &sitio);
         (Self { sitio, aviso, avisado }, memoria)
     }
@@ -504,6 +545,7 @@ mod pruebas {
             mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None,
             lock: Some("src/studio".into()),
         });
+        memoria.finish = Some(Finish::Grain);
         memoria.avisa_al = Tope(None);
         memoria.ayuda = Ayuda { pasos: true, encargo: Some("En verso".into()), veces: 3, ..Ayuda::default() };
         memoria.borrador = "Una carta\nnueva".into();
@@ -696,6 +738,26 @@ mod pruebas {
     }
 
     #[test]
+    fn a_black_nobody_chose_opens_in_atlantic_once_and_a_chosen_one_stays() {
+        for (saved, theme) in [
+            (r#"{"tema":"Negro"}"#, Tema::Atlantic),
+            (r#"{"tema":"Blanco"}"#, Tema::Blanco),
+            (r#"{"tema":"Sistema"}"#, Tema::Sistema),
+            (r#"{"tema":"Negro","finish":"Clean"}"#, Tema::Negro),
+            // A finish of a later kiri: the theme was still chosen.
+            (r#"{"tema":"Negro","finish":"Marble"}"#, Tema::Negro),
+        ] {
+            let sitio = con_memoria("atlantic", saved);
+            let (mut book, memory) = Cuaderno::abre(sitio.clone());
+            assert_eq!(memory.tema, theme, "{saved}");
+            // Tetsu chosen now stays Tetsu.
+            book.guarda(&Memoria { tema: Tema::Negro, ..memory });
+            assert_eq!(Cuaderno::abre(sitio.clone()).1.tema, Tema::Negro, "{saved}");
+            fs::remove_dir_all(sitio).ok();
+        }
+    }
+
+    #[test]
     fn closing_goes_to_the_tray_unless_the_person_has_said_otherwise() {
         for (saved, on_close, told) in [
             ("{}", OnClose::Tray, false),
@@ -734,7 +796,7 @@ mod pruebas {
         let sitio = con_memoria("futura", &texto);
         let (mut cuaderno, memoria) = Cuaderno::abre(sitio.clone());
         assert_eq!((cuaderno.aviso(), apartados(&sitio)), (None, vec![]));
-        assert_eq!((memoria.tema, memoria.letra, memoria.ventana), (Tema::Negro, 17., None));
+        assert_eq!((memoria.tema, memoria.letra, memoria.ventana), (Tema::Atlantic, 17., None));
         assert_eq!(memoria.hilos.iter().map(|hilo| hilo.id).collect::<Vec<_>>(), [2]);
         assert_eq!((memoria.proyectos, memoria.preferidas), (vec!["C:\\ñu".into()], vec![Ia::Codex]));
         assert_eq!(memoria.gustos, [Gusto { modelo: Some("gpt-6".into()), ..Gusto::de_serie(Ia::Codex) }]);
@@ -746,7 +808,7 @@ mod pruebas {
     fn what_an_older_kiri_saved_about_its_workflows_is_passed_over() {
         let old = r#"{"letra":17,"flows":[{"project":"C:\\one","task":"Web","way":"Everything","changed":[]}]}"#;
         let memory: Memoria = serde_json::from_str(old).unwrap();
-        assert_eq!(memory, Memoria { letra: 17., ..Memoria::default() });
+        assert_eq!(memory, Memoria { letra: 17., finish: None, ..Memoria::default() });
     }
 
     #[test]

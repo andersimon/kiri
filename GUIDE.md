@@ -143,8 +143,8 @@ $k="$env:APPDATA\kiri"; if (Get-Process Lup,kiri,kiri-studio -EA 0) { 'Close Lup
 ## The brand
 - **The name.** kiri, always in lowercase, also where a sentence starts: 切, the cut of a blade, and 霧, the mist of the night.
 - **The logo** is the name itself, in Wix Madefor Text, in one flat ink. It stands still. The icon is a square with a "k", a placeholder until kiri has a mark of its own.
-- **Two themes.** Tetsu, blue iron, is the dark one and the default; Washi, warm paper, the light one.
-- **Color.** Persimmon only points: what is waiting for you, the cursor, the one button when it is your turn. Aged brass measures: context, cache, pace. Rose, only if something has failed. A grain of color that goes from persimmon to brass covers at most 5 % of the surface: the seal behind the name on the start screen, the working pill and the 2 pixel meter.
+- **Three themes.** Atlantic Night, a deep navy, is the dark one kiri opens with; Tetsu, blue iron, is the other dark one and Washi, warm paper, the light one. Under them, **Finish** chooses the ground behind the panels: Silk (a soft gradient, a light and a grain), Grain (only the grain) or Clean.
+- **Color.** Few, each with a meaning. The accent (coral in Atlantic, persimmon in the other two) marks what is at work or asks for you; butter or brass measures: context, cache, pace; mint or moss is what was added. Rose, only if something has failed. The smoke, a grain of color from the accent to brass, stays small: the seal behind the name on the start screen, the working pill and the 2 pixel meter.
 - **Movement.** Little of it. In a chat, one thing moves at most: a hairline above the box while an AI works. If animations are turned off in Windows, everything stands still in its place. It is all written for kiri, in `src/motion/`.
 - **Fonts:** Wix Madefor Text, and Cascadia Mono for code, paths and commands. Both free.
 - The brand book is `docs/brand/kiri-brand-guidelines.html`, with the tokens in `docs/brand/TOKENS.json`; the colors in the program are only in `src/tema.rs`. The drawings are in `assets/brand/`, and the top of `make.mjs` there says how to put others in their place.

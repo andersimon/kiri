@@ -19,7 +19,7 @@ use crate::conversacion::FocusView;
 use crate::copias::{Copia, Copias};
 use crate::disco::Clase;
 use crate::discord::Discord;
-use crate::guardado::{HiloGuardado, Tema};
+use crate::guardado::{Finish, HiloGuardado, Tema};
 use crate::hilo::{Estado, glifo};
 use crate::gasto;
 use crate::ias::Ia;
@@ -59,7 +59,6 @@ impl Taller {
         div()
             .v_flex()
             .size_full()
-            .bg(t.chrome())
             .child(
                 div()
                     .h_flex()
@@ -438,6 +437,7 @@ impl Taller {
         let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.show_in_discord);
         let focus = self.memoria.focus_view;
         let on_close = self.memoria.on_close;
+        let finish = self.memoria.finish();
         div()
             .h_flex()
             .flex_none()
@@ -448,8 +448,9 @@ impl Taller {
             .border_color(t.line())
             .child(self.lo_gastado(cx))
             .child(
-                boton("ajustes", IconName::Settings, t!("sidebar.settings")).dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+                boton("ajustes", IconName::Settings, t!("sidebar.settings")).dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, cx| {
                     let temas = [
+                        (t!("sidebar.theme_atlantic"), Tema::Atlantic),
                         (t!("sidebar.theme_black"), Tema::Negro),
                         (t!("sidebar.theme_white"), Tema::Blanco),
                         (t!("sidebar.theme_system"), Tema::Sistema),
@@ -486,6 +487,20 @@ impl Taller {
                         menu.item(PopupMenuItem::new(nombre).checked(tema == cual).on_click(move |_, window, cx| {
                             este.update(cx, |este, cx| este.cambia_tema(cual, window, cx)).ok();
                         }))
+                    });
+                    let finishes = este.clone();
+                    let menu = menu.submenu(t!("sidebar.finish"), window, cx, move |menu, _, _| {
+                        let ways = [
+                            (t!("sidebar.finish_silk"), Finish::Silk),
+                            (t!("sidebar.finish_grain"), Finish::Grain),
+                            (t!("sidebar.finish_clean"), Finish::Clean),
+                        ];
+                        ways.into_iter().fold(menu, |menu, (name, how)| {
+                            let este = finishes.clone();
+                            menu.item(PopupMenuItem::new(name).checked(finish == how).on_click(move |_, _, cx| {
+                                este.update(cx, |este, cx| este.sets_finish(how, cx)).ok();
+                            }))
+                        })
                     });
                     let ways = [(t!("sidebar.keep_in_tray"), OnClose::Tray), (t!("sidebar.close_asking"), OnClose::Ask)];
                     let menu = menu.separator().label(t!("sidebar.on_close"));
@@ -705,9 +720,13 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::PanelLeft, "sidebar", "Ctrl B".into(), Mando::Lateral),
         mando(IconName::Columns2, "split", none(), Mando::Split),
         mando(IconName::X, "close_panel", "Ctrl W".into(), Mando::CierraHueco),
+        mando(IconName::MoonStar, "theme_atlantic", none(), Mando::ThemeAtlantic),
         mando(IconName::Moon, "theme_black", none(), Mando::TemaNegro),
         mando(IconName::Sun, "theme_white", none(), Mando::TemaBlanco),
         mando(IconName::Monitor, "theme_system", none(), Mando::TemaSistema),
+        mando(IconName::Layers, "finish_silk", none(), Mando::FinishSilk),
+        mando(IconName::Layers, "finish_grain", none(), Mando::FinishGrain),
+        mando(IconName::Layers, "finish_clean", none(), Mando::FinishClean),
         mando(IconName::AArrowUp, "text_size", "Ctrl +/−".into(), Mando::TextSize),
         mando(IconName::Eye, "focus_view", none(), Mando::FocusView),
     ];

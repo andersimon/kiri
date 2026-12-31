@@ -1,9 +1,9 @@
-//! The motion layer of kiri: what moves, and the one texture there is.
+//! The motion layer of kiri: what moves, and the smoke.
 //!
-//! The interface is flat. The smoke (`smoke`) is only on the seal of the start screen, on the working pill, on the 2px
-//! meters and on the hairline over the chat box. What goes on moving goes at the pace of a single clock (`clock`) and
-//! stops when it is not seen; nothing moves if Windows asks for less motion. The numbers are those of
-//! `docs/brand/TOKENS.json`.
+//! Depth comes from still things, such as the chassis behind the plates (`chassis.rs`). The smoke (`smoke`) is only on the
+//! seal of the start screen, on the working pill, on the 2px meters and on the hairline over the chat box. What changes
+//! once settles with a short spring (`spring`); what goes on moving goes at the pace of a single clock (`clock`) and stops
+//! when it is not seen. Nothing moves if Windows asks for less motion. The numbers are those of `docs/brand/TOKENS.json`.
 
 mod arc;
 mod clock;
@@ -11,6 +11,7 @@ mod entrance;
 mod hold;
 mod qr;
 pub mod smoke;
+pub mod spring;
 mod stroke;
 mod track;
 pub mod working;

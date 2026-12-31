@@ -49,6 +49,7 @@ use crate::arbol::{Arbol, Renglon};
 use crate::archivo::{Archivo, AvisoArchivo, Punto};
 use crate::ayuda::{Ayuda, PanelAyuda};
 use crate::cambios::{AvisoCambios, Cambios, Revision};
+use crate::chassis;
 use crate::claves::Claves;
 use crate::capas;
 use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
@@ -58,7 +59,7 @@ use crate::dicho::Leido;
 use crate::discord::Discord;
 use crate::esquema::Esquema;
 use crate::gasto;
-use crate::guardado::{self, Cuaderno, Gusto, HiloGuardado, HuecoGuardado, Memoria, Tema};
+use crate::guardado::{self, Cuaderno, Finish, Gusto, HiloGuardado, HuecoGuardado, Memoria, Tema};
 use crate::hilo::Estado;
 use crate::historial::Vieja;
 use crate::ias::{Ia, Instaladas};
@@ -1497,6 +1498,12 @@ impl Taller {
         self.guarda(cx);
     }
 
+    fn sets_finish(&mut self, finish: Finish, cx: &mut Context<Self>) {
+        self.memoria.finish = Some(finish);
+        self.guarda(cx);
+        cx.notify();
+    }
+
     fn lo_que_se_corta(&self, cx: &App) -> Option<String> {
         let (hilos, terminales) = self.a_medias(|_| true, cx);
         let archivos = self.sin_guardar_donde(|_| true, cx);
@@ -1676,9 +1683,13 @@ impl Taller {
                 Mando::TuSistema => self.abre_tu_sistema(window, cx),
                 Mando::Movil => self.abre_el_movil(window, cx),
                 Mando::Lateral => self.al_lateral(&MuestraLateral, window, cx),
+                Mando::ThemeAtlantic => self.cambia_tema(Tema::Atlantic, window, cx),
                 Mando::TemaNegro => self.cambia_tema(Tema::Negro, window, cx),
                 Mando::TemaBlanco => self.cambia_tema(Tema::Blanco, window, cx),
                 Mando::TemaSistema => self.cambia_tema(Tema::Sistema, window, cx),
+                Mando::FinishSilk => self.sets_finish(Finish::Silk, cx),
+                Mando::FinishGrain => self.sets_finish(Finish::Grain, cx),
+                Mando::FinishClean => self.sets_finish(Finish::Clean, cx),
                 Mando::TextSize => self.open_text_size(window, cx),
                 Mando::CierraHueco => self.al_cerrar_hueco(&CierraHueco, window, cx),
                 Mando::Split => self.split(window, cx),
@@ -1784,7 +1795,6 @@ impl Render for Taller {
             .v_flex()
             .relative()
             .size_full()
-            .bg(t.base())
             .text_color(t.ink())
             .key_context("kiri")
             .track_focus(&self.foco)
@@ -1815,6 +1825,8 @@ impl Render for Taller {
             .on_action(cx.listener(|este, _: &TextNormal, window, cx| este.text_size_to(text_size::NORMAL, window, cx)))
             .on_action(cx.listener(|este, _: &MueveDerecha, _, cx| este.al_mover(true, cx)))
             .on_action(cx.listener(|este, _: &MueveIzquierda, _, cx| este.al_mover(false, cx)))
+            // Behind all of it: the title bar and the side bar let it be seen.
+            .child(chassis::chassis(self.memoria.finish()))
             .child(self.barra(window, cx))
             .child(
                 div().flex_1().min_h_0().child(

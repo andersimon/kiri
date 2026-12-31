@@ -1,10 +1,10 @@
 //! The colors and the letters of kiri: the only place with colors. The brand book, `docs/brand/`, explains them.
 //!
-//! Pigments of Japanese craft: blue iron (Tetsu) to work on, smoked lacquer (Urushi) for what is above it, cypress and
-//! moss (Hinoki) for hairlines and what is chosen, rice paper for the letters. Burnt persimmon points: what waits for
-//! you, the cursor. Solid persimmon only fills a button when it is your turn. Aged brass measures. Rose is only for what
-//! has failed. The one exception is the logos of the brands, which keep their own color, muted: they only say whose
-//! each thing is.
+//! Three themes. Atlantic Night, the one kiri opens with, is a deep navy: coral for an AI at work, butter for what
+//! waits for you, mint for what is added. Tetsu (dark) and Washi (light) are pigments of Japanese craft: blue iron to
+//! work on, rice paper for the letters, burnt persimmon that points, aged brass that measures. In all three, rose is
+//! only for what has failed. A color is asked for by what it means where it can be: `live`, `waits` and `good`. The one
+//! exception is the logos of the brands, which keep their own color, muted: they only say whose each thing is.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -23,22 +23,30 @@ pub const FIJA: &str = "Cascadia Mono";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tintes {
     pub oscuro: bool,
-    /// The work surface. Tetsu, blue iron.
+    /// The work surface: the plates.
     pub base: u32,
-    /// The side bar and the title bar.
+    /// The chassis behind the plates (`chassis.rs`), and the side bar and title bar on it.
     pub chrome: u32,
-    /// What is above: cards, menus. Urushi, smoked lacquer.
+    /// What is above: cards, menus.
     pub card: u32,
     /// Where one writes.
     pub well: u32,
     /// Under the mouse, and dialogs.
     pub raised: u32,
-    /// What is chosen: a wash of moss.
+    /// What is chosen.
     pub selected: u32,
-    /// The hairline that holds the structure. Hinoki.
+    /// The hairline that holds the structure, and how much of it covers: `ff` is all.
     pub line: u32,
+    pub line_alpha: u8,
+    /// The 1px of light on top of a plate, and how much of it covers.
+    pub edge: u32,
+    pub edge_alpha: u8,
+    /// The edges of controls.
     pub line_strong: u32,
-    /// Warm rice paper.
+    /// What the chassis darkens to at the bottom, and the light on it from the top left.
+    pub chassis_foot: u32,
+    pub chassis_light: u32,
+    /// The letters.
     pub ink: u32,
     /// What is filled with ink, under the mouse.
     pub ink_hover: u32,
@@ -47,7 +55,7 @@ pub struct Tintes {
     pub ink_muted: u32,
     /// Only for what is not read, such as a scroll bar: as text it would not be legible.
     pub faint: u32,
-    /// Burnt persimmon: "it is your turn". What fills a button, and its lettering.
+    /// The accent: what fills a button, and its lettering.
     pub accent: u32,
     pub accent_hover: u32,
     pub on_accent: u32,
@@ -55,7 +63,7 @@ pub struct Tintes {
     pub accent_ink: u32,
     /// Only if something has failed. Rose, so that it is not taken for the accent.
     pub error: u32,
-    /// Aged brass, the second accent: how full, how fast, the cache.
+    /// The second accent, brass or butter: how full, how fast, what waits.
     pub brass: u32,
     /// What a change adds and what it takes away.
     pub moss: u32,
@@ -64,7 +72,53 @@ pub struct Tintes {
     pub de_terminal: [u32; 4],
 }
 
-/// The dark theme, and the one it opens with. `docs/brand/TOKENS.json` says the same: a test compares them.
+/// A color with each channel at so many hundredths of what it is.
+const fn shade(color: u32, percent: u32) -> u32 {
+    const fn channel(color: u32, shift: u32, percent: u32) -> u32 {
+        let value = ((color >> shift) & 0xFF) * percent / 100;
+        (if value > 0xFF { 0xFF } else { value }) << shift
+    }
+    channel(color, 16, percent) | channel(color, 8, percent) | channel(color, 0, percent)
+}
+
+/// A color so many hundredths of the way to white.
+const fn whiter(color: u32, percent: u32) -> u32 {
+    0xFFFFFF - shade(0xFFFFFF - color, 100 - percent)
+}
+
+/// The theme kiri opens with. `docs/brand/TOKENS.json` says the same of the three: a test compares them.
+pub const ATLANTIC: Tintes = Tintes {
+    oscuro: true,
+    base: 0x191F33,
+    chrome: 0x111524,
+    card: 0x202842,
+    well: 0x202842,
+    raised: 0x28314F,
+    selected: 0x2B3557,
+    line: 0xFFFFFF,
+    line_alpha: 0x0A,
+    edge: 0xFFFFFF,
+    edge_alpha: 0x14,
+    line_strong: 0x4A5578,
+    chassis_foot: 0x0D101C,
+    chassis_light: 0x1E2744,
+    ink: 0xF4F1EA,
+    ink_hover: 0xDDD9D0,
+    ink_soft: 0x9BA4BF,
+    ink_muted: 0x929BB7,
+    faint: 0x66709A,
+    accent: 0xFF6B57,
+    accent_hover: 0xFF8371,
+    on_accent: 0x111524,
+    accent_ink: 0xFF6B57,
+    error: 0xF58BB0,
+    brass: 0xFFD166,
+    moss: 0x4ECDC4,
+    terracotta: 0xF2A08C,
+    de_terminal: [0x4ECDC4, 0xFFD166, 0xC3A6F5, 0x7CC4FA],
+};
+
+/// The other dark theme: blue iron.
 pub const TETSU: Tintes = Tintes {
     oscuro: true,
     base: 0x12161A,
@@ -74,7 +128,12 @@ pub const TETSU: Tintes = Tintes {
     raised: 0x221E21,
     selected: 0x1E2824,
     line: 0x272E2B,
+    line_alpha: 0xFF,
+    edge: 0xFFFFFF,
+    edge_alpha: 0x0A,
     line_strong: 0x46514C,
+    chassis_foot: shade(0x0D1013, 78),
+    chassis_light: shade(0x0D1013, 180),
     ink: 0xEDE7DC,
     ink_hover: 0xD6CFC2,
     ink_soft: 0xA39E93,
@@ -101,7 +160,12 @@ pub const WASHI: Tintes = Tintes {
     raised: 0xDED5C3,
     selected: 0xD5D9C6,
     line: 0xCDC4B1,
+    line_alpha: 0xFF,
+    edge: 0xFFFFFF,
+    edge_alpha: 0x80,
     line_strong: 0xA09680,
+    chassis_foot: shade(0xE2DACA, 95),
+    chassis_light: whiter(0xE2DACA, 60),
     ink: 0x1C1A17,
     ink_hover: 0x332F29,
     ink_soft: 0x48433B,
@@ -204,9 +268,10 @@ impl Global for Tintes {}
 impl Tintes {
     pub fn de(tema: Tema, sistema_oscuro: bool) -> Self {
         match tema {
+            Tema::Atlantic => ATLANTIC,
             Tema::Negro => TETSU,
             Tema::Blanco => WASHI,
-            Tema::Sistema if sistema_oscuro => TETSU,
+            Tema::Sistema if sistema_oscuro => ATLANTIC,
             Tema::Sistema => WASHI,
         }
     }
@@ -247,9 +312,49 @@ macro_rules! tintes {
     };
 }
 tintes!(
-    base, chrome, card, well, raised, selected, line, line_strong, ink, ink_soft, ink_muted, faint, accent, accent_hover,
-    on_accent, accent_ink, error, brass, moss, terracotta
+    base, chrome, card, well, raised, selected, line_strong, chassis_foot, chassis_light, ink, ink_soft, ink_muted, faint,
+    accent, accent_hover, on_accent, accent_ink, error, brass, moss, terracotta
 );
+
+/// A color that lets what is behind it through, unless `alpha` is `ff`.
+fn see_through(color: u32, alpha: u8) -> Hsla {
+    rgba((color << 8) | u32::from(alpha)).into()
+}
+
+impl Tintes {
+    pub fn line(&self) -> Hsla {
+        see_through(self.line, self.line_alpha)
+    }
+
+    #[allow(dead_code)] // The plates of the redesign's next step.
+    pub fn edge(&self) -> Hsla {
+        see_through(self.edge, self.edge_alpha)
+    }
+
+    /// For the few thin things that are filled and have to be seen, where a hairline lets too much through.
+    pub fn line_fill(&self) -> Hsla {
+        if self.line_alpha == 0xFF { self.line() } else { self.selected() }
+    }
+}
+
+/// What a color means, in every theme.
+#[allow(dead_code)] // Painted with in the redesign's next step.
+impl Tintes {
+    /// An AI is at work.
+    pub fn live(&self) -> Hsla {
+        self.accent()
+    }
+
+    /// It waits for you.
+    pub fn waits(&self) -> Hsla {
+        self.brass()
+    }
+
+    /// What is added, and what goes well.
+    pub fn good(&self) -> Hsla {
+        self.moss()
+    }
+}
 
 /// Behind a line that a change takes away.
 impl Tintes {
@@ -348,8 +453,9 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
         "colors": {
             "background": hex(t.base),
             "foreground": hex(t.ink),
-            "border": hex(t.line),
-            "input.border": hex(t.line),
+            "border": velo(t.line, t.line_alpha),
+            // Where the hairline lets through, a field would have no edge.
+            "input.border": hex(if t.line_alpha == 0xFF { t.line } else { t.line_strong }),
             "ring": hex(t.ink_soft),
             "caret": hex(t.accent_ink),
             "selection.background": velo(t.accent_ink, 0x55),
@@ -369,7 +475,7 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
             "popover.foreground": hex(t.ink),
             "sidebar.background": hex(t.chrome),
             "sidebar.foreground": hex(t.ink),
-            "sidebar.border": hex(t.line),
+            "sidebar.border": velo(t.line, t.line_alpha),
             "sidebar.accent.background": hex(t.raised),
             "sidebar.accent.foreground": hex(t.ink),
             "title_bar.background": hex(t.chrome),
@@ -403,7 +509,7 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
             "drop_target.background": velo(t.ink, 0x18),
             "overlay": velo(TETSU.chrome, if t.oscuro { 0x99 } else { 0x55 }),
             "tab_bar.background": hex(t.chrome),
-            "window.border": hex(t.line),
+            "window.border": velo(t.line, t.line_alpha),
             "base.red": hex(t.error),
             "base.green": hex(t.de_terminal[0]),
             "base.blue": hex(t.accent_ink),
@@ -453,12 +559,12 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
 mod pruebas {
     use gpui_kit::{Hsla, rgb};
 
-    use super::{WASHI, TETSU, SATURACION, ThemeConfig, apagado, configuracion, contraste, de_la_marca};
+    use super::{ATLANTIC, WASHI, TETSU, SATURACION, ThemeConfig, apagado, configuracion, contraste, de_la_marca};
     use crate::logos::{Casa, TODAS};
 
     #[test]
     fn todo_lo_que_se_lee_se_lee_bien() {
-        for (tema, t) in [("Tetsu", TETSU), ("Washi", WASHI)] {
+        for (tema, t) in [("Atlantic", ATLANTIC), ("Tetsu", TETSU), ("Washi", WASHI)] {
             let fondos = [
                 ("paño", t.base), ("orillo", t.chrome), ("realce", t.card), ("hondo", t.well),
                 ("roce", t.raised),
@@ -487,7 +593,7 @@ mod pruebas {
 
     #[test]
     fn los_logos_de_las_marcas_se_ven_y_no_chillan() {
-        for (tema, t) in [("Tetsu", TETSU), ("Washi", WASHI)] {
+        for (tema, t) in [("Atlantic", ATLANTIC), ("Tetsu", TETSU), ("Washi", WASHI)] {
             for (casa, marca) in TODAS.into_iter().filter_map(|casa| Some((casa, de_la_marca(casa)?))) {
                 for fondos in [&t.fondos()[..], &t.macizos()[..]] {
                     let pintado = apagado(marca, fondos);
@@ -520,7 +626,7 @@ mod pruebas {
 
     #[test]
     fn el_kit_entiende_los_dos_temas() {
-        for t in [TETSU, WASHI] {
+        for t in [ATLANTIC, TETSU, WASHI] {
             serde_json::from_value::<ThemeConfig>(configuracion(&t, 15.)).unwrap();
         }
     }
@@ -528,7 +634,7 @@ mod pruebas {
     /// What a change takes away is still read, sign and letters, over its wash.
     #[test]
     fn removed_lines_can_be_read() {
-        for t in [TETSU, WASHI] {
+        for t in [ATLANTIC, TETSU, WASHI] {
             let mixes = |shift: u32| {
                 let part = |color: u32| ((color >> shift) & 0xFF) as f32;
                 ((part(t.well) * (1. - super::REMOVED_WASH) + part(t.terracotta) * super::REMOVED_WASH) as u32) << shift
@@ -545,19 +651,26 @@ mod pruebas {
     #[test]
     fn the_brand_book_says_the_same_colors() {
         let book: serde_json::Value = serde_json::from_str(include_str!("../docs/brand/TOKENS.json")).unwrap();
-        for (theme, t) in [("tetsu", TETSU), ("washi", WASHI)] {
+        for (theme, t) in [("atlantic", ATLANTIC), ("tetsu", TETSU), ("washi", WASHI)] {
+            let written = |color: u32, alpha: u8| match alpha {
+                0xFF => format!("#{color:06X}"),
+                _ => format!("#{color:06X}{alpha:02X}"),
+            };
             let ours = [
                 ("base", t.base), ("chrome", t.chrome), ("card", t.card), ("well", t.well), ("raised", t.raised),
-                ("selected", t.selected), ("line", t.line), ("line_strong", t.line_strong), ("ink", t.ink),
+                ("selected", t.selected), ("line_strong", t.line_strong), ("chassis_foot", t.chassis_foot),
+                ("chassis_light", t.chassis_light), ("ink", t.ink),
                 ("ink_hover", t.ink_hover), ("ink_soft", t.ink_soft), ("ink_muted", t.ink_muted), ("faint", t.faint),
                 ("accent", t.accent), ("accent_hover", t.accent_hover), ("on_accent", t.on_accent),
                 ("accent_ink", t.accent_ink), ("error", t.error), ("brass", t.brass), ("moss", t.moss),
                 ("terracotta", t.terracotta),
             ];
             let theirs = book["color"][theme].as_object().unwrap();
-            assert_eq!(theirs.len(), ours.len(), "{theme}");
-            for (name, color) in ours {
-                assert_eq!(theirs[name]["$value"], format!("#{color:06X}"), "{theme}: {name}");
+            let see_through = [("line", t.line, t.line_alpha), ("edge", t.edge, t.edge_alpha)];
+            assert_eq!(theirs.len(), ours.len() + see_through.len(), "{theme}");
+            let all = ours.into_iter().map(|(name, color)| (name, color, 0xFF)).chain(see_through);
+            for (name, color, alpha) in all {
+                assert_eq!(theirs[name]["$value"], written(color, alpha), "{theme}: {name}");
             }
         }
     }

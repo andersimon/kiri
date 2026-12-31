@@ -1125,7 +1125,7 @@ impl ShotCard {
         let (come, whole) = self.reel.read(cx).queue().coming(&shot.id)?;
         let part = whole.filter(|whole| *whole > 0).map(|whole| come as f32 / whole as f32);
         let t = cx.t();
-        let bar = part.map(|part| div().h(px(3.)).w(px(120.)).rounded_full().bg(t.line()).child(div().h_full().rounded_full().bg(t.ink_soft()).w(relative(part.min(1.)))));
+        let bar = part.map(|part| div().h(px(3.)).w(px(120.)).rounded_full().bg(t.line_fill()).child(div().h_full().rounded_full().bg(t.ink_soft()).w(relative(part.min(1.)))));
         let weighs = peso_en(come, &crate::i18n::current());
         Some(div().h_flex().gap_2().children(bar).child(quiet(weighs, cx)))
     }

@@ -41,7 +41,8 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/terminal.rs`: the terminal, on Alacritty's engine
 - `src/trust.rs`: whether a folder may run things: before git or an AI starts in it, its git settings are read, and if they run programs the person is asked
 - `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
-- `src/tema.rs`: the only place with colors. Tetsu (dark, default) and Washi (light); `docs/brand/TOKENS.json` mirrors it
+- `src/tema.rs`: the only place with colors. Atlantic Night (dark, default), Tetsu (dark) and Washi (light); `docs/brand/TOKENS.json` mirrors it
+- `src/chassis.rs`: the ground behind the panels, in the finish chosen (Silk, Grain or Clean)
 - `src/brand.rs`, `src/motion/`: the name and the mark, and what moves
 - `assets/brand/`: the name and a placeholder monogram; to change them, see the top of `make.mjs` there. `docs/brand/`: the brand book
 - `poner-al-dia.sh` builds `kiri.exe` (`kiri-studio.exe` with `--features studio`); `repartir/hacer.mjs` packs the zip
@@ -56,7 +57,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - What pays for a video is sent from one place, `studio/queue.rs`, once, after being written on the disk. An unclear answer is `Unknown` and is never repeated.
 - `.kiri/studio/manifest.json` may come from someone else's project: nothing in it is taken as an address for a key, nor as a file outside its folder.
 - In `copias/`, `cambios/`, `volver/`, `rastreo/` and `papelera.rs`, a bug deletes someone's work: the test comes first.
-- Persimmon only to point at something; rose only if something failed; brass only to measure; texture on at most 5% of the surface: seal, pill, 2px meter. The brands' logos are the one exception.
+- Color by meaning: `live()` an AI at work, `waits()` it waits for you, `good()` added or cached, rose only if something failed. Depth is wanted but cheap: nothing textured behind a chat, code or a file, no texture as big as the window, and the smoke stays small (seal, pill, 2px meter). The brands' logos keep their own color.
 - Tests marked `#[ignore]` can use real accounts and spend money: they are not run without permission.
 
 ## Which model does what

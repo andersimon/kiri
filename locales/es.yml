@@ -342,9 +342,14 @@ sidebar:
   writing_help: "Ayuda para escribir y títulos"
   your_setup: "Tu sistema"
   phone: "kiri en el móvil"
-  theme_black: "Negro"
-  theme_white: "Blanco"
+  theme_atlantic: "Atlantic Night"
+  theme_black: "Tetsu"
+  theme_white: "Washi"
   theme_system: "El que tenga Windows"
+  finish: "Acabado"
+  finish_silk: "Seda"
+  finish_grain: "Grano"
+  finish_clean: "Liso"
   text_size: "Letra a %{size}"
   show_in_discord: "Que se vea en Discord"
   discord_shows: "Otros ven tu IA, tus hilos y desde cuándo"
@@ -521,15 +526,27 @@ palette:
     split:
       name: "Dividir la pantalla"
       words: "columnas al lado dos paneles partir"
+    theme_atlantic:
+      name: "Tema Atlantic Night"
+      words: "oscuro azul marino"
     theme_black:
-      name: "Tema Negro"
-      words: "oscuro noche"
+      name: "Tema Tetsu"
+      words: "negro oscuro noche"
     theme_white:
-      name: "Tema Blanco"
-      words: "claro dia"
+      name: "Tema Washi"
+      words: "blanco claro dia"
     theme_system:
       name: "El tema que tenga Windows"
       words: "automatico sistema"
+    finish_silk:
+      name: "Acabado Seda"
+      words: "fondo chasis textura degradado luz grano profundidad"
+    finish_grain:
+      name: "Acabado Grano"
+      words: "fondo chasis textura"
+    finish_clean:
+      name: "Acabado Liso"
+      words: "fondo chasis plano sin textura"
     text_size:
       name: "Tamaño de la letra"
       words: "bigger smaller zoom size letra texto grande pequeña"

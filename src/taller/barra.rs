@@ -22,7 +22,7 @@ impl Taller {
         let t = cx.t();
         let esperan: Vec<u64> = self.esperan(cx).into_iter().filter(|id| !self.se_mira(*id)).collect();
         let tocados = self.foto.as_ref().map_or(0, |foto| foto.tocados.len());
-        TitleBar::new().h(px(40.)).border_b_1().border_color(t.line()).child(
+        TitleBar::new().h(px(40.)).bg(transparent_black()).border_b_1().border_color(t.line()).child(
             div()
                 .h_flex()
                 .w_full()

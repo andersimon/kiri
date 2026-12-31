@@ -343,9 +343,14 @@ sidebar:
   writing_help: "Writing help and titles"
   your_setup: "Your setup"
   phone: "kiri on your phone"
-  theme_black: "Black"
-  theme_white: "White"
+  theme_atlantic: "Atlantic Night"
+  theme_black: "Tetsu"
+  theme_white: "Washi"
   theme_system: "Same as Windows"
+  finish: "Finish"
+  finish_silk: "Silk"
+  finish_grain: "Grain"
+  finish_clean: "Clean"
   text_size: "Text size %{size}"
   show_in_discord: "Show in Discord"
   discord_shows: "Others see your AI, threads and time"
@@ -522,15 +527,27 @@ palette:
     split:
       name: "Split the screen"
       words: "columns side by side two panels divide beside"
+    theme_atlantic:
+      name: "Atlantic Night theme"
+      words: "dark blue navy"
     theme_black:
-      name: "Black theme"
-      words: "dark night"
+      name: "Tetsu theme"
+      words: "black dark night"
     theme_white:
-      name: "White theme"
-      words: "light day"
+      name: "Washi theme"
+      words: "white light day"
     theme_system:
       name: "Use the Windows theme"
       words: "automatic system"
+    finish_silk:
+      name: "Silk finish"
+      words: "background chassis texture gradient light grain depth"
+    finish_grain:
+      name: "Grain finish"
+      words: "background chassis texture"
+    finish_clean:
+      name: "Clean finish"
+      words: "background chassis flat plain no texture"
     text_size:
       name: "Text size"
       words: "bigger smaller larger zoom size font letra texto"

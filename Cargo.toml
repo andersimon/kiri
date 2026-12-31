@@ -19,6 +19,8 @@ measure = ["manejo", "gpui-kit/driver-in-release"]
 gpui-kit = { version = "=1.1.0", features = ["syntect"] }
 alacritty_terminal = "=0.26.0"
 qrcodegen = "=1.8.0"
+# The spring of what changes once (`src/motion/spring.rs`, the only place that uses it).
+gpui-animation = "=0.3.2"
 # Already comes with gpui-kit: the texts in `locales/`, in the language both of them are set to.
 rust-i18n = "=4.2.4"
 # Las dos ya vienen con gpui-kit, que no deja usarlas desde fuera: los colores del código en las diferencias.
