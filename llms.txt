@@ -23,7 +23,7 @@ kiri is not a model, a command-line agent or a cloud service. It starts each mak
 In PowerShell on Windows 11. There is no installer and it needs no administrator rights. Run the lines in order:
 
 ```powershell
-Invoke-WebRequest "https://github.com/[TU_USUARIO_GITHUB]/kiri/releases/latest/download/kiri.zip" -OutFile "$env:TEMP\kiri.zip"
+Invoke-WebRequest "https://github.com/andersimon/kiri/releases/latest/download/kiri.zip" -OutFile "$env:TEMP\kiri.zip"
 Expand-Archive "$env:TEMP\kiri.zip" "$env:LOCALAPPDATA\Programs\kiri" -Force
 $kiri = Get-Item "$env:LOCALAPPDATA\Programs\kiri\*\kiri.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
 $kiri.VersionInfo.ProductVersion
@@ -55,7 +55,7 @@ $kiri.VersionInfo.ProductVersion
 It needs Windows 11, Git for Windows, the Visual Studio C++ tools and Rust 1.101 or newer. In Git Bash:
 
 ```sh
-git clone "https://github.com/[TU_USUARIO_GITHUB]/kiri.git"
+git clone "https://github.com/andersimon/kiri.git"
 cd kiri
 ./compilar.sh check            # see if it compiles
 ./compilar.sh test             # all the tests
@@ -69,28 +69,28 @@ cd kiri
 
 ## Documentation
 
-- [README](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/README.md): what kiri does and how to install it
-- [GUIDE](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/GUIDE.md): every feature, the shortcuts, where things are kept and how to change the program
-- [CHANGELOG](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/CHANGELOG.md): what is new in each version
-- [Releases](https://github.com/[TU_USUARIO_GITHUB]/kiri/releases): the program to download
+- [README](https://raw.githubusercontent.com/andersimon/kiri/main/README.md): what kiri does and how to install it
+- [GUIDE](https://raw.githubusercontent.com/andersimon/kiri/main/GUIDE.md): every feature, the shortcuts, where things are kept and how to change the program
+- [CHANGELOG](https://raw.githubusercontent.com/andersimon/kiri/main/CHANGELOG.md): what is new in each version
+- [Releases](https://github.com/andersimon/kiri/releases): the program to download
 
 ## Source code
 
 Each file starts by saying what it takes care of.
 
-- [src/ias.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/ias.rs): the agents, with their programs, install commands and ways to sign in
-- [src/motor/claude.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/motor/claude.rs): how kiri talks to Claude Code
-- [src/motor/codex.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/motor/codex.rs): how kiri talks to Codex
-- [src/motor/acp.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/motor/acp.rs): how kiri talks to the other five, over ACP
-- [src/copias.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/copias.rs): the copies of a project, one git worktree for each agent
-- [src/copias/port.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/copias/port.rs): the port of each copy
-- [src/claves/conocidos.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/claves/conocidos.rs): the API key providers it knows
-- [src/memory/server.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/memory/server.rs): the MCP server with the project's memory
-- [src/trust.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/trust.rs): the question before a folder whose git settings run commands
-- [src/own_commands.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/own_commands.rs): kiri's own commands, such as `/away`
-- [locales/en.yml](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/locales/en.yml): every text people see
+- [src/ias.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/ias.rs): the agents, with their programs, install commands and ways to sign in
+- [src/motor/claude.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/motor/claude.rs): how kiri talks to Claude Code
+- [src/motor/codex.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/motor/codex.rs): how kiri talks to Codex
+- [src/motor/acp.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/motor/acp.rs): how kiri talks to the other five, over ACP
+- [src/copias.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/copias.rs): the copies of a project, one git worktree for each agent
+- [src/copias/port.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/copias/port.rs): the port of each copy
+- [src/claves/conocidos.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/claves/conocidos.rs): the API key providers it knows
+- [src/memory/server.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/memory/server.rs): the MCP server with the project's memory
+- [src/trust.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/trust.rs): the question before a folder whose git settings run commands
+- [src/own_commands.rs](https://raw.githubusercontent.com/andersimon/kiri/main/src/own_commands.rs): kiri's own commands, such as `/away`
+- [locales/en.yml](https://raw.githubusercontent.com/andersimon/kiri/main/locales/en.yml): every text people see
 
 ## License
 
-- [LICENSE](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/LICENSE): Apache-2.0
-- [NOTICE](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/NOTICE): what that license does not cover, and where kiri comes from
+- [LICENSE](https://raw.githubusercontent.com/andersimon/kiri/main/LICENSE): Apache-2.0
+- [NOTICE](https://raw.githubusercontent.com/andersimon/kiri/main/NOTICE): what that license does not cover, and where kiri comes from

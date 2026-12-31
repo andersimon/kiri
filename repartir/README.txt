@@ -11,7 +11,7 @@ HOW TO OPEN IT
 4. Choose a folder and an AI. If you have none yet, click "Connect an AI" and it is installed from there. To add more,
    "Connect another AI", in the list of models.
 
-https://github.com/[TU_USUARIO_GITHUB]/kiri
+https://github.com/andersimon/kiri
 
 WHAT YOU NEED
 Windows 11 and your account with an AI. OpenCode works without one, and you can also use your own API keys or models

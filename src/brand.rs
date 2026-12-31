@@ -8,7 +8,7 @@ use gpui_kit::*;
 use crate::tema::ConTintes as _;
 
 /// Where kiri's code and releases are. The owner fills in the user name of their GitHub before publishing.
-pub const REPOSITORY: &str = "https://github.com/[TU_USUARIO_GITHUB]/kiri";
+pub const REPOSITORY: &str = "https://github.com/andersimon/kiri";
 
 const MARK: &str = include_str!("../assets/brand/mark.svg");
 const WORDMARK: &str = include_str!("../assets/brand/wordmark.svg");

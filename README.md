@@ -2,7 +2,7 @@
 
 kiri is a free Windows 11 desktop app that runs several AI coding agents side by side, each in its own chat and, if you want, in its own copy of your project.
 
-[Download kiri.zip](https://github.com/[TU_USUARIO_GITHUB]/kiri/releases/latest/download/kiri.zip)
+[Download kiri.zip](https://github.com/andersimon/kiri/releases/latest/download/kiri.zip)
 
 ![kiri's start screen](docs/brand/screens/start.png)
 
@@ -26,13 +26,13 @@ Each of these, with its limits, is in [GUIDE.md](GUIDE.md).
 
 You need Windows 11, 64-bit. There is no installer and no administrator rights are needed.
 
-1. [Download kiri.zip](https://github.com/[TU_USUARIO_GITHUB]/kiri/releases/latest/download/kiri.zip) and extract it wherever you like. You get one folder, named after its version, such as `kiri-0.5.0`.
+1. [Download kiri.zip](https://github.com/andersimon/kiri/releases/latest/download/kiri.zip) and extract it wherever you like. You get one folder, named after its version, such as `kiri-0.5.0`.
 2. Open `kiri.exe` in that folder. It has no paid code signature, so Windows may say it does not know it: click "More info" and then "Run anyway".
 
 Or from PowerShell. The fourth line prints the version and the last one opens kiri in your project; if kiri is already open, its window comes forward instead, so quit it first.
 
 ```powershell
-Invoke-WebRequest "https://github.com/[TU_USUARIO_GITHUB]/kiri/releases/latest/download/kiri.zip" -OutFile "$env:TEMP\kiri.zip"
+Invoke-WebRequest "https://github.com/andersimon/kiri/releases/latest/download/kiri.zip" -OutFile "$env:TEMP\kiri.zip"
 Expand-Archive "$env:TEMP\kiri.zip" "$env:LOCALAPPDATA\Programs\kiri" -Force
 $kiri = Get-Item "$env:LOCALAPPDATA\Programs\kiri\*\kiri.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
 $kiri.VersionInfo.ProductVersion
@@ -54,7 +54,7 @@ kiri does not update itself: quit it, get the new zip and open the new `kiri.exe
 You need Windows 11, Git for Windows, the Visual Studio C++ tools and [Rust](https://rustup.rs) 1.101 or newer. In Git Bash:
 
 ```sh
-git clone "https://github.com/[TU_USUARIO_GITHUB]/kiri.git"
+git clone "https://github.com/andersimon/kiri.git"
 cd kiri
 ./compilar.sh run     # build it and open it
 ./compilar.sh test    # run the tests
