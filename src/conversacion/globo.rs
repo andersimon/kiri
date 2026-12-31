@@ -271,7 +271,7 @@ impl Render for Globo {
         let (t, tope, lleno) = (cx.t(), Tope::puesto(cx), self.datos.lleno);
         let nivel = level(lleno, Setting::get(cx), tope);
         let bien = nivel == Nivel::Bien;
-        let (luz, letra) = if bien { (t.ink_soft(), t.ink()) } else { (t.accent(), t.accent_ink()) };
+        let (luz, letra) = if bien { (t.ink_soft(), t.ink()) } else { (t.waits(), t.waits()) };
         let hay = que_se_puede(&self.datos);
         let renglones: Vec<_> =
             hay.iter().enumerate().map(|(en, (renglon, _))| self.pinta_renglon(en, renglon, cx)).collect();

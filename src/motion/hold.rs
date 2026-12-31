@@ -159,7 +159,7 @@ impl RenderOnce for Hold {
         let (by_mouse, by_key) = (start.clone(), start);
         let (up, up_out, key_up) = (stop.clone(), stop.clone(), stop);
         // Under the words, a bar along the bottom that gets to the end when it counts.
-        let bar = done.map(|done| div().absolute().left_0().bottom_0().h(px(3.)).w(relative(done)).bg(t.accent()));
+        let bar = done.map(|done| div().absolute().left_0().bottom_0().h(px(3.)).w(relative(done)).bg(t.waits()));
         div()
             .id(id)
             .pulsable(label.clone())
@@ -173,7 +173,7 @@ impl RenderOnce for Hold {
             .px_2p5()
             .rounded(px(7.))
             .border_1()
-            .border_color(t.accent_ink())
+            .border_color(t.waits())
             .text_sm()
             .text_color(t.ink())
             .whitespace_nowrap()

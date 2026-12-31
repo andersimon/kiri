@@ -19,6 +19,7 @@ mod lo_dicho;
 mod movil;
 mod pestanas;
 mod preguntar;
+mod rail;
 mod principio;
 mod rastreo;
 mod repetidas;
@@ -1840,6 +1841,7 @@ impl Render for Taller {
                         .child(resizable_panel().child(delante)),
                 ),
             )
+            .child(self.rail(window, cx))
             .children(self.las_carpetas_abiertas(cx))
             .children(self.el_gasto_abierto(cx))
             .children(self.text_size_panel(cx))

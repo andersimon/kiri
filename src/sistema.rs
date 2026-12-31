@@ -25,6 +25,7 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
+use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
 use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_UNKNOWN;
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, GetExitCodeProcess, GetProcessTimes, IsWow64Process2, OpenProcess,
@@ -350,6 +351,28 @@ pub fn running(knot: &Atadura, root: u32) -> Option<Vec<Running>> {
         Some(Running { pid, parent: *parent, born, name: one.programa.clone(), path: file_of(pid) })
     });
     Some(running.collect())
+}
+
+/// The memory those processes hold that is theirs alone, in bytes: the sum of their private working sets. One that
+/// does not answer (it has just ended) adds nothing, and if none answers it is `None`.
+pub fn private_memory(pids: impl IntoIterator<Item = u32>) -> Option<u64> {
+    pids.into_iter().filter_map(private_working_set).reduce(|sum, one| sum + one)
+}
+
+fn private_working_set(pid: u32) -> Option<u64> {
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX2::default();
+    counters.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+    // SAFETY: the handle is closed right here. The call is given the size of the structure it fills in, which starts
+    // with the fields of the plain one.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let ok = K32GetProcessMemoryInfo(process, (&raw mut counters).cast(), counters.cb) != 0;
+        CloseHandle(process);
+        ok.then_some(counters.PrivateWorkingSetSize as u64)
+    }
 }
 
 /// The file a process runs.

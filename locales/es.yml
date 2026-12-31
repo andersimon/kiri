@@ -253,6 +253,14 @@ status:
   one_agent: "Un agente"
   agents: "%{count} agentes"
   cut_off: "A medias"
+  permission: "Espera tu permiso"
+  hibernated: "Hibernado"
+rail:
+  working_one: "1 agente trabajando"
+  working: "%{count} agentes trabajando"
+  hibernated_one: "1 chat hibernado"
+  hibernated: "%{count} chats hibernados"
+  given_back: "%{memory} devueltos"
 usage:
   title: "Lo que llevas gastado de tu plan"
   percent: "%{value} %"

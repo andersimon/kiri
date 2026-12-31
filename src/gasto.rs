@@ -43,11 +43,11 @@ fn el_que_aprieta(limites: &[Limite], ahora: u64) -> Option<(&Limite, f32)> {
     aprieta.map(|(limite, lleva, _)| (limite, lleva))
 }
 
-/// La luz y la letra: callado mientras sobre, azul cuando falta poco y rojo cuando se ha acabado.
+/// The light and the lettering: quiet while there is room, butter when little is left, rose once it is gone.
 fn color(lleva: f32, t: &Tintes) -> (Hsla, Hsla) {
     match lleva {
         1.0.. => (t.error(), t.error()),
-        CASI.. => (t.accent(), t.accent_ink()),
+        CASI.. => (t.waits(), t.waits()),
         _ => (t.ink_soft(), t.ink_soft()),
     }
 }
@@ -83,7 +83,7 @@ fn cuando_exacto(limite: &Limite, ahora: u64) -> Option<String> {
 /// Lo que se dice de si llega, con su color: solo se señala cuando no.
 fn color_de(llega: Llega, t: &Tintes) -> Hsla {
     match llega {
-        Llega::No { .. } => t.accent_ink(),
+        Llega::No { .. } => t.waits(),
         Llega::Acabado => t.error(),
         _ => t.ink_muted(),
     }

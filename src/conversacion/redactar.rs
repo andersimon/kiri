@@ -784,8 +784,7 @@ impl Conversacion {
                     .children(self.lock_label(cx))
                     .children(self.cuanta_mano(cx))
                     .child(self.con_quien(cx))
-                    .children(self.cuanto_lleva(cx))
-                    .children(self.cache_readout(cx)),
+                    .children(self.cuanto_lleva(cx)),
             )
             .child(self.junto_a_los_botones(window, cx))
             .children(self.boton_de_ordenar(cx))

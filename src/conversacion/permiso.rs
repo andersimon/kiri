@@ -340,7 +340,7 @@ impl Conversacion {
             .w_full()
             .rounded(px(11.))
             .border_1()
-            .border_color(t.line_strong().blend(t.accent().opacity(shown)))
+            .border_color(t.line_strong().blend(t.waits().opacity(shown)))
             .bg(t.card())
             .overflow_hidden()
             .child(

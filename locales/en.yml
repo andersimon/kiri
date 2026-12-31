@@ -254,6 +254,14 @@ status:
   one_agent: "One agent"
   agents: "%{count} agents"
   cut_off: "Cut off"
+  permission: "Waiting for permission"
+  hibernated: "Hibernated"
+rail:
+  working_one: "1 agent working"
+  working: "%{count} agents working"
+  hibernated_one: "1 chat hibernated"
+  hibernated: "%{count} chats hibernated"
+  given_back: "%{memory} given back"
 usage:
   title: "What you've used of your plan"
   percent: "%{value}%"

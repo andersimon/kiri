@@ -338,7 +338,6 @@ impl Tintes {
 }
 
 /// What a color means, in every theme.
-#[allow(dead_code)] // Painted with in the redesign's next step.
 impl Tintes {
     /// An AI is at work.
     pub fn live(&self) -> Hsla {
@@ -348,6 +347,11 @@ impl Tintes {
     /// It waits for you.
     pub fn waits(&self) -> Hsla {
         self.brass()
+    }
+
+    /// Butter under the mouse: away from the lettering on it, so that it reads no worse.
+    fn waits_hover(&self) -> u32 {
+        if self.oscuro { whiter(self.brass, 25) } else { shade(self.brass, 85) }
     }
 
     /// What is added, and what goes well.
@@ -497,9 +501,10 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
             "warning.foreground": hex(t.base),
             "info.background": hex(t.accent_ink),
             "info.foreground": hex(t.base),
-            "button.info.background": hex(t.accent),
-            "button.info.hover.background": hex(t.accent_hover),
-            "button.info.active.background": hex(t.accent_hover),
+            // The button that waits for the person (`piezas::de_azul`): butter, with the lettering of the accent's.
+            "button.info.background": hex(t.brass),
+            "button.info.hover.background": hex(t.waits_hover()),
+            "button.info.active.background": hex(t.waits_hover()),
             "button.info.foreground": hex(t.on_accent),
             "scrollbar.background": velo(t.base, 0),
             "scrollbar.thumb.background": velo(t.faint, 0x88),
@@ -585,7 +590,7 @@ mod pruebas {
                 let c = contraste(l, t.selected);
                 assert!(c >= 4.5, "{tema}: {letra} sobre lo elegido: {c:.2}");
             }
-            for boton in [t.accent, t.accent_hover] {
+            for boton in [t.accent, t.accent_hover, t.brass, t.waits_hover()] {
                 assert!(contraste(t.on_accent, boton) >= 4.5, "{tema}: la letra del botón");
             }
         }

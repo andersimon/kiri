@@ -38,7 +38,7 @@ impl Esquema {
             Some((Some(_), tarea)) => t!("diagram.asks_you", task = tarea).into_owned(),
             _ => manda.hace.clone(),
         };
-        let color = if te_pide.is_some() { t.accent_ink() } else { color };
+        let color = if te_pide.is_some() { t.waits() } else { color };
         let estado = if te_pide.is_some() { Estado::Espera } else { manda.estado };
         let llama = te_pide.is_some();
         // Si no cabe todo junto a «Contestar», se queda el modelo.
@@ -219,7 +219,7 @@ impl Esquema {
                 .child(div().min_w_0().truncate().child(modelo.clone()))
         });
         let borde = match (te_espera, elegida) {
-            (true, _) => t.accent(),
+            (true, _) => t.waits(),
             (_, true) => t.ink_soft(),
             _ if sigue => t.line_strong(),
             _ => t.line(),
