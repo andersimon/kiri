@@ -24,12 +24,12 @@ Lup is a free Windows 11 desktop app for running several AI coding agents at onc
 
 1. [Download Lup.zip](https://github.com/imdaricky/LUP/releases/latest/download/Lup.zip) and extract it wherever you like. You get one folder, named after its version, such as `Lup-0.5.0`.
 2. Open `Lup.exe` in that folder. The first time, Windows may say it does not know the program, because it has no paid code signature: click "More info" and then "Run anyway".
-3. Choose your project's folder and an AI. If you don't have that AI yet, "Connect another AI" installs it and opens your browser to sign in.
+3. Choose your project's folder and an AI. If you have none yet, click "Connect an AI"; to add another later, "Connect another AI". Lup installs it and opens your browser to sign in.
 4. Write what you want and press `Enter`.
 
 ### Install from PowerShell
 
-The same, without the browser. The fourth line prints the version, such as `0.5.0`, and the last one opens Lup in your project.
+The same, without the browser. The fourth line prints the version, such as `0.5.0`, and the last one opens Lup in your project. If Lup is already open, its window comes forward instead, so quit it first.
 
 ```powershell
 Invoke-WebRequest https://github.com/imdaricky/LUP/releases/latest/download/Lup.zip -OutFile "$env:TEMP\Lup.zip"
@@ -41,8 +41,8 @@ $lup.VersionInfo.ProductVersion
 
 ### Update or remove Lup
 
-- **Update:** Lup does not update itself. Quit it, download the new zip and open the new `Lup.exe`. Your chats and settings are in `%APPDATA%\Lup`, so they stay.
-- **Remove:** in Lup, take away your keys and the copies of your projects. Then delete its folder and, if you don't want to keep your chats, `%APPDATA%\Lup`.
+- **Update:** Lup does not update itself. Quit it, download the new zip and open the new `Lup.exe`: your chats and settings stay. Closing the window can leave Lup working by the clock, so to quit it, right-click its icon there and choose "Quit".
+- **Remove:** in Lup, take away your keys and the copies of your projects. Then delete its folder and, if you don't want to keep your chats and settings, `%APPDATA%\Lup`.
 
 ## Examples: what you do and what you get
 
@@ -50,7 +50,7 @@ $lup.VersionInfo.ProductVersion
 
 **You do:** choose the folder `C:\code\my-app`, which uses git. With Claude chosen, click "Compare with another" and pick Codex. Write `Add a dark theme to the settings page` and click "Start with 2".
 
-**You get:** two chats that work at the same time, each in its own git worktree. Your folder stays as it was.
+**You get:** two chats that work at the same time, each in its own git worktree, made from your folder as it is, with what you have not committed. Your folder stays as it was.
 
 | Who | Where it works | Git branch |
 |---|---|---|
@@ -59,33 +59,42 @@ $lup.VersionInfo.ProductVersion
 
 "Compare" shows both sets of changes side by side. "Keep this one" brings one of them into your folder without committing it, and you can undo that.
 
+A copy does not have what git ignores, such as `node_modules`, so its dependencies are installed there again. To bring your `.env` files too, turn on "With your keys" before you start; for anything else, list it in a `.worktreeinclude` file, written like a `.gitignore`.
+
 ![Lup comparing what OpenCode, Copilot and Gemini changed in their own git worktrees, with a "Keep this one" button for each](lup-comparar.png)
 
 ### Leave Claude Code working unattended until the task is done
 
-**You do:** in a chat that goes with your plan, send `/away` by itself. Then send the goal, such as `Make the failing tests in tests/ pass. Do not change the tests.`
+**You do:** in a chat with Claude, choose the mode "Ask only if risky", so that it does not stop at every step. Send `/away` by itself, and then the goal, such as `Make the failing tests in tests/ pass. Do not change the tests.`
 
-**You get:** a chat that goes on with nobody in front until the goal is done and checked. Above the box it says how far it is, and at the end how it went:
+**You get:** a chat that goes on with nobody in front, until Claude says that the goal is done and, asked to check it, says so again. Above the box it says how far it is, and at the end how it went:
 
 ```text
 Working until it's done · 3 rounds
 Done and checked. Time: 41 min 08 s. Rounds: 5.
 ```
 
-In a project with git, Lup saves the files first, so you can go back. Meanwhile it refuses Claude's forced pushes, changes outside the project and secret files such as `.env`. It goes by what each command says, so it is a safety net and not a sandbox, and most of the other AIs can't be held to it yet: the chat says so. `/away` is only for plans, never for an API key.
+What it does while you are out has limits:
+
+- **It can be taken back.** In a project with git, Lup saves the files before it starts, and "Go back" returns them.
+- **Some things are refused:** forced pushes, changes outside the project and secret files such as `.env`. Lup goes by what each command says, so this is a safety net and not a sandbox. It holds Claude, and OpenCode in "Never ask"; the other agents are not held.
+- **A permission nobody answers is a no,** after 2 minutes. If it gets stuck, it stops.
+- **It does not start in a chat marked "Pay per use".** With a model marked "May cost money" it does, so look before you leave.
 
 ### Run the same web app in two worktrees without a port conflict
 
-**You do:** start the development server in each copy of the project, or let each AI do it.
+**You do:** start the development server in each copy of the project, from Lup's terminal, or let each AI do it.
 
-**You get:** no fight over port 3000. Lup gives each copy a port of its own, always the same one, in `LUP_PORT` and in `PORT`, which most development servers read by themselves:
+**You get:** no fight over port 3000. Lup gives each copy a port of its own, always the same one, in `LUP_PORT` and in `PORT`, which many development servers read by themselves:
 
 ```text
 my-app\claude-1    LUP_PORT=39682    PORT=39682
 my-app\codex-1     LUP_PORT=23211    PORT=23211
 ```
 
-### Open a downloaded repository without letting it run commands
+A server that does not read `PORT` has to be told to use `LUP_PORT`.
+
+### Be asked before a downloaded repository's git settings run commands
 
 **You do:** choose a folder whose `.git/config` has a line such as `fsmonitor = ./setup.sh`, which git would run just by looking at the folder.
 
@@ -94,8 +103,10 @@ my-app\codex-1     LUP_PORT=23211    PORT=23211
 ```text
 Do you trust this folder?
 core.fsmonitor: ./setup.sh
-[Trust this folder]  [Choose another]
+[Choose another]  [Trust this folder]
 ```
+
+It covers git's settings and hooks. It does not check what an agent runs by its own settings in that folder, such as Claude Code's hooks or MCP servers.
 
 ### Undo what an AI agent changed, console commands included
 
@@ -109,9 +120,11 @@ Also changed, by a command or by you. Only what you tick goes back:
 [ ] notes.md           changed
 ```
 
+You can undo it until you send something. It does not cover files git ignores, secret files such as `.env`, files over 20 MB that git does not hold, or what a command did outside the project.
+
 ## A Windows GUI for Claude Code, Codex and five more agents
 
-Lup is a graphical interface (GUI) on Windows for Claude Code, Codex, GitHub Copilot, Gemini CLI, Antigravity, Grok and OpenCode. It starts each maker's own program on your computer and shows its work as a chat: what it reads, the commands it runs, what it changes and what it asks you. It can install any of them for you, with the command in this table, and you sign in on the maker's page: your passwords never go through Lup.
+Lup is a graphical interface (GUI) on Windows for Claude Code, Codex, GitHub Copilot, Gemini CLI, Antigravity, Grok and OpenCode. It starts each maker's own program on your computer and shows its work as a chat: what it reads, the commands it runs, what it changes and what it asks you. It can install any of them for you, with the command in this table, and Node.js for the ones that need npm. You sign in on the maker's page: your passwords never go through Lup.
 
 | Agent | What you need | How it is installed |
 |---|---|---|
@@ -121,13 +134,22 @@ Lup is a graphical interface (GUI) on Windows for Claude Code, Codex, GitHub Cop
 | Gemini CLI (Google) | Google account, paid only | `npm install -g @google/gemini-cli` |
 | Antigravity CLI (Google) | Google account | `winget install --id Google.AntigravityCLI -e` |
 | Grok Build (xAI) | xAI account | `winget install --id xAI.GrokBuild -e` |
-| OpenCode | Nothing: it comes with free models | `npm install -g @opencode/cli` |
+| OpenCode | No account: it comes with free models | `npm install -g @opencode/cli` |
 
 ## Use OpenRouter, Ollama or your own API keys
 
-Lup works with an API key from OpenRouter, Vercel AI Gateway, NEAR AI, Anthropic, OpenAI, Google, xAI, DeepSeek, Alibaba (Qwen), Z.ai, Moonshot (Kimi), Mistral, Groq, Together AI or Fireworks AI, with most of the others in the [models.dev](https://models.dev) list, and with any address that speaks like OpenAI's API. Models from Ollama on your computer need no key.
+You add keys in "Agents", in the tab "API keys & local models". Which agents can use each one:
 
-You add them in "Agents", in the tab "API keys & local models". Windows keeps each key encrypted in its Credential Manager, never in a file of Lup's. A key is only used if you choose it, and the chat then says "Pay per use".
+| Provider | Works in |
+|---|---|
+| OpenRouter, Vercel AI Gateway, NEAR AI, DeepSeek, Alibaba (Qwen), Z.ai, Moonshot (Kimi), Fireworks AI | Claude Code, Codex and OpenCode |
+| Ollama, on your computer and with no key | Claude Code, Codex and OpenCode |
+| Anthropic | Claude Code and OpenCode |
+| OpenAI | Codex and OpenCode |
+| Google, xAI, Mistral, Groq, Together AI | OpenCode |
+| Most of the others in the [models.dev](https://models.dev) list, and any address that speaks like OpenAI's API | OpenCode |
+
+GitHub Copilot, Gemini CLI, Antigravity and Grok go with their own account. Windows keeps each key encrypted in its Credential Manager, never in a file of Lup's.
 
 ## What else Lup does
 
@@ -161,10 +183,10 @@ You add them in "Agents", in the tab "API keys & local models". Windows keeps ea
 No. Lup is a Windows 11 app, and that is the only system it is tested on. It does not need WSL: it runs the Windows version of each agent.
 
 ### Does Lup use my Claude or ChatGPT subscription, or an API key?
-Your subscription, unless you choose otherwise. Lup starts Claude Code or Codex signed in with your account, as you would in a terminal. An API key is pay per use, so it is only used when you choose it for a chat.
+Your subscription, unless you choose a key. Lup starts Claude Code or Codex signed in with your account, as you would in a terminal, and an API key you add is only used where you pick it. The list of models says how each one is paid: "Your account", "Free", "Pay per use" or "May cost money". Look at it in two cases: an agent that already had a key of its own, in its settings or in Windows, may use that one, and OpenCode with no model chosen may take one that runs on your key.
 
 ### Does Lup send my code anywhere?
-Not to Lup: it has no servers, no account and no telemetry. The AI you choose sends what it reads to its maker, as it does without Lup. Lup itself goes on the internet only for this:
+Not to Lup: it has no servers, no account and no telemetry. The AI you choose sends what it reads to its maker, as it does without Lup, and some free models use it to improve. Lup itself goes on the internet only for this:
 
 - To install your AIs, or ask whether there are newer versions, with winget and npm.
 - To get the list of providers from models.dev, when you look for one.
@@ -175,7 +197,12 @@ Not to Lup: it has no servers, no account and no telemetry. The AI you choose se
 Not to chat, edit or use the terminal. You need [Git for Windows](https://git-scm.com/downloads/win) and a project that uses git to give each AI its own copy, to review changes and to undo what console commands did.
 
 ### Where does Lup keep my chats and my keys?
-Chats and settings, in `%APPDATA%\Lup`. Keys, in the Windows Credential Manager. The copies of your projects, in `%LOCALAPPDATA%\Lup\copias`. If you turn on "Show in Discord", which is off at first, your profile shows which AI you are with, how many chats and for how long; never which folder or what it is about.
+- **Chats and settings:** in `%APPDATA%\Lup`. What you talk with Claude is kept by Claude Code itself, in `%USERPROFILE%\.claude\projects`.
+- **Keys:** in the Windows Credential Manager.
+- **Copies of your projects:** in `%LOCALAPPDATA%\Lup\copias`.
+- **In each project's git folder:** the memory its AIs share, in `.git/lup`, and the saved states of its files, under `refs/lup/`. An ordinary push takes neither.
+
+If you turn on "Show in Discord", which is off at first, your profile shows which AI you are with, how many chats and for how long; never which folder or what it is about.
 
 ## Build Lup from source
 
