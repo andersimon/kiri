@@ -45,7 +45,7 @@ impl Estado {
 
     pub fn color(self, t: &Tintes) -> Hsla {
         match self {
-            Estado::Espera => t.accent_ink(),
+            Estado::Espera => t.waits(),
             Estado::Fallo => t.error(),
             Estado::Trabaja | Estado::Lista => t.ink(),
             Estado::Quieta => t.ink_muted(),

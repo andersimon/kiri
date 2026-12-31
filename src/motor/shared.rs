@@ -245,6 +245,17 @@ impl Seat {
         }
     }
 
+    /// Every process that ends if this chat closes, for adding up what that gives back. Alone in its program, the whole
+    /// of it, its servers too; with others, only what `running` says.
+    pub fn ends(&self, own: Option<u64>) -> Option<Vec<Running>> {
+        let process = self.0.process.lock().unwrap().clone();
+        let alone = process.state.lock().unwrap().chats.len() <= 1;
+        match alone {
+            true => sistema::running(&process.knot, process.pid),
+            false => self.running(own),
+        }
+    }
+
     /// What closing this chat may end (`may_end`). `own` is when it first ran something.
     pub fn running(&self, own: Option<u64>) -> Option<Vec<Running>> {
         let process = self.0.process.lock().unwrap().clone();

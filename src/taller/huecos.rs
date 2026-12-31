@@ -156,7 +156,7 @@ impl Taller {
             Puesto::Archivos(pestanas, tira) if pestanas.varias() => {
                 Some(self.fila_de_pestanas(id, pestanas, tira, activo && !solo, cx))
             }
-            _ => Some(self.cabecera(id, puesto, activo, solo, cx).into_any_element()),
+            _ => Some(self.cabecera(id, puesto, activo, window, cx).into_any_element()),
         };
         // A new thread alone on the table is the start screen: it stands on the chassis, with no plate.
         let bare = arriba.is_none();
@@ -195,8 +195,18 @@ impl Taller {
             .into_any_element()
     }
 
-    fn cabecera(&self, id: u64, puesto: &Puesto, activo: bool, solo: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        const RENGLON: Rems = rems(1.5);
+    /// Sign, title, name of the AI, how it is going and how much came out of the cache. With no room the cache goes
+    /// first, then the AI's name; the title is cut before the buttons are. It has no ground of its own.
+    fn cabecera(
+        &self,
+        id: u64,
+        puesto: &Puesto,
+        activo: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        /// The height of the one line of the header: what drops under it is not seen.
+        const RENGLON: Rems = rems(1.75);
         let t = cx.t();
         let icono = |icono: IconName| Icon::new(icono).small().text_color(t.ink_muted()).into_any_element();
         // Lo que acompaña al título se quita si no caben los dos. Lo que hay que saber, no.
@@ -230,21 +240,19 @@ impl Taller {
             Puesto::Hilo(hilo) => {
                 let estado = self.estado(*hilo, cx);
                 let ia = self.guardado(*hilo).map_or(Ia::Terminal, |hilo| hilo.ia);
-                let color = estado.color(&t);
-                let palabra = Some(self.palabra(*hilo, cx)).filter(|palabra| !palabra.is_empty());
                 let titulo = self.titulo(*hilo, cx);
                 let copia = self.guardado(*hilo).and_then(|hilo| Copias::de(&hilo.proyecto, cx));
                 let en_copia = copia.map(|copia| match ia {
                     Ia::Terminal => t!("panel.in_copy_of", ai = copia.de).into_owned(),
                     _ => t!("panel.in_its_copy").into_owned(),
                 });
-                let ya_se_dice = palabra.is_some() || titulo.contains(ia.nombre());
+                let ya_se_dice = titulo.contains(ia.nombre());
                 let con_quien = match (ya_se_dice, en_copia) {
                     (true, en_copia) => en_copia,
                     (false, Some(en_copia)) => Some(format!("{}, {en_copia}", ia.nombre())),
                     (false, None) => Some(ia.nombre().to_string()),
                 };
-                (glifo(estado, color, cx).into_any_element(), titulo, con_quien, palabra.map(|palabra| (palabra, color)))
+                (glifo(estado, estado.color(&t), cx).into_any_element(), titulo, con_quien, None)
             }
         };
         // Que trabaja en una copia hay que verlo: si hay sitio, antes se corta el título.
@@ -252,8 +260,20 @@ impl Taller {
         let suyo = if let Puesto::Hilo(hilo) = puesto { self.guardado(*hilo) } else { None };
         let en_copia = suyo.is_some_and(|hilo| Copias::de(&hilo.proyecto, cx).is_some());
         let (de_mas, que_se_vea) = if en_copia && ancha() { (None, de_mas) } else { (de_mas, None) };
-        // Una hebra azul recorre el borde del hueco en el que estás.
-        let borde = if activo && !solo { t.accent() } else { t.line() };
+        let chat = match puesto {
+            Puesto::Hilo(hilo) => match self.vivos.get(hilo) {
+                Some(Vivo::Charla(chat)) => Some(chat.read(cx)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let cache = chat.and_then(|chat| chat.cache_readout(cx));
+        let hibernated = chat.is_some_and(|chat| chat.hibernated().is_some());
+        // Beside the title and the name: how a thread is going, or what has to be known of a file.
+        let estado = match puesto {
+            Puesto::Hilo(hilo) => self.state_pill(*hilo, hibernated, window, cx),
+            _ => importa.map(|(texto, color)| div().flex_none().text_sm().text_color(color).child(texto).into_any_element()),
+        };
         let archivos = if let Puesto::Archivos(pestanas, _) = puesto { Some(pestanas) } else { None };
         let de_paso = archivos.filter(|pestanas| pestanas.todas()[0].de_paso).map(|pestanas| pestanas.activa().clone());
         // Pressing a button of the header does not take hold of the panel.
@@ -296,6 +316,50 @@ impl Taller {
                 boton(("cierra", id), IconName::X, t!("panel.close"))
                     .on_click(cx.listener(move |este, _, window, cx| este.cierra_hueco(id, window, cx))),
             );
+        // What does not fit drops to the line below, which is not seen. The name goes under before the title is cut.
+        let mut names = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .content_start()
+            .gap_x_2()
+            .min_w(rems(2.5))
+            .h(RENGLON)
+            .line_height(RENGLON)
+            .overflow_hidden()
+            .child(
+                div()
+                    .max_w_full()
+                    .truncate()
+                    .when(de_paso.is_some(), |titulo| titulo.italic())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if activo { t.ink() } else { t.ink_soft() })
+                    .child(titulo.clone()),
+            )
+            .children(de_mas.map(|texto| div().max_w_full().truncate().text_sm().text_color(t.ink_muted()).child(texto)));
+        // It gives way before the state does.
+        names.style().flex_shrink = Some(1000.);
+        let lead = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_w_0()
+            .max_w_full()
+            .h(RENGLON)
+            .child(names)
+            .children(que_se_vea.map(|texto| div().flex_none().text_sm().text_color(t.ink_muted()).child(texto)))
+            .children(estado);
+        // The cache is the first to go: it drops under as soon as the rest does not leave it room.
+        let info = div()
+            .flex()
+            .flex_wrap()
+            .content_start()
+            .gap_x_2()
+            .min_w_0()
+            .h(RENGLON)
+            .overflow_hidden()
+            .child(lead)
+            .children(cache.map(|cache| div().flex().items_center().h(RENGLON).child(cache)));
         div()
             .id(("cabecera", id))
             .group("cabecera")
@@ -321,41 +385,40 @@ impl Taller {
                 }))
             })
             .child(div().h_flex().justify_center().w(px(22.)).flex_none().child(dibujo))
-            .child(
-                // Lo que no cabe salta al renglón de abajo, que no se ve.
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .content_start()
-                    .gap_x_2()
-                    .min_w_0()
-                    .h(RENGLON)
-                    .line_height(RENGLON)
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .max_w_full()
-                            .truncate()
-                            .when(de_paso.is_some(), |titulo| titulo.italic())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if activo { t.ink() } else { t.ink_soft() })
-                            .child(titulo),
-                    )
-                    .children(de_mas.map(|texto| {
-                        div().max_w_full().truncate().text_sm().text_color(t.ink_muted()).child(texto)
-                    })),
-            )
-            .children(que_se_vea.map(|texto| div().flex_none().text_sm().text_color(t.ink_muted()).child(texto)))
-            .children(importa.map(|(texto, color)| match puesto {
-                Puesto::Hilo(hilo) if self.estado(*hilo, cx) == Estado::Trabaja => {
-                    working::pill(texto, cx).text_color(color)
-                }
-                _ => div().flex_none().text_sm().text_color(color).child(texto),
-            }))
+            .child(info)
             .child(div().flex_1())
             .child(buttons)
-            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(borde))
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(t.line()))
+    }
+
+    /// How a thread is going, in a word or two beside its name: a pill while it works, waits for the person or
+    /// hibernates, and plain words once it has finished or failed. Each new one fades in.
+    fn state_pill(&self, hilo: u64, hibernated: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = cx.t();
+        let estado = self.estado(hilo, cx);
+        // A terminal waits because it rang, which is not asking for a permission.
+        let palabra = match estado {
+            Estado::Espera if matches!(self.vivos.get(&hilo), Some(Vivo::Charla(_))) => t!("status.permission").into_owned(),
+            _ => self.palabra(hilo, cx),
+        };
+        let resting = hibernated && palabra.is_empty();
+        let dicho = if resting { t!("status.hibernated").into_owned() } else { palabra };
+        // Asked also with nothing to say, so that the first word fades in too.
+        let shown = spring::changed(("state", hilo), dicho.clone(), window, cx);
+        if dicho.is_empty() {
+            return None;
+        }
+        let words = div().min_w_0().truncate().child(dicho);
+        let outline = |color: Hsla| {
+            div().h(px(24.)).flex().items_center().px_2().rounded(px(7.)).border_1().border_color(color).text_sm()
+        };
+        let pill = match estado {
+            Estado::Trabaja => working::pill(words, cx).text_color(t.live()),
+            Estado::Espera => outline(t.waits().opacity(0.45)).text_color(t.waits()).child(words),
+            _ if resting => outline(t.line_strong()).text_color(t.ink_muted()).child(words),
+            _ => div().text_sm().text_color(estado.color(&t)).child(words),
+        };
+        Some(pill.flex_initial().min_w_0().opacity(shown).into_any_element())
     }
 
     /// Lo que se puede hacer con un hilo, igual desde su cabecera que desde la lista.

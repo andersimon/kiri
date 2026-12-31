@@ -38,6 +38,7 @@ mod local;
 mod lock;
 mod brand;
 mod marcar;
+mod mascot;
 mod memory;
 mod mesa;
 mod modelos;

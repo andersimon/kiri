@@ -293,6 +293,8 @@ mod tests {
         "kiri does not know how to do \"{otro}\"",
         // The version kiri gives those programs.
         "CARGO_PKG_VERSION",
+        // Where the build writes what is taken in from there.
+        "OUT_DIR",
         // The words for an unnamed answer of an AI, translated when shown.
         "always allow",
         "reject always",

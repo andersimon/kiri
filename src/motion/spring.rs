@@ -13,9 +13,6 @@
 //! What is seen for the first time is already there: opening kiri or a chat moves nothing. So is what comes back after a
 //! time of not being drawn.
 
-// Nothing asks for it yet: the redesign's next step does.
-#![allow(dead_code)]
-
 use std::time::{Duration, Instant};
 
 use gpui_animation::MotionScalar;

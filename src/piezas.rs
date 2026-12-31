@@ -120,8 +120,8 @@ pub fn key_action(boton: Button, can: bool, cx: &App) -> Button {
     boton.custom(coral).bg(t.accent())
 }
 
-/// El botón de cuando alguien te está esperando. El azul macizo solo se usa para eso: el botón
-/// principal de todo lo demás es `.primary()`, blanco sobre negro o negro sobre blanco.
+/// The button for when something waits for the person. Solid butter is used only for that: the main button of
+/// everything else is `.primary()`, ink filled.
 pub fn de_azul(boton: Button) -> Button {
     boton.info()
 }

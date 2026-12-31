@@ -143,7 +143,7 @@ impl Conversacion {
         // With the word there, "time to start fresh" is already said.
         let aviso = lleno.aviso(nivel).filter(|_| word.is_none() || nivel != Nivel::Toca);
         let (luz, letra) =
-            if nivel == Nivel::Bien { (t.ink_muted(), t.ink_muted()) } else { (t.accent(), t.accent_ink()) };
+            if nivel == Nivel::Bien { (t.ink_muted(), t.ink_muted()) } else { (t.waits(), t.waits()) };
         let tanto = t!("usage.percent", value = lleno.tanto()).into_owned();
         let explica: Vec<String> = aviso.as_ref().map(|aviso| aviso.to_string()).into_iter().chain([lleno.en_fichas()]).collect();
         let explica = explica.join(". ");

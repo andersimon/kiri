@@ -1,5 +1,5 @@
 //! The hairline over the chat box, 2px high: nothing while the chat is idle, a strip of smoke that slides slowly while
-//! the AI works, solid accent while it waits for the person, and the color of errors if it failed. And the pill that
+//! the AI works, solid butter while it waits for the person, and the color of errors if it failed. And the pill that
 //! says it is working in the header of a chat, with a still strip along its lower edge.
 
 use std::time::Duration;
@@ -73,7 +73,7 @@ pub fn line(state: Estado) -> impl IntoElement + Styled {
         let t = cx.t();
         match shows {
             Shows::Working if cx.reduce_motion() => smoke::paint_strip(zone, 1., 0., window, cx),
-            Shows::Waiting => window.paint_quad(fill(zone, t.accent())),
+            Shows::Waiting => window.paint_quad(fill(zone, t.waits())),
             Shows::Failed => window.paint_quad(fill(zone, t.error())),
             _ => {}
         }

@@ -667,6 +667,17 @@ impl Motor {
         }
     }
 
+    /// The memory that closing it gives back: the private working set of every process that ends with it, added up. It
+    /// is what Task Manager calls "Memory"; what they share with other programs is left out, so it never says more than
+    /// there was. One of several chats in a shared program ends only its own processes. `None` if Windows does not say.
+    pub fn holds(&self) -> Option<u64> {
+        let ending = match &self.runs {
+            Runs::Own { .. } => self.running(),
+            Runs::Shared(seat) => seat.ends(self.own_first_tool()),
+        }?;
+        sistema::private_memory(ending.iter().map(|one| one.pid))
+    }
+
     /// The number of its program.
     #[cfg(test)]
     fn pid(&self) -> u32 {
