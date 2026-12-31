@@ -10,6 +10,7 @@ mod carry;
 mod choose;
 mod comparar;
 mod copias;
+mod crew;
 mod cuentas;
 mod discord;
 mod esquema;
@@ -197,6 +198,9 @@ enum Vista {
 }
 
 pub struct Taller {
+    /// The handoffs of the agent crew under way, and those that wait to start, each with who asked.
+    crew_pending: HashMap<u64, crew::Pending>,
+    crew_waiting: Vec<(u64, crate::conversacion::Ask)>,
     memoria: Memoria,
     cuaderno: Cuaderno,
     vivos: HashMap<u64, Vivo>,
@@ -339,6 +343,8 @@ impl Taller {
             text_size: None,
             tus_ias: None,
             ayuda: None,
+            crew_pending: Default::default(),
+            crew_waiting: vec![],
             tu_sistema: None,
             movil: movil::ConElMovil::default(),
             titula: Task::ready(()),
@@ -622,6 +628,7 @@ impl Taller {
                 if !charla.read(cx).trabaja() {
                     self.refresca(window, cx);
                 }
+                self.crew_hears(id, *estado, window, cx);
             }
             AvisoHilo::Limites(limites) => {
                 let ia = charla.read(cx).hilo.ia;
@@ -647,6 +654,7 @@ impl Taller {
                 self.avisa(Notification::warning(t!("panel.message_gone")), cx);
             }
             AvisoHilo::VeCambios => self.ensena_lo_ultimo(id, window, cx),
+            AvisoHilo::Crew(note) => self.crew_note(id, note, window, cx),
             AvisoHilo::Studio(shot) => self.studio_from_a_chat(id, shot.as_deref(), window, cx),
         }
     }
@@ -869,6 +877,7 @@ impl Taller {
 
     fn quita_de_verdad(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.vivos.remove(&id);
+        self.crew_forgets(id, cx);
         self.memoria.forget_thread(id);
         if cx.has_global::<Book>() {
             cx.update_global::<Book, _>(|book, _| book.forget(id));

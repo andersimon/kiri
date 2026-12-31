@@ -431,6 +431,8 @@ pub enum Respuesta {
     Respuestas(Vec<String>),
     /// Que no, y por qué.
     No(String),
+    /// kiri's own no, for a role of the crew: the sentence is the whole of it, and not something the person said.
+    Refused(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -607,6 +607,7 @@ impl Conversacion {
             .on_drop(cx.listener(Self::suelta))
             .children(self.hay_que_decir(cx))
             .children(self.lo_que_ha_cambiado(cx))
+            .children(self.crew_cards(cx))
             .children(self.tarjeta_al_dia(cx))
             .children(self.barra_de_agentes(cx))
             .children(tarjeta)

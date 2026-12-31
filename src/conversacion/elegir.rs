@@ -286,7 +286,7 @@ impl Conversacion {
     }
 
     /// Si no está en marcha no hace falta: se lo encuentra puesto al arrancar.
-    fn manda_al_motor(&self, orden: Option<Orden>, cx: &mut Context<Self>) {
+    pub(super) fn manda_al_motor(&self, orden: Option<Orden>, cx: &mut Context<Self>) {
         if let (Some(motor), Some(orden)) = (&self.motor, orden) {
             motor.dice(orden);
         }

@@ -238,7 +238,7 @@ impl Conversacion {
     // Volver aquí
 
     /// Mira qué pasaría y lo enseña. No cambia nada.
-    fn quiere_volver(&mut self, ix: usize, con_el_teclado: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn quiere_volver(&mut self, ix: usize, con_el_teclado: bool, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.volver, Volver::EnEllo(_)) || self.de_mudanza {
             return;
         }

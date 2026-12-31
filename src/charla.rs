@@ -90,7 +90,7 @@ impl Fin {
     pub fn es_un_no(&self) -> bool {
         // The lock asks through a hook where Claude would ask nobody, and the no then comes back with its name.
         let dicho = after_hook_name(&self.texto);
-        let refused = [DICHO_QUE_NO, DICHO_QUE_NO_BEFORE].iter().any(|no| dicho.starts_with(no));
+        let refused = [DICHO_QUE_NO, DICHO_QUE_NO_BEFORE, crate::crew::KIRI_SAID_NO].iter().any(|no| dicho.starts_with(no));
         self.error && (refused || self.outside_lock().is_some() || self.not_in_away())
     }
 

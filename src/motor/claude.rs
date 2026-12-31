@@ -907,6 +907,7 @@ impl Claude {
                 answered(&line, verdict("allow", SAID_YES))
             }
             Respuesta::No(why) if !why.is_empty() => answered(&line, verdict("deny", &format!("{DICHO_QUE_NO} {why}"))),
+            Respuesta::Refused(why) => answered(&line, verdict("deny", &why)),
             _ => answered(&line, verdict("deny", DICHO_QUE_NO)),
         }
     }
@@ -961,6 +962,7 @@ impl Claude {
                         entrada["answers"] = Value::Object(respuestas);
                         json!({"behavior": "allow", "updatedInput": entrada})
                     }
+                    (Respuesta::Refused(why), _) => json!({"behavior": "deny", "message": why}),
                     (Respuesta::No(porque), _) if !porque.is_empty() => {
                         json!({"behavior": "deny", "message": format!("{DICHO_QUE_NO} {porque}")})
                     }

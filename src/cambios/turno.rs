@@ -108,6 +108,14 @@ impl Turno {
         hay.then(|| Cuenta { archivos: suyos.len(), lineas: con_retrato.is_some().then_some(lineas), otros: otros.len() })
     }
 
+    /// What has changed since the turn began, from the folder's root: what its steps name and, with `others` and commands
+    /// run, the rest. Nothing where there is no picture to compare with.
+    pub fn changed(&self, others: bool) -> Vec<String> {
+        let tocados = self.compara().map(|comparada| comparada.foto.tocados).unwrap_or_default();
+        let hers = |tocado: &&Tocado| others && self.ordenes || self.es_suyo(tocado);
+        tocados.iter().filter(hers).map(|tocado| tocado.ruta.replace('\\', "/")).collect()
+    }
+
     /// Los archivos que nombra un paso suyo. Un cambio de nombre son dos.
     fn apunta(&mut self, nombre: &str, entrada: &Value) {
         self.ordenes |= herramienta::describe(nombre, entrada).clase == Clase::Orden;

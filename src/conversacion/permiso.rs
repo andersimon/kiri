@@ -140,7 +140,9 @@ impl Conversacion {
         if let Some(de) = &permiso.de {
             permiso.avisos.insert(0, self.agentes.quien_lo_pide(de));
         }
-        match sin_molestar(&self.hilo.modo, &permiso).filter(|_| self.motor.is_some()) {
+        let Some(permiso) = self.crew_guards(permiso, cx) else { return };
+        let by_itself = sin_molestar(&self.hilo.modo, &permiso).filter(|_| self.motor.is_some() && !self.crew_reads_only());
+        match by_itself {
             Some(respuesta) => self.responde(permiso, respuesta, cx),
             None => {
                 self.permisos.push_back(permiso);
@@ -163,7 +165,7 @@ impl Conversacion {
     /// Al decir que no pregunte más, lo que ya estaba preguntando también se contesta.
     pub(super) fn contesta_lo_pendiente(&mut self, cx: &mut Context<Self>) {
         for permiso in std::mem::take(&mut self.permisos) {
-            match sin_molestar(&self.hilo.modo, &permiso).filter(|_| self.motor.is_some()) {
+            match sin_molestar(&self.hilo.modo, &permiso).filter(|_| self.motor.is_some() && !self.crew_reads_only()) {
                 Some(respuesta) => self.responde(permiso, respuesta, cx),
                 None => self.permisos.push_back(permiso),
             }
