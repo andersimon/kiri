@@ -1,11 +1,11 @@
 // The update from end to end, in a throwaway folder, with a fake GitHub and a fake AI: a driven kiri finds a new version,
 // downloads it, checks it, replaces itself and keeps its chats.
 //
-//   node pruebas/updates.mjs <the new kiri.exe> <throwaway folder> [restart | broken | quit]
+//   node pruebas/updates.mjs <the new kiri.exe> <throwaway folder> [restart | broken | quit | itself]
 //
 // The one that starts is target/debug/kiri.exe. Both are `manejo` builds; the new one says a higher version (Cargo.toml and
 // recursos/kiri.rc changed only to build it). "restart": "Restart now". "broken": the new one does not open, and the old one
-// comes back. "quit": "When I close kiri". Photos go to pruebas/fotos/updates-<what>/. It touches only that folder, and
+// comes back. "quit": "When I close kiri". "itself": "Update by itself", from the notification area. Photos go to pruebas/fotos/updates-<what>/. It touches only that folder, and
 // ends only what runs from it.
 import { execFileSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -16,7 +16,7 @@ import { github } from './github.mjs'
 import { prepara } from './memoria.mjs'
 
 const [newer, work, what = 'restart'] = process.argv.slice(2)
-if (!newer || !work) throw new Error('node pruebas/updates.mjs <new kiri.exe> <throwaway folder> [restart|broken|quit]')
+if (!newer || !work) throw new Error('node pruebas/updates.mjs <new kiri.exe> <throwaway folder> [restart|broken|quit|itself]')
 const here = fileURLToPath(new URL('.', import.meta.url))
 const [datos, app, project] = ['datos', 'app', 'project'].map(name => resolve(work, name))
 const photos = join(here, 'fotos', `updates-${what}`)
@@ -31,7 +31,9 @@ const [old_bytes, new_bytes] = [program, newer].map(file => readFileSync(file))
 prepara(datos, project, { mesa: [[1], [2]], piezas: 4, english: true, tema: 'Atlantic' })
 const memory = () => JSON.parse(readFileSync(join(datos, 'memoria.json'), 'utf8'))
 const before = memory()
-before.hilos[0].borrador = 'half written, not sent yet'
+// By itself, a message is sent while it downloads: the box starts empty.
+if (what === 'itself') before.updates = { mode: 'Itself' }
+else before.hilos[0].borrador = 'half written, not sent yet'
 writeFileSync(join(datos, 'memoria.json'), JSON.stringify(before))
 
 const pipe = `kiri-updates-${process.pid}`
@@ -42,7 +44,9 @@ const environment = {
   GPUI_KIT_DRIVER: `socket:${pipe}`,
   KIRI_NODE: process.execPath,
   KIRI_ENGLISH: '1',
-  ...await github(datos, { version: '0.6.0', exe: newer, notes: '- A test release' }),
+  ...await github(datos, { version: '0.6.0', exe: newer, notes: '- A test release', slow: what === 'itself' ? 250 : 0 }),
+  // Seconds, and not the half hour, without anybody at it.
+  ...(what === 'itself' ? { KIRI_UPDATE_IDLE: '3' } : {}),
 }
 const path = Object.keys(environment).find(name => name.toUpperCase() === 'PATH') ?? 'PATH'
 environment[path] = [join(here, 'ia-de-mentira'), environment[path]].join(delimiter)
@@ -114,12 +118,53 @@ const first = spawn(program, [], { cwd: work, env: environment, stdio: ['ignore'
 let first_gone = false
 first.on('exit', () => { first_gone = true })
 
-try {
+const windows = pid => execFileSync('powershell.exe',
+  ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'tray.ps1'), '-id', String(pid), '-do', 'windows'],
+  { encoding: 'utf8' }).trim()
+const close = pid => execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).CloseMainWindow() | Out-Null`])
+
+/** "Update by itself": downloaded without asking while an AI works, and put in place from the notification area. */
+async function by_itself() {
   await driver()
-  await click('Update')
-  await until(() => sees('Restart now'), 'the download', 120)
-  await photo('1-downloaded.png')
-  if (what === 'quit') {
+  await until(() => sees('New thread (Ctrl N)'), 'the window')
+  await send('type piensa 25')
+  await send('key enter')
+  await sleep(1500)
+  check(!await sees('Update'), 'no card: it is not asked')
+  close(first.pid)
+  await sleep(1500)
+  check(windows(first.pid).startsWith('main=False tray=True'), `closed with an AI at work, it goes to the tray: ${windows(first.pid)}`)
+  await until(() => existsSync(join(datos, 'updates', 'kiri-0.6.0.zip')), 'the download', 60)
+  check(!first_gone, 'it does not restart while the AI works')
+  socket.destroy()
+  await until(() => first_gone, 'it to restart by itself once the AI is done', 90)
+  let one
+  await until(() => {
+    const all = running()
+    one = all.find(one => one.command.includes('--updated tray'))
+    return one && !all.some(one => one.command.includes('--finishes-update'))
+  }, 'the new one, in the tray')
+  await sleep(1500)
+  check(windows(one.pid).startsWith('main=False tray=True'), `it comes back in the tray: ${windows(one.pid)}`)
+  check(readFileSync(program).equals(new_bytes), 'kiri.exe is the new one')
+  // The person opens kiri again: the one in the tray shows itself.
+  spawn(program, [], { cwd: work, env: environment, stdio: ['ignore', log, log] })
+  await driver()
+  await sleep(1500)
+  check(windows(one.pid).startsWith('main=True tray=False'), `a second start shows it: ${windows(one.pid)}`)
+}
+
+try {
+  if (what !== 'itself') await driver()
+  else await by_itself()
+  if (what !== 'itself') await click('Update')
+  if (what !== 'itself') {
+    await until(() => sees('Restart now'), 'the download', 120)
+    await photo('1-downloaded.png')
+  }
+  if (what === 'itself') {
+    // Done above.
+  } else if (what === 'quit') {
     await click('When I close kiri')
     await sleep(1500)
     await photo('2-at-close.png')
@@ -159,12 +204,14 @@ try {
     check(!readdirSync(join(datos, 'updates')).some(name => name.endsWith('.zip')), 'the download is gone')
     check(now.updates.failed === '0.6.0', 'that version is not offered again by itself')
     check(!await sees('Update') && !await sees('kiri 0.6.0 is available'), 'neither card nor line for it')
-  } else if (what === 'restart') {
+  } else if (what === 'restart' || what === 'itself') {
     check(readFileSync(program).equals(new_bytes), 'kiri.exe is the new one')
     check(readFileSync(previous).equals(old_bytes), 'kiri-previous.exe is the old one')
     check(now.updates.found === null, 'it no longer offers itself')
   }
-  const chats = saved => JSON.stringify(saved.hilos.map(({ id, titulo, sesion, borrador }) => [id, titulo, sesion, borrador ?? '']))
+  // By itself, a message has gone in the meantime, which may have moved its session on.
+  const chats = saved => JSON.stringify(saved.hilos.map(({ id, titulo, sesion, borrador }) =>
+    what === 'itself' ? [id, titulo] : [id, titulo, sesion, borrador ?? '']))
   check(chats(now) === chats(before), `the chats, their sessions and the draft are kept: ${chats(now)}`)
   check(JSON.stringify(now.mesa) === JSON.stringify(before.mesa), 'the table is as it was')
   await send('quit')

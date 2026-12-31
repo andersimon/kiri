@@ -27,6 +27,8 @@ use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW};
 
+use crate::guardado::insiste;
+
 /// How many names are tried for one that is in the way and still running.
 const ASIDE: usize = 9;
 
@@ -117,12 +119,13 @@ impl Disk for Windows {
         fs::remove_file(path)
     }
 
+    // An antivirus looking at a file just written holds it a moment: it is tried again.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        moves(from, to, MOVEFILE_WRITE_THROUGH)
+        insiste(5, || moves(from, to, MOVEFILE_WRITE_THROUGH))
     }
 
     fn replace(&self, from: &Path, to: &Path) -> io::Result<()> {
-        moves(from, to, MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING)
+        insiste(5, || moves(from, to, MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING))
     }
 
     fn link(&self, name: &Path, existing: &Path) -> io::Result<()> {

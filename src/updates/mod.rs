@@ -254,7 +254,9 @@ mod tests {
         let mut files = vec![];
         sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
         let mut asked = 0;
-        for file in files.iter().filter(|file| file.extension().is_some_and(|ext| ext == "rs")) {
+        // Not the list of words that are not translated (`i18n.rs`), which reads nothing.
+        let code = |file: &&std::path::PathBuf| file.extension().is_some_and(|ext| ext == "rs") && !file.ends_with("i18n.rs");
+        for file in files.iter().filter(code) {
             for line in std::fs::read_to_string(file).unwrap().lines() {
                 // Written in two pieces, so that this line is not one of them.
                 if line.contains(concat!("\"KIRI_", "UPDATE_")) {

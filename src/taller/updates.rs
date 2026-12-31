@@ -43,6 +43,8 @@ impl Global for CameBack {}
 /// How long after opening GitHub is first asked, and how often it is looked whether it is time again.
 const FIRST_LOOK: Duration = Duration::from_secs(if cfg!(feature = "manejo") { 1 } else { 10 });
 const TICK: Duration = Duration::from_secs(if cfg!(feature = "manejo") { 1 } else { 60 });
+/// How long before GitHub is asked again when it did not answer: not every minute, which it would take badly.
+const AGAIN: Duration = Duration::from_secs(60 * 60);
 /// How long out of sight, or with nobody at the computer, before "Update by itself" restarts it.
 const UNUSED: Duration = Duration::from_secs(30 * 60);
 /// Narrower than this, the card is a single line.
@@ -100,6 +102,8 @@ pub(super) struct Updater {
     /// The download, the wait or the restart.
     working: Option<Task<()>>,
     looking: Option<Task<()>>,
+    /// When GitHub last did not answer.
+    unanswered: Option<Instant>,
     clock: Option<Task<()>>,
     /// Since when the window is out of sight.
     out_of_sight: Option<Instant>,
@@ -187,7 +191,8 @@ impl Taller {
     }
 
     fn ticks_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.memoria.updates.is_due(ahora()) && self.updater.looking.is_none() {
+        let waited = self.updater.unanswered.is_none_or(|since| since.elapsed() >= AGAIN);
+        if self.memoria.updates.is_due(ahora()) && self.updater.looking.is_none() && waited {
             self.looks_for_updates(false, window, cx);
         }
         self.restarts_if_unused(window, cx);
@@ -212,8 +217,10 @@ impl Taller {
             }
         };
         let Ok(found) = found else {
+            self.updater.unanswered = Some(Instant::now());
             return answer(t!("update.unreachable"), window, cx);
         };
+        self.updater.unanswered = None;
         self.memoria.updates.looked = ahora();
         let release = match found {
             Looked::Found(release) => Some(release),
@@ -230,12 +237,12 @@ impl Taller {
         if before != release.as_ref().map(|release| &release.sha256) && !matches!(self.updater.phase, Phase::Restarting) {
             (self.updater.phase, self.updater.working, self.memoria.updates.at_quit) = (Phase::Rest, None, false);
         }
+        // A try that failed is offered afresh, and by itself tried again.
+        if matches!(self.updater.phase, Phase::Failed(_)) {
+            self.updater.phase = Phase::Rest;
+        }
         if by_hand && release.is_some() {
             self.updater.asked = true;
-            // Offered afresh, also after a try that failed.
-            if matches!(self.updater.phase, Phase::Failed(_)) {
-                self.updater.phase = Phase::Rest;
-            }
             (self.memoria.updates.later_until, self.memoria.updates.failed) = (0, String::new());
         }
         self.memoria.updates.found = release;
@@ -444,12 +451,17 @@ impl Taller {
         }
     }
 
-    /// As the person quits: whether the new one goes in once the window has gone.
+    /// As the person quits: whether the new one goes in once the window has gone. It does if they chose that, or "Restart
+    /// now" and it was still waiting, or by itself.
     pub(super) fn arms_the_update(&self) {
         let saved = &self.memoria.updates;
-        let ready = matches!(self.updater.phase, Phase::Downloaded | Phase::Waiting(_));
         let armed = self.updater.program.clone().zip(saved.found.clone()).filter(|(_, release)| {
-            ready && (saved.at_quit || saved.mode == Mode::Itself && release.version != saved.failed)
+            let by_itself = saved.mode == Mode::Itself && release.version != saved.failed;
+            match self.updater.phase {
+                Phase::Waiting(_) => true,
+                Phase::Downloaded => saved.at_quit || by_itself,
+                _ => false,
+            }
         });
         handover::at_quit(armed.map(|(program, release)| {
             let zip = net::zip_of(&updates::folder(), &release.version);
