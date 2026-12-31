@@ -83,6 +83,14 @@ Which models appear is up to each AI. If one has just come out and it is not the
 
 **What you have used.** Bottom left, for each AI, the tightest limit of your plan, how long until it resets and whether it will last at this pace: "Enough", "Just enough" or "Not enough". Click it to see all the limits, with the day and time they go back to zero and where you would end up; if it won't last, what time it runs out. It is a calculation from what you have used since the last reset, so at the start of each period it waits a little before saying. Only with the AIs that report it.
 
+## The agent crew
+
+Start a message with `@plan`, `@code`, `@web`, `@scout` or `@review` and that work goes to the role, not to the chat's AI. Each role has a chat of its own under yours in the side bar, made the first time and used again after: open it to see what it did, and close it when you like. Its card above your box says whether it works, waits for you or is done. When it ends well, its summary (at most 1,500 characters) and the files it changed go in front of your next message: nothing is sent by itself. `@code` waits for your chat's turn to end.
+
+"Agent crew", in `Ctrl K` and the settings menu, says who does each role. With nothing chosen, a role goes with the AI and model of the chat that asks, paid the same way. "Suggested" fills them with Claude models from your account, never with a key. `@review` judges blind: it is not told your conversation, who made the changes or why, and has four profiles: general, security, design and awwwards.
+
+kiri keeps the roles to their job when their AI asks for a permission. Plan, scout and review change nothing; web reads and tries the app, on this computer only at its `KIRI_PORT`; review with the security profile reaches nothing else; code has the permissions of your chat. kiri only ever says no: what is not clearly against the role (tests and builds, which run the project's own code, included) comes to you as usual. What an AI runs without asking, because your own settings allow it, is not seen beforehand: if a role that changes nothing did change files, its card says so and offers to undo. This is a brake, not a wall.
+
 ## Keys
 | Key | What it does |
 |---|---|

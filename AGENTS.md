@@ -37,6 +37,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/conversacion/`, `src/lanzador.rs`: the chat and the start of a thread
 - `src/memory/`: what the AIs of a project have found out, shared by its chats and its isolated copies
 - `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
+- `src/crew/`: the agent crew (`@plan`, `@code`, `@web`, `@scout`, `@review`): roles, what is said to them and `guard.rs`, their limits, which only ever says no. The handoff is in `taller/crew.rs` and `conversacion/crew.rs`
 - `src/studio/`: `/video`, the shots of a project and their film. Only built with `--features studio`: without it, the `no_studio.rs` and `no_shot.rs` files stand in. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
 - `src/terminal.rs`: the terminal, on Alacritty's engine
 - `src/updates/`: kiri updating itself from its signed GitHub releases; `replace.rs` says the order in which the files change, and `src/taller/updates.rs` is the card. `repartir/key.mjs` keeps the signing key; `node pruebas/updates.mjs` runs a real update in a throwaway folder
