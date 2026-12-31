@@ -137,6 +137,7 @@ impl Taller {
         match handover::takes_note() {
             Some(Note::WentBack(version)) if Version::parse(&version) != Some(Version::running()) => {
                 self.says_of_update(t!("update.went_back", version = version).into_owned(), cx);
+                net::forgets_downloads(&updates::folder());
                 (self.memoria.updates.failed, self.memoria.updates.at_quit) = (version, false);
                 self.guarda(cx);
             }

@@ -16,7 +16,7 @@
 //! between the two leaves no `kiri.exe`, but `kiri-previous.exe` is there, whole, and opens.
 //!
 //! Going back, when the new one does not open, is the same with other names: `kiri-previous.exe` takes the name
-//! `kiri.exe`, and the new one is kept as `kiri-failed.exe`.
+//! `kiri.exe`, and the new one stays as `kiri-failed.exe` until the next start, which removes it.
 //!
 //! Nothing here deletes `kiri.exe`, and nothing but these names beside it is ever touched.
 
