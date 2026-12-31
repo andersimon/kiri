@@ -1563,6 +1563,8 @@ impl Taller {
             return self.enfoca(hueco, window, cx);
         }
         let lanzador = self.el_lanzador(window, cx);
+        // It comes in with its panel, so that the light of the crow, painted on top of everything, fades in with it.
+        lanzador.update(cx, |lanzador, cx| lanzador.entra(cx));
         let donde = if asking.is_some() { Donde::Aqui } else { Donde::AlLado };
         self.pone(Puesto::Lanzador(lanzador), donde, window, cx);
     }

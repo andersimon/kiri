@@ -44,7 +44,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/tema.rs`: the only place with colors. Atlantic Night (dark, default), Tetsu (dark) and Washi (light); `docs/brand/TOKENS.json` mirrors it
 - `src/chassis.rs`: the ground behind the panels, in the finish chosen (Silk, Grain or Clean)
 - `src/brand.rs`, `src/motion/`: the name and the mark, and what moves
-- `assets/brand/`: the name and a placeholder monogram; to change them, see the top of `make.mjs` there. `docs/brand/`: the brand book
+- `assets/brand/`: the name, and the crow that is the mark; to change them, see the top of `make.mjs` there. `docs/brand/`: the brand book
 - `poner-al-dia.sh` builds `kiri.exe` (`kiri-studio.exe` with `--features studio`); `repartir/hacer.mjs` packs the zip
 - `pruebas/guiones/`: scripts that drive the window. `pruebas/ia-de-mentira/`: fake AIs, which cost nothing
 

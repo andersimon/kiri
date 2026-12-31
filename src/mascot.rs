@@ -3,13 +3,13 @@
 //! a state with none, a placeholder drawn here, one outline for each so that it is not told apart by color alone.
 //!
 //! Turning into another one fades the new one in over the old. While an AI works the light of its eyes breathes:
-//! `idle.png` with `working.png` over it, in the moving layer (`motion/breath.rs`). Nothing else of it moves, and with less
-//! motion nothing does.
+//! `idle.png` with, over it in the moving layer (`motion/breath.rs`), only the light `working.png` has and it does not.
+//! Nothing else of it moves, and with less motion nothing does.
 
 use gpui_kit::*;
 
 use crate::motion::{breath, spring};
-use crate::picture;
+use crate::picture::{self, Picture};
 use crate::tema::{ConTintes as _, Tintes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -81,10 +81,13 @@ impl RenderOnce for MascotStatus {
         let was = before(self.id.clone(), state, window);
         let shown = spring::changed(self.id, state, window, cx);
         let layer = || div().absolute().inset_0();
-        // The old one stays solid under the new one coming in, so that the body is never seen through.
-        let old = (shown < 1. && was != state).then(|| layer().child(leaving(was, t, side, cx)));
-        let new = layer().opacity(shown).child(face(state, t, side, self.seen * shown, cx));
-        div().flex_none().relative().size(side).children(old).child(new)
+        let fading = shown < 1. && was != state;
+        // Two drawings share their outline: the old one stays solid under what of the new one covers fully, so that the body
+        // is never seen through nor its soft rim covered twice. A placeholder has its own shape: there the old one goes out.
+        let drawn = FILES[was as usize].is_some() && FILES[state as usize].is_some();
+        let old = fading.then(|| layer().opacity(if drawn { 1. } else { 1. - shown }).child(leaving(was, t, side, cx)));
+        let new = face(state, t, side, self.seen * shown, fading && drawn, cx);
+        div().flex_none().relative().size(side).children(old).child(layer().opacity(shown).child(new))
     }
 }
 
@@ -104,28 +107,33 @@ fn breathes(state: MascotState, cx: &App) -> Option<(&'static [u8], &'static [u8
     FILES[MascotState::Idle as usize].zip(FILES[MascotState::Working as usize]).filter(|_| moves)
 }
 
-/// A state as it is. `strength` is how much of the breathing light is seen.
-fn face(state: MascotState, t: Tintes, side: Pixels, strength: f32, cx: &App) -> AnyElement {
-    if let Some((body, lit)) = breathes(state, cx) {
+/// A state as it is. `strength` is how much of the breathing light is seen; `inside`, that only what covers fully of its
+/// drawing is painted, over another.
+fn face(state: MascotState, t: Tintes, side: Pixels, strength: f32, inside: bool, cx: &App) -> AnyElement {
+    let drawing = |png| if inside { Picture::Inside(png) } else { Picture::Whole(png) };
+    if let Some((rest, lit)) = breathes(state, cx) {
         let above = move |zone, window: &mut Window, cx: &mut App| {
-            let light = move |level, window: &mut Window, cx: &mut App| picture::paint(lit, zone, level * strength, window, cx);
+            let light = move |level, window: &mut Window, cx: &mut App| {
+                picture::paint(Picture::Light { rest, lit }, zone, level * strength, window, cx)
+            };
             breath::over(light, window, cx);
         };
+        let body = drawing(rest);
         let under = move |zone, _, window: &mut Window, cx: &mut App| picture::paint(body, zone, 1., window, cx);
         return canvas(above, under).size(side).into_any_element();
     }
     match FILES[state as usize] {
-        Some(png) => picture::picture(png, side).into_any_element(),
+        Some(png) => picture::picture(drawing(png), side).into_any_element(),
         None => canvas(|_, _, _| {}, move |zone, _, window, _| paint(state, t, zone, window)).size(side).into_any_element(),
     }
 }
 
 /// The one that gives way, still, with its light as it was.
 fn leaving(state: MascotState, t: Tintes, side: Pixels, cx: &mut App) -> AnyElement {
-    let Some((body, lit)) = breathes(state, cx) else { return face(state, t, side, 0., cx) };
+    let Some((rest, lit)) = breathes(state, cx) else { return face(state, t, side, 0., false, cx) };
     let layer = || div().absolute().inset_0();
-    let light = layer().opacity(breath::now(cx)).child(picture::picture(lit, side));
-    div().relative().size(side).child(layer().child(picture::picture(body, side))).child(light).into_any_element()
+    let light = layer().opacity(breath::now(cx)).child(picture::picture(Picture::Light { rest, lit }, side));
+    div().relative().size(side).child(layer().child(picture::picture(Picture::Whole(rest), side))).child(light).into_any_element()
 }
 
 /// The placeholder, on a grid of 16 by 16: a ring with two eyes while nothing goes on, a square with a face
@@ -176,7 +184,22 @@ fn paint(state: MascotState, t: Tintes, zone: Bounds<Pixels>, window: &mut Windo
 
 #[cfg(test)]
 mod tests {
+    use super::FILES;
     use super::MascotState::{self, Alert, Hibernating, Idle, Working};
+
+    /// Whoever changes the drawings: one turns into another laid over it, and the eyes breathe over `idle.png`.
+    #[test]
+    fn the_drawings_that_are_there_are_square_and_share_their_outline() {
+        let read = |png: &&[u8]| image::load_from_memory_with_format(png, image::ImageFormat::Png).expect("a PNG").into_rgba8();
+        let drawn: Vec<image::RgbaImage> = FILES.iter().flatten().map(read).collect();
+        for one in &drawn {
+            assert_eq!(one.width(), one.height());
+            assert_eq!(one.dimensions(), drawn[0].dimensions());
+            // A few pixels of the rim may cover a little more or less.
+            let apart = one.pixels().zip(drawn[0].pixels()).filter(|(a, b)| a[3].abs_diff(b[3]) > 24).count();
+            assert!(apart * 200 < one.len() / 4, "{apart} pixels of the outline differ");
+        }
+    }
 
     #[test]
     fn what_asks_for_the_person_comes_before_what_works_and_rests() {

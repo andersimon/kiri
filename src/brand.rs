@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use gpui_kit::*;
 
-use crate::picture;
+use crate::picture::{self, Picture};
 use crate::tema::ConTintes as _;
 
 /// Where kiri's code and releases are. The owner fills in the user name of their GitHub before publishing.
@@ -45,7 +45,7 @@ fn proportion(drawing: &str) -> Option<f32> {
 /// The small mark, in a square of that side.
 pub fn mark(side: f32, cx: &App) -> AnyElement {
     match MARK {
-        Mark::Picture(png) => picture::picture(png, px(side)).into_any_element(),
+        Mark::Picture(png) => picture::picture(Picture::Whole(png), px(side)).into_any_element(),
         Mark::Drawing(drawing) => {
             let wide = proportion(drawing).unwrap_or(1.);
             painted(drawing, wide, side / wide.max(1.), cx).into_any_element()

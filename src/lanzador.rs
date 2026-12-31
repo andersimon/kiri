@@ -146,24 +146,19 @@ const VIEJAS: usize = 7;
 /// in the other themes, behind the name. In a short window, as on a laptop with its screen at 150%, both are smaller, and
 /// in a shorter one they give way: what is needed is the box.
 const SEAL: f32 = 112.;
-/// Wider and taller than what it takes up, so that its light reaches past the name before it is gone.
-const GLASS: (f32, f32) = (260., 208.);
-const NAME_BLOCK: f32 = 144.;
 const NAME: f32 = 44.;
-const SHORT: f32 = 752.;
-const NAME_NEEDS: Pixels = px(SHORT);
 const MASCOT: f32 = 96.;
 /// How far it rises into its place as the screen comes in.
 const RISE: f32 = 8.;
 /// Between the mascot and the name.
 const BREATH: f32 = 14.;
-/// The block that holds the two, and the glass behind them: taller than it by the gap under it on each side, so that it
-/// stays inside the panel and never runs under the title.
+/// The block that holds the two, and the glass behind them: wider and taller than what it takes up, so that its light
+/// reaches past them before it is gone, and taller than the block by the gap under it on each side, so that it stays
+/// inside the panel and never runs under the title.
 const PAIR_BLOCK: f32 = 200.;
-const PAIR_GLASS: f32 = PAIR_BLOCK + 32.;
-/// The mascot needs a window as much taller than the name does as it adds, and a panel, which may be one over another,
-/// tall enough for the box to stay in sight with it.
-const MASCOT_NEEDS: Pixels = px(SHORT + (PAIR_BLOCK - NAME_BLOCK));
+const PAIR_GLASS: (f32, f32) = (260., PAIR_BLOCK + 32.);
+/// The window, and the panel, which may be one over another, have to be tall enough for the box to stay in sight.
+const MASCOT_NEEDS: Pixels = px(808.);
 const MASCOT_ROOM: Pixels = px(600.);
 /// The two in a short window or panel, and the least that each of those can measure.
 const SMALL: Pair = Pair { mascot: 60., name: 30., gap: 10., block: 112., glass: (190., 144.) };
@@ -182,14 +177,12 @@ struct Pair {
 
 impl Pair {
     /// What fits in a window and in a panel of those heights; that of the panel is not known until it is first placed.
-    /// With no room for the mascot, its side is nothing.
     fn that_fits(window: Pixels, panel: Option<Pixels>) -> Option<Self> {
         let fits = |needs, room| window >= needs && panel.is_none_or(|tall| tall >= room);
-        let full = Self { mascot: MASCOT, name: NAME, gap: BREATH, block: PAIR_BLOCK, glass: (GLASS.0, PAIR_GLASS) };
+        let full = Self { mascot: MASCOT, name: NAME, gap: BREATH, block: PAIR_BLOCK, glass: PAIR_GLASS };
         match () {
             _ if fits(MASCOT_NEEDS, MASCOT_ROOM) => Some(full),
             _ if fits(SMALL_NEEDS, SMALL_ROOM) => Some(SMALL),
-            _ if window >= NAME_NEEDS => Some(Self { mascot: 0., block: NAME_BLOCK, glass: GLASS, ..full }),
             _ => None,
         }
     }
@@ -1061,18 +1054,16 @@ impl Render for Lanzador {
                 if cx.t() == ATLANTIC {
                     glass = Some(centered((block - glass_tall) / 2.).child(chassis::glass(glass_wide, glass_tall)));
                 } else {
-                    seal = Some(centered((name - SEAL) / 2.).opacity(0.7).child(smoke::seal(SEAL)));
+                    // Centered on the name, which is below the middle of the block, and painted before the mascot.
+                    let top = (block + mascot + gap - SEAL) / 2.;
+                    seal = Some(centered(top).opacity(0.7).child(smoke::seal(SEAL)));
                 }
             }
-            let word = div().relative().h(px(name)).w_full().flex().justify_center();
-            let word = word.children(seal).child(brand::wordmark(name, cx));
-            let mascot = (mascot > 0.).then(|| {
-                let risen = spring::comes_in("start-mascot-rise", self.entrance.entering(), window, cx);
-                let mascot = MascotStatus::new("start-mascot", mascot::told(cx), px(mascot)).seen(entered);
-                div().flex_none().relative().top(px(RISE * (1. - risen))).child(mascot)
-            });
+            let risen = spring::comes_in("start-mascot-rise", self.entrance.entering(), window, cx);
+            let mascot = MascotStatus::new("start-mascot", mascot::told(cx), px(mascot)).seen(entered);
+            let mascot = div().flex_none().relative().top(px(RISE * (1. - risen))).child(mascot);
             let pair = div().relative().h(px(block)).v_flex().justify_center().items_center().gap(px(gap));
-            pair.opacity(entered).children(glass).children(mascot).child(word)
+            pair.opacity(entered).children(glass).children(seal).child(mascot).child(brand::wordmark(name, cx))
         });
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);
@@ -1137,7 +1128,9 @@ impl Render for Lanzador {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{no_lo_siguen, pon_en_su_sitio};
+    use gpui_kit::px;
+
+    use super::{Pair, no_lo_siguen, pon_en_su_sitio};
     use crate::ias::Ia;
 
     #[test]
@@ -1154,6 +1147,19 @@ mod pruebas {
         assert_eq!(con(Some(Ia::Claude), Ia::Codex), [Ia::Claude, Ia::Codex]);
     }
 
+
+    #[test]
+    fn less_room_never_gives_a_larger_block_over_the_title() {
+        let block = |window: u16, panel: u16| {
+            Pair::that_fits(px(window.into()), Some(px(panel.into()))).map_or(0., |pair| pair.block)
+        };
+        for window in (400..1100).step_by(3) {
+            for panel in (200..1000).step_by(3) {
+                let here = block(window, panel);
+                assert!(here <= block(window + 3, panel) && here <= block(window, panel + 3), "{window} by {panel}");
+            }
+        }
+    }
 
     #[test]
     fn se_dice_quien_no_sigue_lo_que_se_ha_elegido() {
