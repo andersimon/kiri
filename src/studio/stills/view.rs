@@ -12,7 +12,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use super::super::card::{dear_line, how_it_fails, model_item, quiet, why_not, wrong_line};
+use super::super::card::{dear_line, gateway_item, how_it_fails, model_item, quiet, why_not, wrong_line};
+use super::super::choose;
 use super::super::manifest::{State, existing};
 use super::super::models::{Aspect, DEAR_STILL, MOST_REFERENCES, Provider, Resolution, STILL_MODELS, StillModel};
 use super::super::price::{exactly, shown, shown_down};
@@ -32,6 +33,8 @@ pub struct StillsView {
     reel: Entity<Reel>,
     /// What the next one will be. Its words are the box's.
     order: StillOrder,
+    /// Who makes it, if the person has chosen. None is the cheapest there is a key for.
+    chosen: Option<Provider>,
     prompt: Entity<TextareaState>,
     key: Entity<InputState>,
     changes_key: bool,
@@ -63,6 +66,7 @@ impl StillsView {
         let model = last.as_ref().and_then(|still| StillModel::of(&still.model)).unwrap_or(&STILL_MODELS[0]);
         let order = StillOrder {
             model: model.id,
+            provider: last.as_ref().map(|still| still.provider).filter(|provider| model.route(*provider).is_some()).unwrap_or(model.routes[0].provider),
             prompt: String::new(),
             references: vec![],
             resolution: last.as_ref().map_or(Resolution::One, |still| still.resolution),
@@ -70,7 +74,7 @@ impl StillsView {
             transparent: false,
             video,
         };
-        Self { reel, order, prompt, key, changes_key: false, leaving: false, wrong: None, said: None, scroll: ScrollHandle::new(), _looks: looks }
+        Self { reel, order, chosen: None, prompt, key, changes_key: false, leaving: false, wrong: None, said: None, scroll: ScrollHandle::new(), _looks: looks }
     }
 
     fn model(&self) -> &'static StillModel {
@@ -91,7 +95,7 @@ impl StillsView {
         (self.leaving, self.wrong, self.said) = (true, None, None);
         cx.notify();
         let order = StillOrder { prompt: self.prompt.read(cx).value().to_string(), ..self.order.clone() };
-        let queue = self.reel.read(cx).queue().clone();
+        let (queue, provider) = (self.reel.read(cx).queue().clone(), order.provider);
         let (says, hears) = smol::channel::bounded(1);
         // It goes on whether or not anyone is looking.
         cx.background_spawn(async move {
@@ -113,7 +117,7 @@ impl StillsView {
                 this.wrong = why.map(|why| match why {
                     NotShot::Empty => t!("studio.stills.empty").into_owned().into(),
                     NotShot::PriceUp(price) => t!("studio.wrong.price_up", price = price.shown_exactly()).into_owned().into(),
-                    why => why_not(&why, Provider::Fal),
+                    why => why_not(&why, provider),
                 });
                 cx.notify();
             })
@@ -172,6 +176,8 @@ impl StillsView {
         let (model, resolution, aspect, picture) = (StillModel::of(&still.model), still.resolution, still.aspect, picture.to_string());
         self.changes(
             |order| {
+                // One that only makes them from words cannot change this one.
+                let model = model.filter(|model| model.routes.iter().any(|route| route.from_pictures.is_some()));
                 order.model = model.map_or(order.model, |model| model.id);
                 order.transparent &= model.is_some_and(StillModel::transparent);
                 (order.resolution, order.aspect, order.references) = (resolution, aspect, vec![picture]);
@@ -206,8 +212,8 @@ impl StillsView {
     }
 
     fn puts_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let written = self.key.read(cx).value().to_string();
-        match self.reel.update(cx, |reel, cx| reel.puts_key(Provider::Fal, &written, cx)) {
+        let (written, provider) = (self.key.read(cx).value().to_string(), self.order.provider);
+        match self.reel.update(cx, |reel, cx| reel.puts_key(provider, &written, cx)) {
             Ok(()) => (self.changes_key, self.wrong) = (false, None),
             Err(why) => self.wrong = Some(why.into()),
         }
@@ -221,13 +227,22 @@ impl StillsView {
     fn model_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (this, now) = (cx.entity().downgrade(), self.order.model);
         let button = Button::new("still-model").ghost().small().label(self.model().name).tooltip(t!("studio.model_tip")).dropdown_caret(true);
+        // Each one once, with the price of whoever would make it.
+        let reel = self.reel.read(cx);
+        let models = STILL_MODELS.iter().filter(|model| model.routes.iter().any(|route| choose::allowed(route.provider)));
+        let models: Vec<_> = models.filter_map(|model| {
+            let bare = StillOrder { model: model.id, references: if model.only_changes() { vec![String::new()] } else { vec![] }, resolution: Resolution::One, ..self.order.clone() };
+            Some((model, model.route(reel.settles_still(&bare, None))?))
+        }).collect();
+        let aspect = self.order.aspect;
         button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-            let menu = menu.scrollable(true).max_h(px(440.));
-            let menu = STILL_MODELS.iter().fold(menu.label(Provider::Fal.name()), |menu, model| {
-                let this = this.clone();
-                let item = model_item(format!("{}  {}", model.name, exactly(model.micro[0])), model.hint().into_owned()).checked(model.id == now);
+            models.iter().fold(menu.scrollable(true).max_h(px(440.)), |menu, (model, route)| {
+                let (this, model) = (this.clone(), *model);
+                let name = format!("{}  {}", model.name, exactly(route.micro(Resolution::One, aspect)));
+                let item = model_item(name, format!("{} · {}", model.hint(), route.provider.name())).checked(model.id == now);
                 menu.item(item.on_click(move |_, _, cx| {
                     this.update(cx, |this, cx| {
+                        (this.chosen, this.changes_key) = (None, false);
                         this.changes(
                             |order| {
                                 order.model = model.id;
@@ -238,10 +253,48 @@ impl StillsView {
                     })
                     .ok();
                 }))
+            })
+        })
+    }
+
+    /// Who makes it: by itself the cheapest, and any other if the person says so.
+    fn provider_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (this, now, chosen) = (cx.entity().downgrade(), self.order.provider, self.chosen);
+        let reel = self.reel.read(cx);
+        let routes = self.model().routes.iter().filter(|route| choose::allowed(route.provider));
+        let mut routes: Vec<_> = routes.map(|route| {
+            let price = reel.queue().still_price(&StillOrder { provider: route.provider, ..self.order.clone() });
+            (route.provider, price.map(|price| price.micro), reel.has_key(route.provider) == Some(true))
+        }).collect();
+        routes.sort_by_key(|(_, micro, _)| micro.unwrap_or(u64::MAX));
+        let button = Button::new("still-provider").ghost().small().label(now.name()).tooltip(t!("studio.provider.tip")).dropdown_caret(true);
+        button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            let picks = |provider: Option<Provider>| {
+                let this = this.clone();
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    this.update(cx, |this, cx| {
+                        (this.chosen, this.changes_key) = (provider, false);
+                        this.changes(|_| {}, cx);
+                    })
+                    .ok();
+                }
+            };
+            let cheapest = model_item(t!("studio.provider.cheapest").into_owned(), t!("studio.provider.cheapest_tip").into_owned());
+            let cheapest = cheapest.checked(chosen.is_none()).on_click(picks(None));
+            let menu = routes.iter().fold(menu.scrollable(true).max_h(px(440.)).item(cheapest).separator(), |menu, (provider, micro, has_key)| {
+                let hint = match (micro, has_key) {
+                    (None, _) => t!("studio.provider.cannot"),
+                    (_, false) => t!("studio.provider.no_key"),
+                    _ if !provider.official() => t!("studio.gateway.what"),
+                    _ => t!("studio.provider.your_key"),
+                };
+                let name = micro.map_or_else(|| provider.name().to_string(), |micro| format!("{}  {}", provider.name(), exactly(micro)));
+                let item = model_item(name, hint.into_owned()).checked(chosen == Some(*provider)).disabled(micro.is_none());
+                menu.item(item.on_click(picks(Some(*provider))))
             });
             let this = this.clone();
-            let key = PopupMenuItem::new(t!("studio.key.change", who = Provider::Fal.name())).icon(Icon::new(IconName::KeyRound));
-            menu.separator().item(key.on_click(move |_, _, cx| {
+            let key = PopupMenuItem::new(t!("studio.key.change", who = now.name())).icon(Icon::new(IconName::KeyRound));
+            menu.separator().item(gateway_item()).item(key.on_click(move |_, _, cx| {
                 this.update(cx, |this, cx| {
                     this.changes_key = true;
                     cx.notify();
@@ -262,7 +315,7 @@ impl StillsView {
         let sizes = segmentos("still-size", shown, move |n, _, cx| {
             other.update(cx, |this, cx| this.changes(|order| order.resolution = sizes[n], cx)).ok();
         }, cx);
-        let row = div().h_flex().flex_wrap().gap_2().child(self.model_button(cx)).child(aspects).child(sizes);
+        let row = div().h_flex().flex_wrap().gap_2().child(self.model_button(cx)).child(self.provider_button(cx)).child(aspects).child(sizes);
         row.when(self.model().transparent(), |row| {
             let on = self.order.transparent;
             let button = Button::new("see-through").ghost().small().label(t!("studio.stills.transparent")).tooltip(t!("studio.stills.transparent_tip"));
@@ -317,7 +370,7 @@ impl StillsView {
     }
 
     fn key_form(&self, has_one: bool, cx: &mut Context<Self>) -> Div {
-        let who = Provider::Fal.name();
+        let (who, page) = (self.order.provider.name(), self.order.provider.keys_page());
         let puts = cx.listener(|this, _: &ClickEvent, window, cx| this.puts_key(window, cx));
         let field = div()
             .w(px(260.))
@@ -330,7 +383,7 @@ impl StillsView {
         let row = div().h_flex().flex_wrap().gap_2().child(field);
         let row = row
             .child(Button::new("still-save-key").small().primary().label(t!("studio.key.save")).on_click(puts))
-            .child(get.on_click(|_, _, cx| cx.open_url(Provider::Fal.keys_page())))
+            .child(get.on_click(move |_, _, cx| cx.open_url(page)))
             .when(has_one, |row| {
                 let leave = Button::new("still-leave-key").small().ghost().label(t!("studio.key.leave"));
                 row.child(leave.on_click(cx.listener(|this, _, _, cx| {
@@ -344,9 +397,12 @@ impl StillsView {
     /// The button with its price, or the place for a key.
     fn foot(&self, cx: &mut Context<Self>) -> Div {
         let reel = self.reel.read(cx);
-        let (has_key, usable) = (reel.has_key(Provider::Fal), reel.is_usable());
+        let (has_key, usable) = (reel.has_key(self.order.provider), reel.is_usable());
         // With its words, which some models charge for: it is what is agreed to on the button.
-        let price = reel.queue().still_price(&StillOrder { prompt: self.prompt.read(cx).value().to_string(), ..self.order.clone() });
+        let order = StillOrder { prompt: self.prompt.read(cx).value().to_string(), ..self.order.clone() };
+        let price = reel.queue().still_price(&order);
+        let saves = price.and_then(|price| reel.saves_still(&order, price));
+        let saves = saves.map(|(who, less)| quiet(t!("studio.save_with", price = exactly(less), who = who.name()), cx).text_xs());
         let purse = self.order.video.as_ref().and_then(|video| reel.purse(video));
         let over = purse.filter(|purse| price.is_some_and(|price| !purse.fits(price)));
         let wrong = match over {
@@ -354,8 +410,9 @@ impl StillsView {
             None => self.wrong.clone().map(|wrong| wrong_line(wrong, cx)),
         };
         let dear = price.filter(|price| price.micro >= DEAR_STILL).map(|price| dear_line(t!("studio.stills.dear", price = exactly(price.micro)), cx));
-        let lacks = self.model().from_words.is_none() && self.order.references.is_empty();
+        let lacks = self.model().only_changes() && self.order.references.is_empty();
         let needs = lacks.then(|| quiet(t!("studio.stills.needs_picture"), cx));
+        let needs = needs.or_else(|| price.is_none().then(|| quiet(t!("studio.stills.not_so"), cx)));
         let foot = div().v_flex().flex_none().gap_2().children(needs).children(dear).children(wrong);
         if self.changes_key || has_key == Some(false) {
             return foot.child(self.key_form(has_key == Some(true), cx));
@@ -373,15 +430,16 @@ impl StillsView {
                 this.makes(price, cx);
             }
         }));
-        let guessed = price.filter(|price| price.about).map(|_| t!("studio.about_note", who = Provider::Fal.name()));
+        let guessed = price.filter(|price| price.about).map(|_| t!("studio.about_note", who = order.provider.name()));
         let beside = guessed.map(|text| quiet(text, cx).min_w_0().flex_1());
-        foot.child(div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(make))
+        let foot = foot.child(div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(make));
+        foot.children(saves.map(|saves| div().h_flex().justify_end().child(saves)))
     }
 
     fn one(&self, n: usize, still: &Still, cx: &mut Context<Self>) -> Div {
         let picture = still.picture().map(|path| (path.to_string(), self.reel.update(cx, |reel, cx| reel.picture(path, cx))));
         let failed = match &still.state {
-            State::Failed { why } => Some(how_it_fails(why, Provider::Fal)),
+            State::Failed { why } => Some(how_it_fails(why, still.provider)),
             _ => None,
         };
         let state: SharedString = match &still.state {
@@ -416,7 +474,7 @@ impl StillsView {
             None => frame.child(div().px_2().text_center().text_xs().text_color(t.lana_media()).child(state)),
         };
         let words = div().text_xs().truncate().text_color(t.lana_media()).child(still.prompt.clone());
-        let facts = format!("{}, {model}, {price}", still.id);
+        let facts = format!("{}, {model}, {}, {price}", still.id, still.provider.name());
         let facts = div().text_xs().truncate().text_color(t.lana_tenue()).child(facts);
         let mut actions = div().h_flex().flex_wrap().gap_1();
         if let Some((path, _)) = picture.filter(|_| still.state == State::Ready) {
@@ -432,7 +490,7 @@ impl StillsView {
                     move |this, _, _, cx| this.to_cast(&cast, cx),
                 )));
         }
-        let free = matches!(still.state, State::NotSaved { .. }) || still.state == State::Unknown && still.remote.is_some();
+        let free = still.remote.is_some() && matches!(still.state, State::NotSaved { .. }) || still.state == State::Unknown && still.remote.is_some();
         if free {
             let id = still.id.clone();
             let look = Button::new(("look", n)).xsmall().outline().label(t!("studio.stills.look_again"));
@@ -451,7 +509,7 @@ impl StillsView {
         }
         let why = match &still.state {
             State::Unknown => Some(t!("studio.stills.unknown_why", price = price).into_owned()),
-            _ if still.is_in_doubt() => failed.map(|why| format!("{why} {}", t!("studio.video.counts", price = price, who = Provider::Fal.name()))),
+            _ if still.is_in_doubt() => failed.map(|why| format!("{why} {}", t!("studio.video.counts", price = price, who = still.provider.name()))),
             _ => failed,
         };
         div()
@@ -471,8 +529,11 @@ impl Render for StillsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let stills = self.reel.read(cx).queue().stills();
         let notice = self.reel.read(cx).notice();
-        let account = self.reel.read(cx).queue().account(Provider::Fal);
-        let account = account.map(|why| wrong_line(how_it_fails(&why, Provider::Fal), cx));
+        let written = StillOrder { prompt: self.prompt.read(cx).value().to_string(), ..self.order.clone() };
+        self.order.provider = self.reel.read(cx).settles_still(&written, self.chosen);
+        let provider = self.order.provider;
+        let account = self.reel.read(cx).queue().account(provider);
+        let account = account.map(|why| wrong_line(how_it_fails(&why, provider), cx));
         let form = (self.choices(cx), self.references(cx), self.foot(cx));
         let tiles: Vec<Div> = stills.iter().enumerate().rev().map(|(n, still)| self.one(n, still, cx)).collect();
         let said = self.said.clone().map(|said| quiet(said, cx));

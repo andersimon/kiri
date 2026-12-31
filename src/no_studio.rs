@@ -5,7 +5,7 @@
 
 use gpui_kit::*;
 
-actions!(studio, [NewShot, SeeStudio]);
+actions!(studio, [NewShot, SeeStudio, SwitchGateway]);
 
 pub fn watches_rig(_: &mut App) {}
 

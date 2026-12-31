@@ -5,7 +5,6 @@
 
 use serde_json::{Value, json};
 
-use super::models::Naming;
 use super::provider::{Kind, Look, Output, Pictures, Request, Sent, Trouble, asks, is_plain_id, pays};
 use crate::claves::clave::Clave;
 use crate::claves::direccion::Direccion;
@@ -19,7 +18,7 @@ fn headers(key: &Clave) -> Vec<(&'static str, String)> {
 }
 
 fn body(request: &Request) -> Value {
-    let Request { job, model, route, quality, seconds, shape, prompt, seed, pictures } = request;
+    let Request { job, model, route, quality, seconds, shape, prompt, seed, pictures, .. } = request;
     let size = route.size(*quality);
     let mut task = json!({
         "taskType": "videoInference",
@@ -27,24 +26,27 @@ fn body(request: &Request) -> Value {
         "model": route.at,
         "positivePrompt": prompt,
         "duration": seconds,
-        "seed": seed,
         "deliveryMethod": "async",
         "ttl": KEPT_SECONDS,
         "includeCost": true,
     });
+    if route.seeded(model) {
+        task["seed"] = json!(seed);
+    }
     // Sound is said wherever there is a switch for it: at some it has a price of its own.
-    match (model.id, model.naming) {
-        ("veo-3.1-fast", _) => task["providerSettings"] = json!({"google": {"generateAudio": true}}),
-        // These two rewrite the words by themselves unless told not to: a master would not be made from those of its draft.
-        ("wan-3.0", _) => task["settings"] = json!({"audio": true, "promptExtend": false}),
-        ("h3-max-turbo", _) => task["settings"] = json!({"promptExpansion": "disabled"}),
-        (_, Naming::At) => task["settings"] = json!({"audio": true}),
+    match model.id {
+        "veo-3.1-fast" => task["providerSettings"] = json!({"google": {"generateAudio": true}}),
+        // These rewrite the words by themselves unless told not to: a master would not be made from those of its draft.
+        "wan-3.0" => task["settings"] = json!({"audio": true, "promptExtend": false}),
+        "h3" | "h3-max-turbo" => task["settings"] = json!({"promptExpansion": "disabled"}),
+        "seedance-2.6" | "seedance-2.6-flash" | "pixverse-v7" | "happy-wan" => task["settings"] = json!({"audio": true}),
+        // The others have no such switch, and refuse the whole for it.
         _ => {}
     }
     match pictures {
         Pictures::Frames { first, last } => {
             // Beside a first picture they take the name of the size and not its pixels: the clip has the picture's shape.
-            task["resolution"] = size.name.into();
+            task["resolution"] = if size.name == "2K" { "1440p" } else { size.name }.into();
             let first = json!({"image": first, "frame": "first"});
             let last = last.as_ref().map(|last| json!({"image": last, "frame": "last"}));
             let frames: Vec<Value> = [first].into_iter().chain(last).collect();
@@ -327,7 +329,13 @@ mod tests {
         for model in &MODELS {
             let Some(route) = model.route(Provider::Runware) else { continue };
             let frames = |last| Pictures::Frames { first: picture(), last };
-            let mut kinds = vec![Pictures::None, frames(None), frames(Some(picture()))];
+            let mut kinds = if model.starts_from_picture { vec![] } else { vec![Pictures::None] };
+            if !route.frameless {
+                kinds.push(frames(None));
+            }
+            if model.ends {
+                kinds.push(frames(Some(picture())));
+            }
             if route.cast {
                 kinds.push(Pictures::Cast(vec![picture(), picture()]));
             }

@@ -139,7 +139,15 @@ pub fn pide(peticion: &Peticion) -> Result<Respuesta, Fallo> {
 /// The same with the verb said, and telling whether an unanswered request may have arrived.
 pub fn asks(verb: &str, peticion: &Peticion) -> Result<Respuesta, Unanswered> {
     let mut cuerpo = vec![];
-    let estado = llama(verb, peticion, peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
+    let estado = llama(verb, peticion, None, peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
+    Ok(Respuesta { estado, cuerpo })
+}
+
+/// The same with these bytes as they are. What they are has to be said in the headers.
+#[cfg_attr(not(feature = "studio"), allow(dead_code))]
+pub fn sends_bytes(verb: &str, peticion: &Peticion, bytes: &[u8]) -> Result<Respuesta, Unanswered> {
+    let mut cuerpo = vec![];
+    let estado = llama(verb, peticion, Some(bytes), peticion.paciencia, &mut cuerpo, |_| true, |_, _| {})?;
     Ok(Respuesta { estado, cuerpo })
 }
 
@@ -154,7 +162,7 @@ pub fn downloads(
     progress: impl FnMut(u64, Option<u64>),
 ) -> Result<(u16, u64), Fallo> {
     let mut counted = Counted { to, written: 0 };
-    let estado = llama("GET", peticion, silence, &mut counted, |estado| estado == 200, progress).map_err(|unanswered| unanswered.why)?;
+    let estado = llama("GET", peticion, None, silence, &mut counted, |estado| estado == 200, progress).map_err(|unanswered| unanswered.why)?;
     Ok((estado, counted.written))
 }
 
@@ -194,6 +202,7 @@ fn lo_que_mide(abierta: &Asa) -> Option<u64> {
 fn llama(
     verbo: &str,
     peticion: &Peticion,
+    raw: Option<&[u8]>,
     silence: Duration,
     donde: &mut dyn Write,
     se_escribe: impl FnOnce(u16) -> bool,
@@ -240,7 +249,7 @@ fn llama(
         cabeceras.push_str("Accept: application/json\r\n");
     }
     let cabeceras = ancho(&cabeceras);
-    let cuerpo = peticion.cuerpo.as_deref().unwrap_or_default().as_bytes();
+    let cuerpo = raw.unwrap_or(peticion.cuerpo.as_deref().unwrap_or_default().as_bytes());
     let mide = u32::try_from(cuerpo.len()).map_err(|_| antes_de_salir(Fallo::Enorme))?;
     // SAFETY: las cabeceras miden lo que se dice, sin contar el cero del final, y tanto ellas como el cuerpo viven hasta
     // que se ha recibido la contestación.

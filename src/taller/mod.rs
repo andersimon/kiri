@@ -76,7 +76,7 @@ use crate::rastreo::Rastreo;
 use crate::repo::{self, Foto};
 use crate::selector::Selector;
 use crate::tema::{self, ConTintes as _, Tintes};
-use crate::studio::{SeeStudio, Studio};
+use crate::studio::{SeeStudio, Studio, SwitchGateway};
 use crate::terminal::{AvisoTerminal, Terminal};
 use crate::tu_sistema::PanelSistema;
 use crate::ventana::Ventana;
@@ -292,6 +292,8 @@ impl Taller {
         if memoria.proyecto.as_ref().is_none_or(|proyecto| !memoria.proyectos.contains(proyecto)) {
             memoria.proyecto = memoria.proyectos.first().cloned();
         }
+        #[cfg(feature = "studio")]
+        crate::studio::allows_gateway(memoria.studio_gateway);
         cx.set_global(memoria.avisa_al);
         cx.set_global(memoria.refresh);
         cx.set_global(FocusView(memoria.focus_view));
@@ -473,6 +475,15 @@ impl Taller {
 
     fn guardado_mut(&mut self, id: u64) -> Option<&mut HiloGuardado> {
         self.memoria.hilos.iter_mut().find(|hilo| hilo.id == id)
+    }
+
+    /// Whether the studio may buy from the unofficial provider.
+    fn switches_gateway(&mut self, _: &SwitchGateway, window: &mut Window, cx: &mut Context<Self>) {
+        self.memoria.studio_gateway = !self.memoria.studio_gateway;
+        #[cfg(feature = "studio")]
+        crate::studio::allows_gateway(self.memoria.studio_gateway);
+        self.guarda(cx);
+        window.refresh();
     }
 
     /// Se escribe un momento después, para no hacerlo en cada letra.
@@ -1791,6 +1802,7 @@ impl Render for Taller {
             .on_action(cx.listener(Self::al_ver_cambios))
             .on_action(cx.listener(Self::al_ver_esquema))
             .on_action(cx.listener(Self::sees_studio))
+            .on_action(cx.listener(Self::switches_gateway))
             .on_action(cx.listener(Self::writes_shot))
             .on_action(cx.listener(Self::al_cerrar_hueco))
             .on_action(cx.listener(Self::al_lateral))

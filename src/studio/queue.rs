@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -29,9 +30,11 @@ use super::clip::{self, NotSaved};
 use super::fal;
 use super::ffmpeg::{FRAMES, Ffmpeg};
 use super::manifest::{Manifest, Shot, State, Trim, Unusable, clip_at, clip_of, existing, frame_of, to_write};
-use super::models::{MOST_CAST, MOST_REFERENCES, Model, Provider, Quality, Resolution, Route, Shape, StillModel};
+use super::choose::{self, Wants};
+use super::models::{Aspect, MOST_CAST, MOST_REFERENCES, Model, Provider, Quality, Resolution, Route, Shape, StillModel, StillRoute};
+use super::pika;
 use super::price::{self, Price};
-use super::provider::{Addresses, Kind, Look, Pictures, Request, Sent, Stopped, Trouble};
+use super::provider::{Addresses, Kind, Look, Made, Pictures, Request, Sent, StillRequest, Stopped, Trouble};
 use super::stills::{self, Still, StillOrder};
 use super::cast;
 use crate::claves::almacen;
@@ -48,8 +51,6 @@ const NOT_FOUND: u32 = 3;
 const UNCLEAR: u32 = 20;
 /// How many shots are asked for at the same moment. The list may be somebody else's, with thousands.
 const AT_ONCE: usize = 8;
-/// In seconds, how long a provider keeps a clip. Of an older shot, no answer is an answer.
-const KEPT: u64 = 7 * 24 * 60 * 60;
 
 /// The smallest PNG there is: it stands for the person's pictures where only the price is asked.
 const DOT: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -71,6 +72,8 @@ pub struct Order {
     pub last_frame: Option<String>,
     pub follows: Option<String>,
     pub master_of: Option<String>,
+    /// The provider's name for the draft it finishes. Then it is that same take, and nothing else can change.
+    pub finishes: Option<String>,
     /// The first take of the shot this is another take of.
     pub take_of: Option<String>,
     /// The video it is for, if it is for one.
@@ -96,6 +99,10 @@ pub enum NotShot {
     /// That picture is not there, is not one or weighs too much.
     Picture(String),
     NoKey,
+    /// Its provider is the unofficial one, and the person has it turned off.
+    TurnedOff,
+    /// It only makes a clip out of a first picture, and there is none.
+    NeedsFirst,
     NoPrice,
     PriceUp(Price),
     /// It does not fit in what its video may cost, and how that is.
@@ -128,15 +135,19 @@ enum With {
     Cast(usize),
 }
 
-/// The shots that cost the same: of a model, with those pictures, at a size and of a length.
-type Kindred = (&'static str, With, Quality, u32);
+/// The shots that cost the same: of a model at a provider, with those pictures, at a size and of a length. One that finishes a
+/// draft costs what is left of that one.
+type Kindred = (&'static str, Provider, With, Quality, u32, Option<String>);
+
+/// The stills that cost the same.
+type KindredStill = (&'static str, Provider, Resolution, Aspect, usize);
 
 /// What is only known while Lup is open.
 #[derive(Default)]
 struct Live {
     /// The rate cards, and when they came.
     cards: HashMap<&'static str, (Option<Value>, Instant)>,
-    /// What fal says each kind of shot costs, and when. None if it did not say.
+    /// What fal and Pika say each kind of shot costs, and when. None if they did not say.
     estimates: HashMap<Kindred, (Option<Price>, Instant)>,
     /// Those that are being asked for right now.
     asking: HashSet<Kindred>,
@@ -158,8 +169,8 @@ struct Live {
     stills: Vec<Still>,
     /// Where their list was put, if it could not be understood.
     stills_aside: Option<PathBuf>,
-    /// What fal has said that a still costs, by model, size and how many pictures go with it.
-    still_prices: HashMap<(&'static str, Resolution, usize), Price>,
+    /// What fal and Pika have said that a still costs.
+    still_prices: HashMap<KindredStill, Price>,
 }
 
 /// The shots of one project. Its copies are all the same one.
@@ -173,6 +184,8 @@ pub struct Queue {
     addresses: Addresses,
     pace: Pace,
     changed: Sender<()>,
+    /// Whether the unofficial provider may be used.
+    unofficial: Arc<AtomicBool>,
 }
 
 /// Reading the file, adding to it and writing it is one thing. Of all the queues, in case two were of the same folder.
@@ -188,8 +201,10 @@ pub struct Written {
 /// A still that is written down and has not left yet.
 pub struct WrittenStill {
     pub id: String,
-    endpoint: String,
-    body: Value,
+    model: &'static StillModel,
+    route: &'static StillRoute,
+    order: StillOrder,
+    request: StillRequest,
     key: Clave,
 }
 
@@ -219,8 +234,13 @@ fn as_data(project: &Path, path: &str) -> Result<String, NotShot> {
 impl Order {
     pub fn route(&self) -> Option<(&'static Model, &'static Route)> {
         let model = Model::of(self.model)?;
-        let offered = model.lengths().any(|length| length == self.seconds);
-        model.route(self.provider).filter(|_| offered).map(|route| (model, route))
+        model.route(self.provider).filter(|route| route.makes_length(model, self.seconds)).map(|route| (model, route))
+    }
+
+    /// What it asks of whoever makes it. `cast` is how many of the cast it names, whether or not they can go.
+    pub fn wants(&self) -> Wants {
+        let Self { quality, seconds, cast, .. } = *self;
+        Wants { quality, seconds, cast, first: self.first_frame.is_some(), last: self.last_frame.is_some() }
     }
 
     fn with(&self) -> With {
@@ -231,8 +251,14 @@ impl Order {
         }
     }
 
+    /// The same, with the pictures that do go where it is going.
+    fn wants_here(&self) -> Wants {
+        let cast = if let With::Cast(many) = self.with() { many } else { 0 };
+        Wants { cast, ..self.wants() }
+    }
+
     fn kindred(&self) -> Kindred {
-        (self.model, self.with(), self.quality, self.seconds)
+        (self.model, self.provider, self.with(), self.quality, self.seconds, self.finishes.clone())
     }
 
     /// The same request with nothing of the person's in it, to ask what it costs: what the words say and what is in the
@@ -245,7 +271,8 @@ impl Order {
             With::Cast(many) => Pictures::Cast(vec![DOT.into(); many]),
         };
         let Self { quality, seconds, shape, .. } = *self;
-        Some(Request { job: String::new(), model, route, quality, seconds, shape, prompt: "shot".into(), seed: 1, pictures })
+        let (job, prompt, finishes) = (String::new(), "shot".into(), self.finishes.clone());
+        Some(Request { job, model, route, quality, seconds, shape, prompt, seed: 1, pictures, finishes, most_micro: None })
     }
 
     /// Everything that can be known to be wrong without asking anyone, and what would be sent.
@@ -265,10 +292,11 @@ impl Order {
             // A picture has come or gone since it was priced: the price was of another.
             return Err(NotShot::NoPrice);
         }
-        let prompt = cast::sent_words(written, &named, model.naming);
+        let prompt = cast::sent_words(written, &named, route.naming(model));
         let letters = prompt.chars().count();
-        if letters > model.longest_prompt {
-            return Err(NotShot::TooLong(letters - model.longest_prompt));
+        let longest = route.longest_prompt(model);
+        if letters > longest {
+            return Err(NotShot::TooLong(letters - longest));
         }
         if !named.is_empty() && !route.cast {
             return Err(NotShot::NoCast);
@@ -277,11 +305,15 @@ impl Order {
             return Err(NotShot::TooManyCast(named.len() - MOST_CAST));
         }
         let pictures = match (&self.first_frame, &self.last_frame) {
+            // The draft has them already.
+            _ if self.finishes.is_some() => Pictures::None,
+            (None, None) if model.starts_from_picture => return Err(NotShot::NeedsFirst),
             (None, None) if named.is_empty() => Pictures::None,
             (None, None) => Pictures::Cast(named.iter().map(|one| as_data(project, &one.picture)).collect::<Result<_, _>>()?),
             _ if !named.is_empty() => return Err(NotShot::FrameAndCast),
             // It is not left out quietly.
             (Some(_), Some(_)) if !model.ends => return Err(NotShot::NotOffered),
+            (Some(_), _) if route.frameless => return Err(NotShot::NotOffered),
             // A last one alone is taken by almost none.
             (None, Some(last)) => return Err(NotShot::Picture(last.clone())),
             (Some(first), last) => Pictures::Frames {
@@ -311,6 +343,7 @@ impl Order {
             cast: named,
             follows: self.follows.clone(),
             master_of: self.master_of.clone(),
+            finishes: self.finishes.clone(),
             take_of: self.take_of.clone(),
             declined: false,
             trim: Trim::default(),
@@ -336,6 +369,8 @@ impl Order {
             prompt,
             seed: seed as u32,
             pictures,
+            finishes: self.finishes.clone(),
+            most_micro: Some(agreed.micro),
         };
         Ok((shot, request))
     }
@@ -354,6 +389,7 @@ impl Queue {
             addresses: Addresses::default(),
             pace: Pace::default(),
             changed,
+            unofficial: choose::switch(),
         }
     }
 
@@ -510,20 +546,36 @@ impl Queue {
     /// The last known. None if it is not known, and `needs_price` says whether it is worth asking.
     pub fn price(&self, order: &Order) -> Option<Price> {
         let (_, route) = order.route()?;
+        // One that finishes a draft costs what its provider says that is left, and no list has that.
+        if order.finishes.is_some() && route.finishes.is_none() {
+            return None;
+        }
         let live = hold(&self.live);
         let estimate = live.estimates.get(&order.kindred()).filter(|(_, when)| when.elapsed() <= price::FRESH);
         let estimate = estimate.and_then(|(price, _)| *price);
-        // An offer is only believed when fal is sure of it: a guess is never under what its page says.
-        if let Some(price) = estimate.filter(|price| !price.about) {
+        // An offer is only believed when fal is sure of it: a guess is never under what its page says. What Pika says is the most
+        // that it will charge.
+        if let Some(price) = estimate.filter(|price| !price.about || route.provider == Provider::Pika) {
             return Some(price);
         }
+        if order.finishes.is_some() {
+            return None;
+        }
         let card = live.cards.get(route.card).and_then(|(card, _)| card.as_ref());
-        let Some(price) = price::of(route.size(order.quality), order.seconds, card) else { return estimate };
-        let apart = match (order.with(), route.dearer_cast) {
-            (With::Cast(many), Some((free, each))) => each * many.saturating_sub(free) as u64,
-            _ => 0,
-        };
-        Some(Price { micro: (price.micro + apart).max(estimate.map_or(0, |guess| guess.micro)), ..price })
+        let Some(price) = price::of(route, &order.wants_here(), card) else { return estimate };
+        Some(Price { micro: price.micro.max(estimate.map_or(0, |guess| guess.micro)), ..price })
+    }
+
+    /// What a shot would cost at one of its providers, to choose between them: what it has said, or what it is on the list.
+    pub fn costs(&self, order: &Order, route: &Route) -> u64 {
+        let there = Order { provider: route.provider, finishes: None, ..order.clone() };
+        let listed = price::listed(route, &order.wants(), ahora());
+        match self.price(&there) {
+            // About what its page says, without the offer that its page also says.
+            Some(price) if price.about && route.offer.is_some() => listed,
+            Some(price) => price.micro,
+            None => listed,
+        }
     }
 
     /// Whether its provider has never been asked, or was too long ago.
@@ -531,8 +583,10 @@ impl Queue {
         let Some((_, route)) = order.route() else { return false };
         let live = hold(&self.live);
         let when = match route.provider {
-            Provider::Fal => live.estimates.get(&order.kindred()).map(|(_, when)| when),
+            Provider::Fal | Provider::Pika => live.estimates.get(&order.kindred()).map(|(_, when)| when),
             Provider::Runware => live.cards.get(route.card).map(|(_, when)| when),
+            // They have a list, and nothing to ask.
+            Provider::Replicate | Provider::Vercel | Provider::Kie => return false,
         };
         when.is_none_or(|when| when.elapsed() > price::FRESH)
     }
@@ -568,6 +622,12 @@ impl Queue {
                 let estimate = unblock(move || fal::estimate(&at, &asks, &almacen::lee(Provider::Fal.key_id())?)).await;
                 hold(&self.live).estimates.insert(order.kindred(), (estimate, Instant::now()));
             }
+            Provider::Pika => {
+                let (Some(asks), at) = (order.without_the_persons(), self.addresses.pika.clone()) else { return };
+                let estimate = unblock(move || pika::estimate(&at, &asks, almacen::lee(Provider::Pika.key_id()).as_ref())).await;
+                hold(&self.live).estimates.insert(order.kindred(), (estimate, Instant::now()));
+            }
+            Provider::Replicate | Provider::Vercel | Provider::Kie => return,
         }
         self.says();
     }
@@ -575,9 +635,15 @@ impl Queue {
     // -----------------------------------------------------------------------------------------
     // Sending
 
+    /// The unofficial one only while the person has it turned on. What was sent before is still brought.
+    fn may_use(&self, provider: Provider) -> Result<(), NotShot> {
+        if provider.official() || self.unofficial.load(Ordering::Relaxed) { Ok(()) } else { Err(NotShot::TurnedOff) }
+    }
+
     /// Everything up to the moment before paying: the shot is on the disk when this returns.
     pub async fn write_down(&self, order: Order, agreed: Price) -> Result<Written, NotShot> {
         order.route().ok_or(NotShot::NotOffered)?;
+        self.may_use(order.provider)?;
         let project = self.project.clone();
         let order = unblock(move || {
             let (named, _) = cast::named(&order.prompt, &cast::all(&project));
@@ -641,11 +707,13 @@ impl Queue {
             Sent::Taken(remote) => return Ok(remote),
             Sent::Unknown => State::Unknown,
             Sent::Refused(why) => {
-                if matches!(why.kind, Kind::Key | Kind::Balance) {
+                if matches!(why.kind, Kind::Key | Kind::Balance | Kind::Membership) {
                     hold(&self.live).account.insert(provider, why.clone());
                 }
                 State::Failed { why }
             }
+            // Only a still is made at once, and that one has been seen to before.
+            Sent::Made(_) => State::Unknown,
             Sent::Busy => over(Kind::Busy, ""),
             Sent::NotSent(why) => over(Kind::Offline, &why.dicho(provider.name())),
         })
@@ -747,7 +815,7 @@ impl Queue {
             // A date that has not come yet is not to be believed: it is as good as an old one.
             let age = ahora().checked_sub(shot.created).unwrap_or(u64::MAX);
             let nothing_said = matches!(look, None | Some(Look::NoAnswer | Look::Account(_)));
-            unclear = if look == Some(Look::Unclear) || nothing_said && age > KEPT { unclear + 1 } else { 0 };
+            unclear = if look == Some(Look::Unclear) || nothing_said && age > shot.provider.keeps() { unclear + 1 } else { 0 };
             if unclear >= UNCLEAR {
                 return self.becomes(id, State::Unknown);
             }
@@ -757,6 +825,7 @@ impl Queue {
                 Some(Look::Waiting(ahead)) => self.becomes(id, State::Waiting { ahead }),
                 Some(Look::Making) => self.becomes(id, State::Making),
                 Some(Look::Unclear | Look::NoAnswer) => {}
+                Some(Look::Gone) => return self.becomes(id, State::NotSaved { why: NotSaved::Gone }),
                 Some(Look::Account(why)) => {
                     hold(&self.live).account.insert(shot.provider, why);
                     self.says();
@@ -777,7 +846,7 @@ impl Queue {
                         shot.charged_micro_usd = output.micro.or(shot.charged_micro_usd);
                         shot.seed = output.seed.unwrap_or(shot.seed);
                     });
-                    match self.saves(id, output.address).await {
+                    match self.saves(id, shot.provider, output.address).await {
                         Ok(()) => return self.takes_frames(id).await,
                         // The line may have been cut. It is asked again where the clip is.
                         Err(NotSaved::Lost) if lost < 3 => lost += 1,
@@ -789,13 +858,14 @@ impl Queue {
         }
     }
 
-    async fn saves(&self, id: &str, address: String) -> Result<(), NotSaved> {
+    async fn saves(&self, id: &str, provider: Provider, address: String) -> Result<(), NotSaved> {
         let path = clip_of(id);
         let (this, name, at) = (self.clone(), id.to_string(), path.clone());
         unblock(move || {
             let to = to_write(&this.project, &at).map_err(|error| NotSaved::Disk(error.to_string()))?;
             let mut said = Instant::now();
-            clip::save(&address, &to, |come, whole| {
+            let with = provider.to_fetch(&address, almacen::lee(provider.key_id()).as_ref());
+            clip::save(&address, with, &to, |come, whole| {
                 hold(&this.live).coming.insert(name.clone(), (come, whole));
                 if said.elapsed() > Duration::from_millis(200) {
                     said = Instant::now();
@@ -881,13 +951,16 @@ impl Queue {
         hold(&self.live).stills.iter().find(|still| still.id == id).cloned()
     }
 
-    /// What one would cost: fal's published price, or what fal has said since if that is more. It is exact only if fal has
-    /// called that same amount exact.
+    /// What one would cost: its provider's published price, or what it has said since if that is more. It is exact only if it
+    /// has called that same amount exact. What Pika says is the most that it will charge.
     pub fn still_price(&self, order: &StillOrder) -> Option<Price> {
-        let model = StillModel::of(order.model)?;
-        let published = price::still(model, order.resolution, order.references.len(), order.prompt.trim().chars().count());
-        let said = hold(&self.live).still_prices.get(&(model.id, order.resolution, order.references.len())).copied();
+        let route = order.route()?;
+        let published = price::still(route, order.resolution, order.aspect, order.references.len(), order.prompt.trim().chars().count());
+        let said = hold(&self.live).still_prices.get(&order.kindred()).copied();
         let Some(said) = said else { return Some(published) };
+        if route.provider == Provider::Pika {
+            return Some(said);
+        }
         let micro = said.micro.max(published.micro);
         Some(Price { micro, about: said.about || said.micro < micro })
     }
@@ -950,6 +1023,7 @@ impl Queue {
 
     fn writes_down_still(&self, order: StillOrder, agreed: Price) -> Result<WrittenStill, NotShot> {
         let model = StillModel::of(order.model).ok_or(NotShot::NotOffered)?;
+        self.may_use(order.provider)?;
         let prompt = order.prompt.trim().to_string();
         if prompt.is_empty() {
             return Err(NotShot::Empty);
@@ -960,24 +1034,33 @@ impl Queue {
         if order.references.len() > MOST_REFERENCES || order.transparent && !model.transparent() {
             return Err(NotShot::NotOffered);
         }
-        if order.references.is_empty() && model.from_words.is_none() {
+        if order.references.is_empty() && model.only_changes() {
             return Err(NotShot::NothingToChange);
         }
+        let route = order.route().ok_or(NotShot::NotOffered)?;
         let pictures = order.references.iter().map(|path| as_data(&self.project, path)).collect::<Result<Vec<_>, _>>()?;
-        let key = almacen::lee(Provider::Fal.key_id()).ok_or(NotShot::NoKey)?;
-        // fal is asked what it would cost at the person's own prices, with nothing of theirs in the question.
+        let key = almacen::lee(order.provider.key_id()).ok_or(NotShot::NoKey)?;
+        // Those that say what it would cost are asked, with nothing of the person's in the question.
         let blank = StillOrder { prompt: "still".into(), ..order.clone() };
-        let (endpoint, input) = stills::request(model, &blank, &vec![DOT.to_string(); pictures.len()]);
-        let said = fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key);
-        let asked = (model.id, order.resolution, pictures.len());
+        let said = match order.provider {
+            Provider::Fal => {
+                let (endpoint, input) = stills::request(model, route, &blank, &vec![DOT.to_string(); pictures.len()]);
+                fal::estimate_of(&self.addresses.fal_prices, &endpoint, &input, &key)
+            }
+            Provider::Pika => {
+                let (api, input) = stills::request(model, route, &blank, &vec![pika::NOWHERE.to_string(); pictures.len()]);
+                pika::quote(&self.addresses.pika, &api, &input, None)
+            }
+            _ => None,
+        };
         match said {
             // A guess counts too: when it is more, it is the price.
             Some(said) => {
-                hold(&self.live).still_prices.insert(asked, said);
+                hold(&self.live).still_prices.insert(order.kindred(), said);
             }
             // It does not say now: what it said before stays, and is only about that.
             None => {
-                if let Some(before) = hold(&self.live).still_prices.get_mut(&asked) {
+                if let Some(before) = hold(&self.live).still_prices.get_mut(&order.kindred()) {
                     before.about = true;
                 }
             }
@@ -988,7 +1071,6 @@ impl Queue {
             self.says();
             return Err(NotShot::PriceUp(price));
         }
-        let (endpoint, body) = stills::request(model, &order, &pictures);
         let job = uuid::Uuid::new_v4().to_string();
         let mut listed = None;
         // With the list held: two at once do not both take what is left.
@@ -1008,6 +1090,7 @@ impl Queue {
                 remote: None,
                 state: State::Sending,
                 model: model.id.into(),
+                provider: order.provider,
                 prompt: prompt.clone(),
                 references: order.references.clone(),
                 resolution: order.resolution,
@@ -1028,7 +1111,10 @@ impl Queue {
             Ok(id)
         });
         match written {
-            Ok(id) => Ok(WrittenStill { id: id?, endpoint, body, key }),
+            Ok(id) => {
+                let request = StillRequest { provider: order.provider, job, pictures, most_micro: price.micro };
+                Ok(WrittenStill { id: id?, model, route, order, request, key })
+            }
             Err(why) => {
                 // It is not going to leave, and the list says so instead of showing one that nobody knows about.
                 if let Some(id) = listed {
@@ -1042,10 +1128,16 @@ impl Queue {
 
     /// Sends it, once, and goes with it until the end. It can only be called with what `write_down_still` gave.
     pub async fn shoot_still(&self, written: WrittenStill) {
-        let WrittenStill { id, endpoint, body, key } = written;
-        let at = self.addresses.fal.clone();
-        let sent = unblock(move || fal::send_still(&at, &endpoint, &body, &key)).await;
-        match self.how_it_left(sent, Provider::Fal) {
+        let WrittenStill { id, model, route, order, request, key } = written;
+        let (addresses, provider) = (self.addresses.clone(), order.provider);
+        let sent = unblock(move || {
+            addresses.send_still(&request, |pictures| stills::request(model, route, &order, pictures), &key)
+        })
+        .await;
+        if let Sent::Made(made) = sent {
+            return self.keeps_made(&id, made).await;
+        }
+        match self.how_it_left(sent, provider) {
             Ok(remote) => {
                 self.still_changes(&id, |still| (still.remote, still.state) = (Some(remote), State::Waiting { ahead: None }));
                 self.follow_still(&id).await;
@@ -1055,6 +1147,26 @@ impl Queue {
                 self.counts_still(&id);
             }
         }
+    }
+
+    /// One that came in the answer that was paid for. There is nowhere to ask for it again, so it goes to the disk at once.
+    async fn keeps_made(&self, id: &str, made: Made) {
+        self.still_changes(id, |still| still.state = State::Saving);
+        let (project, name) = (self.project.clone(), id.to_string());
+        let saved = unblock(move || match made {
+            Made::Bytes(bytes) => stills::keeps(&bytes, &project, &name),
+            Made::At(address) => {
+                let brings = || stills::save(&address, vec![], &project, &name);
+                brings().or_else(|why| if why == NotSaved::Lost { brings() } else { Err(why) })
+            }
+        })
+        .await;
+        self.still_changes(id, |still| match saved {
+            Ok(file) => (still.state, still.file) = (State::Ready, Some(file)),
+            // It has been charged, and it is not there to be brought: it goes on counting.
+            Err(why) => still.state = State::NotSaved { why },
+        });
+        self.counts_still(id);
     }
 
     /// Asks for a still until it is over. Asking costs nothing.
@@ -1079,30 +1191,33 @@ impl Queue {
         };
         loop {
             let Some(still) = self.still(id).filter(|still| still.state.is_going()) else { return };
-            let (Some(model), Some(remote)) = (StillModel::of(&still.model), still.remote.clone()) else { return becomes(State::Unknown) };
-            let at = self.addresses.fal.clone();
+            let provider = still.provider;
+            let route = StillModel::of(&still.model).and_then(|model| model.route(provider));
+            let (Some(route), Some(remote)) = (route, still.remote.clone()) else { return becomes(State::Unknown) };
+            let addresses = self.addresses.clone();
             let look = {
                 let _turn = self.asking.acquire().await;
-                unblock(move || Some(fal::look_still(&at, model.app, &remote, &almacen::lee(Provider::Fal.key_id())?))).await
+                unblock(move || Some(addresses.look_still(route, &remote, &almacen::lee(provider.key_id())?))).await
             };
             wait = (wait + wait / 4).min(self.pace.longest);
             if !matches!(look, Some(Look::Account(_)) | None) {
-                hold(&self.live).account.remove(&Provider::Fal);
+                hold(&self.live).account.remove(&provider);
             }
             // By the same measure as a shot.
             not_found = if look == Some(Look::NoRecord) { not_found + 1 } else { 0 };
             let age = ahora().checked_sub(still.created).unwrap_or(u64::MAX);
             let nothing_said = matches!(look, None | Some(Look::NoAnswer | Look::Account(_)));
-            unclear = if look == Some(Look::Unclear) || nothing_said && age > KEPT { unclear + 1 } else { 0 };
+            unclear = if look == Some(Look::Unclear) || nothing_said && age > still.provider.keeps() { unclear + 1 } else { 0 };
             if unclear >= UNCLEAR {
                 return becomes(State::Unknown);
             }
             match look {
                 None | Some(Look::Unclear | Look::NoAnswer) => {}
+                Some(Look::Gone) => return becomes(State::NotSaved { why: NotSaved::Gone }),
                 Some(Look::Waiting(ahead)) => becomes(State::Waiting { ahead }),
                 Some(Look::Making) => becomes(State::Making),
                 Some(Look::Account(why)) => {
-                    hold(&self.live).account.insert(Provider::Fal, why);
+                    hold(&self.live).account.insert(provider, why);
                     self.says();
                 }
                 // It was taken, so it may have been charged: it goes on counting.
@@ -1115,7 +1230,11 @@ impl Queue {
                 Some(Look::Done(output)) => {
                     becomes(State::Saving);
                     let (project, name) = (self.project.clone(), id.to_string());
-                    match unblock(move || stills::save(&output.address, &project, &name)).await {
+                    let brings = move || {
+                        let with = provider.to_fetch(&output.address, almacen::lee(provider.key_id()).as_ref());
+                        stills::save(&output.address, with, &project, &name)
+                    };
+                    match unblock(brings).await {
                         Ok(file) => return self.still_changes(id, |still| (still.state, still.file) = (State::Ready, Some(file))),
                         // The line may have been cut. It is asked again where the picture is.
                         Err(NotSaved::Lost) if lost < 3 => lost += 1,
@@ -1131,7 +1250,7 @@ impl Queue {
     /// costs nothing.
     pub async fn look_for_still(&self, id: &str) {
         let there = |still: &Still| {
-            matches!(still.state, State::NotSaved { .. }) || still.state == State::Unknown && still.remote.is_some()
+            still.remote.is_some() && matches!(still.state, State::NotSaved { .. }) || still.state == State::Unknown && still.remote.is_some()
         };
         if self.still(id).is_some_and(|still| there(&still)) {
             self.still_changes(id, |still| {
@@ -1287,6 +1406,7 @@ mod tests {
             last_frame: None,
             follows: None,
             master_of: None,
+            finishes: None,
             take_of: None,
             video: None,
             thread: None,
@@ -1820,6 +1940,7 @@ mod tests {
     fn still_order() -> StillOrder {
         StillOrder {
             model: "flux-3.1",
+            provider: Provider::Fal,
             prompt: " a harbour at dawn ".into(),
             references: vec![],
             resolution: Resolution::One,
@@ -2029,5 +2150,121 @@ mod tests {
         let aside = queue.set_aside_stills().expect("it says where it is");
         assert_eq!(std::fs::read(aside).unwrap(), b">>>>>>> theirs");
         assert_eq!(queue.still("still-001").unwrap().state, State::Ready);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The other providers
+
+    /// A queue whose other providers are all this one server, which answers with these in order.
+    fn elsewhere(project: &Project, answers: Vec<(u16, &'static str)>) -> (Queue, std::sync::mpsc::Receiver<String>) {
+        for provider in Provider::ALL {
+            almacen::guarda(provider.key_id(), &Clave::nueva("invented-key-1234567890").unwrap()).unwrap();
+        }
+        let (at, heard) = crate::claves::red::de_mentira::servidor(answers);
+        let at = Direccion::de(&at).unwrap();
+        let (changed, _) = smol::channel::bounded(1);
+        let mut queue = Queue::new(project.0.clone(), Manifest::default(), changed);
+        let Addresses { fal, fal_prices, runware, .. } = Addresses::default();
+        queue.addresses = Addresses { fal, fal_prices, runware, pika: at.clone(), replicate: at.clone(), vercel: at.clone(), kie: at };
+        queue.pace = Pace { shortest: Duration::from_millis(5), longest: Duration::from_millis(10), settles: 0 };
+        // Its own, so that no other test turns it on.
+        queue.unofficial = Arc::default();
+        (queue, heard)
+    }
+
+    #[test]
+    fn nothing_is_sent_to_the_unofficial_one_while_it_is_off() {
+        let project = Project::new("kieoff");
+        let (queue, heard) = elsewhere(&project, vec![(200, r#"{"code":402,"msg":"no credit"}"#)]);
+        let order = Order { provider: Provider::Kie, ..order() };
+        assert_eq!(shoot(&queue, order.clone()).unwrap_err(), NotShot::TurnedOff);
+        let still = StillOrder { model: "muse-image-2", provider: Provider::Kie, ..still_order() };
+        let price = Price { micro: 5_000, about: true };
+        assert_eq!(block_on(queue.write_down_still(still, price)).err(), Some(NotShot::TurnedOff));
+        assert!(heard.try_recv().is_err() && queue.manifest().shots.is_empty() && queue.stills().is_empty());
+        // Turned on, it is asked, once. It has no price to ask for: it is the one of its list.
+        queue.unofficial.store(true, Ordering::Relaxed);
+        assert_eq!(queue.price(&order), Some(Price { micro: 200_000, about: true }));
+        let shot = shoot(&queue, order).unwrap();
+        assert!(matches!(shot.state, State::Failed { why: Trouble { kind: Kind::Balance, .. } }));
+        assert_eq!((shot.costs(), heard.iter().count()), (0, 1));
+    }
+
+    #[test]
+    fn pika_is_told_the_most_it_may_charge_and_a_membership_costs_nothing() {
+        let project = Project::new("pikamember");
+        let quote = r#"{"micro_usd":162500,"expected_basis":"maximum"}"#;
+        let refused = r#"{"id":"media_8f3a2c91-5b7d-4e0a-9c26-31d4f2a8e6b0","status":"failed","error":{"code":"membership_required","message":"join"}}"#;
+        let (queue, heard) = elsewhere(&project, vec![(200, quote), (200, refused)]);
+        let shot = shoot(&queue, Order { provider: Provider::Pika, ..order() }).unwrap();
+        assert!(matches!(shot.state, State::Failed { why: Trouble { kind: Kind::Membership, .. } }));
+        assert_eq!((shot.costs(), shot.estimate_micro_usd), (0, 162_500));
+        assert_eq!(queue.account(Provider::Pika).map(|why| why.kind), Some(Kind::Membership));
+        let heard: Vec<String> = heard.iter().collect();
+        assert!(heard.len() == 2 && heard[1].contains(r#""max_micro_usd":162500"#));
+    }
+
+    #[test]
+    fn a_draft_is_only_finished_at_a_price_that_has_been_said() {
+        let project = Project::new("finish");
+        let draft = "media_8f3a2c91-5b7d-4e0a-9c26-31d4f2a8e6b0";
+        let (queue, heard) = elsewhere(&project, vec![(404, "{}"), (200, r#"{"micro_usd":125000,"expected_basis":"exact"}"#), (500, "")]);
+        let order = Order { model: "pika-h3-flex", provider: Provider::Pika, quality: Quality::Master, finishes: Some(draft.into()), ..order() };
+        // The whole price of a new one is never taken for it.
+        assert_eq!(shoot(&queue, order.clone()).unwrap_err(), NotShot::NoPrice);
+        assert_eq!(queue.price(&Order { finishes: None, ..order.clone() }), Some(Price { micro: 175_000, about: true }));
+        hold(&queue.live).estimates.clear();
+        let shot = shoot(&queue, order).unwrap();
+        // Its answer was not clear: it is not known, and it is not sent again.
+        assert_eq!((shot.state.clone(), shot.finishes.as_deref(), shot.costs()), (State::Unknown, Some(draft), 125_000));
+        let heard: Vec<String> = heard.iter().collect();
+        assert!(heard.len() == 3 && heard[2].starts_with("POST /v1/media/pika/pika-h3-flex/draft-to-video ") && heard[2].contains(draft));
+    }
+
+    #[test]
+    fn what_replicate_has_let_go_of_is_told_and_goes_on_counting() {
+        let project = Project::new("hour");
+        let taken = r#"{"id":"gm3qorzdhgbfurvjtvhg6dckhu","status":"starting"}"#;
+        let (queue, heard) = elsewhere(&project, vec![(201, taken), (200, r#"{"status":"succeeded","output":null}"#)]);
+        let shot = shoot(&queue, Order { model: "kling-4.5", provider: Provider::Replicate, ..order() }).unwrap();
+        assert_eq!((shot.state.clone(), shot.costs()), (State::NotSaved { why: NotSaved::Gone }, 245_000));
+        assert_eq!(heard.iter().count(), 2);
+    }
+
+    #[test]
+    fn the_cast_is_never_left_out_quietly_where_it_cannot_go() {
+        let project = Project::new("nocast");
+        project.put(".lup/studio/cast/mira.png", b"\x89PNG....");
+        let (queue, heard) = elsewhere(&project, vec![(201, "{}")]);
+        let order = Order { model: "kling-4.5", provider: Provider::Replicate, prompt: "@mira waves".into(), ..order() };
+        assert_eq!(shoot(&queue, order).unwrap_err(), NotShot::NoCast);
+        assert!(heard.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_still_that_comes_in_the_answer_is_on_the_disk_and_one_that_is_lost_is_not_asked_again() {
+        let project = Project::new("vercel");
+        let png = b"\x89PNG\r\n\x1a\n....IEND\xAE\x42\x60\x82";
+        let inside = base64::engine::general_purpose::STANDARD.encode(png);
+        let made: &'static str = json!({"data": [{"b64_json": inside}]}).to_string().leak();
+        let (queue, heard) = elsewhere(&project, vec![(200, made), (504, ""), (402, "{}")]);
+        let order = StillOrder { model: "flux-3.1-fast", provider: Provider::Vercel, ..still_order() };
+        let agreed = queue.still_price(&order).unwrap();
+        assert_eq!(agreed.micro, 7_500);
+        let make = || block_on(async {
+            let written = queue.write_down_still(order.clone(), agreed).await.unwrap();
+            let id = written.id.clone();
+            queue.shoot_still(written).await;
+            queue.still(&id).unwrap()
+        });
+        let still = make();
+        assert_eq!((still.state.clone(), still.provider), (State::Ready, Provider::Vercel));
+        assert_eq!(std::fs::read(project.0.join(still.picture().unwrap())).unwrap(), png);
+        // It may have been charged, and there is no name to ask for it by.
+        let lost = make();
+        assert_eq!((lost.state.clone(), lost.costs()), (State::Unknown, 7_500));
+        block_on(queue.look_for_still(&lost.id));
+        assert_eq!(make().costs(), 0);
+        assert_eq!(heard.iter().count(), 3);
     }
 }

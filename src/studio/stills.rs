@@ -1,5 +1,4 @@
-//! Still pictures of a project: keyframes, pictures to work from and portraits for the cast, made with image models at
-//! fal.ai. This file is what is kept of each one and how it is asked for. Who sends it, and so who pays, is `queue`, as
+//! Still pictures of a project: keyframes, pictures to work from and portraits for the cast, made with image models. This file is what is kept of each one and how it is asked for. Who sends it, and so who pays, is `queue`, as
 //! with every shot.
 //!
 //! They are in `.lup/studio/stills/`, with their list in `stills.json` beside them. That list may come from someone else's
@@ -9,7 +8,7 @@ mod view;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::clip::{NotSaved, may_be_fetched};
 use super::manifest::{State, existing, place, to_write};
-use super::models::{Aspect, Family, Resolution, StillModel};
+use super::models::{Aspect, Family, Provider, Resolution, StillModel, StillRoute};
 use crate::claves::direccion::Direccion;
 use crate::claves::red::{self, Fallo, Peticion};
 use crate::guardado::{Lectura, escribe_json, lee_json};
@@ -36,6 +35,7 @@ const SILENCE: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq)]
 pub struct StillOrder {
     pub model: &'static str,
+    pub provider: Provider,
     pub prompt: String,
     pub references: Vec<String>,
     pub resolution: Resolution,
@@ -45,17 +45,37 @@ pub struct StillOrder {
     pub video: Option<String>,
 }
 
+impl StillOrder {
+    /// How it is asked for there, if that provider can make it.
+    pub fn route(&self) -> Option<&'static StillRoute> {
+        let model = StillModel::of(self.model)?;
+        model.route(self.provider).filter(|route| route.does(self.resolution, self.references.len()))
+    }
+
+    /// Those that cost the same, but for their words.
+    pub fn kindred(&self) -> (&'static str, Provider, Resolution, Aspect, usize) {
+        (self.model, self.provider, self.resolution, self.aspect, self.references.len())
+    }
+}
+
+/// Every still was made there before there were others.
+fn at_fal() -> Provider {
+    Provider::Fal
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Still {
     /// "still-007", which is also how its file is called.
     pub id: String,
     /// The name Lup gave the job before sending it.
     pub job: String,
-    /// fal's name for it, once it has one.
+    /// The provider's name for it, once it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
     pub state: State,
     pub model: String,
+    #[serde(default = "at_fal")]
+    pub provider: Provider,
     pub prompt: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<String>,
@@ -214,11 +234,15 @@ pub fn takes_in(project: &Path, ours: &mut Vec<Still>, theirs: Vec<Still>) {
     }
 }
 
-/// Where it goes under fal and what it is sent. `pictures` are the references as `data:` addresses.
-pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (String, Value) {
-    // Without pictures, one that only changes them is not sent: `writes_down_still` sees to it.
-    let which = if pictures.is_empty() { model.from_words.unwrap_or(model.from_pictures) } else { model.from_pictures };
-    let endpoint = if which.is_empty() { model.app.to_string() } else { format!("{}/{which}", model.app) };
+/// Where it goes under its provider and what it is sent. `pictures` are the addresses of the references: with the picture
+/// inside, or where they have been put.
+pub fn request(model: &StillModel, route: &StillRoute, order: &StillOrder, pictures: &[String]) -> (String, Value) {
+    // One that does not take them so is not sent: `writes_down_still` sees to it.
+    let which = if pictures.is_empty() { route.from_words } else { route.from_pictures }.unwrap_or_default();
+    let endpoint = if which.is_empty() { route.app.to_string() } else { format!("{}/{which}", route.app) };
+    if route.provider != Provider::Fal {
+        return (endpoint, elsewhere(model, route, order, pictures));
+    }
     let prompt = order.prompt.trim();
     let transparent = order.transparent && model.transparent();
     // At 2K a PNG can pass the 10 MB that a picture to start from may weigh. See-through needs it.
@@ -262,6 +286,8 @@ pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (
             "num_images": 1,
             "output_format": format,
         }),
+        // These are not asked of fal.
+        Family::Economy | Family::Seedream | Family::Recraft => json!({"prompt": prompt}),
     };
     if transparent {
         body["background"] = "transparent".into();
@@ -270,6 +296,57 @@ pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (
         body["image_urls"] = json!(pictures);
     }
     (endpoint, body)
+}
+
+/// What it is sent where it is not fal. Of each model, only what that provider's schema has.
+fn elsewhere(model: &StillModel, route: &StillRoute, order: &StillOrder, pictures: &[String]) -> Value {
+    let prompt = order.prompt.trim();
+    let transparent = order.transparent && model.transparent();
+    let format = if order.resolution == Resolution::Two && !transparent { "jpeg" } else { "png" };
+    let (width, height) = order.aspect.pixels(order.resolution);
+    let (size, aspect, background) = (order.resolution.name().to_uppercase(), order.aspect.name(), if transparent { "transparent" } else { "opaque" });
+    let (mut body, name) = match (route.provider, model.family) {
+        (Provider::Vercel, family) => {
+            let (width, height) = if family == Family::Recraft { recraft(order.aspect) } else { (width, height) };
+            let mut body = json!({"model": route.app, "prompt": prompt, "n": 1, "size": format!("{width}x{height}"), "response_format": "b64_json"});
+            if family == Family::Flux {
+                let mode = if model.id == "flux-3.1-fast" { "fast" } else { "quality" };
+                body["providerOptions"] = json!({"blackForestLabs": {"mode": mode, "outputFormat": format}});
+            }
+            if !pictures.is_empty() {
+                body["images"] = pictures.iter().map(|one| json!({"image_url": one})).collect();
+            }
+            return body;
+        }
+        (Provider::Replicate, _) => {
+            (json!({"prompt": prompt, "resolution": size, "aspect_ratio": aspect, "output_format": "png", "transparent_background": transparent}), "image_input")
+        }
+        (Provider::Pika, Family::Muse) => {
+            (json!({"prompt": prompt, "num_images": 1, "size": format!("{width}x{height}"), "output_format": format}), "image_urls")
+        }
+        (Provider::Pika, _) => {
+            (json!({"prompt": prompt, "num_images": 1, "size": size, "aspect_ratio": aspect, "background": background, "output_format": format}), "image_urls")
+        }
+        (_, Family::Seedream) => (json!({"prompt": prompt, "size": size, "aspect_ratio": aspect, "background": background, "output_format": format}), "image_urls"),
+        (_, Family::Muse) => (json!({"prompt": prompt, "resolution": size, "aspect_ratio": aspect, "output_format": format}), "images"),
+        (_, Family::Economy) => (json!({"prompt": prompt, "aspect_ratio": aspect, "background": background, "output_format": "png"}), "image_urls"),
+        _ => (json!({"prompt": prompt, "resolution": size, "aspect_ratio": aspect, "background": background, "output_format": format}), "image_input"),
+    };
+    if !pictures.is_empty() {
+        body[name] = json!(pictures);
+    }
+    body
+}
+
+/// Recraft makes these sizes and no others.
+fn recraft(aspect: Aspect) -> (u32, u32) {
+    match aspect {
+        Aspect::Wide => (1344, 768),
+        Aspect::Tall => (768, 1344),
+        Aspect::Square => (1024, 1024),
+        Aspect::Landscape => (1216, 896),
+        Aspect::Portrait => (896, 1216),
+    }
 }
 
 /// The kind of a picture that is there whole, by what is in it.
@@ -286,8 +363,26 @@ fn kind_of(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Puts in its folder a picture that came whole in an answer, and gives its path.
+pub fn keeps(bytes: &[u8], project: &Path, id: &str) -> Result<String, NotSaved> {
+    let disk = |error: io::Error| NotSaved::Disk(error.to_string());
+    let kind = kind_of(bytes).filter(|_| is_id(id)).ok_or(NotSaved::Lost)?;
+    let path = format!("{FOLDER}/{id}.{kind}");
+    let (part, to) = (to_write(project, &format!("{FOLDER}/{id}.part")).map_err(disk)?, to_write(project, &path).map_err(disk)?);
+    // What is left of another time, or a link that came with the project: what is taken away is the link.
+    fs::remove_file(&part).ok();
+    let mut file = File::create_new(&part).map_err(disk)?;
+    let kept = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let kept = kept.and_then(|()| fs::rename(&part, to)).map_err(disk);
+    if kept.is_err() {
+        fs::remove_file(&part).ok();
+    }
+    kept.map(|()| path)
+}
+
 /// Brings the picture of a still into its folder, and gives its path. It takes a while: never on the window's thread.
-pub fn save(address: &str, project: &Path, id: &str) -> Result<String, NotSaved> {
+pub fn save(address: &str, with: Vec<(&'static str, String)>, project: &Path, id: &str) -> Result<String, NotSaved> {
     let a = Direccion::de(address).ok().filter(may_be_fetched).ok_or(NotSaved::Lost)?;
     let disk = |error: io::Error| NotSaved::Disk(error.to_string());
     if !is_id(id) {
@@ -296,8 +391,9 @@ pub fn save(address: &str, project: &Path, id: &str) -> Result<String, NotSaved>
     let part = to_write(project, &format!("{FOLDER}/{id}.part")).map_err(disk)?;
     fs::remove_file(&part).ok();
     let mut file = File::create_new(&part).map_err(disk)?;
-    // No key goes with it: whoever has the address can open it.
-    let request = Peticion { a, cabeceras: vec![("accept", "image/*".into())], cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
+    // No key goes with it unless the provider's own files ask for it: whoever has the address can open it.
+    let headers = with.into_iter().chain([("accept", "image/*".into())]).collect();
+    let request = Peticion { a, cabeceras: headers, cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
     let brought = red::downloads(&request, SILENCE, &mut file, |_, _| {});
     let written = file.sync_all().map_err(disk);
     drop(file);
@@ -332,6 +428,7 @@ mod tests {
             remote: None,
             state: State::Ready,
             model: "flux-3.1".into(),
+            provider: Provider::Fal,
             prompt: "a harbour".into(),
             references: vec![],
             resolution: Resolution::One,
@@ -361,7 +458,7 @@ mod tests {
         }
         let odd = still("still-..", Some(".lup/studio/stills/still-...png"));
         assert_eq!(odd.picture(), None, "a made up name is nobody's");
-        assert!(save("http://127.0.0.1:9/a.png", Project::new("stillname").0.as_path(), "../../x").is_err());
+        assert!(save("http://127.0.0.1:9/a.png", vec![], Project::new("stillname").0.as_path(), "../../x").is_err());
     }
 
     #[test]
@@ -383,8 +480,9 @@ mod tests {
 
     #[test]
     fn each_model_is_asked_in_its_own_fields() {
-        let order = |model| StillOrder {
-            model,
+        let order = |provider| StillOrder {
+            model: "x",
+            provider,
             prompt: " a harbour ".into(),
             references: vec![],
             resolution: Resolution::Two,
@@ -392,7 +490,11 @@ mod tests {
             transparent: true,
             video: None,
         };
-        let ask = |id, pictures: &[String]| request(StillModel::of(id).unwrap(), &order("x"), pictures);
+        let from = |id, provider, pictures: &[String]| {
+            let model = StillModel::of(id).unwrap();
+            request(model, model.route(provider).unwrap(), &order(provider), pictures)
+        };
+        let ask = |id, pictures: &[String]| from(id, Provider::Fal, pictures);
         let (endpoint, body) = ask("flux-3.1", &[]);
         assert_eq!(endpoint, "blackforestlabs/flux-3.1/text-to-image");
         assert_eq!(body, json!({"prompt": "a harbour", "resolution": "2k", "aspect_ratio": "9:16", "enable_prompt_expansion": false, "output_format": "jpeg"}));
@@ -415,6 +517,17 @@ mod tests {
             assert_eq!((endpoint, &body["quality"]), (format!("openai/gpt-image-2.6/{which}/text-to-image"), &json!(quality)));
             assert_eq!(ask(id, &one).0, format!("openai/gpt-image-2.6/{which}/edit"));
         }
+        // The same models, and others, where it is not fal.
+        let (_, body) = from("flux-3.1-fast", Provider::Vercel, &one);
+        assert_eq!((&body["model"], &body["size"], &body["images"]), (&json!("bfl/flux-3.1-image"), &json!("1152x2048"), &json!([{"image_url": "data:1"}])));
+        assert_eq!(body["providerOptions"], json!({"blackForestLabs": {"mode": "fast", "outputFormat": "jpeg"}}));
+        assert_eq!(from("recraft-4.1-flash", Provider::Vercel, &[]).1["size"], "768x1344");
+        let (api, body) = from("seedream-5.5", Provider::Pika, &one);
+        assert_eq!((api.as_str(), &body["size"], &body["background"]), ("bytedance/seedream-5.5/image-to-image", &json!("2K"), &json!("transparent")));
+        assert_eq!(from("seedream-5.5", Provider::Kie, &[]).0, "seedream/5-5-text-to-image");
+        assert_eq!(from("gpt-image-2.6-economy", Provider::Kie, &[]).0, "gpt-image-2-6/economy-text-to-image");
+        let (model, body) = from("nano-banana-3", Provider::Replicate, &one);
+        assert_eq!((model.as_str(), &body["image_input"], &body["transparent_background"]), ("google/nano-banana-3", &json!(["data:1"]), &json!(true)));
         // GPT Image takes sides in sixteens, and no fewer than these pixels.
         for (width, height) in Aspect::ALL.iter().flat_map(|aspect| [Resolution::One, Resolution::Two].map(|size| aspect.pixels(size))) {
             assert!(width % 16 == 0 && height % 16 == 0 && (655_360..=8_294_400).contains(&(width * height)), "{width}x{height}");

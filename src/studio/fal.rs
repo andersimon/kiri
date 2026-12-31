@@ -56,7 +56,7 @@ fn names(model: &str) -> Names {
 }
 
 /// The shape nearest to that of a picture, for a model that does not follow it by itself.
-fn shape_of(picture: &str) -> Option<&'static str> {
+pub(super) fn shape_of(picture: &str) -> Option<&'static str> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(picture.split_once("base64,")?.1).ok()?;
     let (width, height) = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
     let shape = (f64::from(width) / f64::from(height)).ln();
@@ -79,7 +79,7 @@ fn body(request: &Request) -> (&'static str, Value) {
     if model.id != "magi-2" {
         body["resolution"] = if names.upper { size.to_uppercase().into() } else { size.into() };
     }
-    if model.seeded {
+    if route.seeded(model) {
         body["seed"] = json!(seed);
     }
     if let Some(sound) = names.sound {

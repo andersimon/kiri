@@ -12,11 +12,13 @@ use super::budget::{Purse, Video};
 use super::cast;
 use super::ffmpeg::{Ffmpeg, Trouble as Ffmpegs, audio_kind};
 use super::manifest::{self, Film, Manifest, Member, Shot, Trim, Unusable, called_a_clip, clip_at, existing, real_folder, to_write};
-use super::models::Provider;
+use super::choose::{self, Wants};
+use super::models::{Model, Provider, Route, StillModel, StillRoute};
 use super::price::Price;
-use super::provider::Stopped;
+use super::provider::{Kind, Stopped};
 use super::queue::{NotShot, Order, Queue};
 use super::rig::Rig;
+use super::stills::StillOrder;
 use crate::claves::almacen;
 use crate::claves::clave::Clave;
 use crate::conversacion::{DeDonde, open_picture};
@@ -209,6 +211,75 @@ impl Reel {
         self.keys.get(&provider).copied()
     }
 
+    /// Whether something can be sent to it by itself: with a key, turned on if it is the unofficial one, and not one that has said
+    /// that it wants a membership first.
+    fn may_use(&self, provider: Provider) -> bool {
+        let asks_membership = || self.queue.account(provider).is_some_and(|why| why.kind == Kind::Membership);
+        self.has_key(provider) == Some(true) && choose::allowed(provider) && !asks_membership()
+    }
+
+    /// Who makes this shot: the one the person has chosen, if it can, or the cheapest of those there is a key for. If none of them
+    /// can, the cheapest official one, so that what is missing is its key.
+    pub fn settles(&self, order: &Order, chosen: Option<Provider>) -> Provider {
+        let Some(model) = Model::of(order.model) else { return order.provider };
+        if let Some(chosen) = chosen.filter(|chosen| choose::allowed(*chosen) && model.route(*chosen).is_some()) {
+            return chosen;
+        }
+        // The keys have not been looked for yet.
+        if self.keys.is_empty() && model.route(order.provider).is_some_and(|route| choose::allowed(route.provider)) {
+            return order.provider;
+        }
+        let wants = order.wants();
+        let costs = |route: &Route| self.queue.costs(order, route);
+        let cheapest = choose::cheapest(model, &wants, |provider| self.may_use(provider), costs);
+        // One where part of it does not fit is better than none: the card says what does not go.
+        let bare = Wants { cast: 0, first: false, last: false, ..wants };
+        let found = cheapest
+            .or_else(|| choose::cheapest(model, &wants, Provider::official, costs))
+            .or_else(|| choose::cheapest(model, &bare, |provider| self.may_use(provider), costs))
+            .or_else(|| choose::cheapest(model, &bare, Provider::official, costs));
+        found.map_or(order.provider, |route| route.provider)
+    }
+
+    /// What could be saved with an official one that has no key yet, and with which.
+    pub fn saves(&self, order: &Order, pays: Price) -> Option<(Provider, u64)> {
+        let (model, route) = order.route()?;
+        let has_key = |provider| self.has_key(provider) != Some(false);
+        choose::saves(model, &order.wants(), route, pays.micro, has_key, |route| self.queue.costs(order, route))
+    }
+
+    fn still_costs(&self, order: &StillOrder, route: &StillRoute) -> u64 {
+        self.queue.still_price(&StillOrder { provider: route.provider, ..order.clone() }).map_or(u64::MAX, |price| price.micro)
+    }
+
+    /// The same for a still.
+    pub fn settles_still(&self, order: &StillOrder, chosen: Option<Provider>) -> Provider {
+        let Some(model) = StillModel::of(order.model) else { return order.provider };
+        if let Some(chosen) = chosen.filter(|chosen| choose::allowed(*chosen) && model.route(*chosen).is_some()) {
+            return chosen;
+        }
+        if self.keys.is_empty() && model.route(order.provider).is_some_and(|route| choose::allowed(route.provider)) {
+            return order.provider;
+        }
+        let does = |route: &StillRoute| route.does(order.resolution, order.references.len());
+        let costs = |route: &StillRoute| self.still_costs(order, route);
+        let found = choose::cheapest_still(model, |route| self.may_use(route.provider) && does(route), costs)
+            .or_else(|| choose::cheapest_still(model, |route| route.provider.official() && does(route), costs))
+            .or_else(|| choose::cheapest_still(model, |route| choose::allowed(route.provider), costs));
+        found.map_or(order.provider, |route| route.provider)
+    }
+
+    pub fn saves_still(&self, order: &StillOrder, pays: Price) -> Option<(Provider, u64)> {
+        let model = StillModel::of(order.model)?;
+        let lacks = |route: &StillRoute| {
+            route.provider.official() && self.has_key(route.provider) == Some(false) && route.does(order.resolution, order.references.len())
+        };
+        let route = choose::cheapest_still(model, lacks, |route| self.still_costs(order, route))?;
+        // A still is a matter of tenths of a cent.
+        let less = pays.micro.checked_sub(self.still_costs(order, route)).filter(|less| *less >= 1_000)?;
+        Some((route.provider, less))
+    }
+
     /// Why nothing can be made in this project, or what has to be known about it.
     pub fn notice(&self) -> Option<SharedString> {
         match &self.unusable {
@@ -219,7 +290,7 @@ impl Reel {
                 let aside = || self.queue.set_aside().map(|path| t!("studio.set_aside", path = path.display()).into_owned().into());
                 let stills = || {
                     let path = self.queue.set_aside_stills()?;
-                    Some(t!("studio.stills.broken", path = path.display(), who = Provider::Fal.name()).into_owned().into())
+                    Some(t!("studio.stills.broken", path = path.display()).into_owned().into())
                 };
                 unwritten.or_else(aside).or_else(|| self.said.clone()).or_else(stills)
             }

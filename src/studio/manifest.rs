@@ -119,6 +119,9 @@ pub struct Shot {
     /// The draft this one is the master of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master_of: Option<String>,
+    /// The provider's name for the draft this one finishes: the same take at full size, and not another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishes: Option<String>,
     /// The first take of the shot this is another take of. None for a first one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_of: Option<String>,
@@ -620,6 +623,7 @@ pub mod tests {
             cast: vec![Member { name: "mira".into(), picture: ".lup/studio/cast/mira.png".into(), outfit: None }],
             follows: None,
             master_of: None,
+            finishes: None,
             take_of: None,
             declined: false,
             trim: Trim::default(),

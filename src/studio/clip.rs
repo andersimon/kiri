@@ -29,8 +29,8 @@ pub enum NotSaved {
     Disk(String),
 }
 
-/// Brings the clip to `to`. It takes a while: never on the window's thread.
-pub fn save(address: &str, to: &Path, progress: impl FnMut(u64, Option<u64>)) -> Result<(), NotSaved> {
+/// Brings the clip to `to`. `with` is what `Provider::to_fetch` says goes with the question. It takes a while: never on the window's thread.
+pub fn save(address: &str, with: Vec<(&'static str, String)>, to: &Path, progress: impl FnMut(u64, Option<u64>)) -> Result<(), NotSaved> {
     let a = Direccion::de(address).ok().filter(may_be_fetched).ok_or(NotSaved::Lost)?;
     let on_disk = |error: io::Error| NotSaved::Disk(error.to_string());
     if let Some(folder) = to.parent() {
@@ -40,8 +40,9 @@ pub fn save(address: &str, to: &Path, progress: impl FnMut(u64, Option<u64>)) ->
     // What is left of another time, or a link that came with the project: what is taken away is the link.
     fs::remove_file(&part).ok();
     let mut file = File::create_new(&part).map_err(on_disk)?;
-    // No key goes with it: whoever has the address can open it.
-    let request = Peticion { a, cabeceras: vec![("accept", "*/*".into())], cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
+    // No key goes with it unless the provider's own files ask for it: whoever has the address can open it.
+    let headers = with.into_iter().chain([("accept", "*/*".into())]).collect();
+    let request = Peticion { a, cabeceras: headers, cuerpo: None, paciencia: PATIENCE, tope: HEAVIEST };
     let brought = red::downloads(&request, SILENCE, &mut file, progress);
     let written = file.sync_all().map_err(on_disk);
     drop(file);
@@ -113,7 +114,7 @@ pub mod tests {
         let to = project.0.join("a/shot-001.mp4");
         let (address, _heard) = servidor(vec![(200, small_clip().leak())]);
         let mut last = (0, None);
-        assert_eq!(save(&address, &to, |come, whole| last = (come, whole)), Ok(()));
+        assert_eq!(save(&address, vec![], &to, |come, whole| last = (come, whole)), Ok(()));
         assert_eq!(fs::read_to_string(&to).unwrap(), small_clip());
         assert_eq!(last, (small_clip().len() as u64, Some(small_clip().len() as u64)));
     }
@@ -125,7 +126,7 @@ pub mod tests {
         // A link of the kind that needs no permission.
         fs::hard_link(project.0.join("mine.txt"), project.0.join("shot-001.mp4.part")).unwrap();
         let (address, _heard) = servidor(vec![(200, small_clip().leak())]);
-        assert_eq!(save(&address, &project.0.join("shot-001.mp4"), |_, _| {}), Ok(()));
+        assert_eq!(save(&address, vec![], &project.0.join("shot-001.mp4"), |_, _| {}), Ok(()));
         assert_eq!(fs::read(project.0.join("mine.txt")).unwrap(), b"mine");
     }
 
@@ -143,7 +144,7 @@ pub mod tests {
         ];
         for (status, body, why) in cases {
             let (address, _heard) = servidor(vec![(status, body)]);
-            assert_eq!(save(&address, &to, |_, _| {}), Err(why), "{status} {body}");
+            assert_eq!(save(&address, vec![], &to, |_, _| {}), Err(why), "{status} {body}");
             assert_eq!(fs::read_dir(&project.0).unwrap().count(), 0);
         }
     }

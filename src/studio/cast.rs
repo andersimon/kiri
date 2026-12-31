@@ -168,6 +168,8 @@ fn word(n: usize, naming: Naming) -> String {
     match naming {
         Naming::Words => format!("Image {}", n + 1),
         Naming::At => format!("@Image{}", n + 1),
+        Naming::Joined => format!("Image{}", n + 1),
+        Naming::Under => format!("@image_{}", n + 1),
     }
 }
 

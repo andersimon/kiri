@@ -73,6 +73,8 @@ pub struct Memoria {
     /// Whether the Discord profile shows that Lup is in use. Off until chosen: 0.4.0 saved `discord: true` for everyone
     /// without asking, so that name is not read.
     pub show_in_discord: bool,
+    /// Whether the studio may buy from kie.ai, which resells without saying that it may. Off until chosen.
+    pub studio_gateway: bool,
     /// La última vez que se empezó con varias se quitó lo de darle a cada una su copia del proyecto.
     pub sin_copias: bool,
     /// Los proyectos en los que cada copia lleva sus archivos de claves.
@@ -121,6 +123,7 @@ impl Default for Memoria {
             lateral: true,
             focus_view: false,
             show_in_discord: false,
+            studio_gateway: false,
             sin_copias: false,
             con_claves: vec![],
             on_close: OnClose::default(),
@@ -502,6 +505,7 @@ mod pruebas {
     #[test]
     fn discord_starts_off_and_a_yes_of_before_does_not_count() {
         assert!(!Memoria::default().show_in_discord);
+        assert!(!Memoria::default().studio_gateway);
         // 0.4.0 saved `true` for everyone, without asking.
         let before: Memoria = serde_json::from_str(r#"{"discord": true}"#).unwrap();
         assert!(!before.show_in_discord);
