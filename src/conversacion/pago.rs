@@ -38,6 +38,15 @@ fn falta_la_cuenta(ia: Ia, error: &str) -> bool {
     ia == Ia::Claude && error.ends_with("Please run /login") && !error.starts_with("Invalid API key")
 }
 
+/// The model it goes with and the one chosen, which may not have reached its AI yet: if either costs, it does. With neither
+/// known, what is said of an AI without its model.
+fn either_costs(goes: Option<&str>, chosen: Option<&str>, costs: impl Fn(Option<&str>) -> bool) -> bool {
+    match (goes, chosen) {
+        (None, None) => costs(None),
+        _ => [goes, chosen].into_iter().flatten().any(|model| costs(Some(model))),
+    }
+}
+
 impl Conversacion {
     /// «Con tu clave de OpenRouter (••••1234): se paga por uso», si es que sí.
     pub(super) fn por_uso(&self, cx: &App) -> Option<String> {
@@ -47,6 +56,15 @@ impl Conversacion {
         let propias = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
         let locale = crate::i18n::current();
         Claves::por_uso(&locale, self.hilo.ia, self.hilo.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
+    }
+
+    /// Whether what it goes with is marked "Pay per use" or "May cost money" in the list of models.
+    pub(super) fn may_cost(&self, cx: &App) -> bool {
+        let said = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
+        let goes = self.modelo_en_uso.clone().or_else(|| self.uso().va(&self.sabe(cx)).map(|(model, _)| model));
+        either_costs(goes.as_deref(), self.hilo.modelo.as_deref(), |model| {
+            Claves::cobro(self.hilo.ia, self.hilo.clave_de.as_deref(), model, &said, cx).puede_costar()
+        })
     }
 
     /// Lo que cuenta de sí misma al abrirse. Si resulta que cobra por uso y no se sabía, se dice en el chat.
@@ -164,7 +182,7 @@ fn a_media_frase(dicho: &str) -> String {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{FALTA_ENTRAR, a_media_frase, es_el_cambio, falta_la_cuenta, que_le_pasa_a_la_clave};
+    use super::{FALTA_ENTRAR, a_media_frase, either_costs, es_el_cambio, falta_la_cuenta, que_le_pasa_a_la_clave};
     use crate::ias::Ia;
 
     #[test]
@@ -193,6 +211,16 @@ mod pruebas {
         assert!(es_el_cambio("From your next message, with your Claude account."));
         assert!(es_el_cambio("Desde tu próximo mensaje, con tu cuenta de Claude."));
         assert!(!es_el_cambio("The new mode applies from your next message."));
+    }
+
+    #[test]
+    fn a_model_just_chosen_counts_as_much_as_the_one_it_goes_with() {
+        // As OpenCode's are marked: with no model known, it may cost.
+        let costs = |model: Option<&str>| model != Some("opencode/big-pickle");
+        let (free, paid) = (Some("opencode/big-pickle"), Some("opencode/gpt-6"));
+        assert!(!either_costs(free, free, costs) && !either_costs(free, None, costs) && !either_costs(None, free, costs));
+        assert!(either_costs(free, paid, costs) && either_costs(paid, free, costs));
+        assert!(either_costs(None, None, costs));
     }
 
     #[test]

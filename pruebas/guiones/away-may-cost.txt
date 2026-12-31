@@ -1,0 +1,30 @@
+# /away starts only where nothing is, or may be, paid for each use. Four chats: OpenCode on a model marked "May cost money",
+# Gemini with a key in Windows, OpenCode with no model known, and OpenCode on a free one, the only one where it starts.
+# "find" says how many "Stop" there are: none after the first three, one after the last.
+repositorio {"sin_guardar":true}
+memoria {"mesa":[[1],[2],[3],[4]],"ias":{"1":"OpenCode","2":"Gemini","3":"OpenCode","4":"OpenCode"},"models":{"1":"opencode/gpt-6","4":"opencode/big-pickle"},"nuevos":[1,2,3,4],"english":true}
+entorno {"USERPROFILE":"{datos}/home","GEMINI_API_KEY":"not-a-real-key"}
+pausa 3500
+key secondary-1
+type /away
+key enter
+pausa 900
+find label:"Stop"
+key secondary-2
+type /away
+key enter
+pausa 900
+find label:"Stop"
+key secondary-3
+type /away
+key enter
+pausa 900
+find label:"Stop"
+screenshot 01-refused-in-three.png
+key secondary-4
+type /away
+key enter
+pausa 900
+find label:"Stop"
+screenshot 02-starts-with-a-free-model.png
+cierra

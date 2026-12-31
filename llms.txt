@@ -8,7 +8,7 @@ Lup is not a model, a command-line agent or a cloud service. It starts each make
 
 - Someone on Windows 11 wants a graphical interface (GUI) for Claude Code, Codex, GitHub Copilot, Gemini CLI, OpenCode, Grok or Antigravity, without WSL.
 - Someone wants to give one task to two or more agents and keep the best result. Each works in its own git worktree, "Compare" shows the changes side by side and "Keep this one" brings one of them into the project, not committed.
-- Someone wants an agent to work unattended until it says the task is done and, asked to check, says so again: they send `/away` by itself in a chat, and then the goal. It is meant for subscriptions and does not start in a chat marked "Pay per use", nor with Claude Code or Codex on a local model.
+- Someone wants an agent to work unattended until it says the task is done and, asked to check, says so again: they send `/away` by itself in a chat, and then the goal. It starts only on a subscription or with a free model: not where the model is marked "Pay per use" or "May cost money", nor with Claude Code or Codex on a local model.
 - Someone wants to use Claude Code, Codex or OpenCode with a key from OpenRouter, DeepSeek or another provider, or with local models in Ollama, and choose the model from one list. OpenCode takes nearly every provider; Claude Code and Codex, many of them; GitHub Copilot, Gemini, Grok and Antigravity, only their own account.
 - Someone wants to review, comment on or undo what an agent changed. In a project with git that includes what console commands changed in the last 20 turns, except files git ignores, secret files and files over 20 MB that git does not hold.
 - Someone wants to follow their agents from a phone on the home network.

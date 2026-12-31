@@ -202,9 +202,10 @@ impl Conversacion {
         cx.notify();
     }
 
-    /// With a key, or anything else that is paid for each thing, nothing is left to go on by itself.
+    /// With a key, or anything else that is or may be paid for each thing, nothing is left to go on by itself. What has
+    /// not been said yet is let through: a new chat with Claude or Codex says it on answering, and the clock looks again.
     pub(super) fn is_paid_per_use(&self, cx: &App) -> bool {
-        self.hilo.clave_de.is_some() || self.por_uso(cx).is_some()
+        self.hilo.clave_de.is_some() || self.por_uso(cx).is_some() || self.may_cost(cx)
     }
 
     /// Looked at again when the mode changes: what now holds the AI would not in a folder on a network or in WSL.

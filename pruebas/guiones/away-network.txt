@@ -3,7 +3,7 @@
 # "Stop", and the photo has the reason.
 # It has to be given a folder on a network to work in, such as a throwaway one written as \\localhost\c$\...:
 #   node pruebas/maneja.mjs pruebas/guiones/away-network.txt '\\localhost\c$\...\a-throwaway-folder'
-memoria {"mesa":[[1]],"ias":{"1":"OpenCode"},"modos":{"1":"default"},"nuevos":[1],"english":true}
+memoria {"mesa":[[1]],"ias":{"1":"OpenCode"},"models":{"1":"opencode/big-pickle"},"modos":{"1":"default"},"nuevos":[1],"english":true}
 entorno {"USERPROFILE":"{datos}/home"}
 pausa 3500
 type /away

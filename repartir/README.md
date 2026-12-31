@@ -79,7 +79,7 @@ What it does while you are out has limits:
 - **It can be taken back.** In a project with git, Lup saves the files before it starts, and "Go back" returns them.
 - **Some things are refused:** forced pushes, secret files such as `.env`, and changes outside the project and the folders your goal names. Lup goes by what each command says, so this is a safety net and not a sandbox. It holds Claude, and OpenCode in "Never ask" if you have Git for Windows; the other agents are not held.
 - **A permission nobody answers is a no,** after 2 minutes. It stops if the agent says twice that it can't go on without you, or does nothing for 3 turns. After an error it keeps trying.
-- **It does not start in a chat marked "Pay per use",** nor with Claude or Codex on a local model. With a model marked "May cost money" it does, so look before you leave.
+- **It starts only on your plan or with a free model.** Where the model is marked "Pay per use" or "May cost money" it does not, nor with Claude or Codex on a local model.
 
 ### Run the same web app in two worktrees without a port conflict
 
