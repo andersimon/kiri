@@ -20,6 +20,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -457,6 +458,10 @@ pub trait Lengua: Send {
     fn dice(&mut self, orden: Orden) -> Vec<Value>;
     /// Si ya atiende a lo que se le pide. Mientras se abre no puede parar nada.
     fn abierta(&self) -> bool;
+    /// Whether another one opened later takes this conversation up where it is left.
+    fn resumes(&self) -> bool {
+        true
+    }
     /// Lo que se le deja para contestar, si lo que se le pida ahora va a esperar a que lo haga.
     fn paciencia(&self) -> Option<Duration> {
         None
@@ -488,6 +493,10 @@ pub struct Motor {
     hijo: Arc<Mutex<Child>>,
     /// Él y todo lo que haya abierto.
     atadura: Arc<Atadura>,
+    /// The number of the program that was opened.
+    pid: u32,
+    /// When the first thing its AI ran was heard of, as `sistema::now_as_windows` counts. Zero until then.
+    first_tool: Arc<AtomicU64>,
     /// It was opened with the hook that refuses things for `/away`. A hook can only be put on opening.
     pub away_held: bool,
 }
@@ -515,6 +524,8 @@ impl Motor {
         let salida_hijo = hijo.stdout.take().expect("salida pedida");
         let errores = hijo.stderr.take().expect("errores pedidos");
 
+        let pid = hijo.id();
+        let first_tool = Arc::new(AtomicU64::new(0));
         let hijo = Arc::new(Mutex::new(hijo));
         let lengua = Arc::new(Mutex::new(lengua));
         let (a_escribir, por_escribir) = mpsc::channel::<Option<Value>>();
@@ -550,7 +561,7 @@ impl Motor {
         }
 
         std::thread::Builder::new().name("motor-oye".into()).spawn({
-            let lengua = lengua.clone();
+            let (lengua, first_tool) = (lengua.clone(), first_tool.clone());
             // Débil: si se suelta el motor, el hilo de escribir tiene que acabar aunque este siga oyendo.
             let hijo = Arc::downgrade(&hijo);
             let a_escribir = a_escribir.clone();
@@ -563,6 +574,10 @@ impl Motor {
                     // Sin soltarla: lo que pida la persona a la vez tiene que salir detrás.
                     let mut lengua = lengua.lock().unwrap();
                     let (nuevos, respuestas) = lengua.oye(&valor);
+                    // Here, as soon as it is heard, and before anything is answered: the screen may hear of it late.
+                    if nuevos.iter().any(runs_something) {
+                        first_tool.compare_exchange(0, sistema::now_as_windows(), Ordering::SeqCst, Ordering::SeqCst).ok();
+                    }
                     for respuesta in respuestas {
                         if let Some(contesta) = &contesta {
                             contesta.send(Some(respuesta)).ok();
@@ -602,6 +617,8 @@ impl Motor {
                 salida: a_escribir,
                 hijo,
                 atadura: Arc::new(atadura),
+                pid,
+                first_tool,
                 away_held: false,
             },
             sucesos,
@@ -616,6 +633,32 @@ impl Motor {
 
     pub fn abierta(&self) -> bool {
         self.lengua.lock().unwrap().abierta()
+    }
+
+    pub fn resumes(&self) -> bool {
+        self.lengua.lock().unwrap().resumes()
+    }
+
+    /// When the first thing its AI ran was announced, if anything: nothing it runs is older than that.
+    pub fn first_tool(&self) -> Option<u64> {
+        Some(self.first_tool.load(Ordering::SeqCst)).filter(|at| *at != 0)
+    }
+
+    /// What is running of it: what closing it may end. `None` if Windows does not say.
+    pub fn running(&self) -> Option<Vec<sistema::Running>> {
+        sistema::running(&self.atadura, self.pid)
+    }
+}
+
+/// Whether this is its AI running something: from then on, among the programs of the engine there may be some of its own.
+fn runs_something(event: &Suceso) -> bool {
+    match event {
+        Suceso::Herramienta { .. } | Suceso::Resultado { .. } | Suceso::Permiso(_) => true,
+        Suceso::ByItself(_) | Suceso::RanUnasked(_) => true,
+        Suceso::DeFondo(all) | Suceso::Helpers(all) => !all.is_empty(),
+        Suceso::Aparte { que: Aparte::Empieza(_) | Aparte::Escribe(_), .. } => true,
+        Suceso::Aparte { que: Aparte::Hace(event), .. } => runs_something(event),
+        _ => false,
     }
 }
 
@@ -830,6 +873,50 @@ mod pruebas {
         });
         assert_eq!(dicho, Ok(Suceso::FinTexto));
         assert_eq!(String::from_utf8(escrito).unwrap(), "\"lo que esperaba\"\n");
+    }
+
+    /// Says that the AI runs something as soon as it is heard.
+    struct Runs;
+
+    impl Lengua for Runs {
+        fn abierta(&self) -> bool {
+            true
+        }
+        fn saludo(&mut self) -> Vec<Value> {
+            vec![]
+        }
+        fn oye(&mut self, line: &Value) -> (Vec<Suceso>, Vec<Value>) {
+            let tool = Suceso::Herramienta { id: "1".into(), nombre: "Bash".into(), entrada: Value::Null };
+            let said = if line["tool"] == true { tool } else { Suceso::Texto("hello".into()) };
+            (vec![said], vec![])
+        }
+        fn dice(&mut self, _: Orden) -> Vec<Value> {
+            vec![]
+        }
+    }
+
+    #[test]
+    fn the_moment_of_its_first_tool_is_kept_and_words_are_not_one() {
+        let folder = std::env::temp_dir().join(format!("lup-engine-tool-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("text.json"), "{\"tool\":false}\n").unwrap();
+        std::fs::write(folder.join("tool.json"), "{\"tool\":true}\n").unwrap();
+        for (file, ran) in [("text.json", false), ("tool.json", true)] {
+            let arranque = Arranque {
+                programa: "cmd".into(),
+                argumentos: ["/c", "type", file, "&", "pause"].map(String::from).to_vec(),
+                entorno: vec![],
+                paga: Default::default(),
+                carpeta: folder.clone(),
+            };
+            let before = sistema::now_as_windows();
+            let (motor, events) = Motor::arranca(&arranque, Box::new(Runs)).unwrap();
+            events.recv_blocking().unwrap();
+            let kept = motor.first_tool();
+            assert_eq!(kept.is_some(), ran, "{file}");
+            assert!(kept.is_none_or(|at| at >= before && at <= sistema::now_as_windows()), "{file}");
+            assert!(motor.running().is_some_and(|all| !all.is_empty()), "{file}");
+        }
     }
 
     #[test]

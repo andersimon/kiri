@@ -43,6 +43,8 @@ enum Espera {
 pub struct Acp {
     carpeta: String,
     retoma: Option<String>,
+    /// It has said that it can take up a conversation from before.
+    loads: bool,
     sesion: Option<String>,
     numero: u64,
     esperas: HashMap<u64, Espera>,
@@ -154,6 +156,7 @@ impl Acp {
         Self {
             carpeta: carpeta.into(),
             retoma,
+            loads: false,
             sesion: None,
             numero: 0,
             esperas: HashMap::new(),
@@ -429,6 +432,7 @@ impl Acp {
         match espera {
             Some(Espera::Saludo) => {
                 let sabe_retomar = resultado["agentCapabilities"]["loadSession"] == true;
+                self.loads = sabe_retomar;
                 let carpeta = self.carpeta.clone();
                 let servers = self.memory.as_ref().map_or_else(|| json!([]), Tools::for_the_rest);
                 let pedido = match self.retoma.clone().filter(|_| sabe_retomar) {
@@ -725,6 +729,10 @@ impl Acp {
 impl Lengua for Acp {
     fn abierta(&self) -> bool {
         self.sesion.is_some() && !self.esperas.values().any(|e| matches!(e, Espera::Saludo | Espera::Sesion))
+    }
+
+    fn resumes(&self) -> bool {
+        self.loads
     }
 
     fn saludo(&mut self) -> Vec<Value> {
@@ -1724,6 +1732,17 @@ mod pruebas {
         // Lo que contesta Copilot 1.0.105 sin haber entrado.
         let (s, _) = acp.oye(&json!({"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}));
         assert_eq!(s, [Suceso::Cerrado(Some(crate::motor::FALTA_ENTRAR.into()))]);
+    }
+
+    #[test]
+    fn it_takes_up_later_only_if_it_says_it_can_load() {
+        for (can, expected) in [(json!({"loadSession": true}), true), (json!({}), false)] {
+            let mut acp = Acp::nueva("C:\\x", None);
+            acp.saludo();
+            assert!(!acp.resumes(), "it has not said yet");
+            acp.oye(&json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":can}}));
+            assert_eq!(acp.resumes(), expected);
+        }
     }
 
     #[test]

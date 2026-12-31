@@ -235,6 +235,10 @@ pub fn abierta_en(id: &str) -> Option<Cow<'static, str>> {
         .filter_map(|ruta| std::fs::read_to_string(ruta).ok())
         .find_map(|ficha| {
             let (proceso, arranco, programa) = quien_la_tiene(&ficha, id)?;
+            // One of Lup's own, as an AI just closed that has not quite gone yet, is not another program.
+            if sistema::is_ours(proceso) {
+                return None;
+            }
             let nacio = sistema::nacio(proceso)?;
             arranco.is_none_or(|arranco| arranco == nacio).then_some(programa)
         })
