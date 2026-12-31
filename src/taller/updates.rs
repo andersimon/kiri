@@ -138,19 +138,21 @@ impl Taller {
         if let Some(beside) = self.updater.program.as_deref().and_then(Beside::of) {
             replace::tidies(&replace::Windows, &beside);
         }
-        match handover::takes_note() {
-            Some(Note::WentBack(version)) if Version::parse(&version) != Some(Version::running()) => {
-                self.says_of_update(t!("update.went_back", version = version).into_owned(), cx);
-                net::forgets_downloads(&updates::folder());
-                (self.memoria.updates.failed, self.memoria.updates.at_quit) = (version, false);
-                self.guarda(cx);
-            }
+        let did_not_open = match handover::takes_note() {
+            Some(Note::WentBack(version)) => Some((t!("update.went_back", version = version).into_owned(), version)),
+            Some(Note::DidNotOpen(version)) => Some((t!("update.did_not_open", version = version).into_owned(), version)),
+            Some(Note::NotBack(version)) => Some((t!("update.not_back", version = version).into_owned(), version)),
             Some(Note::NotInstalled(version)) => {
                 self.says_of_update(t!("update.not_installed", version = version).into_owned(), cx);
                 self.memoria.updates.at_quit = false;
                 self.guarda(cx);
+                None
             }
-            _ => {}
+            None => None,
+        };
+        // If what runs is that version after all, it did open.
+        if let Some((said, version)) = did_not_open.filter(|(_, its)| Version::parse(its) != Some(Version::running())) {
+            self.sets_aside(version, said, cx);
         }
         // What was saved is checked again: it may be what is running by now, or have been changed by hand.
         let key = signed::kiri_key();
@@ -385,6 +387,14 @@ impl Taller {
         cx.notify();
     }
 
+    /// A version that did not open is said, its download goes, and it is not tried again by itself.
+    fn sets_aside(&mut self, version: String, said: String, cx: &mut Context<Self>) {
+        self.says_of_update(said, cx);
+        net::forgets_downloads(&updates::folder());
+        (self.memoria.updates.failed, self.memoria.updates.at_quit) = (version, false);
+        self.guarda(cx);
+    }
+
     /// Nothing is under way: what there is is saved, the new one goes in place, and this kiri leaves to a watcher that opens
     /// it. Done at once, so that nothing starts halfway through.
     fn restarts(&mut self, how: How, window: &mut Window, cx: &mut Context<Self>) {
@@ -406,14 +416,21 @@ impl Taller {
             })
         });
         if let Err(refused) = started {
-            self.updater.phase = Phase::Failed(match refused {
+            self.updater.phase = match refused {
                 Refused::Mismatch => {
                     net::forgets_downloads(&updates::folder());
-                    Problem::Mismatch
+                    Phase::Failed(Problem::Mismatch)
                 }
-                Refused::Disk => Problem::Disk,
-            });
-            self.updater.asked = true;
+                Refused::Disk => Phase::Failed(Problem::Disk),
+                // Windows, closing, ended the proof: that says nothing about the new one.
+                Refused::DoesNotOpen if sistema::is_shutting_down() => Phase::Downloaded,
+                Refused::DoesNotOpen => {
+                    let said = t!("update.did_not_open", version = release.version).into_owned();
+                    self.sets_aside(release.version, said, cx);
+                    Phase::Rest
+                }
+            };
+            self.updater.asked = matches!(self.updater.phase, Phase::Failed(_));
             return;
         }
         self.updater.phase = Phase::Restarting;
@@ -598,7 +615,7 @@ impl Taller {
         } else {
             let notes = matches!(self.updater.phase, Phase::Rest) && !release.notes.is_empty();
             let notes = notes.then(|| {
-                let lines = release.notes.lines().map(|line| div().truncate().child(line.to_string()));
+                let lines = release.notes.lines().take(4).map(|line| div().truncate().child(line.to_string()));
                 div().v_flex().text_xs().text_color(t.ink_soft()).children(lines)
             });
             let said = said.map(|said| div().text_sm().text_color(t.ink_soft()).child(said));

@@ -2,7 +2,8 @@
 //! only the owner has (`repartir/key.mjs`), and only the public half is here, in `public.key`. Windows checks it (CNG).
 //!
 //! What is signed is exactly these bytes, so that nothing of it can be changed by itself:
-//! `kiri-update-v1\n<version>\n<SHA-256 of kiri.zip, in lowercase hex>\n<size of kiri.zip>\n`
+//! `kiri-update-v1\n<version>\n<SHA-256 of kiri.zip, in lowercase hex>\n<size of kiri.zip>\n<SHA-256 of the notes>\n`
+//! The notes are the text of `notes` in `update.json`, as it is: what is shown as new is only what was signed.
 //! The signature is the two numbers of ECDSA, 32 bytes each, one after the other, in base64.
 //!
 //! With the placeholder in `public.key`, nothing verifies and nothing is offered for installing.
@@ -51,8 +52,9 @@ pub fn kiri_key() -> Option<PublicKey> {
 }
 
 /// What is signed of a release.
-pub fn manifest(version: &str, sha256: &str, size: u64) -> Vec<u8> {
-    format!("kiri-update-v1\n{version}\n{sha256}\n{size}\n").into_bytes()
+pub fn manifest(version: &str, sha: &str, size: u64, notes: &str) -> Vec<u8> {
+    let notes = sha256(notes.as_bytes());
+    format!("kiri-update-v1\n{version}\n{sha}\n{size}\n{notes}\n").into_bytes()
 }
 
 fn hash(bytes: &[u8]) -> Option<[u8; 32]> {
@@ -100,7 +102,7 @@ fn imported(key: &PublicKey) -> Option<Imported> {
 }
 
 /// Whether `signature` is the one of that key over that release. Only well-formed values are even looked at.
-pub fn is_signed(key: &PublicKey, version: &str, sha: &str, size: u64, signature: &str) -> bool {
+pub fn is_signed(key: &PublicKey, version: &str, sha: &str, size: u64, notes: &str, signature: &str) -> bool {
     let hex = sha.len() == 64 && sha.bytes().all(|letter| matches!(letter, b'0'..=b'9' | b'a'..=b'f'));
     if !hex || size == 0 || size > MOST_ZIP {
         return false;
@@ -109,7 +111,7 @@ pub fn is_signed(key: &PublicKey, version: &str, sha: &str, size: u64, signature
     if signature.len() != 64 {
         return false;
     }
-    let (Some(key), Some(digest)) = (imported(key), hash(&manifest(version, sha, size))) else { return false };
+    let (Some(key), Some(digest)) = (imported(key), hash(&manifest(version, sha, size, notes))) else { return false };
     // SAFETY: the key is open; it reads the 32 bytes of the digest and the 64 of the signature.
     let status = unsafe {
         BCryptVerifySignature(key.0, std::ptr::null(), digest.as_ptr(), 32, signature.as_ptr(), 64, 0)
@@ -123,26 +125,30 @@ pub mod tests {
 
     // Made with Node (`crypto.sign`, `dsaEncoding: 'ieee-p1363'`), as `repartir/signing.mjs` signs, with keys made for
     // this and thrown away.
-    pub const OURS: &str = "09bb42615d609f4ca97bf16e77115cb776e438013dddc3dfed4e40383706a6bc2ebf9c794168b60170ea8a29609253355c686c24119504d32ed8d75298047159";
-    const ANOTHER: &str = "6d4821e7dcff7e6977d01c48e51acf4ecaa90c4e9b2098f97c8423aa1c80846465b74884cb9ee0da3ae64167301e9b2a350f2108711fd4a74fa220b89e6633f6";
+    pub const OURS: &str = "ebe6a23c6cc13271d34223b550f29a59dd9b6767e3cfb28f8877e0b90d58031c4f1a4ee4d76a12df2085b62c7f20fb9ebba91ac67830a9f2e5610b739b978cb3";
+    const ANOTHER: &str = "49baa84e653a6de45c9873783f5d132a065f3e00de0c28342e7bdf42c5c652fba5bd13eb6be4c8f2a31b198bcbf3785dd14eb31b26035794188f8f0b1affc9b8";
     pub const ZIP: &[u8] = b"the bytes of a kiri.zip, for a test";
     pub const SHA: &str = "31c078f7ea618abb767828790350d94dee150281331fa01cd4bb1d1edad29eb1";
-    /// Of version 0.6.0 of those bytes, by `OURS`.
-    pub const SIGNATURE: &str = "DlIXpRF2OkZFUCV8sfCKpAXqtEF0/E+Rfp5TkFWiqv3tkmWpLTil/EmO7eriN4ATrVROkDKrwkA82RA2g6Plcg==";
-    const BY_ANOTHER: &str = "J2hZqu++c9rDHn19++z1CA73u+QfoDLynMbbSqIoTXVTMzoa6dL957Dz3MJWATI7oGNne49GcXpv47OjaFzzXA==";
+    pub const NOTES: &str = "• Faster start";
+    /// Of version 0.6.0 of those bytes with those notes, by `OURS`.
+    pub const SIGNATURE: &str = "9Di5XhixtjX68iJGMTkNCU05ACLJ2plxrkjmi0+bqRUDO2phrcQbqg5xOyP1HVJ2Zdt52pLiFP3bcnJ1iabZrg==";
+    const BY_ANOTHER: &str = "B1R4lpVnhEfUtsAha5dWHDCv52R0IVgUDZcfZCKZzS66ml05VaX/2hl632mgQJz0f29D58Vsx8H7NyPR43NLsg==";
 
     #[test]
     fn a_signature_of_kiris_key_over_that_release_is_good() {
         let ours = PublicKey::parse(OURS).unwrap();
-        assert_eq!(manifest("0.6.0", SHA, 35), format!("kiri-update-v1\n0.6.0\n{SHA}\n35\n").into_bytes());
-        assert!(is_signed(&ours, "0.6.0", SHA, 35, SIGNATURE));
+        let notes = sha256(NOTES.as_bytes());
+        let said = format!("kiri-update-v1\n0.6.0\n{SHA}\n35\n{notes}\n").into_bytes();
+        assert_eq!(manifest("0.6.0", SHA, 35, NOTES), said);
+        assert!(is_signed(&ours, "0.6.0", SHA, 35, NOTES, SIGNATURE));
+        assert!(!is_signed(&ours, "0.6.0", SHA, 35, "• Other notes", SIGNATURE), "notes that were not signed");
     }
 
     #[test]
     fn with_anything_changed_or_by_another_key_it_is_not() {
         let ours = PublicKey::parse(OURS).unwrap();
         let other_sha = SHA.replacen('3', "4", 1);
-        let tampered = SIGNATURE.replacen("Dl", "El", 1);
+        let tampered = SIGNATURE.replacen('9', "8", 1);
         for (version, sha, size, signature) in [
             ("0.7.0", SHA, 35, SIGNATURE),
             ("0.6.0 ", SHA, 35, SIGNATURE),
@@ -154,12 +160,12 @@ pub mod tests {
             ("0.6.0", SHA, 35, "not base64 !!"),
             ("0.6.0", SHA, 35, &SIGNATURE[..40]),
         ] {
-            assert!(!is_signed(&ours, version, sha, size, signature), "{version} {sha} {size} {signature}");
+            assert!(!is_signed(&ours, version, sha, size, NOTES, signature), "{version} {sha} {size} {signature}");
         }
-        assert!(!is_signed(&PublicKey::parse(ANOTHER).unwrap(), "0.6.0", SHA, 35, SIGNATURE));
+        assert!(!is_signed(&PublicKey::parse(ANOTHER).unwrap(), "0.6.0", SHA, 35, NOTES, SIGNATURE));
         // A SHA-256 written otherwise is not the text that was signed.
-        assert!(!is_signed(&ours, "0.6.0", &SHA.to_uppercase(), 35, SIGNATURE));
-        assert!(!is_signed(&ours, "0.6.0", SHA, MOST_ZIP + 1, SIGNATURE));
+        assert!(!is_signed(&ours, "0.6.0", &SHA.to_uppercase(), 35, NOTES, SIGNATURE));
+        assert!(!is_signed(&ours, "0.6.0", SHA, MOST_ZIP + 1, NOTES, SIGNATURE));
     }
 
     #[test]
@@ -182,7 +188,7 @@ pub mod tests {
         assert!(PublicKey::parse(&format!("# kiri\n\n  {OURS}  \n")).is_some());
         // A point that is not on the curve is no key for Windows either.
         let off = PublicKey::parse(&"11".repeat(64)).unwrap();
-        assert!(!is_signed(&off, "0.6.0", SHA, 35, SIGNATURE));
+        assert!(!is_signed(&off, "0.6.0", SHA, 35, NOTES, SIGNATURE));
     }
 
     /// What is in `public.key` is either the placeholder or one whole key: never something half written.

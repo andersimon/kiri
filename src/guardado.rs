@@ -377,6 +377,58 @@ fn ruta_memoria(sitio: &Path) -> PathBuf {
     sitio.join("memoria.json")
 }
 
+/// `memoria.json` as it was before an update, to go back to.
+const BEFORE_UPDATE: &str = "memoria.before-update.json";
+
+/// Whole and on the disk before it has its name.
+fn writes_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let part = path.with_extension("copy-part");
+    let mut file = insiste(5, || File::create(&part))?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    insiste(5, || fs::rename(&part, path))
+}
+
+/// Copies the settings aside, over the copy from before. With none to copy, an old copy goes: it is from another time.
+pub fn keeps_aside(site: &Path) -> io::Result<()> {
+    let before = site.join(BEFORE_UPDATE);
+    match insiste(5, || fs::read(ruta_memoria(site))) {
+        Ok(bytes) => writes_whole(&before, &bytes),
+        Err(error) if error.kind() == ErrorKind::NotFound => match fs::remove_file(before) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+/// Going back to the version before: if the settings are not as they were copied, the copy goes back, and what the new one
+/// left is kept beside it.
+pub fn takes_back(site: &Path, version: &str) -> io::Result<()> {
+    let before = match insiste(5, || fs::read(site.join(BEFORE_UPDATE))) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        read => read?,
+    };
+    let settings = ruta_memoria(site);
+    match insiste(5, || fs::read(&settings)) {
+        Ok(now) if now == before => return Ok(()),
+        Ok(now) => {
+            let mut kept = site.join(format!("memoria.from-{version}.json"));
+            // Never over one from another time.
+            let mut other = 1;
+            while kept.exists() {
+                other += 1;
+                kept = site.join(format!("memoria.from-{version}-{other}.json"));
+            }
+            writes_whole(&kept, &now)?;
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    writes_whole(&settings, &before)
+}
+
 pub fn ruta_charla(sitio: &Path, hilo: u64) -> PathBuf {
     sitio.join("hilos").join(format!("{hilo}.json"))
 }
@@ -501,6 +553,22 @@ mod pruebas {
         fs::create_dir_all(&sitio).unwrap();
         fs::write(sitio.join("memoria.json"), texto).unwrap();
         sitio
+    }
+
+    #[test]
+    fn going_back_from_an_update_keeps_both_the_old_settings_and_the_new_ones() {
+        let site = con_memoria("before-update", "old");
+        let read = |name: &str| fs::read_to_string(site.join(name)).unwrap();
+        keeps_aside(&site).unwrap();
+        takes_back(&site, "0.6.0").unwrap();
+        assert!(!site.join("memoria.from-0.6.0.json").exists(), "nothing changed, nothing to keep");
+        for (new, kept) in [("new", "memoria.from-0.6.0.json"), ("newer", "memoria.from-0.6.0-2.json")] {
+            fs::write(site.join("memoria.json"), new).unwrap();
+            takes_back(&site, "0.6.0").unwrap();
+            assert_eq!((read("memoria.json").as_str(), read(kept).as_str()), ("old", new));
+        }
+        assert_eq!(read("memoria.from-0.6.0.json"), "new", "written over");
+        fs::remove_dir_all(site).ok();
     }
 
     /// Lo deja cogido, como un antivirus: mientras viva lo que devuelve, nadie más puede tocarlo.

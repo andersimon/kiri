@@ -3114,6 +3114,8 @@ update:
   failed_mismatch: "What arrived isn't what was signed, so kiri threw it away."
   failed_disk: "kiri couldn't save the new version on this computer. Nothing was changed."
   went_back: "kiri %{version} didn't open, so kiri went back to the version before."
+  did_not_open: "kiri %{version} didn't open, so it wasn't installed. Nothing was changed."
+  not_back: "kiri %{version} didn't open, and the version before couldn't be put back as kiri.exe. You're using it from kiri-previous.exe: close kiri, then rename that file to kiri.exe in its folder."
   not_installed: "kiri couldn't put %{version} in place. Nothing was changed."
   available: "kiri %{version} is available"
   at_close: "kiri %{version} goes in when you close kiri"

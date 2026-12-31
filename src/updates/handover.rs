@@ -1,12 +1,20 @@
 //! The change itself, and what the old kiri and the new one say to each other. The order of the files is in `replace.rs`.
 //!
-//! "Restart now": the running kiri checks the download again and puts the new one in place, starts itself (now
-//! `kiri-previous.exe`) as a watcher, and quits. The watcher waits until it has gone, opens the new one and waits 30 s at
-//! most for it to say that its window has opened and its settings were read. If it does not, or it dies, the watcher puts
-//! the old one back, opens it, and leaves a note for it to tell the person.
+//! "Restart now", in this order:
 //!
-//! At a quit ("When I close kiri") it is the same, but the new one is only asked to prove that it can open: its window is
-//! never seen and it closes by itself.
+//! 1. The running kiri checks the download again and writes the new program as `kiri-next.exe`.
+//! 2. It runs that one only to prove that it can open (`--proves-update`): it reads the settings, opens a window nobody
+//!    sees, says so and goes. If it does not, nothing is changed.
+//! 3. It copies the settings aside (`guardado::keeps_aside`), puts the new one in place, starts itself (now
+//!    `kiri-previous.exe`) as a watcher, and quits.
+//! 4. The watcher waits until it has gone, copies the settings again, opens the new one and waits 30 s at most for it to
+//!    say that its window has opened and its settings were read. If it does not, or it dies, the watcher puts the old one
+//!    and its settings back, opens it, and leaves a note for it to tell the person. If it cannot put it back, it opens it
+//!    as `kiri-previous.exe` and says so. If Windows is shutting down or signing out, it does nothing: that says nothing
+//!    about the new one.
+//!
+//! At a quit ("When I close kiri") it is the same, but the settings are copied only once, and the watcher asks the new one
+//! again only to prove that it can open: its window is never seen.
 
 use std::ffi::OsString;
 use std::fs;
@@ -83,6 +91,10 @@ pub enum Start {
 }
 
 pub fn start() -> Start {
+    // `repartir/hacer.mjs` looks for these bytes and does not give out a program that has them: one built for driving the
+    // window listens to variables of the environment, the key of the updates among them.
+    #[cfg(feature = "manejo")]
+    std::hint::black_box(b"kiri-build-for-driving-the-window");
     start_of(std::env::args_os().skip(1).collect())
 }
 
@@ -157,10 +169,12 @@ pub enum Refused {
     Mismatch,
     /// This computer would not let it be written or renamed.
     Disk,
+    /// The new one did not prove that it can open.
+    DoesNotOpen,
 }
 
-/// Checks the download once more and puts its program in place of `program`. The bytes checked are the ones unpacked: the
-/// file is read once. If anything fails, `program` is as it was.
+/// Checks the download once more and puts its program in place of `program`, once it has proved that it opens. The bytes
+/// checked are the ones unpacked: the file is read once. If anything fails, `program` is as it was.
 pub fn apply(
     program: &Path,
     release: &Release,
@@ -190,11 +204,40 @@ pub fn apply(
         fs::remove_file(beside.next()).ok();
         return Err(Refused::Mismatch);
     }
-    replace::puts_in_place(&Windows, &beside).map_err(|_| {
-        fs::remove_file(beside.next()).ok();
-        Refused::Disk
-    })?;
+    swaps_in(&beside, &guardado::sitio(), proves_itself)?;
     Ok(beside)
+}
+
+/// The staged one takes the program's name only if it opens, and with the settings copied aside first.
+fn swaps_in(beside: &Beside, site: &Path, opens: impl FnOnce(&Path) -> bool) -> Result<(), Refused> {
+    let done = if !opens(&beside.next()) {
+        Err(Refused::DoesNotOpen)
+    } else {
+        guardado::keeps_aside(site).and_then(|()| replace::puts_in_place(&Windows, beside)).map_err(|_| Refused::Disk)
+    };
+    if done.is_err() {
+        fs::remove_file(beside.next()).ok();
+    }
+    done
+}
+
+/// Runs it only to prove that it can open.
+fn proves_itself(program: &Path) -> bool {
+    fs::create_dir_all(folder()).ok();
+    let ready = folder().join(format!("ready-{}", uuid::Uuid::new_v4()));
+    let opened = command(program).arg(PROVES).arg(&ready).spawn().is_ok_and(|mut child| {
+        let opened = says_it_opened(&mut child, &ready, WAITS);
+        // It goes by itself once it has said it. One that stays is ended, so that it holds no file.
+        let said = Instant::now();
+        while matches!(child.try_wait(), Ok(None)) && said.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        child.kill().ok();
+        child.wait().ok();
+        opened
+    });
+    fs::remove_file(&ready).ok();
+    opened
 }
 
 /// What is left for the next kiri that opens to tell the person.
@@ -204,17 +247,23 @@ pub enum Note {
     WentBack(String),
     /// It could not be put in place as kiri closed.
     NotInstalled(String),
+    /// As kiri closed, it did not prove that it opens: it was not put in place.
+    DidNotOpen(String),
+    /// The new one did not open, and the old one could not take the program's name again.
+    NotBack(String),
 }
 
 const NOTE: &str = "note";
 
-fn leaves_note(note: &Note) {
+fn leaves_note(folder: &Path, note: &Note) {
     let (what, version) = match note {
         Note::WentBack(version) => ("went-back", version),
         Note::NotInstalled(version) => ("not-installed", version),
+        Note::DidNotOpen(version) => ("did-not-open", version),
+        Note::NotBack(version) => ("not-back", version),
     };
-    fs::create_dir_all(folder()).ok();
-    fs::write(folder().join(NOTE), format!("{what} {version}")).ok();
+    fs::create_dir_all(folder).ok();
+    fs::write(folder.join(NOTE), format!("{what} {version}")).ok();
 }
 
 /// The note, once.
@@ -227,6 +276,8 @@ pub fn takes_note() -> Option<Note> {
     match what {
         "went-back" => Some(Note::WentBack(version.into())),
         "not-installed" => Some(Note::NotInstalled(version.into())),
+        "did-not-open" => Some(Note::DidNotOpen(version.into())),
+        "not-back" => Some(Note::NotBack(version.into())),
         _ => None,
     }
 }
@@ -257,15 +308,42 @@ pub fn starts_watcher(beside: &Beside, version: &str, how: Option<How>) -> io::R
     Ok(())
 }
 
-/// Puts the old one back, and says so. An antivirus, or the new one still going, may hold a file a moment.
-pub fn goes_back(beside: &Beside, version: &str) {
+/// Puts the old one back, and says whether it could. An antivirus, or the new one still going, may hold a file a moment.
+fn goes_back(beside: &Beside) -> bool {
     for _ in 0..40 {
-        if replace::puts_back(&Windows, beside).is_ok() {
-            break;
+        match replace::puts_back(&Windows, beside) {
+            Ok(()) => return true,
+            // There is none to put back: waiting brings none.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
         }
-        std::thread::sleep(Duration::from_millis(250));
     }
-    leaves_note(&Note::WentBack(version.into()));
+    false
+}
+
+#[derive(Debug, PartialEq)]
+enum End {
+    Opened,
+    /// Windows is closing: it is left as it is, with nothing said against the new one.
+    Cut,
+    /// The new one did not open. With what is to be opened instead, and whether it has the program's name again.
+    Reopens { program: PathBuf, back: bool },
+}
+
+/// What the watcher does once it knows whether the new one opened. The note goes in `notes`.
+fn ends_the_watch(beside: &Beside, site: &Path, notes: &Path, version: &str, opened: bool, closing: bool) -> End {
+    if opened {
+        return End::Opened;
+    }
+    if closing {
+        return End::Cut;
+    }
+    let back = goes_back(beside);
+    // If the settings cannot be put back, the old one reads the new one's: nothing is lost either way.
+    guardado::takes_back(site, version).ok();
+    let note = if back { Note::WentBack(version.into()) } else { Note::NotBack(version.into()) };
+    leaves_note(notes, &note);
+    End::Reopens { program: if back { beside.program() } else { beside.previous() }, back }
 }
 
 fn waits_for_the_end_of(pid: u32, at_most: Duration) {
@@ -311,6 +389,12 @@ pub fn watches(pid: u32, version: &str, how: Option<How>) {
     let Some(beside) = std::env::current_exe().ok().and_then(|me| Beside::of(&me.with_file_name(PROGRAM))) else {
         return;
     };
+    let site = guardado::sitio();
+    // The old one has gone and the new one has not run: this is how the old one left the settings. At a quit they were
+    // already copied after its last save.
+    if how.is_some() {
+        guardado::keeps_aside(&site).ok();
+    }
     fs::create_dir_all(folder()).ok();
     let ready = folder().join(format!("ready-{}", uuid::Uuid::new_v4()));
     let mut new = command(&beside.program());
@@ -325,19 +409,22 @@ pub fn watches(pid: u32, version: &str, how: Option<How>) {
         says_it_opened(&mut child, &ready, WAITS)
     });
     fs::remove_file(&ready).ok();
-    if opened {
-        return net::forgets_downloads(&folder());
-    }
-    goes_back(&beside, version);
-    if let Some(how) = how {
-        command(&beside.program()).args([REOPENS, how.word()]).spawn().ok();
+    match ends_the_watch(&beside, &site, &folder(), version, opened, sistema::is_shutting_down()) {
+        End::Opened => net::forgets_downloads(&folder()),
+        End::Cut => {}
+        End::Reopens { program, back } => {
+            // After a quit nothing is opened, unless the program there is does not open: that has to be told.
+            if let Some(how) = how.or((!back).then_some(How::Front)) {
+                command(&program).args([REOPENS, how.word()]).spawn().ok();
+            }
+        }
     }
 }
 
 /// Whether the new kiri is to go before it touches anything: it cannot read the settings, or a test says it does not
-/// open.
-pub fn gives_up(site: &Path) -> bool {
-    for_tests("KIRI_UPDATE_BROKEN").is_some() || !settings_read(site)
+/// open. With `in-place`, a test lets it prove itself and fail only once it is in place.
+pub fn gives_up(site: &Path, proving: bool) -> bool {
+    for_tests("KIRI_UPDATE_BROKEN").is_some_and(|when| !(proving && when == "in-place")) || !settings_read(site)
 }
 
 /// Whether the settings can be read as they are, without touching them. A new kiri that cannot must go before it sets
@@ -360,7 +447,7 @@ impl Render for Unseen {
 
 /// Reads the settings, opens a window that is never shown, says so and goes. Nothing is written but that.
 pub fn proves(site: &Path, ready: &Path) {
-    if gives_up(site) {
+    if gives_up(site, true) {
         std::process::exit(1);
     }
     let ready = ready.to_path_buf();
@@ -402,11 +489,21 @@ pub fn finishes_at_quit() {
     let version = &armed.release.version;
     let key = signed::kiri_key();
     match apply(&armed.program, &armed.release, &armed.zip, key.as_ref(), Version::running()) {
-        Err(_) => leaves_note(&Note::NotInstalled(version.clone())),
-        // Without a watcher nobody would know whether it opens.
+        Err(Refused::Mismatch) => {
+            net::forgets_downloads(&folder());
+            leaves_note(&folder(), &Note::NotInstalled(version.clone()));
+        }
+        Err(Refused::Disk) => leaves_note(&folder(), &Note::NotInstalled(version.clone())),
+        // A Windows that is closing ends the proof too: that says nothing about the new one.
+        Err(Refused::DoesNotOpen) => {
+            if !sistema::is_shutting_down() {
+                leaves_note(&folder(), &Note::DidNotOpen(version.clone()));
+            }
+        }
+        // Without a watcher nobody would know whether it opens once in place.
         Ok(beside) => {
-            if starts_watcher(&beside, version, None).is_err() {
-                goes_back(&beside, version);
+            if starts_watcher(&beside, version, None).is_err() && goes_back(&beside) {
+                leaves_note(&folder(), &Note::NotInstalled(version.clone()));
             }
         }
     }
@@ -415,7 +512,7 @@ pub fn finishes_at_quit() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::updates::signed::tests::{OURS, SHA, SIGNATURE, ZIP};
+    use crate::updates::signed::tests::{NOTES, OURS, SHA, SIGNATURE, ZIP};
 
     struct Temp(PathBuf);
 
@@ -477,6 +574,7 @@ mod tests {
             sha256: SHA.into(),
             size: ZIP.len() as u64,
             signature: SIGNATURE.into(),
+            notes: NOTES.into(),
             ..Release::default()
         };
         let running = Version::parse("0.5.0").unwrap();
@@ -496,6 +594,43 @@ mod tests {
         assert_eq!(tried(&release, ZIP, Version::parse("0.6.0").unwrap()), Err(Refused::Mismatch), "no going down");
         // Signed, but not a zip with kiri in it.
         assert_eq!(tried(&release, ZIP, running), Err(Refused::Mismatch));
+    }
+
+    #[test]
+    fn only_a_new_one_that_opens_takes_the_programs_name() {
+        let temp = Temp::new();
+        let beside = Beside::of(&temp.0.join("kiri.exe")).unwrap();
+        fs::write(beside.program(), b"old").unwrap();
+        fs::write(beside.next(), b"new").unwrap();
+        assert_eq!(swaps_in(&beside, &temp.0, |_| false), Err(Refused::DoesNotOpen));
+        assert_eq!(fs::read(beside.program()).unwrap(), b"old");
+        assert!(!beside.next().exists() && !beside.previous().exists());
+        fs::write(beside.next(), b"new").unwrap();
+        let asked = |next: &Path| fs::read(next).unwrap() == b"new" && fs::read(beside.program()).unwrap() == b"old";
+        assert_eq!(swaps_in(&beside, &temp.0, asked), Ok(()), "asked before the change");
+        assert_eq!(fs::read(beside.program()).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_watch_that_windows_cuts_as_it_closes_changes_and_says_nothing() {
+        let temp = Temp::new();
+        let beside = Beside::of(&temp.0.join("kiri.exe")).unwrap();
+        fs::write(beside.program(), b"new").unwrap();
+        fs::write(beside.previous(), b"old").unwrap();
+        assert_eq!(ends_the_watch(&beside, &temp.0, &temp.0, "0.6.0", false, true), End::Cut);
+        assert_eq!(fs::read(beside.program()).unwrap(), b"new");
+        assert!(!temp.0.join(NOTE).exists());
+    }
+
+    #[test]
+    fn if_the_old_one_cannot_go_back_it_is_opened_where_it_is_and_that_is_said() {
+        let temp = Temp::new();
+        let beside = Beside::of(&temp.0.join("kiri.exe")).unwrap();
+        fs::write(beside.program(), b"new").unwrap();
+        // With no previous one, nothing can take the name again.
+        let end = ends_the_watch(&beside, &temp.0, &temp.0, "0.6.0", false, false);
+        assert_eq!(end, End::Reopens { program: beside.previous(), back: false });
+        assert_eq!(fs::read_to_string(temp.0.join(NOTE)).unwrap(), "not-back 0.6.0");
     }
 
     #[test]

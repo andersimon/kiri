@@ -1,11 +1,11 @@
 // The update from end to end, in a throwaway folder, with a fake GitHub and a fake AI: a driven kiri finds a new version,
 // downloads it, checks it, replaces itself and keeps its chats.
 //
-//   node pruebas/updates.mjs <the new kiri.exe> <throwaway folder> [restart | broken | quit | itself]
+//   node pruebas/updates.mjs <the new kiri.exe> <throwaway folder> [restart | broken | dies | quit | itself]
 //
 // The one that starts is target/debug/kiri.exe. Both are `manejo` builds; the new one says a higher version (Cargo.toml and
-// recursos/kiri.rc changed only to build it). "restart": "Restart now". "broken": the new one does not open, and the old one
-// comes back. "quit": "When I close kiri". "itself": "Update by itself", from the notification area. Photos go to pruebas/fotos/updates-<what>/. It touches only that folder, and
+// recursos/kiri.rc changed only to build it). "restart": "Restart now". "broken": the new one does not open, and is not put in
+// place. "dies": it proves that it opens and then does not, and the old one comes back. "quit": "When I close kiri". "itself": "Update by itself", from the notification area. Photos go to pruebas/fotos/updates-<what>/. It touches only that folder, and
 // ends only what runs from it.
 import { execFileSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -16,7 +16,7 @@ import { github } from './github.mjs'
 import { prepara } from './memoria.mjs'
 
 const [newer, work, what = 'restart'] = process.argv.slice(2)
-if (!newer || !work) throw new Error('node pruebas/updates.mjs <new kiri.exe> <throwaway folder> [restart|broken|quit|itself]')
+if (!newer || !work) throw new Error('node pruebas/updates.mjs <new kiri.exe> <throwaway folder> [restart|broken|dies|quit|itself]')
 const here = fileURLToPath(new URL('.', import.meta.url))
 const [datos, app, project] = ['datos', 'app', 'project'].map(name => resolve(work, name))
 const photos = join(here, 'fotos', `updates-${what}`)
@@ -51,6 +51,7 @@ const environment = {
 const path = Object.keys(environment).find(name => name.toUpperCase() === 'PATH') ?? 'PATH'
 environment[path] = [join(here, 'ia-de-mentira'), environment[path]].join(delimiter)
 if (what === 'broken') environment.KIRI_UPDATE_BROKEN = '1'
+if (what === 'dies') environment.KIRI_UPDATE_BROKEN = 'in-place'
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 const check = (good, said) => {
@@ -179,11 +180,15 @@ try {
     // The person opens it again.
     spawn(program, [], { cwd: work, env: environment, stdio: ['ignore', log, log] })
     await driver()
+  } else if (what === 'broken') {
+    await click('Restart now')
+    await until(() => memory().updates.failed === '0.6.0', 'it to say that the new one did not open')
+    check(!first_gone, 'the one that was open stays')
   } else {
     await click('Restart now')
     socket.destroy()
     await until(() => first_gone, 'the first one to leave')
-    const wanted = what === 'broken' ? '--reopens' : '--updated'
+    const wanted = what === 'dies' ? '--reopens' : '--updated'
     await until(() => {
       const all = running()
       return all.some(one => one.command.includes(wanted)) && !all.some(one => one.command.includes('--finishes-update'))
@@ -194,13 +199,13 @@ try {
   await sleep(2500)
   await photo('3-after.png')
   const now = memory()
-  const told = what === 'broken'
-  if (told) {
-    check(readFileSync(program).equals(old_bytes), 'kiri.exe is the old one again')
+  if (what === 'broken' || what === 'dies') {
+    check(readFileSync(program).equals(old_bytes), 'kiri.exe is the old one')
     // It is kiri-failed.exe for a moment: the one from before removes it as it opens.
-    check(!existsSync(failed) && !existsSync(previous), 'nothing is left beside it')
+    const next = join(app, 'kiri-next.exe')
+    check(!existsSync(failed) && !existsSync(previous) && !existsSync(next), 'nothing is left beside it')
     // The sentence is in 3-after.png: the driver does not find the words of a notification.
-    check(!existsSync(join(datos, 'updates', 'note')), 'the one from before has taken the note, to say that it went back')
+    check(!existsSync(join(datos, 'updates', 'note')), 'no note is left to be told')
     check(!readdirSync(join(datos, 'updates')).some(name => name.endsWith('.zip')), 'the download is gone')
     check(now.updates.failed === '0.6.0', 'that version is not offered again by itself')
     check(!await sees('Update') && !await sees('kiri 0.6.0 is available'), 'neither card nor line for it')

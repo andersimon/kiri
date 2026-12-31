@@ -84,7 +84,7 @@ pub struct Release {
     pub signature: String,
     /// Where `kiri.zip` is.
     pub url: String,
-    /// The first lines of what is new, as plain text.
+    /// The first lines of what is new, as plain text, as they were signed.
     pub notes: String,
 }
 
@@ -92,7 +92,9 @@ impl Release {
     /// Whether it is signed with that key and higher than the one running: never the same, never a lower one.
     pub fn is_for(&self, key: Option<&signed::PublicKey>, running: Version) -> bool {
         let higher = Version::parse(&self.version).is_some_and(|version| version > running);
-        let signed = |key| signed::is_signed(key, &self.version, &self.sha256, self.size, &self.signature);
+        let signed = |key| {
+            signed::is_signed(key, &self.version, &self.sha256, self.size, &self.notes, &self.signature)
+        };
         higher && key.is_some_and(signed)
     }
 }
@@ -194,6 +196,7 @@ mod tests {
             sha256: signed::tests::SHA.into(),
             size: 35,
             signature: signed::tests::SIGNATURE.into(),
+            notes: signed::tests::NOTES.into(),
             ..Release::default()
         };
         let running = |text| Version::parse(text).unwrap();
