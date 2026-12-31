@@ -418,7 +418,11 @@ impl Taller {
             .child(info)
             .child(div().flex_1())
             .child(buttons)
-            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(t.line()))
+            // The one in use, with several: also while its AI works, when the plate's border says that instead.
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(match activo && self.mesa.cuantos() > 1 {
+                true => t.line_strong(),
+                false => t.line(),
+            }))
     }
 
     /// How a thread is going, in a word or two beside its name: a pill while it works, waits for the person or
@@ -443,8 +447,9 @@ impl Taller {
         };
         let resting = hibernated && palabra.is_empty();
         let dicho = if resting { t!("status.hibernated").into_owned() } else { palabra };
-        // Asked also with nothing to say, so that the first word fades in too.
-        let shown = spring::changed(("state", hilo), dicho.clone(), window, cx);
+        // It fades in as the kind of state changes, not as its words do: the number of agents goes up and down. Asked
+        // also with nothing to say, so that the first word fades in too.
+        let shown = spring::changed(("state", hilo), (estado, resting, permission), window, cx);
         if dicho.is_empty() {
             return None;
         }
@@ -455,7 +460,7 @@ impl Taller {
             div().h(px(24.)).flex().items_center().px_2().rounded(px(7.)).border_1().border_color(color).text_sm()
         };
         let pill = match estado {
-            Estado::Trabaja => working::pill(words, cx).text_color(t.live()),
+            Estado::Trabaja => working::pill(words, cx).text_color(t.accent_ink()),
             Estado::Espera => outline(t.waits().opacity(0.45)).text_color(t.waits()).child(words),
             _ if resting => outline(t.line_strong()).text_color(t.ink_muted()).child(words),
             _ => div().text_sm().text_color(estado.color(&t)).child(words),

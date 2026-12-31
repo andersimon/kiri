@@ -92,7 +92,7 @@ impl Render for Camino {
         }
         // Entrando, a quien se espera es a la persona.
         let te_toca = matches!(self.como, Situacion::EnMarcha(Paso::Entra) | Situacion::FaltaEntrar);
-        let (luz, corre) = (t.ink(), if te_toca { t.accent() } else { t.ink() });
+        let (luz, corre) = (t.ink(), if te_toca { t.waits() } else { t.ink() });
         let (floja, fondo, quieto) = (t.line_strong(), t.card(), cx.reduce_motion());
         let (nombres, lleva) = (pasos(self.ia), self.desde.elapsed().as_secs_f32());
         let cuantos = nombres.len();

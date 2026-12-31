@@ -561,7 +561,7 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
 
 #[cfg(test)]
 mod pruebas {
-    use gpui_kit::{Hsla, rgb};
+    use gpui_kit::{Hsla, Rgba, rgb};
 
     use super::{ATLANTIC, WASHI, TETSU, SATURACION, ThemeConfig, apagado, configuracion, contraste, de_la_marca};
     use crate::logos::{Casa, TODAS};
@@ -588,6 +588,14 @@ mod pruebas {
             for (letra, l) in [("lana", t.ink), ("media", t.ink_soft)] {
                 let c = contraste(l, t.selected);
                 assert!(c >= 4.5, "{tema}: {letra} sobre lo elegido: {c:.2}");
+            }
+            // What the header of a plate writes in color, asked as it asks for it.
+            for (said, color) in [("working", t.accent_ink()), ("waiting", t.waits()), ("cached", t.good())] {
+                let color = Rgba::from(color);
+                let part = |part: f32| (part * 255.).round() as u32;
+                let letters = (part(color.r) << 16) | (part(color.g) << 8) | part(color.b);
+                let c = contraste(letters, t.base);
+                assert!(c >= 4.5, "{tema}: {said} on a plate: {c:.2}");
             }
             for boton in [t.accent, t.accent_hover, t.brass, t.waits_hover()] {
                 assert!(contraste(t.on_accent, boton) >= 4.5, "{tema}: la letra del botón");

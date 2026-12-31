@@ -231,7 +231,7 @@ impl PanelMovil {
                 .py(px(7.))
                 .border_t_1()
                 .border_color(t.line())
-                .child(Icon::new(IconName::Smartphone).small().text_color(if uno.dentro { t.accent_ink() } else { t.ink_muted() }))
+                .child(Icon::new(IconName::Smartphone).small().text_color(if uno.dentro { t.good() } else { t.ink_muted() }))
                 .child(div().flex_1().min_w_0().truncate().child(uno.nombre.clone()))
                 .child(div().flex_none().text_sm().text_color(t.ink_muted()).child(cuando))
                 .child(

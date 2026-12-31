@@ -564,7 +564,7 @@ impl Conversacion {
             .ghost()
             .small()
             .label(t!("handoff.word"))
-            .text_color(t.accent_ink())
+            .text_color(t.waits())
             .tooltip(t!("handoff.detail"))
             .on_click(cx.listener(|this, _, _, cx| this.refresh_by_hand(cx)));
         Some(div().flex_none().child(word).into_any_element())

@@ -14,6 +14,7 @@ pub mod en_llano;
 pub mod herramienta;
 pub mod permisos_claude;
 pub mod shared;
+pub use shared::Program;
 pub mod told;
 
 use crate::kept::Picture;
@@ -477,6 +478,14 @@ pub trait Lengua: Send {
     }
 }
 
+/// What closing an engine gave back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub bytes: u64,
+    /// It is the whole of a shared program, and this one: not to be counted while another like it runs.
+    pub program: Option<Program>,
+}
+
 /// Cómo se arranca un motor.
 #[derive(Debug, Clone)]
 pub struct Arranque {
@@ -668,14 +677,24 @@ impl Motor {
     }
 
     /// The memory that closing it gives back: the private working set of every process that ends with it, added up. It
-    /// is what Task Manager calls "Memory"; what they share with other programs is left out, so it never says more than
-    /// there was. One of several chats in a shared program ends only its own processes. `None` if Windows does not say.
-    pub fn holds(&self) -> Option<u64> {
-        let ending = match &self.runs {
-            Runs::Own { .. } => self.running(),
-            Runs::Shared(seat) => seat.ends(self.own_first_tool()),
-        }?;
-        sistema::private_memory(ending.iter().map(|one| one.pid))
+    /// is what Task Manager calls "Memory"; what they share with other programs is left out. A chat alone in its program
+    /// ends the whole of it; one of several in a shared program ends only what that program closes for it
+    /// (`Seat::ends`). `None` if Windows does not say, or nothing ends.
+    pub fn holds(&self) -> Option<Held> {
+        let (ending, program) = match &self.runs {
+            Runs::Own { .. } => (self.running()?, None),
+            Runs::Shared(seat) => seat.ends()?,
+        };
+        let bytes = sistema::private_memory(ending.iter().map(|one| one.pid))?;
+        Some(Held { bytes, program })
+    }
+
+    /// The shared program its AI runs in, if it runs in one.
+    pub fn program(&self) -> Option<Program> {
+        match &self.runs {
+            Runs::Own { .. } => None,
+            Runs::Shared(seat) => seat.program(),
+        }
     }
 
     /// The number of its program.

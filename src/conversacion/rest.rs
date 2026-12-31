@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use super::Conversacion;
 use crate::ias::Ia;
-use crate::motor::{Motor, Suceso};
+use crate::motor::{Held, Motor, Program, Suceso};
 use crate::sistema::Running;
 
 /// How long a chat on the table has to be idle.
@@ -81,7 +81,7 @@ pub(super) struct Rest {
     gave_up: bool,
     /// Its AI was closed for being idle and no other has been opened since: what its processes held then, if Windows
     /// said.
-    closed: Option<Option<u64>>,
+    closed: Option<Option<Held>>,
 }
 
 impl Rest {
@@ -199,8 +199,13 @@ impl Conversacion {
 
     /// Whether it is hibernating: its AI was closed for being idle, not one that was never opened. Inside, what that
     /// gave back, if Windows said.
-    pub fn hibernated(&self) -> Option<Option<u64>> {
-        self.rest.closed
+    pub fn hibernated(&self) -> Option<Option<Held>> {
+        self.rest.closed.clone()
+    }
+
+    /// The shared program its open AI runs in, if it runs in one.
+    pub fn shared_program(&self) -> Option<Program> {
+        self.motor.as_ref().and_then(Motor::program)
     }
 
     /// A look of Taller's clock. Its AI is closed if the chat has been idle long enough, which is longer on the table.
@@ -289,7 +294,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{Facts, Rest, looks_every, may_have_left_running, stirs, wait};
-    use crate::motor::Suceso;
+    use crate::motor::{Held, Suceso};
     use crate::sistema::Running;
 
     const MINUTE: Duration = Duration::from_secs(60);
@@ -384,9 +389,10 @@ mod tests {
 
     #[test]
     fn what_it_gave_back_is_counted_only_until_it_wakes() {
-        let mut rest = Rest { closed: Some(Some(5)), ..Rest::default() };
+        let held = Some(Some(Held { bytes: 5, program: None }));
+        let mut rest = Rest { closed: held.clone(), ..Rest::default() };
         rest.stirs();
-        assert_eq!(rest.closed, Some(Some(5)), "the count starting again opens no AI");
+        assert_eq!(rest.closed, held, "the count starting again opens no AI");
         rest.new_engine();
         assert_eq!(rest.closed, None);
     }

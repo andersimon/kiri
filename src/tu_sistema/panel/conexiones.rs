@@ -430,7 +430,7 @@ fn punto(mal: bool, conectada: bool, cx: &App) -> Div {
     let color = if mal {
         t.error()
     } else if conectada {
-        t.accent()
+        t.good()
     } else {
         t.line_strong()
     };
