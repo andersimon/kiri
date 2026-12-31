@@ -216,12 +216,17 @@ pub fn takes_in(project: &Path, ours: &mut Vec<Still>, theirs: Vec<Still>) {
 
 /// Where it goes under fal and what it is sent. `pictures` are the references as `data:` addresses.
 pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (String, Value) {
-    let endpoint = format!("{}/{}", model.app, if pictures.is_empty() { model.from_words } else { model.from_pictures });
+    // Without pictures, one that only changes them is not sent: `writes_down_still` sees to it.
+    let which = if pictures.is_empty() { model.from_words.unwrap_or(model.from_pictures) } else { model.from_pictures };
+    let endpoint = if which.is_empty() { model.app.to_string() } else { format!("{}/{which}", model.app) };
     let prompt = order.prompt.trim();
     let transparent = order.transparent && model.transparent();
     // At 2K a PNG can pass the 10 MB that a picture to start from may weigh. See-through needs it.
     let format = if order.resolution == Resolution::Two && !transparent { "jpeg" } else { "png" };
-    // Both can rewrite the words by themselves: they are told not to, as they are the person's.
+    // Those that can rewrite the words by themselves are told not to, as they are the person's. What each is not known to
+    // take is not sent, and what would change the price is said, whatever its default is tomorrow.
+    let (width, height) = order.aspect.pixels(order.resolution);
+    let size = json!({"width": width, "height": height});
     let mut body = match model.family {
         Family::Flux => json!({
             "prompt": prompt,
@@ -230,16 +235,33 @@ pub fn request(model: &StillModel, order: &StillOrder, pictures: &[String]) -> (
             "enable_prompt_expansion": false,
             "output_format": format,
         }),
-        Family::Qwen => {
-            let (width, height) = order.aspect.pixels(order.resolution);
-            json!({
-                "prompt": prompt,
-                "image_size": {"width": width, "height": height},
-                "enable_prompt_expansion": false,
-                "num_images": 1,
-                "output_format": format,
-            })
-        }
+        Family::Qwen => json!({
+            "prompt": prompt,
+            "image_size": size,
+            "enable_prompt_expansion": false,
+            "num_images": 1,
+            "output_format": format,
+        }),
+        Family::Muse => json!({"prompt": prompt, "image_size": size, "num_images": 1, "output_format": format}),
+        Family::Banana => json!({
+            "prompt": prompt,
+            "resolution": order.resolution.name().to_uppercase(),
+            "aspect_ratio": order.aspect.name(),
+            "num_images": 1,
+            "limit_generations": true,
+            "thinking_level": "medium",
+            "enable_web_search": false,
+            "enable_image_search": false,
+            "output_format": format,
+        }),
+        Family::Gpt(quality) => json!({
+            "prompt": prompt,
+            "image_size": size,
+            "quality": quality,
+            "reasoning_effort": "high",
+            "num_images": 1,
+            "output_format": format,
+        }),
     };
     if transparent {
         body["background"] = "transparent".into();
@@ -380,6 +402,23 @@ mod tests {
         assert_eq!(endpoint, "alibaba/qwen-image-3.5/edit");
         assert_eq!(body["image_size"], json!({"width": 1152, "height": 2048}));
         assert_eq!((&body["background"], &body["image_urls"], &body["output_format"]), (&json!("transparent"), &json!(["data:1"]), &json!("png")));
+        assert_eq!(ask("flux-3-edit", &one).0, "blackforestlabs/flux-3/edit-image");
+        let (endpoint, body) = ask("muse-image-2", &[]);
+        assert_eq!(endpoint, "meta/muse-image-2", "the app itself");
+        assert_eq!(body, json!({"prompt": "a harbour", "image_size": {"width": 1152, "height": 2048}, "num_images": 1, "output_format": "jpeg"}));
+        let (endpoint, body) = ask("nano-banana-3", &one);
+        assert_eq!(endpoint, "google/nano-banana-3/edit");
+        assert_eq!((&body["resolution"], &body["aspect_ratio"], &body["background"], &body["output_format"]), (&json!("2K"), &json!("9:16"), &json!("transparent"), &json!("png")));
+        assert_eq!(ask("nano-banana-3", &[]).0, "google/nano-banana-3");
+        for (id, which, quality) in [("gpt-image-2.6-flare", "flare", "high"), ("gpt-image-2.6-sunburst", "sunburst", "max")] {
+            let (endpoint, body) = ask(id, &[]);
+            assert_eq!((endpoint, &body["quality"]), (format!("openai/gpt-image-2.6/{which}/text-to-image"), &json!(quality)));
+            assert_eq!(ask(id, &one).0, format!("openai/gpt-image-2.6/{which}/edit"));
+        }
+        // GPT Image takes sides in sixteens, and no fewer than these pixels.
+        for (width, height) in Aspect::ALL.iter().flat_map(|aspect| [Resolution::One, Resolution::Two].map(|size| aspect.pixels(size))) {
+            assert!(width % 16 == 0 && height % 16 == 0 && (655_360..=8_294_400).contains(&(width * height)), "{width}x{height}");
+        }
         // Over the size where it costs the 2K price, and never a side that cannot be given back to it.
         for aspect in Aspect::ALL {
             let (width, height) = aspect.pixels(Resolution::Two);

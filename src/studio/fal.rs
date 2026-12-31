@@ -4,6 +4,9 @@
 //! It gives the job its name when it answers. If that answer is lost there is nothing to ask for: the shot stays `Unknown`,
 //! and the person is sent to look at their panel at fal.
 
+use std::io::Cursor;
+
+use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::models::{Provider, Route, Shape};
@@ -20,24 +23,71 @@ fn headers(key: &Clave) -> Vec<(&'static str, String)> {
     vec![("Authorization", format!("Key {}", key.entera()))]
 }
 
-/// Which version of the model takes these pictures, and what it is sent. Each model has its own names for the same.
+/// What each model calls the same things. What it is not known to take is not sent: some refuse the whole for it. Whether it
+/// takes a seed is in the table of models.
+struct Names {
+    /// "480P", and not "480p".
+    upper: bool,
+    /// The seconds go as a text.
+    worded_seconds: bool,
+    /// How it is told to make the sound. None where it always does.
+    sound: Option<&'static str>,
+    /// How it is told to leave the words as they are. None where there is no such thing.
+    as_written: Option<(&'static str, Value)>,
+    first: &'static str,
+    cast: &'static str,
+}
+
+fn names(model: &str) -> Names {
+    let unexpanded = || Some(("enable_prompt_expansion", json!(false)));
+    let plain = Names { upper: false, worded_seconds: false, sound: None, as_written: None, first: "image_url", cast: "reference_image_urls" };
+    match model {
+        "wan-3.0" => Names { sound: Some("audio"), as_written: unexpanded(), first: "start_image_url", ..plain },
+        "happy-wan" => Names { sound: Some("audio"), first: "start_image_url", ..plain },
+        "h3" => Names { upper: true, as_written: Some(("prompt_expansion_mode", json!("disabled"))), ..plain },
+        "h3-max" | "h3-max-turbo" => Names { sound: Some("generate_audio"), ..names("h3") },
+        "kling-4.5" => Names { first: "start_image_url", cast: "image_urls", ..plain },
+        "magi-2" => Names { sound: Some("generate_audio"), as_written: unexpanded(), ..plain },
+        "pixverse-v7" => Names { sound: Some("generate_audio_switch"), cast: "image_references", ..plain },
+        "seedance-2.6" => Names { worded_seconds: true, sound: Some("generate_audio"), cast: "image_urls", ..plain },
+        // Muse Video 2, and any other that needs nothing said.
+        _ => plain,
+    }
+}
+
+/// The shape nearest to that of a picture, for a model that does not follow it by itself.
+fn shape_of(picture: &str) -> Option<&'static str> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(picture.split_once("base64,")?.1).ok()?;
+    let (width, height) = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    let shape = (f64::from(width) / f64::from(height)).ln();
+    let all = [("21:9", 21. / 9.), ("16:9", 16. / 9.), ("4:3", 4. / 3.), ("1:1", 1.), ("3:4", 3. / 4.), ("9:16", 9. / 16.)];
+    let far = |(_, ratio): &(&str, f64)| (ratio.ln() - shape).abs();
+    all.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).map(|(name, _)| name)
+}
+
+/// Which version of the model takes these pictures, and what it is sent.
 fn body(request: &Request) -> (&'static str, Value) {
     let Request { model, route, quality, seconds, shape, prompt, seed, pictures, .. } = request;
-    let turbo = model.id == "h3-max-turbo";
+    let names = names(model.id);
     let size = route.size(*quality).name;
     // Everything that could change the price or the result is said, whatever its default is tomorrow.
     let mut body = json!({
         "prompt": prompt,
-        "duration": seconds,
-        "resolution": if turbo { size.to_uppercase() } else { size.to_string() },
-        "seed": seed,
+        "duration": if names.worded_seconds { json!(seconds.to_string()) } else { json!(seconds) },
     });
-    body[if turbo { "generate_audio" } else { "audio" }] = true.into();
-    // Both rewrite the words by themselves unless told not to, and then a master would not be made from those of its draft.
-    if turbo {
-        body["prompt_expansion_mode"] = "disabled".into();
-    } else {
-        body["enable_prompt_expansion"] = false.into();
+    // MAGI-2 makes one size, and has no word for it.
+    if model.id != "magi-2" {
+        body["resolution"] = if names.upper { size.to_uppercase().into() } else { size.into() };
+    }
+    if model.seeded {
+        body["seed"] = json!(seed);
+    }
+    if let Some(sound) = names.sound {
+        body[sound] = true.into();
+    }
+    // Those that rewrite the words unless told not to are told: a master would not be made from those of its draft.
+    if let Some((name, value)) = names.as_written {
+        body[name] = value;
     }
     let aspect = match shape {
         Shape::Wide => "16:9",
@@ -50,7 +100,10 @@ fn body(request: &Request) -> (&'static str, Value) {
         }
         Pictures::Frames { first, last } => {
             // The clip takes the shape of its first picture.
-            body[if turbo { "image_url" } else { "start_image_url" }] = first.as_str().into();
+            body[names.first] = first.as_str().into();
+            if model.id == "magi-2" {
+                body["aspect_ratio"] = shape_of(first).unwrap_or(aspect).into();
+            }
             if let Some(last) = last {
                 body["end_image_url"] = last.as_str().into();
             }
@@ -58,7 +111,12 @@ fn body(request: &Request) -> (&'static str, Value) {
         }
         Pictures::Cast(cast) => {
             body["aspect_ratio"] = aspect.into();
-            body["reference_image_urls"] = json!(cast);
+            body[names.cast] = if model.id == "pixverse-v7" {
+                // Each has the name that the words call it by: `Naming::At`.
+                cast.iter().enumerate().map(|(n, one)| json!({"ref_name": format!("Image{}", n + 1), "image_url": one})).collect()
+            } else {
+                json!(cast)
+            };
             "reference-to-video"
         }
     };
@@ -263,6 +321,43 @@ mod tests {
         assert_eq!(sent["prompt_expansion_mode"], "disabled", "the words are the person's");
         let (which, sent) = body(&request("wan-3.0", Provider::Fal, Pictures::Cast(vec!["data:1".into()])));
         assert_eq!((which, &sent["reference_image_urls"]), ("reference-to-video", &json!(["data:1"])));
+    }
+
+    /// Against fal's own pages of December 31, 2026: only fields that each one has, by its own names.
+    #[test]
+    fn each_new_model_is_asked_in_its_own_words() {
+        let words = |id: &str| body(&request(id, Provider::Fal, Pictures::None)).1;
+        assert_eq!(words("kling-4.5"), json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "480p", "aspect_ratio": "16:9"}));
+        assert_eq!(words("muse-video-2"), json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "720p", "aspect_ratio": "16:9"}));
+        assert_eq!(words("h3"), json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "768P", "seed": 7, "prompt_expansion_mode": "disabled", "aspect_ratio": "16:9"}));
+        assert_eq!(words("h3-max")["generate_audio"], json!(true));
+        assert_eq!(words("pixverse-v7"), json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "480p", "seed": 7, "generate_audio_switch": true, "aspect_ratio": "16:9"}));
+        assert_eq!(words("happy-wan"), json!({"prompt": "a harbour at dawn", "duration": 5, "resolution": "480p", "audio": true, "aspect_ratio": "16:9"}));
+        assert_eq!(words("magi-2"), json!({"prompt": "a harbour at dawn", "duration": 5, "seed": 7, "generate_audio": true, "enable_prompt_expansion": false, "aspect_ratio": "16:9"}));
+        assert_eq!(words("seedance-2.6"), json!({"prompt": "a harbour at dawn", "duration": "5", "resolution": "720p", "generate_audio": true, "aspect_ratio": "16:9"}));
+
+        let cast = |id: &str| body(&request(id, Provider::Fal, Pictures::Cast(vec!["data:1".into(), "data:2".into()]))).1;
+        assert_eq!(cast("pixverse-v7")["image_references"], json!([{"ref_name": "Image1", "image_url": "data:1"}, {"ref_name": "Image2", "image_url": "data:2"}]));
+        for (id, name) in [("kling-4.5", "image_urls"), ("seedance-2.6", "image_urls"), ("muse-video-2", "reference_image_urls"), ("h3", "reference_image_urls"), ("happy-wan", "reference_image_urls")] {
+            assert_eq!(cast(id)[name], json!(["data:1", "data:2"]), "{id}");
+        }
+        let first = |id: &str| body(&request(id, Provider::Fal, Pictures::Frames { first: "data:1".into(), last: None })).1;
+        for (id, name) in [("kling-4.5", "start_image_url"), ("happy-wan", "start_image_url"), ("muse-video-2", "image_url"), ("pixverse-v7", "image_url"), ("seedance-2.6", "image_url")] {
+            assert_eq!(first(id)[name], json!("data:1"), "{id}");
+            assert!(first(id).get("aspect_ratio").is_none(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_model_that_does_not_follow_the_picture_is_told_its_shape() {
+        let picture = |width, height| {
+            let mut png = Cursor::new(vec![]);
+            image::RgbImage::new(width, height).write_to(&mut png, image::ImageFormat::Png).unwrap();
+            format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner()))
+        };
+        let shape = |first| body(&request("magi-2", Provider::Fal, Pictures::Frames { first, last: None })).1["aspect_ratio"].clone();
+        assert_eq!([shape(picture(72, 128)), shape(picture(100, 98)), shape(picture(1280, 720))], ["9:16", "1:1", "16:9"]);
+        assert_eq!(shape("data:1".into()), "16:9", "what cannot be read goes as the order says");
     }
 
     #[test]

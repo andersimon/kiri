@@ -172,6 +172,23 @@ mod tests {
         assert_eq!([0, 1, 250_000, 250_001, 12_340_000].map(shown), ["$0.00", "$0.01", "$0.25", "$0.26", "$12.34"]);
     }
 
+    /// What fal's pages said on December 31, 2026, for ten seconds.
+    #[test]
+    fn a_shot_at_fal_costs_what_its_page_says() {
+        let of = |id: &str, quality| super::of(Model::of(id).unwrap().route(Provider::Fal).unwrap().size(quality), 10, None).unwrap().micro;
+        let both = |id| [of(id, Quality::Draft), of(id, Quality::Master)];
+        assert_eq!(both("kling-4.5"), [660_000, 2_460_000]);
+        assert_eq!(both("muse-video-2"), [800_000, 800_000]);
+        assert_eq!(both("h3"), [600_000, 1_300_000]);
+        assert_eq!(both("h3-max"), [800_000, 1_600_000]);
+        assert_eq!(both("pixverse-v7"), [355_200, 1_420_800]);
+        assert_eq!(both("happy-wan"), [500_000, 2_000_000]);
+        assert_eq!(both("magi-2"), [1_000_000, 1_000_000]);
+        assert_eq!(both("seedance-2.6"), [5_054_400, 12_441_600]);
+        let by_token = |width: u64, height: u64, per_million: u64| width * height * 24 / 1024 * per_million / 1_000;
+        assert_eq!([by_token(1280, 720, 23_400), by_token(1920, 1080, 25_600)], [505_440, 1_244_160]);
+    }
+
     #[test]
     fn dollars_with_their_decimals_are_read_whole() {
         assert_eq!(["0.250000000", "1", "12.5", "0.000000001", "0"].map(micro_of), [Some(250_000), Some(1_000_000), Some(12_500_000), Some(1), Some(0)]);
@@ -243,6 +260,8 @@ mod tests {
         assert_eq!([of("flux-3.1", one, 0), of("flux-3.1", one, 10), of("flux-3.1", two, 3)], [30_000, 30_000, 60_000]);
         assert_eq!([of("flux-3.1-fast", one, 0), of("flux-3.1-fast", two, 10)], [15_000, 40_000]);
         assert_eq!([of("qwen-image-3.5", one, 0), of("qwen-image-3.5", one, 1), of("qwen-image-3.5", two, 3)], [12_000, 20_000, 48_000]);
+        assert_eq!([of("flux-3-edit", one, 1), of("flux-3-edit", two, 10), of("muse-image-2", two, 0)], [48_000, 100_000, 10_000]);
+        assert_eq!([of("gpt-image-2.6-flare", one, 0), of("gpt-image-2.6-sunburst", one, 0), of("gpt-image-2.6-sunburst", two, 1)], [53_000, 211_000, 437_000]);
         assert_eq!([15_000, 30_000, 28_000, 1_000_000, 1_234_567].map(exactly), ["$0.015", "$0.03", "$0.028", "$1.00", "$1.234567"]);
     }
 

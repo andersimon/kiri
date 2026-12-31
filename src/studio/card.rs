@@ -17,7 +17,7 @@ use rust_i18n::t;
 use super::cast::{self, Unfit};
 use super::clip::NotSaved;
 use super::manifest::{Member, Shot, State};
-use super::models::{MODELS, MOST_CAST, Model, Provider, Quality, Shape};
+use super::models::{DEAR_SECOND, MODELS, MOST_CAST, Model, Provider, Quality, Rate, Route, Shape};
 use super::preview::Preview;
 use super::price::{Price, shown, shown_down};
 use super::provider::{Kind, Trouble};
@@ -127,6 +127,7 @@ pub(super) fn why_not(why: &NotShot, provider: Provider) -> SharedString {
         NotShot::NotOffered => t!("studio.wrong.not_offered"),
         NotShot::Empty => t!("studio.wrong.empty"),
         NotShot::TooLong(over) => t!("studio.wrong.too_long", count = over),
+        NotShot::NothingToChange => t!("studio.stills.needs_picture"),
         NotShot::NoCast => t!("studio.wrong.no_cast"),
         NotShot::TooManyCast(over) => t!("studio.wrong.too_many_cast", count = over),
         NotShot::FrameAndCast => t!("studio.wrong.frame_and_cast"),
@@ -312,6 +313,9 @@ impl ShotCard {
             |order| {
                 (order.model, order.provider) = (model.id, provider);
                 order.seconds = model.nearest_length(order.seconds);
+                if model.route(provider).is_some_and(Route::one_size) {
+                    order.quality = Quality::Draft;
+                }
             },
             cx,
         );
@@ -474,6 +478,29 @@ impl ShotCard {
     }
 }
 
+/// A model in a list: under its name, what it is best at.
+pub(super) fn model_item(name: String, hint: String) -> PopupMenuItem {
+    let said = format!("{name}. {hint}");
+    PopupMenuItem::element(move |_, cx| {
+        let hint = div().text_xs().text_color(cx.t().lana_tenue()).child(hint.clone());
+        div().v_flex().py(px(3.)).child(name.clone()).child(hint)
+    })
+    .accessibility_label(said)
+}
+
+/// What a minute costs, by fal's published prices. Runware's are not known until its card is read.
+fn a_minute(route: &Route) -> Option<String> {
+    let (Rate::Written(draft), Rate::Written(master)) = (route.draft.rate, route.master.rate) else { return None };
+    let (from, to) = (shown(draft * 60), shown(master * 60));
+    Some(if from == to { t!("studio.a_minute", price = from).into_owned() } else { t!("studio.a_minute_between", from = from, to = to).into_owned() })
+}
+
+/// A warning about money, before pressing. Nothing has failed, so it is not red.
+pub(super) fn dear_line(text: impl Into<SharedString>, cx: &App) -> Div {
+    let icon = Icon::new(IconName::TriangleAlert).xsmall().text_color(cx.t().lana());
+    div().h_flex().gap_1p5().child(icon).child(div().min_w_0().flex_1().text_sm().font_semibold().child(text.into()))
+}
+
 /// An order for the same as a shot. None if this Lup no longer has its model.
 fn again(shot: &Shot, video: Option<String>, thread: Option<u64>) -> Option<Order> {
     let model = Model::of(&shot.model)?;
@@ -570,11 +597,17 @@ impl ShotCard {
         let (this, now) = (cx.entity().downgrade(), (self.order.model, self.order.provider));
         let button = Button::new("model").ghost().small().label(label).tooltip(t!("studio.model_tip")).dropdown_caret(true);
         button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, _, _| {
+            menu = menu.scrollable(true).max_h(px(440.));
             for provider in Provider::ALL {
                 menu = menu.label(provider.name());
                 for (model, route) in MODELS.iter().filter_map(|model| Some((model, model.route(provider)?))) {
-                    let (this, sizes) = (this.clone(), format!("{} / {}", route.draft.name, route.master.name));
-                    let item = PopupMenuItem::new(format!("{}  {sizes}", model.name)).checked((model.id, provider) == now);
+                    let this = this.clone();
+                    let sizes = if route.one_size() { route.draft.name.to_string() } else { format!("{} / {}", route.draft.name, route.master.name) };
+                    let hint = match a_minute(route) {
+                        Some(price) => format!("{} · {price}", model.hint()),
+                        None => model.hint().into_owned(),
+                    };
+                    let item = model_item(format!("{}  {sizes}", model.name), hint).checked((model.id, provider) == now);
                     menu = menu.item(item.on_click(move |_, _, cx| {
                         this.update(cx, |this, cx| this.picks_model(model, provider, cx)).ok();
                     }));
@@ -647,6 +680,7 @@ impl ShotCard {
                 let row = row.child(self.attached("no-first", path, label, |order| (order.first_frame, order.last_frame, order.follows) = (None, None, None), cx));
                 match &self.order.last_frame {
                     Some(path) => row.child(self.attached("no-last", path, t!("studio.ends_here"), |order| order.last_frame = None, cx)),
+                    None if Model::of(self.order.model).is_some_and(|model| !model.ends) => row,
                     None => row.child(
                         Button::new("last").ghost().small().icon(Icon::new(IconName::Plus)).label(t!("studio.last_frame")).on_click(cx.listener(|this, _, _, cx| this.chooses_picture(false, cx))),
                     ),
@@ -820,12 +854,14 @@ impl ShotCard {
         let size = route.size(self.order.quality);
         let size = match self.order.first_frame {
             Some(_) => t!("studio.sent.size_of_picture", size = size.name).into_owned(),
+            // fal is told the name of the size, and only the model knows how many pixels it is.
+            None if route.provider == Provider::Fal => size.name.to_string(),
             None => {
                 let (width, height) = size.pixels(self.order.shape);
                 format!("{}, {width}×{height}", size.name)
             }
         };
-        let seed = self.order.seed.map(|seed| seed.to_string()).unwrap_or_default();
+        let seed = self.order.seed.filter(|_| model.seeded).map_or_else(|| t!("studio.sent.no_seed").into_owned(), |seed| seed.to_string());
         let price = price.map_or_else(|| t!("studio.asking_price", who = self.order.provider.name()).into_owned(), |price| price.shown());
         let facts = [
             (t!("studio.sent.model"), format!("{}, {}", model.name, self.order.provider.name())),
@@ -878,7 +914,10 @@ impl ShotCard {
         // Seen before pressing. When it is pressed it is seen again, with the list held.
         let purse = self.order.video.as_ref().and_then(|video| self.reel.read(cx).purse(video));
         let over = purse.filter(|purse| price.is_some_and(|price| !purse.fits(price)));
-        let sizes = self.order.route().map(|(_, route)| (route.draft.name, route.master.name));
+        let sizes = self.order.route().filter(|(_, route)| !route.one_size()).map(|(_, route)| (route.draft.name, route.master.name));
+        let model = Model::of(self.order.model);
+        let (seeded, ends) = model.map_or((true, true), |model| (model.seeded, model.ends));
+        let no_end = !ends && self.order.last_frame.is_some();
         let mut row = div().h_flex().flex_wrap().gap_1p5().child(self.model_button(cx));
         if let Some((draft, master)) = sizes {
             let choices = vec![
@@ -905,7 +944,7 @@ impl ShotCard {
                 .small()
                 .primary()
                 .label(if self.leaving { t!("studio.leaving") } else { label })
-                .disabled(self.leaving || price.is_none() || over.is_some() || !unfit.is_empty() || !usable || self.is_empty(cx))
+                .disabled(self.leaving || price.is_none() || over.is_some() || no_end || !unfit.is_empty() || !usable || self.is_empty(cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(price) = price {
                         this.shoots(price, window, cx);
@@ -919,11 +958,17 @@ impl ShotCard {
             let beside = beside.map(|text| quiet(text, cx).min_w_0().flex_1());
             div().h_flex().flex_wrap().justify_end().gap_3().children(beside).child(shoot).into_any_element()
         };
-        let master_of = self.order.master_of.as_ref().map(|id| quiet(t!("studio.master_of", shot = id), cx));
+        let master_of = self.order.master_of.as_ref().map(|id| {
+            quiet(if seeded { t!("studio.master_of", shot = id) } else { t!("studio.master_of_no_seed", shot = id) }, cx)
+        });
         let take_of = self.order.take_of.as_ref().map(|id| quiet(t!("studio.take.of", shot = id), cx));
-        let next_seed = self.order.seed.map(|seed| quiet(t!("studio.take.next_seed", seed = seed), cx));
+        let next_seed = self.order.seed.filter(|_| seeded).map(|seed| quiet(t!("studio.take.next_seed", seed = seed), cx));
         let rewrites = Model::of(self.order.model).filter(|model| model.rewrites);
         let rewrites = rewrites.map(|model| quiet(t!("studio.rewrites", model = model.name), cx));
+        // By the price that is on the button, whichever model it is.
+        let second = price.map(|price| price.micro / u64::from(self.order.seconds.max(1))).filter(|second| *second >= DEAR_SECOND);
+        let dear = second.map(|second| dear_line(t!("studio.dear", price = shown(second * 60)), cx));
+        let no_end = no_end.then(|| wrong_line(t!("studio.wrong.no_end"), cx));
         let elsewhere = self.elsewhere.clone().map(|told| quiet(told, cx));
         let wrong = match over {
             Some(purse) => {
@@ -935,7 +980,7 @@ impl ShotCard {
             None => self.wrong.clone().map(|wrong| wrong_line(wrong, cx)),
         };
         let unfit = Self::unfit_lines(&unfit, cx);
-        let foot = div().v_flex().flex_none().gap_2().children(elsewhere).children(unfit).children(wrong).child(foot).into_any_element();
+        let foot = div().v_flex().flex_none().gap_2().children(elsewhere).children(unfit).children(no_end).children(dear).children(wrong).child(foot).into_any_element();
         let body = div()
             .v_flex()
             .gap_2()
@@ -1003,7 +1048,8 @@ impl ShotCard {
                 move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.plays(&plays, cx)),
             )),
         );
-        if shot.quality == Quality::Draft {
+        let one_size = Model::of(&shot.model).and_then(|model| model.route(shot.provider)).is_some_and(Route::one_size);
+        if shot.quality == Quality::Draft && !one_size {
             let shot = shot.clone();
             row = row.child(button("master", t!("studio.make_master")).tooltip(t!("studio.make_master_tip")).on_click(cx.listener(
                 move |this, _, window, cx| this.makes_master(&shot, window, cx),
@@ -1085,7 +1131,8 @@ impl ShotCard {
         row = row.child(Button::new("keep-take").xsmall().ghost().label(label).on_click(cx.listener(move |this, _, _, cx| {
             this.reel.update(cx, |reel, cx| reel.keeps(&id, !kept, cx));
         })));
-        let seed = quiet(t!("studio.take.seed", seed = shot.seed), cx);
+        let seeded = Model::of(&shot.model).is_none_or(|model| model.seeded);
+        let seed = seeded.then(|| quiet(t!("studio.take.seed", seed = shot.seed), cx));
         let choice = choose.map(|(draft, master)| {
             let line = quiet(t!("studio.take.choose", draft = draft, master = master), cx);
             let declines = master.clone();
@@ -1095,7 +1142,7 @@ impl ShotCard {
             let uses = uses.on_click(cx.listener(move |this, _, _, cx| this.reel.update(cx, |reel, cx| reel.keeps(&master, true, cx))));
             div().v_flex().gap_1().child(line).child(div().h_flex().flex_wrap().gap_2().child(keep).child(uses))
         });
-        div().v_flex().gap_1p5().child(seed).child(row).children(choice)
+        div().v_flex().gap_1p5().children(seed).child(row).children(choice)
     }
 
     fn told(&self, shot: &Shot, cx: &mut Context<Self>) -> Div {

@@ -1,9 +1,16 @@
 //! The video models Lup offers, and what each one allows at each provider. Checked on December 29, 2026 against Runware's
-//! published schemas and fal's model pages: if something changes there, it is changed here with its date.
+//! published schemas, and on December 31, 2026 against fal's own page of each model
+//! (https://fal.ai/models/<endpoint>/llms.txt): if something changes there, it is changed here with its date.
 //!
-//! Only models that take a seed are here. No provider promises that the same seed gives the same clip at another size: a
-//! master is a new take that starts from the same place, and the window says so.
+//! No provider promises that the same seed gives the same clip at another size: a master is a new take that starts from
+//! the same place, and the window says so. Some models take no seed at all, and then the window says that instead.
+//!
+//! Not here, though asked for: Pika H3 Flex, which fal does not have, and H3 Max's 3d-to-video, which starts from a video
+//! made in Blender and published at an address, and a shot starts from pictures.
 
+use std::borrow::Cow;
+
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -96,6 +103,9 @@ pub struct Route {
     pub master: Size,
     /// Whether it takes pictures of the cast here.
     pub cast: bool,
+    /// How many of the cast come with the price, and what each one more adds, in millionths of a dollar. None where they
+    /// cost nothing, and where the rate card says it.
+    pub dearer_cast: Option<(usize, u64)>,
 }
 
 impl Route {
@@ -104,6 +114,11 @@ impl Route {
             Quality::Draft => &self.draft,
             Quality::Master => &self.master,
         }
+    }
+
+    /// Whether it makes one size only, and so there is no draft to tell from a master.
+    pub fn one_size(&self) -> bool {
+        self.draft == self.master
     }
 }
 
@@ -128,8 +143,16 @@ pub struct Model {
     pub naming: Naming,
     /// It rewrites the words by itself, and there is no way to tell it not to. The others are told not to.
     pub rewrites: bool,
+    /// It takes a seed. Without one, asking for the same again gives something else.
+    pub seeded: bool,
+    /// It takes a picture to end on, beside the one to start from.
+    pub ends: bool,
     pub routes: &'static [Route],
 }
+
+/// From here on the window warns before the button: in millionths of a dollar, a second of video and a still.
+pub const DEAR_SECOND: u64 = 333_000;
+pub const DEAR_STILL: u64 = 100_000;
 
 /// Most pictures of the cast in one shot: what every model that takes them allows.
 pub const MOST_CAST: usize = 9;
@@ -142,7 +165,12 @@ const fn written(name: &'static str, wide: (u32, u32), micro: u64) -> Size {
     Size { name, wide, rate: Rate::Written(micro) }
 }
 
-pub static MODELS: [Model; 4] = [
+/// The way to a model at fal.
+const fn fal(at: &'static str, draft: Size, master: Size, cast: bool) -> Route {
+    Route { provider: Provider::Fal, at, card: "", draft, master, cast, dearer_cast: None }
+}
+
+pub static MODELS: [Model; 12] = [
     Model {
         id: "wan-3.0",
         name: "Wan 3.0",
@@ -152,6 +180,8 @@ pub static MODELS: [Model; 4] = [
         longest_prompt: 20_000,
         naming: Naming::Words,
         rewrites: false,
+        seeded: true,
+        ends: true,
         routes: &[
             Route {
                 provider: Provider::Fal,
@@ -160,6 +190,7 @@ pub static MODELS: [Model; 4] = [
                 draft: written("480p", (832, 480), 50_000),
                 master: written("1080p", (1920, 1080), 200_000),
                 cast: true,
+                dearer_cast: None,
             },
             Route {
                 provider: Provider::Runware,
@@ -168,8 +199,123 @@ pub static MODELS: [Model; 4] = [
                 draft: card("480p", (832, 480), "480p"),
                 master: card("1080p", (1920, 1080), "1080p"),
                 cast: true,
+                dearer_cast: None,
             },
         ],
+    },
+    Model {
+        id: "kling-4.5",
+        name: "Kling 4.5 Preview",
+        shortest: 3,
+        longest: 45,
+        step: 1,
+        // Fifty-two thousand in English, and this many in other alphabets.
+        longest_prompt: 22_000,
+        naming: Naming::At,
+        rewrites: false,
+        seeded: false,
+        ends: true,
+        routes: &[fal("kling/v4.5-preview", written("480p", (832, 480), 66_000), written("1080p", (1920, 1080), 246_000), true)],
+    },
+    Model {
+        id: "muse-video-2",
+        name: "Muse Video 2",
+        shortest: 4,
+        longest: 30,
+        step: 1,
+        longest_prompt: 31_964,
+        naming: Naming::At,
+        rewrites: false,
+        seeded: false,
+        ends: false,
+        routes: &[fal("meta/muse-video-2", written("720p", (1280, 720), 80_000), written("720p", (1280, 720), 80_000), true)],
+    },
+    Model {
+        id: "h3",
+        name: "MiniMax H3",
+        shortest: 5,
+        longest: 15,
+        step: 1,
+        longest_prompt: 50_000,
+        naming: Naming::Words,
+        rewrites: false,
+        seeded: true,
+        ends: true,
+        routes: &[Route {
+            // 2K is made out of a clip at 768p, so a draft at that size is the closest to it.
+            dearer_cast: Some((5, 80_000)),
+            ..fal("minimax/h3", written("768p", (1344, 768), 60_000), written("2K", (2560, 1440), 130_000), true)
+        }],
+    },
+    Model {
+        id: "h3-max",
+        name: "MiniMax H3 Max",
+        shortest: 5,
+        longest: 15,
+        step: 1,
+        longest_prompt: 50_000,
+        naming: Naming::Words,
+        rewrites: false,
+        seeded: true,
+        ends: true,
+        // It takes the cast, but charges for what the pictures weigh, and that cannot be known beforehand.
+        routes: &[fal("minimax/h3-max", written("768p", (1344, 768), 80_000), written("1080p", (1920, 1080), 160_000), false)],
+    },
+    Model {
+        id: "pixverse-v7",
+        name: "PixVerse V7",
+        shortest: 3,
+        longest: 60,
+        step: 1,
+        longest_prompt: 20_000,
+        naming: Naming::At,
+        rewrites: false,
+        seeded: true,
+        ends: false,
+        routes: &[fal("pixverse/v7", written("480p", (832, 480), 35_520), written("1080p", (1920, 1080), 142_080), true)],
+    },
+    Model {
+        id: "happy-wan",
+        name: "HappyWan",
+        shortest: 2,
+        longest: 45,
+        step: 1,
+        longest_prompt: 25_000,
+        naming: Naming::Words,
+        rewrites: false,
+        seeded: false,
+        ends: true,
+        // At half this price until January 14, 2027: fal says it when it is asked, and this is for afterwards too.
+        routes: &[fal("alibaba/happy-wan", written("480p", (832, 480), 50_000), written("1080p", (1920, 1080), 200_000), true)],
+    },
+    Model {
+        id: "magi-2",
+        name: "MAGI-2",
+        shortest: 4,
+        longest: 30,
+        step: 1,
+        longest_prompt: 15_000,
+        naming: Naming::Words,
+        rewrites: false,
+        seeded: true,
+        ends: true,
+        // It takes the cast, but its page does not say how the words are to name each picture.
+        routes: &[fal("sand-ai/magi-2", written("1080p", (1920, 1080), 100_000), written("1080p", (1920, 1080), 100_000), false)],
+    },
+    Model {
+        id: "seedance-2.6",
+        name: "Seedance 2.6",
+        shortest: 4,
+        longest: 30,
+        step: 1,
+        longest_prompt: 50_000,
+        naming: Naming::At,
+        rewrites: false,
+        seeded: false,
+        ends: true,
+        // Its page gives the price by the token: width x height x 24 / 1024 of them a second, at $0.0234 a thousand at 720p
+        // and $0.0256 at 1080p.
+        routes: &[fal("bytedance/seedance-2.6", written("720p", (1280, 720), 505_440), written("1080p", (1920, 1080), 1_244_160), true)],
     },
     Model {
         id: "h3-max-turbo",
@@ -180,6 +326,8 @@ pub static MODELS: [Model; 4] = [
         longest_prompt: 7_000,
         naming: Naming::Words,
         rewrites: false,
+        seeded: true,
+        ends: true,
         routes: &[
             Route {
                 provider: Provider::Fal,
@@ -189,6 +337,7 @@ pub static MODELS: [Model; 4] = [
                 master: written("1080p", (1920, 1080), 80_000),
                 // It takes them, but charges for what they weigh, and that cannot be known beforehand.
                 cast: false,
+                dearer_cast: None,
             },
             Route {
                 provider: Provider::Runware,
@@ -197,6 +346,7 @@ pub static MODELS: [Model; 4] = [
                 draft: card("480p", (832, 480), "480p"),
                 master: card("768p", (1344, 768), "768p"),
                 cast: false,
+                dearer_cast: None,
             },
         ],
     },
@@ -209,6 +359,8 @@ pub static MODELS: [Model; 4] = [
         longest_prompt: 50_000,
         naming: Naming::At,
         rewrites: false,
+        seeded: true,
+        ends: true,
         routes: &[Route {
             provider: Provider::Runware,
             at: "bytedance:seedance@2.6-flash",
@@ -216,6 +368,7 @@ pub static MODELS: [Model; 4] = [
             draft: card("720p", (1280, 720), "Text/Image to Video · 720p"),
             master: card("1080p", (1920, 1080), "Text/Image to Video · 1080p"),
             cast: true,
+            dearer_cast: None,
         }],
     },
     Model {
@@ -227,6 +380,8 @@ pub static MODELS: [Model; 4] = [
         longest_prompt: 3_000,
         naming: Naming::Words,
         rewrites: true,
+        seeded: true,
+        ends: true,
         routes: &[Route {
             provider: Provider::Runware,
             at: "google:3@3",
@@ -234,11 +389,31 @@ pub static MODELS: [Model; 4] = [
             draft: card("720p", (1280, 720), "720p · with audio"),
             master: card("1080p", (1920, 1080), "1080p · with audio"),
             cast: false,
+            dearer_cast: None,
         }],
     },
 ];
 
 impl Model {
+    /// What it is best at, in a few words.
+    pub fn hint(&self) -> Cow<'static, str> {
+        match self.id {
+            "wan-3.0" => t!("studio.hint.wan"),
+            "kling-4.5" => t!("studio.hint.kling"),
+            "muse-video-2" => t!("studio.hint.muse_video"),
+            "h3" => t!("studio.hint.h3"),
+            "h3-max" => t!("studio.hint.h3_max"),
+            "h3-max-turbo" => t!("studio.hint.h3_turbo"),
+            "pixverse-v7" => t!("studio.hint.pixverse"),
+            "happy-wan" => t!("studio.hint.happy_wan"),
+            "magi-2" => t!("studio.hint.magi"),
+            "seedance-2.6" => t!("studio.hint.seedance"),
+            "seedance-2.6-flash" => t!("studio.hint.seedance_flash"),
+            "veo-3.1-fast" => t!("studio.hint.veo"),
+            _ => Cow::Borrowed(""),
+        }
+    }
+
     /// None for one that a newer Lup wrote down.
     pub fn of(id: &str) -> Option<&'static Self> {
         MODELS.iter().find(|model| model.id == id)
@@ -260,13 +435,17 @@ impl Model {
 
 // ---------------------------------------------------------------------------------------------
 // Still pictures. Only at fal.ai. The endpoints, what each is sent and the prices are from fal's own page of each model
-// (https://fal.ai/models/<endpoint>/llms.txt), read on December 30, 2026.
+// (https://fal.ai/models/<endpoint>/llms.txt), read on December 31, 2026.
 
 /// Which fields a still model is asked with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
     Flux,
     Qwen,
+    Muse,
+    Banana,
+    /// With the quality it is asked for, which is most of its price.
+    Gpt(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -329,8 +508,9 @@ pub struct StillModel {
     pub name: &'static str,
     /// The owner and app at fal: what a job is asked about under, once sent.
     pub app: &'static str,
-    /// What goes after the app to make one from words alone, and from pictures too.
-    pub from_words: &'static str,
+    /// What goes after the app to make one from words alone, and from pictures too. Nothing, if it is the app itself. None
+    /// for one that only changes a picture.
+    pub from_words: Option<&'static str>,
     pub from_pictures: &'static str,
     /// What one costs at 1K and at 2K, in millionths of a dollar.
     pub micro: [u64; 2],
@@ -341,15 +521,15 @@ pub struct StillModel {
     pub longest_prompt: Option<usize>,
 }
 
-/// What both of them take.
+/// What every one of them takes.
 pub const MOST_REFERENCES: usize = 10;
 
-pub static STILL_MODELS: [StillModel; 3] = [
+pub static STILL_MODELS: [StillModel; 8] = [
     StillModel {
         id: "flux-3.1",
-        name: "FLUX 3.1 Image",
+        name: "FLUX 3.1 Image Quality",
         app: "blackforestlabs/flux-3.1",
-        from_words: "text-to-image",
+        from_words: Some("text-to-image"),
         from_pictures: "edit-image",
         micro: [30_000, 60_000],
         micro_per_reference: 0,
@@ -360,9 +540,20 @@ pub static STILL_MODELS: [StillModel; 3] = [
         id: "flux-3.1-fast",
         name: "FLUX 3.1 Image Fast",
         app: "blackforestlabs/flux-3.1",
-        from_words: "fast/text-to-image",
+        from_words: Some("fast/text-to-image"),
         from_pictures: "fast/edit-image",
         micro: [15_000, 40_000],
+        micro_per_reference: 0,
+        family: Family::Flux,
+        longest_prompt: None,
+    },
+    StillModel {
+        id: "flux-3-edit",
+        name: "FLUX 3 Image Edit",
+        app: "blackforestlabs/flux-3",
+        from_words: None,
+        from_pictures: "edit-image",
+        micro: [48_000, 100_000],
         micro_per_reference: 0,
         family: Family::Flux,
         longest_prompt: None,
@@ -371,16 +562,80 @@ pub static STILL_MODELS: [StillModel; 3] = [
         id: "qwen-image-3.5",
         name: "Qwen Image 3.5",
         app: "alibaba/qwen-image-3.5",
-        from_words: "text-to-image",
+        from_words: Some("text-to-image"),
         from_pictures: "edit",
         micro: [12_000, 24_000],
         micro_per_reference: 8_000,
         family: Family::Qwen,
         longest_prompt: Some(5_000),
     },
+    StillModel {
+        id: "muse-image-2",
+        name: "Muse Image 2",
+        app: "meta/muse-image-2",
+        from_words: Some(""),
+        from_pictures: "edit",
+        micro: [10_000, 10_000],
+        micro_per_reference: 0,
+        family: Family::Muse,
+        longest_prompt: None,
+    },
+    StillModel {
+        id: "nano-banana-3",
+        name: "Nano Banana 3",
+        app: "google/nano-banana-3",
+        from_words: Some(""),
+        from_pictures: "edit",
+        // By the token at fal: $35.294 a million, and Google counts 1,120 for a picture at 1K and 1,680 at 2K. With some more
+        // for what it thinks.
+        micro: [42_000, 62_000],
+        micro_per_reference: 0,
+        family: Family::Banana,
+        longest_prompt: Some(50_000),
+    },
+    StillModel {
+        id: "gpt-image-2.6-flare",
+        name: "GPT Image 2.6 Flare, high",
+        app: "openai/gpt-image-2.6",
+        from_words: Some("flare/text-to-image"),
+        from_pictures: "flare/edit",
+        // By the token. These are of the square, the dearest shape, from the table at the foot of its page. fal adds the
+        // words, and the pictures to start from by what they weigh: its own example counts a thousand tokens.
+        micro: [53_000, 108_000],
+        micro_per_reference: 8_000,
+        family: Family::Gpt("high"),
+        longest_prompt: Some(32_000),
+    },
+    StillModel {
+        id: "gpt-image-2.6-sunburst",
+        name: "GPT Image 2.6 Sunburst, max",
+        app: "openai/gpt-image-2.6",
+        from_words: Some("sunburst/text-to-image"),
+        from_pictures: "sunburst/edit",
+        // From the same table.
+        micro: [211_000, 429_000],
+        micro_per_reference: 8_000,
+        family: Family::Gpt("max"),
+        longest_prompt: Some(32_000),
+    },
 ];
 
 impl StillModel {
+    /// What it is best at, in a few words.
+    pub fn hint(&self) -> Cow<'static, str> {
+        match self.id {
+            "flux-3.1" => t!("studio.hint.flux"),
+            "flux-3.1-fast" => t!("studio.hint.flux_fast"),
+            "flux-3-edit" => t!("studio.hint.flux_edit"),
+            "qwen-image-3.5" => t!("studio.hint.qwen"),
+            "muse-image-2" => t!("studio.hint.muse_image"),
+            "nano-banana-3" => t!("studio.hint.banana"),
+            "gpt-image-2.6-flare" => t!("studio.hint.gpt_flare"),
+            "gpt-image-2.6-sunburst" => t!("studio.hint.gpt_sunburst"),
+            _ => Cow::Borrowed(""),
+        }
+    }
+
     /// None for one that a newer Lup wrote down.
     pub fn of(id: &str) -> Option<&'static Self> {
         STILL_MODELS.iter().find(|model| model.id == id)
@@ -388,7 +643,7 @@ impl StillModel {
 
     /// Whether it can leave the background of a picture see-through.
     pub fn transparent(&self) -> bool {
-        self.family == Family::Qwen
+        matches!(self.family, Family::Qwen | Family::Banana | Family::Gpt(_))
     }
 }
 
@@ -399,6 +654,9 @@ mod tests {
     #[test]
     fn a_draft_is_smaller_and_never_dearer_than_its_master() {
         for route in MODELS.iter().flat_map(|model| model.routes) {
+            if route.one_size() {
+                continue;
+            }
             assert!(route.draft.wide.0 < route.master.wide.0, "{}", route.at);
             if let (Rate::Written(draft), Rate::Written(master)) = (route.draft.rate, route.master.rate) {
                 assert!(draft < master, "{}", route.at);
@@ -411,6 +669,16 @@ mod tests {
         let veo = Model::of("veo-3.1-fast").unwrap();
         assert_eq!(veo.lengths().collect::<Vec<_>>(), [4, 6, 8]);
         assert_eq!([1, 5, 7, 30].map(|seconds| veo.nearest_length(seconds)), [4, 4, 6, 8]);
+    }
+
+    #[test]
+    fn every_model_says_what_it_is_best_at_and_is_there_once() {
+        let hints = MODELS.iter().map(|model| (model.id, model.hint())).chain(STILL_MODELS.iter().map(|model| (model.id, model.hint())));
+        let mut seen = std::collections::HashSet::new();
+        for (id, hint) in hints {
+            assert!((2..=6).contains(&hint.split_whitespace().count()) && !hint.contains("studio."), "{id}: {hint}");
+            assert!(seen.insert(id), "{id} is there twice");
+        }
     }
 
     #[test]

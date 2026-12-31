@@ -12,9 +12,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use super::super::card::{how_it_fails, quiet, why_not, wrong_line};
+use super::super::card::{dear_line, how_it_fails, model_item, quiet, why_not, wrong_line};
 use super::super::manifest::{State, existing};
-use super::super::models::{Aspect, MOST_REFERENCES, Provider, Resolution, STILL_MODELS, StillModel};
+use super::super::models::{Aspect, DEAR_STILL, MOST_REFERENCES, Provider, Resolution, STILL_MODELS, StillModel};
 use super::super::price::{exactly, shown, shown_down};
 use super::super::queue::NotShot;
 use super::super::reel::{Picture, Reel};
@@ -222,9 +222,10 @@ impl StillsView {
         let (this, now) = (cx.entity().downgrade(), self.order.model);
         let button = Button::new("still-model").ghost().small().label(self.model().name).tooltip(t!("studio.model_tip")).dropdown_caret(true);
         button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            let menu = menu.scrollable(true).max_h(px(440.));
             let menu = STILL_MODELS.iter().fold(menu.label(Provider::Fal.name()), |menu, model| {
                 let this = this.clone();
-                let item = PopupMenuItem::new(format!("{}  {}", model.name, exactly(model.micro[0]))).checked(model.id == now);
+                let item = model_item(format!("{}  {}", model.name, exactly(model.micro[0])), model.hint().into_owned()).checked(model.id == now);
                 menu.item(item.on_click(move |_, _, cx| {
                     this.update(cx, |this, cx| {
                         this.changes(
@@ -351,7 +352,10 @@ impl StillsView {
             Some(purse) => Some(wrong_line(t!("studio.video.over", left = shown_down(purse.left()), limit = shown(purse.limit)), cx)),
             None => self.wrong.clone().map(|wrong| wrong_line(wrong, cx)),
         };
-        let foot = div().v_flex().flex_none().gap_2().children(wrong);
+        let dear = price.filter(|price| price.micro >= DEAR_STILL).map(|price| dear_line(t!("studio.stills.dear", price = exactly(price.micro)), cx));
+        let lacks = self.model().from_words.is_none() && self.order.references.is_empty();
+        let needs = lacks.then(|| quiet(t!("studio.stills.needs_picture"), cx));
+        let foot = div().v_flex().flex_none().gap_2().children(needs).children(dear).children(wrong);
         if self.changes_key || has_key == Some(false) {
             return foot.child(self.key_form(has_key == Some(true), cx));
         }
@@ -362,7 +366,7 @@ impl StillsView {
         };
         let empty = self.prompt.read(cx).value().trim().is_empty();
         let make = Button::new("make-still").small().primary().label(label);
-        let make = make.disabled(self.leaving || price.is_none() || over.is_some() || !usable || empty);
+        let make = make.disabled(self.leaving || price.is_none() || over.is_some() || !usable || empty || lacks);
         let make = make.on_click(cx.listener(move |this, _, _, cx| {
             if let Some(price) = price {
                 this.makes(price, cx);

@@ -85,6 +85,8 @@ pub enum NotShot {
     NotOffered,
     Empty,
     TooLong(usize),
+    /// A still from a model that only changes a picture, without one.
+    NothingToChange,
     /// The cast is named, and the model takes no pictures of it.
     NoCast,
     /// So many more of the cast are named than a shot can carry.
@@ -278,6 +280,8 @@ impl Order {
             (None, None) if named.is_empty() => Pictures::None,
             (None, None) => Pictures::Cast(named.iter().map(|one| as_data(project, &one.picture)).collect::<Result<_, _>>()?),
             _ if !named.is_empty() => return Err(NotShot::FrameAndCast),
+            // It is not left out quietly.
+            (Some(_), Some(_)) if !model.ends => return Err(NotShot::NotOffered),
             // A last one alone is taken by almost none.
             (None, Some(last)) => return Err(NotShot::Picture(last.clone())),
             (Some(first), last) => Pictures::Frames {
@@ -512,7 +516,11 @@ impl Queue {
             return Some(*price);
         }
         let card = live.cards.get(route.card).and_then(|(card, _)| card.as_ref());
-        price::of(route.size(order.quality), order.seconds, card)
+        let price = price::of(route.size(order.quality), order.seconds, card)?;
+        Some(match (order.with(), route.dearer_cast) {
+            (With::Cast(many), Some((free, each))) => Price { micro: price.micro + each * many.saturating_sub(free) as u64, ..price },
+            _ => price,
+        })
     }
 
     /// Whether its provider has never been asked, or was too long ago.
@@ -949,6 +957,9 @@ impl Queue {
         if order.references.len() > MOST_REFERENCES || order.transparent && !model.transparent() {
             return Err(NotShot::NotOffered);
         }
+        if order.references.is_empty() && model.from_words.is_none() {
+            return Err(NotShot::NothingToChange);
+        }
         let pictures = order.references.iter().map(|path| as_data(&self.project, path)).collect::<Result<Vec<_>, _>>()?;
         let key = almacen::lee(Provider::Fal.key_id()).ok_or(NotShot::NoKey)?;
         // fal is asked what it would cost at the person's own prices, with nothing of theirs in the question.
@@ -1366,6 +1377,8 @@ mod tests {
             (Order { prompt: "@mira".into(), first_frame: frame(".lup/studio/cast/mira.png"), ..order() }, NotShot::FrameAndCast),
             (Order { first_frame: frame(".lup/studio/pictures/notes.png"), ..order() }, NotShot::Picture("notes.png".into())),
             (Order { first_frame: frame("secret.png"), ..order() }, NotShot::Picture("secret.png".into())),
+            // Its last picture is not left out quietly.
+            (Order { model: "muse-video-2", first_frame: frame("a.png"), last_frame: frame("b.png"), ..order() }, NotShot::NotOffered),
         ];
         for (order, why) in cases {
             assert_eq!(shoot(&queue, order).unwrap_err(), why);
@@ -1769,6 +1782,26 @@ mod tests {
         let (written, _) = Manifest::read(&project.0).unwrap();
         assert_eq!(written.shots.iter().map(|shot| shot.id.as_str()).collect::<Vec<_>>(), ["shot-001", "shot-002"]);
         assert_ne!(written.shots[0].job, written.shots[1].job);
+    }
+
+    #[test]
+    fn the_cast_that_costs_apart_is_in_the_price() {
+        let project = Project::new("dearcast");
+        let queue = queue(&project, &Fal::that(TAKEN, vec![DONE], vec![]));
+        let micro = |model, cast| queue.price(&Order { model, cast, ..order() }).unwrap().micro;
+        assert_eq!([0, 5, 6, 9].map(|cast| micro("h3", cast)), [300_000, 300_000, 380_000, 620_000]);
+        assert_eq!(micro("muse-video-2", 9), 400_000);
+    }
+
+    #[test]
+    fn one_that_only_changes_a_picture_is_not_sent_without_one() {
+        let project = Project::new("nopicture");
+        let fal = still_fal(TAKEN);
+        let queue = queue(&project, &fal);
+        let order = StillOrder { model: "flux-3-edit", ..still_order() };
+        let agreed = Price { micro: 48_000, about: true };
+        assert!(matches!(block_on(queue.write_down_still(order, agreed)), Err(NotShot::NothingToChange)));
+        assert_eq!(fal.count("POST"), 0);
     }
 
     /// Whole by what it says of itself, and all of it letters, so that the fake can give it out.
