@@ -149,6 +149,26 @@ fn is_the_engine_again(one: &Running, all: &[Running], first_tool: u64) -> bool 
         })
 }
 
+/// Whether it belongs to one of the tools Claude opens by itself on starting: they are there from the first second, but
+/// what they open in turn (`npx` and the like) takes a few more, and the AI may have begun to work by then.
+fn is_of_a_tool_there_from_the_start(one: &Running, all: &[Running], first_tool: u64) -> bool {
+    /// How long one of those takes to have all of its own open. Seen on 2026-12-31: five seconds.
+    const OPENS_ITS_OWN: u64 = 20 * 10_000_000;
+    let mut top = one;
+    // Up to the one Claude itself opened. Nothing goes round: each one is at least as old as the one below.
+    for _ in 0..all.len() {
+        let Some(parent) = all.iter().find(|parent| parent.pid == top.parent && parent.born <= top.born) else { return false };
+        if parent.name.eq_ignore_ascii_case("claude.exe") {
+            return top.pid != one.pid
+                && !top.name.eq_ignore_ascii_case("claude.exe")
+                && top.born.saturating_add(MARGIN) < first_tool
+                && one.born <= top.born.saturating_add(OPENS_ITS_OWN);
+        }
+        top = parent;
+    }
+    false
+}
+
 /// Whether among the processes of an engine there may be something its AI left running, which closing it would end.
 /// Nothing the AI runs is older than `first_tool`, when the first thing it ran was announced; without one it has run
 /// nothing. Left aside: the consoles, OpenCode's terminal daemon while it has nothing in it, and the engine's own program
@@ -161,7 +181,9 @@ pub fn may_have_left_running(all: &[Running], first_tool: Option<u64>) -> bool {
             return busy;
         }
         first_tool.is_some_and(|first| {
-            one.born.saturating_add(MARGIN) >= first && (busy || !is_the_engine_again(one, all, first))
+            one.born.saturating_add(MARGIN) >= first
+                && !is_of_a_tool_there_from_the_start(one, all, first)
+                && (busy || !is_the_engine_again(one, all, first))
         })
     })
 }
@@ -290,6 +312,41 @@ mod tests {
         assert!(!rest.looks(none, 0, start, 3 * MINUTE), "the count starts");
         assert!(!rest.looks(none, 0, start + 2 * MINUTE, 3 * MINUTE));
         assert!(rest.looks(none, 0, start + 3 * MINUTE, 3 * MINUTE));
+    }
+
+    /// As seen with the real Claude, opened by its `.cmd`: `npx` is there at once, and what it runs five seconds later.
+    #[test]
+    fn what_a_tool_from_the_start_opens_late_is_not_left_by_the_ai() {
+        const SECOND: u64 = 10_000_000;
+        let one = |pid: u32, parent: u32, at: u64, name: &str| Running {
+            pid,
+            parent,
+            born: 1000 * SECOND + at * SECOND / 10,
+            name: name.into(),
+            path: Some(PathBuf::from("C:/x").join(name)),
+        };
+        let engine = [
+            one(1, 0, 0, "cmd.exe"),
+            one(2, 1, 1, "claude.exe"),
+            one(3, 2, 7, "cmd.exe"),
+            one(4, 3, 11, "node.exe"),
+            one(5, 4, 55, "cmd.exe"),
+            one(6, 5, 55, "node.exe"),
+        ];
+        // It begins to work at four seconds, before the last two are there.
+        let first = Some(1004 * SECOND);
+        let with = |more: Running| engine.iter().cloned().chain([more]).collect::<Vec<_>>();
+        assert!(!may_have_left_running(&engine, first));
+        assert!(may_have_left_running(&with(one(9, 2, 55, "node.exe")), first), "opened by Claude itself");
+        assert!(may_have_left_running(&with(one(9, 2, 55, "bash.exe")), first), "a shell of the AI");
+        assert!(may_have_left_running(&with(one(9, 77, 55, "node.exe")), first), "nobody knows whose it is");
+        assert!(may_have_left_running(&with(one(9, 6, 600, "chrome.exe")), first), "what a tool opened much later");
+        // With another AI they are told apart as before.
+        let other: Vec<_> = engine.iter().cloned().map(|mut one| {
+            one.name = one.name.replace("claude", "opencode");
+            one
+        }).collect();
+        assert!(may_have_left_running(&other, first));
     }
 
     #[test]
