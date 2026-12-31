@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use crate::efectos::tendida;
+use crate::motion::{Fill, tendida};
 use crate::flotante::{Junto, hoja};
 use crate::ias::Ia;
 use crate::motor::Limite;
@@ -46,10 +46,15 @@ fn el_que_aprieta(limites: &[Limite], ahora: u64) -> Option<(&Limite, f32)> {
 /// La luz y la letra: callado mientras sobre, azul cuando falta poco y rojo cuando se ha acabado.
 fn color(lleva: f32, t: &Tintes) -> (Hsla, Hsla) {
     match lleva {
-        1.0.. => (t.grana(), t.grana()),
-        CASI.. => (t.azul(), t.azul_letra()),
-        _ => (t.lana_media(), t.lana_media()),
+        1.0.. => (t.error(), t.error()),
+        CASI.. => (t.accent(), t.accent_ink()),
+        _ => (t.ink_soft(), t.ink_soft()),
     }
+}
+
+/// The smoke while there is room; past the warning, the warning's color.
+fn filled(lleva: f32, luz: Hsla) -> Fill {
+    if lleva < CASI { Fill::Smoke } else { Fill::Solid(luz) }
 }
 
 fn tanto(lleva: f32) -> String {
@@ -78,9 +83,9 @@ fn cuando_exacto(limite: &Limite, ahora: u64) -> Option<String> {
 /// Lo que se dice de si llega, con su color: solo se señala cuando no.
 fn color_de(llega: Llega, t: &Tintes) -> Hsla {
     match llega {
-        Llega::No { .. } => t.azul_letra(),
-        Llega::Acabado => t.grana(),
-        _ => t.lana_tenue(),
+        Llega::No { .. } => t.accent_ink(),
+        Llega::Acabado => t.error(),
+        _ => t.ink_muted(),
     }
 }
 
@@ -100,14 +105,14 @@ pub fn linea((ia, limites): &Gasto, cx: &App) -> Option<impl IntoElement + use<>
     let ahora = ahora();
     let (limite, lleva) = el_que_aprieta(limites, ahora)?;
     let (luz, letra) = color(lleva, &t);
-    let hebra = div().flex_1().min_w_0().child(tendida(lleva, None, 6., luz, t.hebra_fuerte()));
+    let bar = div().flex_1().min_w_0().child(tendida(lleva, None, 6., filled(lleva, luz), t.line_strong()));
     let cifras = div()
         .h_flex()
         .gap(px(8.))
         .h(px(22.))
         .text_xs()
-        .child(div().w(px(62.)).flex_none().truncate().text_color(t.lana_tenue()).child(ia.nombre()))
-        .child(hebra)
+        .child(div().w(px(62.)).flex_none().truncate().text_color(t.ink_muted()).child(ia.nombre()))
+        .child(bar)
         .child(div().w(px(34.)).flex_none().text_right().text_color(letra).child(tanto(lleva)));
     let debajo = cuando_vuelve(limite, ahora).map(|vuelve| {
         let llega = llega(limite, ahora).filter(|llega| !llega.corto().is_empty());
@@ -117,7 +122,7 @@ pub fn linea((ia, limites): &Gasto, cx: &App) -> Option<impl IntoElement + use<>
             .gap(px(8.))
             .pb(px(4.))
             .text_xs()
-            .child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(vuelve))
+            .child(div().min_w_0().truncate().text_color(t.ink_muted()).child(vuelve))
             .children(llega.map(|llega| div().flex_none().text_color(color_de(llega, &t)).child(llega.corto())))
     });
     Some(div().id(("gasto-de", *ia as usize)).v_flex().child(cifras).children(debajo))
@@ -171,12 +176,12 @@ impl Detalle {
                 .justify_between()
                 .gap(px(12.))
                 .child(div().min_w_0().truncate().child(nombre_de(limite)))
-                .child(div().flex_none().text_color(if lleva < CASI { t.lana() } else { letra }).child(tanto(lleva)));
+                .child(div().flex_none().text_color(if lleva < CASI { t.ink() } else { letra }).child(tanto(lleva)));
             let vuelve = cuando_exacto(limite, ahora).unwrap_or_else(|| t!("usage.just_reset").into_owned());
             let llega = llega(limite, ahora);
             // Un nudo flojo donde acabaría a este ritmo.
             let al_final = llega.and_then(|llega| match llega {
-                Llega::Si(al_final) => Some((al_final, t.lana_tenue())),
+                Llega::Si(al_final) => Some((al_final, t.ink_muted())),
                 _ => None,
             });
             let dicho = llega.map(|llega| {
@@ -188,8 +193,8 @@ impl Detalle {
                 .v_flex()
                 .gap(px(5.))
                 .child(cifras)
-                .child(tendida(lleva, al_final, 8., luz, t.hebra_fuerte()))
-                .child(div().text_xs().text_color(t.lana_tenue()).child(vuelve))
+                .child(tendida(lleva, al_final, 8., filled(lleva, luz), t.line_strong()))
+                .child(div().text_xs().text_color(t.ink_muted()).child(vuelve))
                 .children(dicho)
         };
         div()
@@ -209,7 +214,7 @@ impl Render for Detalle {
             cx.emit(CierraGasto);
         };
         let suyos: Vec<_> = self.gastos.iter().enumerate().map(|(n, gasto)| {
-            let raya = |caja: Div| caja.mt(px(14.)).pt(px(14.)).border_t_1().border_color(t.hebra());
+            let raya = |caja: Div| caja.mt(px(14.)).pt(px(14.)).border_t_1().border_color(t.line());
             div().when(n > 0, raya).child(self.de_una(gasto, cx))
         }).collect();
         hoja(cx)
@@ -231,7 +236,7 @@ impl Render for Detalle {
                     .v_flex()
                     .px(px(12.))
                     .py(px(9.))
-                    .child(div().pb(px(12.)).text_sm().text_color(t.lana_tenue()).child(t!("usage.title").into_owned()))
+                    .child(div().pb(px(12.)).text_sm().text_color(t.ink_muted()).child(t!("usage.title").into_owned()))
                     .children(suyos),
             )
     }

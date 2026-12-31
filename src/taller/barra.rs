@@ -12,7 +12,7 @@ use rust_i18n::t;
 use super::{AlPrincipio, AlQueEspera, Taller, VeCambios};
 use crate::flotante::Junto;
 use crate::hilo::{Estado, glifo};
-use crate::marca::{Cara, lobo};
+use crate::brand;
 use crate::piezas::{de_azul, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Selector, colgador};
 use crate::tema::ConTintes as _;
@@ -22,7 +22,7 @@ impl Taller {
         let t = cx.t();
         let esperan: Vec<u64> = self.esperan(cx).into_iter().filter(|id| !self.se_mira(*id)).collect();
         let tocados = self.foto.as_ref().map_or(0, |foto| foto.tocados.len());
-        TitleBar::new().h(px(40.)).border_b_1().border_color(t.hebra()).child(
+        TitleBar::new().h(px(40.)).border_b_1().border_color(t.line()).child(
             div()
                 .h_flex()
                 .w_full()
@@ -30,7 +30,7 @@ impl Taller {
                 .gap_2()
                 .pr_2()
                 .child(crate::capas::sitio_de_la_barra())
-                .child(Self::el_lobo(window, cx))
+                .child(Self::home(window, cx))
                 .child(self.carpeta_actual(cx))
                 .child(
                     Button::new("busca")
@@ -42,7 +42,7 @@ impl Taller {
                             div()
                                 .h_flex()
                                 .gap_3()
-                                .text_color(t.lana_tenue())
+                                .text_color(t.ink_muted())
                                 .child(t!("top_bar.search").into_owned())
                                 .child(div().text_xs().child("Ctrl K")),
                         )
@@ -65,7 +65,7 @@ impl Taller {
                                 div()
                                     .h_flex()
                                     .gap_2()
-                                    .child(glifo(Estado::Espera, t.sobre_azul(), cx))
+                                    .child(glifo(Estado::Espera, t.on_accent(), cx))
                                     .child(letrero),
                             )
                             .tooltip(t!("top_bar.go_to_waiting"))
@@ -94,46 +94,32 @@ impl Taller {
         )
     }
 
-    /// Lleva al principio, y abre el ojo cuando se le va a dar. Ocupa la esquina entera: ahí se acierta sin apuntar.
-    fn el_lobo(window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Leads to the start. It takes the whole corner: there one hits it without aiming.
+    fn home(window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let name = SharedString::from(t!("top_bar.home"));
-        let foco = window.use_keyed_state("foco-del-lobo", cx, |_, cx| cx.focus_handle()).read(cx).clone();
-        let con_teclado = foco.is_focused(window) && window.last_input_was_keyboard();
-        let en_reposo = if con_teclado { Cara::Atenta } else { Cara::Tranquila };
-        let boton = Button::new("lobo")
+        let focus = window.use_keyed_state("focus-of-home", cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let by_keyboard = focus.is_focused(window) && window.last_input_was_keyboard();
+        let button = Button::new("home")
             .ghost()
             .rounded(ButtonRounded::None)
-            .track_focus(&foco)
+            .track_focus(&focus)
             .focus_ring(false)
             .size_full()
             .accessibility_label(name.clone())
             .tooltip(name)
-            .child(
-                div()
-                    .relative()
-                    .child(div().group_hover("lobo", |lobo| lobo.invisible()).child(lobo(23., en_reposo, cx)))
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .invisible()
-                            .group_hover("lobo", |lobo| lobo.visible())
-                            .child(lobo(23., Cara::Atenta, cx)),
-                    ),
-            )
+            .child(brand::mark(24., cx))
             .on_click(cx.listener(|este, _, window, cx| este.al_principio(&AlPrincipio, window, cx)));
         div()
             .relative()
             .flex_none()
-            .group("lobo")
             .h_full()
             .w(px(47.))
             .ml(px(-12.))
             .mr(px(-6.))
-            .child(boton)
-            // El aro de los demás botones va por fuera, y ahí no cabe: el del lobo va por dentro.
-            .when(con_teclado, |esquina| {
-                esquina.child(div().absolute().inset(px(4.)).rounded(cx.theme().radius).focus_ring_style(window, cx))
+            .child(button)
+            // The ring of the other buttons goes outside, and there it does not fit: this one's goes inside.
+            .when(by_keyboard, |corner| {
+                corner.child(div().absolute().inset(px(4.)).rounded(cx.theme().radius).focus_ring_style(window, cx))
             })
     }
 
@@ -150,7 +136,7 @@ impl Taller {
                     .gap_1()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(div().max_w(px(260.)).truncate().child(nombre))
-                    .child(Icon::new(IconName::ChevronDown).xsmall().text_color(cx.t().lana_tenue())),
+                    .child(Icon::new(IconName::ChevronDown).xsmall().text_color(cx.t().ink_muted())),
             )
             .accessibility_label(explica.clone())
             .aria_expanded(percha.is_some())

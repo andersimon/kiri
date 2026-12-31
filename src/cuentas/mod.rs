@@ -358,7 +358,7 @@ impl Abierto {
 
 /// En las pruebas no se toca lo que haya instalado en el ordenador: hay uno de mentira, o ninguno.
 fn winget() -> Option<PathBuf> {
-    if cfg!(feature = "manejo") { std::env::var_os("LUP_WINGET").map(PathBuf::from) } else { Some("winget".into()) }
+    if cfg!(feature = "manejo") { std::env::var_os("KIRI_WINGET").map(PathBuf::from) } else { Some("winget".into()) }
 }
 
 /// Lo ejecuta y va contando lo que dice. No vuelve hasta que acaba. `por_libre`, si lo que abra no se cierra con él.

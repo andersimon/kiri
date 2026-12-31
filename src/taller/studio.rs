@@ -71,7 +71,7 @@ impl Taller {
         }
     }
 
-    /// What was being made when Lup was closed is asked for again.
+    /// What was being made when kiri was closed is asked for again.
     pub(super) fn wakes_the_shots(&self, cx: &mut Context<Self>) {
         for project in &self.memoria.proyectos {
             Reel::wakes(project, cx);

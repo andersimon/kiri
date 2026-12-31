@@ -111,7 +111,7 @@ impl Archivo {
     pub(super) fn las_marcas(&self, editor: &Entity<EditorState>, cx: &App) -> Option<impl IntoElement + use<>> {
         let puestas = self.margen.puestas.as_ref()?;
         let (nuevas, otras, editor) = (puestas.nuevas.clone(), puestas.otras.clone(), editor.clone());
-        let (azul, tenue) = (cx.t().azul(), cx.t().lana_media());
+        let (azul, tenue) = (cx.t().accent(), cx.t().ink_soft());
         let pinta = move |_: Bounds<Pixels>, _: (), window: &mut Window, cx: &mut App| {
             let (nuevas, otras) = (nuevas.get_ranges(cx), otras.get_ranges(cx));
             let editor = editor.read(cx);

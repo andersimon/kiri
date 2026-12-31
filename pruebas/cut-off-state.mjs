@@ -1,4 +1,4 @@
-// Says what Lup has written down of a script's chats, and what it has in its stand-in for the start-up list of Windows.
+// Says what kiri has written down of a script's chats, and what it has in its stand-in for the start-up list of Windows.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 

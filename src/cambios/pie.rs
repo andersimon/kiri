@@ -34,7 +34,7 @@ impl Cambios {
             div()
                 .flex()
                 .gap_2()
-                .text_color(t.lana_media())
+                .text_color(t.ink_soft())
                 .child(div().pt(px(3.)).child(Icon::new(IconName::Info).small()))
                 .child(div().min_w_0().child(traba))
         });
@@ -43,7 +43,7 @@ impl Cambios {
                 .flex()
                 .items_start()
                 .gap_2()
-                .text_color(if dicho.ha_fallado { t.grana() } else { t.lana_media() })
+                .text_color(if dicho.ha_fallado { t.error() } else { t.ink_soft() })
                 .child(div().flex_1().min_w_0().py(px(1.)).child(texto))
                 .when(dicho.con_vuelta, |fila| {
                     fila.child(
@@ -60,7 +60,7 @@ impl Cambios {
                     cx.notify();
                 })))
         });
-        let zona = self.marcado.zona(Zona::Fija).v_flex().gap_2().px_4().py_2().border_t_1().border_color(t.hebra()).text_sm();
+        let zona = self.marcado.zona(Zona::Fija).v_flex().gap_2().px_4().py_2().border_t_1().border_color(t.line()).text_sm();
         Some(self.marcado.con_menu(zona.children(traba).children(dicho)).into_any_element())
     }
 
@@ -81,7 +81,7 @@ impl Cambios {
         let hay_mensaje = !self.mensaje.read(cx).value().trim().is_empty();
         let puede = !elegidos.is_empty() && hay_mensaje && self.foto.traba.is_none() && !self.guardando && !self.tocando;
         let nota = if a_medias { t!("changes.partly_in") } else { t!("changes.nothing_pushed") };
-        let nota = div().min_w_0().truncate().text_xs().text_color(t.lana_tenue()).child(nota);
+        let nota = div().min_w_0().truncate().text_xs().text_color(t.ink_muted()).child(nota);
         // En una columna estrecha no cabe al lado del botón: si dice algo que no se espera, va encima.
         let (encima, al_lado) = match self.estrecha {
             true => (a_medias.then_some(nota), div()),
@@ -95,13 +95,13 @@ impl Cambios {
             .pb_3()
             .pt_3()
             .border_t_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(
                 div()
                     .rounded(px(11.))
                     .border_1()
-                    .border_color(t.hebra())
-                    .bg(t.hondo())
+                    .border_color(t.line())
+                    .bg(t.well())
                     .px_1p5()
                     .py_1()
                     .child(Textarea::new(&self.mensaje).appearance(false)),

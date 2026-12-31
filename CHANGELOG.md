@@ -2,11 +2,28 @@
 
 The latest one is on top. The number is the one in `Cargo.toml`, and has three parts:
 
-- **The first** will be 1 when Lup is considered finished. Until then, 0.
+- **The first** will be 1 when kiri is considered finished. Until then, 0.
 - **The middle one** goes up when there is something new, or something starts to work differently: from 0.1.0 to 0.2.0.
 - **The last one** goes up when only bugs are fixed: from 0.2.0 to 0.2.1.
 
-Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/lup.rc`.
+Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/kiri.rc`.
+
+## 0.5.0 — kiri
+
+2026-12-31. The first version of kiri, an independent derivative of [Lup](https://github.com/imdaricky/LUP).
+
+- **A new name:** kiri, always in lowercase. The program is `kiri.exe`, its data is in `%APPDATA%\kiri`, project copies are in `%LOCALAPPDATA%\kiri\copias` on `kiri/…` branches, keys are saved under `kiri/…`, the port of a copy is in `KIRI_PORT` and a project's folder is `.kiri/`.
+- **A new look:** the name in plain lowercase letters, a simple monogram as the icon for now, two themes, Tetsu (dark, the default) and Washi (light), and new movement written for kiri.
+- **Removed:** the wolf and its drawings, the Discord pictures and every effect adapted from React Bits.
+- **Discord** presence is not available for now: kiri has no application number of its own yet.
+- **From Lup it still reads** `.lup/studio` (in builds with the studio), the memory in `.git/lup` and the keys Lup saved, and changes none of them.
+- **Lup's data folder is not brought over by itself.** The README gives the command that copies it.
+- The download has no video studio: that is only in builds made with `--features studio`.
+- It also has what Lup listed as unreleased, below.
+
+# Lup's history, before the fork
+
+What follows is Lup's changelog as it was, with its names.
 
 ## Unreleased
 

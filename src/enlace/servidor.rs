@@ -185,7 +185,7 @@ impl Servidor {
             ordenador,
         });
         let suyo = comun.clone();
-        let escucha = thread::Builder::new().name("lup-movil".into()).spawn(move || suyo.escucha(&oido))?;
+        let escucha = thread::Builder::new().name("kiri-movil".into()).spawn(move || suyo.escucha(&oido))?;
         Ok((Self { comun, escucha: Some(escucha), direccion }, avisos))
     }
 
@@ -234,7 +234,7 @@ impl Servidor {
         }
         drop(dentro);
         self.comun.timbre.notify_all();
-        // Sin dejarlo para luego: si Lup se cierra ahora, que no vuelva a entrar.
+        // Sin dejarlo para luego: si kiri se cierra ahora, que no vuelva a entrar.
         self.comun.guarda();
     }
 
@@ -342,7 +342,7 @@ impl Comun {
             return;
         }
         let suyo = self.clone();
-        let va = thread::Builder::new().name("lup-un-movil".into()).spawn(move || {
+        let va = thread::Builder::new().name("kiri-un-movil".into()).spawn(move || {
             // Pase lo que pase con este, su sitio queda libre.
             let _sitio = Sitio { comun: suyo.clone(), de };
             suyo.atiende(toma, de).ok();
@@ -460,7 +460,7 @@ impl Comun {
         };
         self.timbre.notify_all();
         let suyo = self.clone();
-        let cuenta = thread::Builder::new().name("lup-a-un-movil".into()).spawn(move || {
+        let cuenta = thread::Builder::new().name("kiri-a-un-movil".into()).spawn(move || {
             suyo.va_contando(id, suya, manda).ok();
             suyo.sale(id);
         });
@@ -742,7 +742,7 @@ mod pruebas {
         }
     }
 
-    /// Lo que contesta Lup a quien se presenta así.
+    /// Lo que contesta kiri a quien se presenta así.
     fn entra(sitio: &str, movil: &Movil) -> Result<(Dentro, serde_json::Value), String> {
         let mut toma = canal(sitio);
         toma.write_all(&enmascarada(0x81, movil.saluda().as_bytes())).unwrap();
@@ -764,8 +764,8 @@ mod pruebas {
         }
     }
 
-    fn se_apunta(lup: &Servidor) -> (Dentro, Movil) {
-        let (dentro, hola) = entra(lup.sitio(), &Movil::nuevo(del_codigo(&lup.saca_codigo()))).unwrap();
+    fn se_apunta(kiri: &Servidor) -> (Dentro, Movil) {
+        let (dentro, hola) = entra(kiri.sitio(), &Movil::nuevo(del_codigo(&kiri.saca_codigo()))).unwrap();
         let quien = &hola["quien"];
         let clave = de_letras(quien["clave"].as_str().unwrap()).unwrap();
         (dentro, Movil::apuntado(quien["movil"].as_str().unwrap(), clave))
@@ -790,62 +790,62 @@ mod pruebas {
 
     #[test]
     fn el_codigo_mete_a_un_movil_y_a_nadie_mas() {
-        let (lup, avisos) = enciende();
-        let codigo = lup.saca_codigo();
+        let (kiri, avisos) = enciende();
+        let codigo = kiri.saca_codigo();
         assert!(codigo.starts_with("http://127.0.0.1:"));
         let secreto = del_codigo(&codigo);
-        let (_uno, hola) = entra(lup.sitio(), &Movil::nuevo(secreto)).unwrap();
+        let (_uno, hola) = entra(kiri.sitio(), &Movil::nuevo(secreto)).unwrap();
         assert_eq!((hola["que"].as_str(), hola["ordenador"].as_str()), (Some("hola"), Some("Casa")));
         assert!(matches!(un_aviso(&avisos, |a| matches!(a, Aviso::Nuevo(_))), Aviso::Nuevo(nombre) if nombre == "iPhone"));
-        assert_eq!(entra(lup.sitio(), &Movil::nuevo(secreto)).err().as_deref(), Some("codigo"));
-        assert_eq!(lup.moviles().iter().filter(|uno| uno.dentro).count(), 1);
-        assert!(lup.codigo_vivo().is_none());
+        assert_eq!(entra(kiri.sitio(), &Movil::nuevo(secreto)).err().as_deref(), Some("codigo"));
+        assert_eq!(kiri.moviles().iter().filter(|uno| uno.dentro).count(), 1);
+        assert!(kiri.codigo_vivo().is_none());
     }
 
     #[test]
     fn sin_el_secreto_no_se_entra_y_a_la_quinta_se_espera() {
-        let (lup, _avisos) = enciende();
-        lup.saca_codigo();
+        let (kiri, _avisos) = enciende();
+        kiri.saca_codigo();
         for _ in 0..5 {
-            assert_eq!(entra(lup.sitio(), &Movil::nuevo(azar())).err().as_deref(), Some("codigo"));
+            assert_eq!(entra(kiri.sitio(), &Movil::nuevo(azar())).err().as_deref(), Some("codigo"));
         }
-        let bueno = Movil::nuevo(del_codigo(&lup.saca_codigo()));
-        assert_eq!(entra(lup.sitio(), &bueno).err().as_deref(), Some("espera"));
-        assert!(lup.moviles().is_empty());
+        let bueno = Movil::nuevo(del_codigo(&kiri.saca_codigo()));
+        assert_eq!(entra(kiri.sitio(), &bueno).err().as_deref(), Some("espera"));
+        assert!(kiri.moviles().is_empty());
     }
 
     #[test]
     fn uno_apuntado_vuelve_y_uno_quitado_no() {
-        let (lup, _avisos) = enciende();
-        let (mut dentro, movil) = se_apunta(&lup);
-        let (mut otra_vez, hola) = entra(lup.sitio(), &movil).unwrap();
+        let (kiri, _avisos) = enciende();
+        let (mut dentro, movil) = se_apunta(&kiri);
+        let (mut otra_vez, hola) = entra(kiri.sitio(), &movil).unwrap();
         assert!(hola.get("quien").is_none(), "la clave solo viaja una vez");
-        lup.quita(&lup.moviles()[0].id);
+        kiri.quita(&kiri.moviles()[0].id);
         assert_eq!(dentro.espera("adios")["porque"], "quitado");
         assert_eq!(otra_vez.espera("adios")["porque"], "quitado");
-        assert_eq!(entra(lup.sitio(), &movil).err().as_deref(), Some("quitado"));
+        assert_eq!(entra(kiri.sitio(), &movil).err().as_deref(), Some("quitado"));
     }
 
     #[test]
     fn al_apagarlo_se_despide_y_no_queda_nadie_escuchando() {
         let carpeta = moviles::pruebas::carpeta();
-        let (lup, _avisos) = enciende_en(carpeta.clone());
-        let (mut dentro, movil) = se_apunta(&lup);
-        let sitio = lup.sitio().to_string();
-        drop(lup);
+        let (kiri, _avisos) = enciende_en(carpeta.clone());
+        let (mut dentro, movil) = se_apunta(&kiri);
+        let sitio = kiri.sitio().to_string();
+        drop(kiri);
         assert_eq!(dentro.espera("adios")["porque"], "apagado");
         assert!(TcpStream::connect_timeout(&sitio.parse().unwrap(), Duration::from_millis(500)).is_err());
 
         // Al encenderlo otra vez está en el mismo sitio y se acuerda del móvil, aunque siga colgado de antes.
-        let (lup, _avisos) = enciende_en(carpeta);
-        assert_eq!(lup.sitio(), sitio);
-        assert!(entra(lup.sitio(), &movil).is_ok());
+        let (kiri, _avisos) = enciende_en(carpeta);
+        assert_eq!(kiri.sitio(), sitio);
+        assert!(entra(kiri.sitio(), &movil).is_ok());
     }
 
     #[test]
     fn un_mensaje_repetido_o_tocado_corta_la_conexion() {
-        let (lup, avisos) = enciende();
-        let (mut dentro, _) = se_apunta(&lup);
+        let (kiri, avisos) = enciende();
+        let (mut dentro, _) = se_apunta(&kiri);
         let orden = serde_json::json!({"hace": "para", "hilo": "7"});
         let va = dentro.claves.manda.cierra(serde_json::json!({"que": "orden", "sena": "a", "orden": orden}).to_string().as_bytes());
         dentro.toma.write_all(&enmascarada(0x82, &va)).unwrap();
@@ -856,21 +856,21 @@ mod pruebas {
         while let Ok(aviso) = avisos.try_recv() {
             assert!(!matches!(aviso, Aviso::Orden { .. }), "se ha hecho dos veces");
         }
-        assert!(lup.moviles().iter().all(|uno| !uno.dentro));
+        assert!(kiri.moviles().iter().all(|uno| !uno.dentro));
     }
 
     #[test]
     fn una_orden_que_se_manda_dos_veces_se_hace_una() {
-        let (lup, avisos) = enciende();
-        let (mut dentro, movil) = se_apunta(&lup);
+        let (kiri, avisos) = enciende();
+        let (mut dentro, movil) = se_apunta(&kiri);
         dentro.ordena("a", "hola");
         let Aviso::Orden { movil: quien, sena, .. } = un_aviso(&avisos, |a| matches!(a, Aviso::Orden { .. })) else { panic!() };
         // Se corta antes de que le llegue el acuse, y al volver la manda otra vez.
         drop(dentro);
-        let (mut dentro, _) = entra(lup.sitio(), &movil).unwrap();
+        let (mut dentro, _) = entra(kiri.sitio(), &movil).unwrap();
         dentro.ordena("a", "hola");
         thread::sleep(Duration::from_millis(100));
-        lup.acusa(&quien, Acuse { sena, bien: true, dicho: String::new(), hilo: None });
+        kiri.acusa(&quien, Acuse { sena, bien: true, dicho: String::new(), hilo: None });
         assert_eq!(dentro.espera("acuse")["sena"], "a");
         dentro.ordena("a", "hola");
         assert_eq!(dentro.espera("acuse")["bien"], true);
@@ -881,42 +881,42 @@ mod pruebas {
 
     #[test]
     fn le_llega_el_chat_y_luego_solo_lo_que_cambia() {
-        let (lup, avisos) = enciende();
-        let (mut dentro, _) = se_apunta(&lup);
+        let (kiri, avisos) = enciende();
+        let (mut dentro, _) = se_apunta(&kiri);
         dentro.dice(&serde_json::json!({"que": "mira", "hilo": "7"}));
-        un_aviso(&avisos, |_| lup.que_miran().contains_key(&7));
-        lup.publica_un_chat(7, Some(un_chat(&["uno", "dos"])));
+        un_aviso(&avisos, |_| kiri.que_miran().contains_key(&7));
+        kiri.publica_un_chat(7, Some(un_chat(&["uno", "dos"])));
         let va = dentro.espera("chat");
         assert_eq!((va["entero"].as_bool(), va["piezas"].as_array().unwrap().len()), (Some(true), 2));
-        lup.publica_un_chat(7, Some(un_chat(&["uno", "dos", "tres"])));
+        kiri.publica_un_chat(7, Some(un_chat(&["uno", "dos", "tres"])));
         let va = dentro.espera("chat");
         assert_eq!((va["entero"].as_bool(), va["piezas"][0]["n"].as_u64()), (Some(false), Some(2)));
         assert_eq!(va["piezas"].as_array().unwrap().len(), 1);
         // Si lo vuelve a pedir es que no se fía de lo que tiene.
         dentro.dice(&serde_json::json!({"que": "mira", "hilo": "7", "desde": 0}));
         assert_eq!(dentro.espera("chat")["entero"], true);
-        lup.publica_un_chat(7, None);
+        kiri.publica_un_chat(7, None);
         assert_eq!(dentro.espera("no_esta")["hilo"], "7");
     }
 
     #[test]
     fn uno_que_no_recoge_no_frena_a_los_demas_ni_a_la_ventana() {
-        let (lup, avisos) = enciende();
-        let (mut parado, _) = se_apunta(&lup);
-        let (mut otro, _) = se_apunta(&lup);
+        let (kiri, avisos) = enciende();
+        let (mut parado, _) = se_apunta(&kiri);
+        let (mut otro, _) = se_apunta(&kiri);
         for movil in [&mut parado, &mut otro] {
             movil.dice(&serde_json::json!({"que": "mira", "hilo": "7"}));
         }
-        un_aviso(&avisos, |_| lup.dentro_miran() == 2);
+        un_aviso(&avisos, |_| kiri.dentro_miran() == 2);
         let largo = "a".repeat(200_000);
         let (empieza, mut peor) = (Instant::now(), Duration::ZERO);
         for i in 0..200 {
             let texto = format!("{i} {largo}");
             let ahora = Instant::now();
-            lup.publica_un_chat(7, Some(un_chat(&[&texto])));
+            kiri.publica_un_chat(7, Some(un_chat(&[&texto])));
             peor = peor.max(ahora.elapsed());
         }
-        lup.publica_un_chat(7, Some(un_chat(&["fin"])));
+        kiri.publica_un_chat(7, Some(un_chat(&["fin"])));
         assert!(peor < Duration::from_millis(100), "la ventana ha esperado {peor:?}");
         while otro.espera("chat")["piezas"][0]["pieza"]["texto"] != "fin" {}
         assert!(empieza.elapsed() < Duration::from_secs(8));
@@ -931,39 +931,39 @@ mod pruebas {
 
     #[test]
     fn quien_se_queda_callado_o_llena_la_puerta_no_cierra_el_paso() {
-        let (lup, _avisos) = enciende();
+        let (kiri, _avisos) = enciende();
         // Más de las que se dejan a uno solo: a las que sobran se les dice que no en el acto.
-        let calladas: Vec<_> = (0..DE_UNO).map(|_| toca(lup.sitio())).collect();
+        let calladas: Vec<_> = (0..DE_UNO).map(|_| toca(kiri.sitio())).collect();
         thread::sleep(Duration::from_millis(100));
-        assert!(pide(lup.sitio(), "").starts_with("HTTP/1.1 503"));
+        assert!(pide(kiri.sitio(), "").starts_with("HTTP/1.1 503"));
         drop(calladas);
         // Y a la que no dice nada, se le corta.
-        let mut callada = toca(lup.sitio());
+        let mut callada = toca(kiri.sitio());
         let empieza = Instant::now();
         assert_eq!(callada.read(&mut [0; 1]).unwrap_or(0), 0);
         assert!(empieza.elapsed() < PRESENTARSE + Duration::from_secs(2));
-        assert!(pide(lup.sitio(), &format!("GET /lup.js HTTP/1.1\r\nHost: {}\r\n\r\n", lup.sitio())).starts_with("HTTP/1.1 200"));
+        assert!(pide(kiri.sitio(), &format!("GET /kiri.js HTTP/1.1\r\nHost: {}\r\n\r\n", kiri.sitio())).starts_with("HTTP/1.1 200"));
     }
 
     #[test]
     fn lo_que_no_es_la_pagina_no_se_sirve() {
-        let (lup, _avisos) = enciende();
-        let con = |ruta: &str, host: &str| pide(lup.sitio(), &format!("GET {ruta} HTTP/1.1\r\nHost: {host}\r\n\r\n"));
-        assert!(con("/lup.css", lup.sitio()).starts_with("HTTP/1.1 200"));
-        assert!(con("/../Cargo.toml", lup.sitio()).starts_with("HTTP/1.1 404"));
+        let (kiri, _avisos) = enciende();
+        let con = |ruta: &str, host: &str| pide(kiri.sitio(), &format!("GET {ruta} HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+        assert!(con("/kiri.css", kiri.sitio()).starts_with("HTTP/1.1 200"));
+        assert!(con("/../Cargo.toml", kiri.sitio()).starts_with("HTTP/1.1 404"));
         assert!(con("/", "malo.com").starts_with("HTTP/1.1 403"));
         let de_fuera = format!(
             "GET /canal HTTP/1.1\r\nHost: {}\r\nOrigin: https://malo.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-            lup.sitio()
+            kiri.sitio()
         );
-        assert!(pide(lup.sitio(), &de_fuera).starts_with("HTTP/1.1 403"));
+        assert!(pide(kiri.sitio(), &de_fuera).starts_with("HTTP/1.1 403"));
     }
 
     #[test]
     fn el_que_manda_sin_parar_va_a_paso_de_persona() {
-        let (lup, _avisos) = enciende();
-        let (mut dentro, _) = se_apunta(&lup);
+        let (kiri, _avisos) = enciende();
+        let (mut dentro, _) = se_apunta(&kiri);
         let empieza = Instant::now();
         for _ in 0..POR_SEGUNDO * 2 + 5 {
             dentro.dice(&serde_json::json!({"que": "latido"}));

@@ -122,7 +122,7 @@ mod pruebas {
             "token=siguiente()",
             "sk-learn no es esto, ni sk-una-cosa-larguisima-sin-numeros",
             "43b795261859066fc528b547e0104a1e00524eb3",
-            "https://github.com/DavidHDev/react-bits?a=1#b",
+            "https://github.com/rust-lang/cargo?a=1#b",
             "PAN=blanco MONKEY_BARS=1",
             "  dos  espacios\n\n\ty un tabulador ",
             "",

@@ -24,7 +24,7 @@ if (process.argv[2] === 'mcp') {
     const lines = (rest + part).split('\n')
     rest = lines.pop()
     for (const { id, method, params } of lines.filter(line => line.trim()).map(line => JSON.parse(line))) {
-      if (method === 'initialize') say({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'lup', version: '1' } } })
+      if (method === 'initialize') say({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'kiri', version: '1' } } })
       else if (method === 'tools/list') say({ id, result: { tools: [{ name: 'note', description: 'notes', inputSchema: { type: 'object' } }] } })
       else if (method === 'tools/call') {
         writeFileSync(log, `${tag} ${params._meta?.['ai.opencode/sessionID']}\n`, { flag: 'a' })
@@ -72,11 +72,11 @@ async function looks() {
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   const address = `http://127.0.0.1:${server.address().port}`
 
-  const home = mkdtempSync(join(tmpdir(), 'lup-opencode-'))
+  const home = mkdtempSync(join(tmpdir(), 'kiri-opencode-'))
   const env = Object.fromEntries(['PATH', 'SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP'].map(name => [name, process.env[name]]))
   for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) env[name] = home
   for (const [name, folder] of [['XDG_CONFIG_HOME', 'config'], ['XDG_DATA_HOME', 'data'], ['XDG_CACHE_HOME', 'cache'], ['XDG_STATE_HOME', 'state']]) env[name] = join(home, folder)
-  // What a shared process of Lup's is given: `.git` left unwatched.
+  // What a shared process of kiri's is given: `.git` left unwatched.
   const given = { shell: bash, model: 'pretend/m', enabled_providers: ['pretend'], watcher: { ignore: ['.git'] },
     provider: { pretend: { npm: '@ai-sdk/openai-compatible', name: 'Pretend', options: { baseURL: `${address}/v1`, apiKey: 'x' }, models: { m: { name: 'm' } } } } }
   Object.assign(env, { HTTP_PROXY: address, HTTPS_PROXY: address, NO_PROXY: '127.0.0.1,localhost' })
@@ -129,8 +129,8 @@ async function looks() {
     } catch { return false }
   }
   const log = join(home, 'noted.txt')
-  const brings = tag => [{ name: 'lup', command: process.execPath, args: [me, 'mcp', tag, log], env: [] }]
-  const notes = 'DO:{"name":"execute","args":{"code":"return await tools.lup.note({})"}}'
+  const brings = tag => [{ name: 'kiri', command: process.execPath, args: [me, 'mcp', tag, log], env: [] }]
+  const notes = 'DO:{"name":"execute","args":{"code":"return await tools.kiri.note({})"}}'
   const noted = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [])
   const checks = {}
 
@@ -147,7 +147,7 @@ async function looks() {
   await one.prompts(a, notes)
   checks['in one folder a later session\'s server replaces an earlier one\'s (so: one chat for each folder)'] = noted().at(-1) === `C ${a}`
 
-  // Whose each command is, which is what Lup goes by to end what a chat has left.
+  // Whose each command is, which is what kiri goes by to end what a chat has left.
   const says = name => join(home, name).replaceAll('\\', '/')
   const tells = name => ({ command: `echo $OPENCODE_SESSION_ID > "${says(name)}"` })
   for (const call of [
@@ -170,7 +170,7 @@ async function looks() {
   const alive = () => { try { return Boolean(left) && process.kill(left, 0) } catch { return false } }
   await one.closes(b)
   await pause(2000)
-  checks['closing a session leaves what it runs in the background (so: Lup closes it)'] = alive()
+  checks['closing a session leaves what it runs in the background (so: kiri closes it)'] = alive()
 
   const plain = project('plain')
   await one.closes(await one.opens(plain))
@@ -182,7 +182,7 @@ async function looks() {
     checks[`a folder with ${what} is still held (so: a process of its own)`] = !renames(folder)
   }
 
-  // Lup closes the servers of a chat's folder as the chat goes: the next session there must start them again.
+  // kiri closes the servers of a chat's folder as the chat goes: the next session there must start them again.
   const again = project('again')
   const first = await one.opens(again, brings('again'))
   await one.prompts(first, notes)

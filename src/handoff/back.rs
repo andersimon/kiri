@@ -16,7 +16,7 @@ use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_ARCHIVE, SetFileAtt
 
 use super::away_files::holds_something;
 use super::checkpoint::{self, Checkpoint, Folders, Shelf, Why, hashes, looks_secret, marks};
-use super::folded;
+use super::{folded, in_own_folder};
 use super::git::{self, Git};
 use crate::guardado::insiste;
 
@@ -152,8 +152,8 @@ fn look(project: &Path, thread: u64, target: &Checkpoint, shelf: Shelf, budget: 
 
 /// What is in neither, by name, and how many more are only ignored. A secret among the ignored is named too.
 fn left_out(then: &Checkpoint, now: &Checkpoint, prefix: &str) -> (Vec<(String, Why)>, usize) {
-    let (prefix, lups) = (folded(prefix), folded(&format!("{prefix}.lup/")));
-    let ours = |path: &str| folded(path).starts_with(&prefix) && !folded(path).starts_with(&lups);
+    let prefix = folded(prefix);
+    let ours = |path: &str| folded(path).starts_with(&prefix) && !in_own_folder(&folded(path), &prefix);
     let mut named: BTreeMap<String, Why> = BTreeMap::new();
     for (path, why) in then.left_out.iter().chain(&now.left_out).filter(|one| ours(&one.0)) {
         named.insert(path.clone(), *why);
@@ -385,8 +385,6 @@ fn compare(
     prefix: &str,
 ) -> anyhow::Result<Compared> {
     let root = git.folder;
-    // What Lup keeps in the project is nobody's to put back.
-    let lups = folded(&format!("{prefix}.lup/"));
     let prefix = folded(prefix);
     // What was in the last commit then was not made since, whether or not it was on the disk.
     let committed = match &target.head {
@@ -395,7 +393,8 @@ fn compare(
     };
     let committed: HashMap<String, &String> = committed.iter().map(|(path, name)| (folded(path), name)).collect();
     let inside = |path: &str| folded(path).starts_with(&prefix);
-    let ours = |path: &str| inside(path) && !folded(path).starts_with(&lups);
+    // What kiri keeps in the project is nobody's to put back.
+    let ours = |path: &str| inside(path) && !in_own_folder(&folded(path), &prefix);
     // What was there then, though in no checkpoint, has not been made since.
     let since: Vec<&str> = is
         .keys()
@@ -589,7 +588,7 @@ fn mark(path: &Path, marks: u32) -> io::Result<()> {
 
 /// Writes it whole or not at all: beside it first, and then in its place.
 fn put(path: &Path, bytes: &[u8], marks: u32) -> io::Result<()> {
-    let beside = path.with_file_name(format!(".lup-back-{}.tmp", uuid::Uuid::new_v4()));
+    let beside = path.with_file_name(format!(".kiri-back-{}.tmp", uuid::Uuid::new_v4()));
     let done = fs::write(&beside, bytes)
         .and_then(|()| mark(&beside, marks))
         .and_then(|()| insiste(10, || fs::rename(&beside, path)));

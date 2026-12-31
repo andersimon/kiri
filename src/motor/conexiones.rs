@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::texto;
 
 /// Cómo empieza el número de estas preguntas, para reconocer sus respuestas.
-pub(super) const CONEXION: &str = "lup-conexion";
+pub(super) const CONEXION: &str = "kiri-conexion";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Situacion {

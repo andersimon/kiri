@@ -522,7 +522,7 @@ impl Taller {
             }))
             .children(self.de_que_copia(cx))
             .when(cuantos == 0 && (self.arbol.leido() || self.memoria.proyecto.is_none()), |caja| {
-                caja.child(div().px_4().pt_2().text_sm().text_color(t.lana_tenue()).child(if self.memoria.proyecto.is_some() {
+                caja.child(div().px_4().pt_2().text_sm().text_color(t.ink_muted()).child(if self.memoria.proyecto.is_some() {
                     t!("files.empty")
                 } else {
                     t!("files.choose_folder")
@@ -594,11 +594,11 @@ impl Taller {
         let tocado = self.foto.as_ref().and_then(|foto| foto.marca(&ruta, es_carpeta));
         // En una carpeta solo se dice que dentro hay algo; en un archivo, qué le ha pasado.
         let color = match tocado {
-            Some(repo::Estado::Nuevo) if !es_carpeta => t.azul_letra(),
-            Some(repo::Estado::Choca) => t.grana(),
-            Some(_) => t.lana(),
-            None if renglon.aparte => t.lana_tenue(),
-            None => t.lana_media(),
+            Some(repo::Estado::Nuevo) if !es_carpeta => t.moss(),
+            Some(repo::Estado::Choca) => t.error(),
+            Some(_) => t.ink(),
+            None if renglon.aparte => t.ink_muted(),
+            None => t.ink_soft(),
         };
         let elegido = self.lista.elegido.as_ref() == Some(&ruta);
         let con_el_teclado = elegido && self.lista.foco.is_focused(window) && window.last_input_was_keyboard();
@@ -614,14 +614,14 @@ impl Taller {
             .pr_2()
             .rounded(px(7.))
             .border_1()
-            .border_color(if con_el_teclado { t.azul() } else { transparent_black() })
+            .border_color(if con_el_teclado { t.accent() } else { transparent_black() })
             .cursor_pointer()
-            .when(elegido, |fila| fila.bg(t.pulsado()))
-            .when(!elegido, |fila| fila.hover(|fila| fila.bg(t.roce())))
-            .child(Icon::new(icono_de(abierta)).xsmall().text_color(t.lana_tenue()))
+            .when(elegido, |fila| fila.bg(t.selected()))
+            .when(!elegido, |fila| fila.hover(|fila| fila.bg(t.raised())))
+            .child(Icon::new(icono_de(abierta)).xsmall().text_color(t.ink_muted()))
             .child(div().flex_1().min_w_0().truncate().text_size(rems(0.94)).text_color(color).child(renglon.nombre.clone()))
             .when_some(tocado.filter(|_| !es_carpeta), |fila, estado| {
-                fila.child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(estado.nombre()))
+                fila.child(div().flex_none().text_xs().text_color(t.ink_muted()).child(estado.nombre()))
             })
             .capture_any_mouse_down(cx.listener({
                 let ruta = ruta.clone();
@@ -679,7 +679,7 @@ fn renglon_por_nombrar(nombra: &Nombra, renglon: &Renglon, sangria: Pixels, cx: 
         .h(ALTO)
         .gap(px(6.))
         .pl(sangria + px(1.))
-        .child(Icon::new(icono_de(abierta)).xsmall().text_color(t.lana_tenue()))
+        .child(Icon::new(icono_de(abierta)).xsmall().text_color(t.ink_muted()))
         .child(
             // Con la misma letra y en el mismo sitio que los demás nombres.
             div()
@@ -689,8 +689,8 @@ fn renglon_por_nombrar(nombra: &Nombra, renglon: &Renglon, sangria: Pixels, cx: 
                 .px(px(4.))
                 .rounded(px(5.))
                 .border_1()
-                .border_color(t.azul())
-                .bg(t.hondo())
+                .border_color(t.accent())
+                .bg(t.well())
                 .child(Input::new(&nombra.entrada).appearance(false).xsmall().h(px(24.)).px_0().text_size(rems(0.94))),
         )
         .children(nombra.pega.clone().map(|pega| {
@@ -704,11 +704,11 @@ fn renglon_por_nombrar(nombra: &Nombra, renglon: &Renglon, sangria: Pixels, cx: 
                     .px_2()
                     .py_1()
                     .rounded(px(7.))
-                    .bg(t.realce())
+                    .bg(t.card())
                     .border_1()
-                    .border_color(t.hebra_fuerte())
+                    .border_color(t.line_strong())
                     .text_sm()
-                    .text_color(t.lana())
+                    .text_color(t.ink())
                     .child(pega),
             )
         }))

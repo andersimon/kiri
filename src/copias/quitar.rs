@@ -1,4 +1,4 @@
-//! Quitar una copia: decir antes qué se pierde, no tocar nada que no sea de Lup y que lo borre git. Si no acaba, la
+//! Quitar una copia: decir antes qué se pierde, no tocar nada que no sea de kiri y que lo borre git. Si no acaba, la
 //! copia sigue en la lista y la próxima vez se termina.
 
 use std::fs;
@@ -94,9 +94,9 @@ fn guardados_aparte(git: Git, copia: &Copia, puntas: &[String], arbol: &str) -> 
     Ok(git.texto(&[&["rev-list", "--count"], &escondidas[..], &menos].concat())?.parse()?)
 }
 
-/// Quita una copia que ha hecho Lup, con todo lo que tenga. `visto` es lo que se le ha contado a la persona: si desde
+/// Quita una copia que ha hecho kiri, con todo lo que tenga. `visto` es lo que se le ha contado a la persona: si desde
 /// entonces ha cambiado algo, no se quita. Devuelve la carpeta si se ha quedado en el disco porque git ya no la
-/// reconoce: Lup no borra carpetas a mano.
+/// reconoce: kiri no borra carpetas a mano.
 pub fn quita(copia: &Copia, visto: &Dentro) -> anyhow::Result<Option<PathBuf>> {
     quita_de(&sitio_de(copia.marca().unwrap_or(MARCA)), copia, visto)
 }
@@ -159,7 +159,7 @@ pub(super) fn quita_de(sitio: &Path, copia: &Copia, visto: &Dentro) -> anyhow::R
     Ok(None)
 }
 
-/// The only way Lup asks git to remove a copy. Git 2.52 follows a junction and deletes what is behind it, so every link
+/// The only way kiri asks git to remove a copy. Git 2.52 follows a junction and deletes what is behind it, so every link
 /// inside is taken away just before, and if one stays git is not called. That is the outer error; the inner one is
 /// git's answer. A program still running in there could make another in between: nothing here can stop that.
 pub(super) fn remove_worktree(git: Git, folder: &Path) -> anyhow::Result<anyhow::Result<()>> {
@@ -229,7 +229,7 @@ fn cambia_los_nombres(carpeta: &Path) -> io::Result<()> {
         let uno = uno?;
         let mut ruta = uno.path();
         if es_de_windows(&uno.file_name().to_string_lossy()) {
-            let otro = carpeta.join(format!("lup-quita-{n}"));
+            let otro = carpeta.join(format!("kiri-quita-{n}"));
             fs::rename(&ruta, &otro)?;
             ruta = otro;
         }

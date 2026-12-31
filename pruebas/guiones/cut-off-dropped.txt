@@ -1,9 +1,9 @@
 # A chat whose /away is still to be taken up after a crash, and the person clears it first: it stays off and nothing is
-# sent. LUP_SLOW_TAKE_UP holds the take-up back long enough to do it. It clicks by label and keys, at TAM=3200x2000 as
+# sent. KIRI_SLOW_TAKE_UP holds the take-up back long enough to do it. It clicks by label and keys, at TAM=3200x2000 as
 # the others. Going back and moving the chat go the same way through the code as stopping and clearing do.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
-entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","CLAUDE_CON_PLAN":"1","LUP_SLOW_TAKE_UP":"12000"}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","CLAUDE_CON_PLAN":"1","KIRI_SLOW_TAKE_UP":"12000"}
 claude de mentira
 pausa 3000
 type /away

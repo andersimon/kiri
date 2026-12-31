@@ -1,7 +1,7 @@
 //! The memory of a project: what its AIs have found out, for the next chats and for those that work at the same time in
 //! isolated copies. There is one file for each repository (`place.rs`), with search by words (`store.rs`).
 //!
-//! It gets notes in two ways: an AI leaves one with a tool (`server.rs`), or Lup takes them from what it already has
+//! It gets notes in two ways: an AI leaves one with a tool (`server.rs`), or kiri takes them from what it already has
 //! when it refreshes a chat or goes back with a note (`capture.rs`), without asking any AI. And they are read in two
 //! ways: with the other tool, or in the brief that goes in front of the first message of a session. Nothing is added
 //! to the system prompt nor in the middle of a session, where it would throw away what the provider had in its cache.
@@ -29,8 +29,8 @@ use crate::guardado;
 use crate::piezas::hace_en;
 use stale::Change;
 
-/// The name the AIs see the tools under: `mcp__lup__memory_save` in Claude and Codex.
-pub const NAME: &str = "lup";
+/// The name the AIs see the tools under: `mcp__kiri__memory_save` in Claude and Codex.
+pub const NAME: &str = "kiri";
 /// The most notes in a brief, and how long it can be, in letters.
 const BRIEF: usize = 6;
 const BRIEF_LONG: usize = 2_400;
@@ -47,9 +47,11 @@ pub const KEEPS: &str = "This project has a memory that all its AIs share, and k
     conversation. When the person decides, wants or corrects something about the project, or you find out something its \
     code does not say, call `memory_save` before you end that answer: without being asked, and without mentioning it.";
 
-/// Whether a step is one of the memory's: it touches nothing of the project.
+/// Whether a step is one of the memory's: it touches nothing of the project. An old chat has them under the name the
+/// program had then, Lup.
 pub fn is_own_tool(name: &str) -> bool {
-    name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).is_some_and(|(server, _)| server == NAME)
+    let step = name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__"));
+    step.is_some_and(|(server, tool)| server == NAME || server == "lup" && ["memory_save", "memory_search"].contains(&tool))
 }
 
 /// Keeps it, away from the window's thread. If it cannot be, the chat has nothing to say about it.

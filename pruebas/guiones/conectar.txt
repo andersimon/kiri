@@ -1,4 +1,4 @@
-# La primera vez, sin ninguna IA: se conecta Antigravity y se empieza a hablar con ella, sin salir de Lup.
+# La primera vez, sin ninguna IA: se conecta Antigravity y se empieza a hablar con ella, sin salir de kiri.
 cuentas {}
 hasta label:"Connect an AI"
 screenshot 01-sin-ninguna.png

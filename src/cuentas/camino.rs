@@ -9,7 +9,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{Paso, Situacion};
-use crate::efectos::{Fibra, Trazo, corre_hasta};
+use crate::motion::{Fibra, Trazo, corre_hasta};
 use crate::ias::{Entra, Ia};
 use crate::tema::ConTintes as _;
 
@@ -92,8 +92,8 @@ impl Render for Camino {
         }
         // Entrando, a quien se espera es a la persona.
         let te_toca = matches!(self.como, Situacion::EnMarcha(Paso::Entra) | Situacion::FaltaEntrar);
-        let (luz, corre) = (t.lana(), if te_toca { t.azul() } else { t.lana() });
-        let (floja, fondo, quieto) = (t.hebra_fuerte(), t.realce(), cx.reduce_motion());
+        let (luz, corre) = (t.ink(), if te_toca { t.accent() } else { t.ink() });
+        let (floja, fondo, quieto) = (t.line_strong(), t.card(), cx.reduce_motion());
         let (nombres, lleva) = (pasos(self.ia), self.desde.elapsed().as_secs_f32());
         let cuantos = nombres.len();
         let hebra = div().h(px(ALTO)).with_spring("hecho", corre_hasta(hecho), move |hueco, hecho| {
@@ -143,7 +143,7 @@ impl Render for Camino {
         let nombre = |(cual, nombre): (usize, &&'static str)| {
             let parte = cual as f32 / ultimo as f32;
             let aqui = parte <= hecho + 0.02 || trabaja.is_some_and(|(_, b)| (b - parte).abs() < 0.02);
-            let hueco = div().flex_1().text_color(if aqui { t.lana_media() } else { t.lana_tenue() });
+            let hueco = div().flex_1().text_color(if aqui { t.ink_soft() } else { t.ink_muted() });
             let hueco = if cual == 0 { hueco } else if cual == ultimo { hueco.text_right() } else { hueco.text_center() };
             hueco.child(t!(*nombre))
         };

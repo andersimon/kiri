@@ -108,13 +108,13 @@ fn under(row: &Row) -> (&[(String, Change)], usize) {
 
 pub(in crate::conversacion) fn caja(cx: &App) -> Div {
     let t = cx.t();
-    div().v_flex().w_full().rounded(px(11.)).border_1().border_color(t.hebra()).bg(t.hondo()).text_sm()
+    div().v_flex().w_full().rounded(px(11.)).border_1().border_color(t.line()).bg(t.well()).text_sm()
 }
 
 /// Una sola línea, con sus botones a la derecha.
 fn linea(icono: IconName, mal: bool, dicho: impl Into<SharedString>, botones: Vec<AnyElement>, cx: &App) -> Div {
     let t = cx.t();
-    let color = if mal { t.grana() } else { t.lana_tenue() };
+    let color = if mal { t.error() } else { t.ink_muted() };
     caja(cx).child(
         div()
             .h_flex()
@@ -229,16 +229,16 @@ impl Conversacion {
             .pt_1()
             .pb_1()
             .line_height(rems(1.3))
-            .child(div().text_color(t.lana_media()).child(self.marcado.llano(lo_que_se_quita(plan.se_van), cx)))
+            .child(div().text_color(t.ink_soft()).child(self.marcado.llano(lo_que_se_quita(plan.se_van), cx)))
             .children(plan.se_le_cuenta.then(|| {
                 let dicho = t!("back.new_conversation", ai = self.hilo.ia.nombre()).into_owned();
-                div().text_color(t.lana_media()).child(self.marcado.llano(dicho, cx))
+                div().text_color(t.ink_soft()).child(self.marcado.llano(dicho, cx))
             }))
             .child(self.los_archivos(plan, cx))
             .child(self.by_command(plan, cx))
             .children((!plan.hecho.nada()).then(|| self.lo_ya_hecho(plan, cx)));
         let says = plan.says.as_ref().map(|(said, wrong)| {
-            let color = if *wrong { t.grana() } else { t.lana_media() };
+            let color = if *wrong { t.error() } else { t.ink_soft() };
             div().pl(px(33.)).pr_3().pt_2().line_height(rems(1.3)).text_color(color).child(said.clone())
         });
         let tarjeta = caja(cx).child(titulo).child(dentro).children(says).child(self.entre_que_se_elige(plan, cx));
@@ -253,7 +253,7 @@ impl Conversacion {
         let t = cx.t();
         if plan.archivos.is_empty() {
             let porque = plan.sin_archivos.clone().unwrap_or_default();
-            return div().text_color(t.lana_media()).child(self.marcado.llano(porque, cx));
+            return div().text_color(t.ink_soft()).child(self.marcado.llano(porque, cx));
         }
         let titulo = match plan.cuantos_vuelven() {
             0 => t!("back.all_changed"),
@@ -287,25 +287,25 @@ impl Conversacion {
             .child(
                 div().w(px(16.)).flex_none().children(hay_lineas.then(|| {
                     let icono = if abierto { IconName::ChevronDown } else { IconName::ChevronRight };
-                    Icon::new(icono).xsmall().text_color(t.lana_tenue())
+                    Icon::new(icono).xsmall().text_color(t.ink_muted())
                 })),
             )
             .child(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(if vuelve { t.lana() } else { t.lana_tenue() })
+                    .text_color(if vuelve { t.ink() } else { t.ink_muted() })
                     .child(ruta.clone()),
             )
             .children(vuelve.then(|| cuenta(&archivo.cambio, cx)))
             .children(que_le_pasa(archivo.cambio.como).filter(|_| vuelve && !archivo.otra_mano).map(|dicho| {
-                div().flex_none().text_color(t.lana_tenue()).child(dicho)
+                div().flex_none().text_color(t.ink_muted()).child(dicho)
             }))
             .when(hay_lineas, |fila| {
                 fila.pulsable(t!("back.see_changes", file = ruta))
                     .aria_expanded(abierto)
                     .cursor_pointer()
-                    .hover(|s| s.bg(t.roce()))
+                    .hover(|s| s.bg(t.raised()))
                     .on_click(cx.listener(move |este, _, _, cx| {
                         if let Volver::Ensena(plan) = &mut este.volver {
                             plan.abierto = (plan.abierto != Some(ix)).then_some(ix);
@@ -326,7 +326,7 @@ impl Conversacion {
                 .flex_wrap()
                 .gap_x_2()
                 .pb_1()
-                .text_color(t.lana_tenue())
+                .text_color(t.ink_muted())
                 .child(dicho)
                 .child(Button::new(("tambien", ix)).xsmall().outline().label(nombre).on_click(cx.listener(
                     move |este, _, _, cx| {
@@ -349,7 +349,7 @@ impl Conversacion {
                         .mb_2()
                         .rounded(px(7.))
                         .border_1()
-                        .border_color(t.hebra())
+                        .border_color(t.line())
                         .overflow_x_scroll()
                         .child(lineas(&archivo.cambio, &self.marcado, cx)),
                 )
@@ -365,11 +365,11 @@ impl Conversacion {
         const NAMED: usize = 8;
         let t = cx.t();
         let (found, ticked) = match &plan.commands {
-            ByCommand::Looking => return div().text_color(t.lana_tenue()).child(t!("back.commands_looking")),
-            ByCommand::NotListed(why) => return div().text_color(t.lana_tenue()).child(why.clone()),
+            ByCommand::Looking => return div().text_color(t.ink_muted()).child(t!("back.commands_looking")),
+            ByCommand::NotListed(why) => return div().text_color(t.ink_muted()).child(why.clone()),
             ByCommand::Found(found, ticked) => (found, ticked),
         };
-        let line = |text: String| div().text_color(t.lana_tenue()).child(self.marcado.llano(text, cx));
+        let line = |text: String| div().text_color(t.ink_muted()).child(self.marcado.llano(text, cx));
         let mut list = div().v_flex().gap_1();
         if found.rows.is_empty() {
             list = list.child(line(t!("back.commands_none").into_owned()));
@@ -449,7 +449,7 @@ impl Conversacion {
                                 .child(div().child(does))
                         });
                         let rest = (more > 0).then(|| line(t!("list.more", count = more).into_owned()));
-                        div().v_flex().pl(px(24.)).text_color(t.lana_tenue()).children(each).children(rest)
+                        div().v_flex().pl(px(24.)).text_color(t.ink_muted()).children(each).children(rest)
                     });
                     let head = div()
                         .h_flex()
@@ -457,7 +457,7 @@ impl Conversacion {
                         .justify_between()
                         .gap_x(px(12.))
                         .child(tick)
-                        .child(div().text_color(t.lana_tenue()).child(what));
+                        .child(div().text_color(t.ink_muted()).child(what));
                     div().v_flex().child(head).children(named)
                 })
                 .collect();
@@ -518,11 +518,11 @@ impl Conversacion {
             .pr_2()
             .rounded(px(6.))
             .cursor_pointer()
-            .hover(|s| s.bg(t.roce()))
+            .hover(|s| s.bg(t.raised()))
             .child(div().w(px(16.)).flex_none().child(
                 Icon::new(if abierto { IconName::ChevronDown } else { IconName::ChevronRight })
                     .xsmall()
-                    .text_color(t.lana_tenue()),
+                    .text_color(t.ink_muted()),
             ))
             .child(div().min_w_0().font_weight(FontWeight::MEDIUM).child(dicho))
             .on_click(cx.listener(|este, _, _, cx| {
@@ -542,7 +542,7 @@ impl Conversacion {
                     .gap_1()
                     .pt_0p5()
                     .pb_1()
-                    .text_color(t.lana_media())
+                    .text_color(t.ink_soft())
                     .children(plan.hecho.ordenes.iter().map(de_maquina))
                     .children(plan.hecho.agentes.iter().chain(&plan.hecho.fuera).map(llano))
                     .children(plan.hecho.archivos.iter().chain(&plan.hecho.linked).map(|ruta| llano(&ruta_corta(&ruta.to_string_lossy(), &self.hilo.proyecto)))),
@@ -579,7 +579,7 @@ impl Conversacion {
                 },
             ))
         });
-        let pista = div().text_xs().text_color(cx.t().lana_tenue()).child(t!("back.undo_hint"));
+        let pista = div().text_xs().text_color(cx.t().ink_muted()).child(t!("back.undo_hint"));
         let row = div().h_flex().flex_wrap().gap_2().pl(px(33.)).pr_3().pt_2().pb_3();
         row.children(botones).children(with_note).child(pista)
     }

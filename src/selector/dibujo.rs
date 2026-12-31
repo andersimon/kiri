@@ -34,8 +34,8 @@ pub(super) const TRAS_LA_LUPA: f32 = 6. + DONDE_VA_EL_NOMBRE - ANTES_DE_LA_LUPA 
 fn ficha(fila: &Fila, elegida: bool, cx: &App) -> Div {
     let t = cx.t();
     let dentro = match fila.casa {
-        Some(casa) => casa.logo(16., t.de_marca(casa, t.lana())).into_any_element(),
-        None => Icon::new(fila.renglon.icono).size(px(15.)).text_color(t.lana_tenue()).into_any_element(),
+        Some(casa) => casa.logo(16., t.de_marca(casa, t.ink())).into_any_element(),
+        None => Icon::new(fila.renglon.icono).size(px(15.)).text_color(t.ink_muted()).into_any_element(),
     };
     div()
         .flex()
@@ -45,8 +45,8 @@ fn ficha(fila: &Fila, elegida: bool, cx: &App) -> Div {
         .size(px(FICHA))
         .rounded(px(8.))
         .border_1()
-        .border_color(if elegida { t.hebra_fuerte() } else { t.hebra() })
-        .bg(t.hondo())
+        .border_color(if elegida { t.line_strong() } else { t.line() })
+        .bg(t.well())
         .child(dentro)
 }
 
@@ -60,10 +60,10 @@ pub(super) fn renglon(fila: &Fila, elegida: bool, cx: &App) -> Div {
         .min_w_0()
         .child(div().truncate().line_height(rems(1.35)).child(lo_suyo.con_sus_letras()))
         .when(!lo_suyo.detalle.is_empty(), |texto| {
-            let detalle = div().truncate().text_size(rems(0.8)).line_height(rems(1.15)).text_color(t.lana_tenue());
+            let detalle = div().truncate().text_size(rems(0.8)).line_height(rems(1.15)).text_color(t.ink_muted());
             texto.child(detalle.child(lo_suyo.detalle.clone()))
         });
-    let marca = || Icon::new(IconName::Check).size(rems(1.)).text_color(t.azul_letra());
+    let marca = || Icon::new(IconName::Check).size(rems(1.)).text_color(t.accent_ink());
     div()
         .h_flex()
         .flex_none()
@@ -72,11 +72,11 @@ pub(super) fn renglon(fila: &Fila, elegida: bool, cx: &App) -> Div {
         .px(px(DENTRO))
         .py(px(5.))
         .rounded(px(8.))
-        .when(elegida, |renglon| renglon.bg(t.pulsado()))
+        .when(elegida, |renglon| renglon.bg(t.selected()))
         .child(ficha(fila, elegida, cx))
         .child(texto)
         .when(!lo_suyo.valor.is_empty(), |renglon| {
-            let valor = div().flex_none().text_size(rems(0.75)).text_color(t.lana_tenue());
+            let valor = div().flex_none().text_size(rems(0.75)).text_color(t.ink_muted());
             renglon.child(valor.child(lo_suyo.valor.clone()))
         })
         // Su sitio se guarda aunque no haya marca: así cómo se paga queda en columna.
@@ -96,9 +96,9 @@ pub(super) fn titulo(nombre: &str, brand: Option<&str>, cx: &App) -> Div {
         .gap(px(7.))
         .text_xs()
         .font_medium()
-        .text_color(t.lana_tenue())
+        .text_color(t.ink_muted())
         // Todos empiezan donde las fichas, lleven logo o no.
-        .children(casa.map(|casa| casa.logo(13., t.de_marca(casa, t.lana_media()))))
+        .children(casa.map(|casa| casa.logo(13., t.de_marca(casa, t.ink_soft()))))
         .child(div().min_w_0().truncate().child(SharedString::from(nombre.to_string())))
 }
 
@@ -110,7 +110,7 @@ impl Selector {
         filas: AnyElement,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let hebra = cx.t().hebra();
+        let hebra = cx.t().line();
         let cuantos = quienes.iter().map(|(_, cuantos)| cuantos).sum();
         // La de una marca que ya no tiene ninguno no se queda encendida.
         let puesta = self.solo.filter(|solo| quienes.iter().any(|(casa, _)| casa == solo));
@@ -138,7 +138,7 @@ impl Selector {
     /// Una de la izquierda. Sin marca, la de verlos todos.
     fn pinta_marca(&self, casa: Option<Casa>, cuantos: usize, puesta: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
-        let tinta = if puesta { t.lana() } else { t.lana_media() };
+        let tinta = if puesta { t.ink() } else { t.ink_soft() };
         let nombre: SharedString = match casa {
             None => t!("selector.all_brands").into(),
             Some(casa) => casa.nombre().map_or_else(|| t!("selector.other_brands").into(), SharedString::from),
@@ -162,11 +162,11 @@ impl Selector {
             .text_sm()
             .text_color(tinta)
             .cursor_pointer()
-            .when(puesta, |marca| marca.bg(t.pulsado()))
-            .when(!puesta, |marca| marca.hover(|marca| marca.bg(t.roce())))
+            .when(puesta, |marca| marca.bg(t.selected()))
+            .when(!puesta, |marca| marca.hover(|marca| marca.bg(t.raised())))
             .child(div().flex().flex_none().justify_center().w(px(18.)).child(dibujo))
             .child(div().flex_1().min_w_0().truncate().child(nombre))
-            .child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(cuantos.to_string()))
+            .child(div().flex_none().text_xs().text_color(t.ink_muted()).child(cuantos.to_string()))
             .on_click(cx.listener(move |este, _, window, cx| este.mira_solo(casa, window, cx)))
             .into_any_element()
     }

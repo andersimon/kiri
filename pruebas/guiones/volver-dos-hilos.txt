@@ -1,5 +1,5 @@
 # Dos hilos en la misma carpeta con IA que no guardan cómo estaban los archivos (OpenCode y Copilot): uno vuelve, y lo del
-# otro se queda igual. Lo que han tocado los dos no se pisa. Se deshace, también después de cerrar Lup, y al seguir se le
+# otro se queda igual. Lo que han tocado los dos no se pisa. Se deshace, también después de cerrar kiri, y al seguir se le
 # cuenta por escrito lo de antes: lo que le llega queda en datos/oido.txt.
 memoria {"mesa":[[1],[2]],"piezas":2,"ias":{"2":"Copilot"}}
 quita nuevo.md
@@ -71,6 +71,6 @@ key enter
 pausa 2000
 screenshot 06-sigue.png
 # Que no quede para la próxima vez: a un archivo borrado y creado otra vez en quince segundos, Windows le pone la fecha de
-# antes, y Lup no se fía de que sea nuevo.
+# antes, y kiri no se fía de que sea nuevo.
 quita nuevo.md
 cierra

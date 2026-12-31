@@ -1,4 +1,4 @@
-//! Lup: un sitio para trabajar con muchas IA a la vez.
+//! kiri: un sitio para trabajar con muchas IA a la vez.
 #![recursion_limit = "512"]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -16,7 +16,7 @@ mod disco;
 mod discord;
 mod copias;
 mod cuentas;
-mod efectos;
+mod motion;
 mod enlace;
 mod esfuerzo;
 mod esquema;
@@ -35,7 +35,7 @@ mod logos;
 mod kept;
 mod local;
 mod lock;
-mod marca;
+mod brand;
 mod marcar;
 mod memory;
 mod mesa;
@@ -69,12 +69,11 @@ use std::path::PathBuf;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
-use rust_i18n::t;
 
 use crate::cambios::{Revision, Turnos};
 use crate::capas::Capas;
 use crate::copias::Copias;
-use crate::guardado::{Cuaderno, DeAntes};
+use crate::guardado::Cuaderno;
 use crate::handoff::at_work::Book;
 use crate::taller::Taller;
 use crate::tema::Tintes;
@@ -82,19 +81,19 @@ use crate::ventana::Ventana;
 
 rust_i18n::i18n!("locales", fallback = "en");
 
-const NOMBRE: &str = "Lup";
+const NOMBRE: &str = "kiri";
 
 fn main() {
     // Opened by an AI, to remember: there is no window then, and nothing of it is touched.
     if memory::server::runs() {
         return;
     }
-    // Opened by Lup itself, to look at the consoles of what a terminal has running.
+    // Opened by kiri itself, to look at the consoles of what a terminal has running.
     if tray::answers_about_consoles() {
         return;
     }
     // SAFETY: es lo primero que se hace, sin más hilos en marcha.
-    // Si Lup se abre desde un terminal de Claude, el Claude de dentro creería que ya hay otro.
+    // Si kiri se abre desde un terminal de Claude, el Claude de dentro creería que ya hay otro.
     unsafe {
         for (variable, _) in std::env::vars_os() {
             let nombre = variable.to_string_lossy();
@@ -110,9 +109,6 @@ fn main() {
         .filter(|ruta| ruta.is_dir())
         .collect();
 
-    if !trae_lo_de_antes(&sitio) {
-        return;
-    }
     // Dos a la vez se pisarían la memoria: si ya hay uno, se trae delante.
     std::fs::create_dir_all(&sitio).ok();
     let cerrojo = std::fs::File::create(sitio.join(guardado::ABIERTO)).ok();
@@ -126,9 +122,9 @@ fn main() {
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
-        // The same language for Lup's texts and for gpui-kit's own ones.
+        // The same language for kiri's texts and for gpui-kit's own ones.
         gpui_kit::component::set_locale(i18n::DEFAULT);
-        cx.set_app_identity("Lup", NOMBRE);
+        cx.set_app_identity("kiri", NOMBRE);
         cx.set_reduce_motion(sistema::sin_animaciones());
         cx.bind_keys(taller::teclas());
         cx.bind_keys(terminal::teclas_de_la_app());
@@ -196,25 +192,9 @@ fn main() {
     drop(cerrojo);
 }
 
-/// Hasta el 27 de diciembre de 2026 se llamaba Llop. Abrirse vacío parecería que se han perdido los hilos: si no se
-/// pueden traer, se dice y no se abre.
-fn trae_lo_de_antes(sitio: &std::path::Path) -> bool {
-    let antes = guardado::sitio_de_antes(sitio);
-    loop {
-        let dice = match guardado::trae_lo_de_antes(&antes, sitio) {
-            Ok(DeAntes::Traido | DeAntes::NoHaceFalta) => return true,
-            Ok(DeAntes::SigueAbierto) => t!("upgrade.still_open").into_owned(),
-            Err(error) => t!("upgrade.not_brought", folder = antes.display(), error = error).into_owned(),
-        };
-        if !sistema::avisa_y_reintenta(NOMBRE, &dice) {
-            return false;
-        }
-    }
-}
-
 /// Para las pruebas: «x,y,ancho,alto», por ejemplo fuera de la pantalla. Así no se pone delante.
 fn de_prueba() -> Option<[i32; 4]> {
-    let sitio = std::env::var("LUP_VENTANA").ok()?;
+    let sitio = std::env::var("KIRI_VENTANA").ok()?;
     let n: Vec<i32> = sitio.split(',').filter_map(|n| n.trim().parse().ok()).collect();
     n.try_into().ok()
 }

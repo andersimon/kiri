@@ -12,7 +12,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::card::{CardEvent, ShotCard, how_it_goes, is_low};
-use super::manifest::{Shot, State};
+use super::manifest::{Shot, State, folder};
 use super::price::typed;
 use super::reel::Reel;
 use super::rig_view::{RigEvent, RigView};
@@ -170,11 +170,11 @@ impl Studio {
                     .rounded(px(7.))
                     .overflow_hidden()
                     .border_1()
-                    .border_color(if chosen { t.lana() } else { t.hebra() })
-                    .bg(t.hondo())
+                    .border_color(if chosen { t.ink() } else { t.line() })
+                    .bg(t.well())
                     .children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain)))
                     .children(state.map(|state| {
-                        div().px_2().text_center().text_xs().text_color(if bad { t.grana() } else { t.lana_media() }).child(state)
+                        div().px_2().text_center().text_xs().text_color(if bad { t.error() } else { t.ink_soft() }).child(state)
                     })),
             )
             .child(
@@ -182,12 +182,12 @@ impl Studio {
                     .h_flex()
                     .gap_1()
                     .text_xs()
-                    .child(div().text_color(if chosen { t.lana() } else { t.lana_media() }).child(shot.id.clone()))
-                    .child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(shot.size.clone()))
+                    .child(div().text_color(if chosen { t.ink() } else { t.ink_soft() }).child(shot.id.clone()))
+                    .child(div().min_w_0().truncate().text_color(t.ink_muted()).child(shot.size.clone()))
                     .child(div().flex_1())
                     .when(shot.state == State::Ready, |row| {
                         let label = if kept { t!("studio.film.unkeep") } else { t!("studio.film.keep") };
-                        let color = if kept { t.lana() } else { t.lana_tenue() };
+                        let color = if kept { t.ink() } else { t.ink_muted() };
                         row.child(
                             boton(("keep", n), IconName::Check, label)
                                 .xsmall()
@@ -223,7 +223,7 @@ impl Studio {
             .h_flex()
             .flex_wrap()
             .gap_2()
-            .child(div().min_w_0().flex_1().text_sm().text_color(cx.t().lana_tenue()).child(said))
+            .child(div().min_w_0().flex_1().text_sm().text_color(cx.t().ink_muted()).child(said))
             .child(stitch.on_click(cx.listener(|this, _, _, cx| {
                 let video = this.video.clone();
                 this.reel.update(cx, |reel, cx| reel.stitches(video, cx));
@@ -241,7 +241,7 @@ impl Studio {
             .iter()
             .map(|member| {
                 let picture = self.reel.update(cx, |reel, cx| reel.picture(&member.picture, cx));
-                let face = div().size(px(24.)).rounded_full().overflow_hidden().bg(cx.t().realce());
+                let face = div().size(px(24.)).rounded_full().overflow_hidden().bg(cx.t().card());
                 div()
                     .h_flex()
                     .gap_1p5()
@@ -251,7 +251,7 @@ impl Studio {
             })
             .collect();
         let add = Button::new("add-cast").small().ghost().icon(Icon::new(IconName::Plus)).label(t!("studio.cast.add"));
-        let empty = members.is_empty().then(|| div().min_w_0().text_sm().text_color(cx.t().lana_tenue()).child(t!("studio.cast.empty")));
+        let empty = members.is_empty().then(|| div().min_w_0().text_sm().text_color(cx.t().ink_muted()).child(t!("studio.cast.empty")));
         div()
             .h_flex()
             .flex_wrap()
@@ -291,7 +291,8 @@ impl Render for Studio {
         // What can be done with the shot has to stay in sight.
         let low = is_low(window);
         let shots = self.shots(cx);
-        let none = if self.reel.read(cx).videos().is_empty() { t!("studio.none_yet") } else { t!("studio.none_here") };
+        let shots_in = format!("{}/shots", folder(self.reel.read(cx).project()));
+        let none = if self.reel.read(cx).videos().is_empty() { t!("studio.none_yet", folder = shots_in) } else { t!("studio.none_here") };
         let first_line = self.first_line(cx);
         let notice = self.reel.read(cx).notice();
         let strip: Vec<AnyElement> = shots.iter().enumerate().map(|(n, shot)| self.one(n, shot, low, cx)).collect();
@@ -305,7 +306,7 @@ impl Render for Studio {
             .overflow_y_scroll()
             .map(|pane| if low { pane.gap_2() } else { pane.gap_4() })
             .p_4()
-            .children(notice.map(|notice| div().text_sm().text_color(t.lana_media()).child(notice)))
+            .children(notice.map(|notice| div().text_sm().text_color(t.ink_soft()).child(notice)))
             .child(first_line)
             .child(div().h_flex().flex_none().child(
                 Button::new("stills").small().outline().icon(Icon::new(IconName::Image)).label(t!("studio.stills.open")).on_click(
@@ -313,7 +314,7 @@ impl Render for Studio {
                 ),
             ))
             .map(|pane| match strip.is_empty() {
-                true => pane.child(div().text_sm().text_color(t.lana_tenue()).child(none)),
+                true => pane.child(div().text_sm().text_color(t.ink_muted()).child(none)),
                 false => pane.child(
                     div().id("strip").flex().flex_row().flex_none().gap_3().pb_1().overflow_x_scroll().track_scroll(&self.strip).children(strip),
                 ),
@@ -323,7 +324,7 @@ impl Render for Studio {
             .child(self.card.clone())
             .child(cast)
             .child(div().h_flex().flex_none().child(
-                Button::new("rented").small().ghost().text_color(t.lana_tenue()).label(t!("studio.rig.open")).on_click(
+                Button::new("rented").small().ghost().text_color(t.ink_muted()).label(t!("studio.rig.open")).on_click(
                     cx.listener(|this, _, window, cx| this.sees_rig(window, cx)),
                 ),
             ))

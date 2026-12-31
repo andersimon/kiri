@@ -49,11 +49,11 @@ impl Render for Label {
                 .px_3()
                 .py_2()
                 .rounded(px(8.))
-                .bg(t.pulsado())
+                .bg(t.selected())
                 .border_1()
-                .border_color(t.hebra_fuerte())
+                .border_color(t.line_strong())
                 .font_family(cx.theme().font_family.clone())
-                .text_color(t.lana())
+                .text_color(t.ink())
                 .child(div().truncate().child(self.name.clone())),
         )
     }
@@ -166,17 +166,17 @@ impl Taller {
             .pb(px(96.))
             .rounded(px(8.))
             .border_2()
-            .border_color(t.azul())
-            .bg(t.azul().opacity(0.22))
+            .border_color(t.accent())
+            .bg(t.accent().opacity(0.22))
             // On a ground of their own: what is under the tint is often text.
             .child(
                 div()
                     .px_3()
                     .py_1()
                     .rounded(px(7.))
-                    .bg(t.pano())
+                    .bg(t.base())
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.lana())
+                    .text_color(t.ink())
                     .child(said.into_owned()),
             );
         let sized = div().w(area.size.width).h(area.size.height).p(px(4.)).child(tint);

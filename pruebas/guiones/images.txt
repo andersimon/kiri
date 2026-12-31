@@ -1,5 +1,5 @@
 # Images not seen before: those a tool answers with and the files an answer names get small frames, and no address of the
-# internet is ever asked for. Then Lup is opened again: they are still there.
+# internet is ever asked for. Then kiri is opened again: they are still there.
 cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira
 hasta label:"Opus 5.6"

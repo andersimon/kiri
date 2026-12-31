@@ -7,8 +7,8 @@ use super::{Lock, Verdict};
 use crate::motor::claude::{Claude, Guard};
 use crate::motor::{Lengua as _, Suceso};
 
-const SHOP: &str = r"C:\lup-no-such-shop";
-const INSIDE: &str = r"C:\lup-no-such-shop\src\studio";
+const SHOP: &str = r"C:\kiri-no-such-shop";
+const INSIDE: &str = r"C:\kiri-no-such-shop\src\studio";
 
 fn asks(tool: &str, command: &str) -> bool {
     let lock = Lock::kept(Path::new(SHOP), "src/studio");
@@ -51,9 +51,9 @@ fn what_the_lock_asked_is_still_held_when_claude_names_another_reason() {
     let mut claude = Claude::default().guarded(Guard::Inside(Lock::kept(Path::new(SHOP), "src/studio")));
     let call = json!({"command": "rm ../../x.txt"});
     claude.oye(&json!({"type":"control_request","request_id":"r-1","request":{"subtype":"hook_callback",
-        "callback_id":"lup-guard","input":{"cwd":INSIDE,"tool_name":"Bash","tool_input":call,"tool_use_id":"toolu_1"}}}));
+        "callback_id":"kiri-guard","input":{"cwd":INSIDE,"tool_name":"Bash","tool_input":call,"tool_use_id":"toolu_1"}}}));
     let (events, _) = claude.oye(&json!({"type":"control_request","request_id":"r-2","request":{"subtype":"can_use_tool",
         "tool_name":"Bash","input":call,"decision_reason_type":"rule","tool_use_id":"toolu_1"}}));
     let [Suceso::Permiso(card)] = &events[..] else { panic!("{events:?}") };
-    assert!(card.held, "in Never ask, Lup answers yes to this by itself");
+    assert!(card.held, "in Never ask, kiri answers yes to this by itself");
 }

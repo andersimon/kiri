@@ -12,7 +12,7 @@ use crate::ias::{Ia, Instaladas};
 
 /// Lo que tarda en cerrarse del todo el programa de una IA al soltarla: en uso, Windows no deja cambiarlo.
 const SE_CIERRA: Duration = Duration::from_millis(2_500);
-/// Al abrir Lup hay cosas más urgentes que mirar si se ha entrado.
+/// Al abrir kiri hay cosas más urgentes que mirar si se ha entrado.
 const SIN_PRISA: Duration = Duration::from_secs(3);
 
 impl Taller {
@@ -77,7 +77,7 @@ impl Taller {
         Cuentas::pon_al_dia(ia, if abiertas > 0 { SE_CIERRA } else { Duration::ZERO }, cx);
     }
 
-    /// Al abrir Lup, y sin prisa: en cuáles se ha entrado y de cuáles hay una más nueva.
+    /// Al abrir kiri, y sin prisa: en cuáles se ha entrado y de cuáles hay una más nueva.
     pub(super) fn mira_las_cuentas(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |este, cx| {
             while !cx.update(|cx| Instaladas::se_sabe(cx)) {

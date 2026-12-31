@@ -151,11 +151,11 @@ pub mod de_mentira {
         va
     }
 
-    /// Una trama de Lup, sin máscara.
+    /// Una trama de kiri, sin máscara.
     pub fn oye(de: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
         let mut dos = [0; 2];
         de.read_exact(&mut dos)?;
-        assert_eq!(dos[1] & 0x80, 0, "Lup no enmascara");
+        assert_eq!(dos[1] & 0x80, 0, "kiri no enmascara");
         let largo = match dos[1] {
             126 => {
                 let mut l = [0; 2];

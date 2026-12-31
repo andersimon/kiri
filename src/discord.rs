@@ -1,8 +1,8 @@
-//! Lo que se ve de Lup en Discord: "Coding with Claude", cuántos hilos hay en marcha, desde cuándo y un botón
+//! Lo que se ve de kiri en Discord: "Coding with Claude", cuántos hilos hay en marcha, desde cuándo y un botón
 //! para instalarlo. Nunca dice en qué carpeta ni de qué va: eso lo leería cualquiera en el perfil.
 //!
 //! Se habla con el Discord que esté abierto en este ordenador, por su tubería, sin cuenta ni contraseña. Si no está
-//! abierto, se vuelve a probar de rato en rato. Al cerrarse Lup, Discord lo quita solo.
+//! abierto, se vuelve a probar de rato en rato. Al cerrarse kiri, Discord lo quita solo.
 //!
 //! It is off until the person turns it on, and while it is off nothing connects to that pipe.
 
@@ -14,14 +14,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rust_i18n::t;
 use serde_json::{Value, json};
 
-/// El número de «Lup» en discord.com/developers. No es un secreto: va en todos los programas que salen en Discord.
-/// Vacío, no se le dice nada.
-const APLICACION: &str = "1586582548190990429";
-/// A dónde lleva el botón. Vacío, no hay botón.
-const INSTALAR: &str = "https://github.com/imdaricky/lup";
-/// Donde están los dos lobos que se mueven. Discord no deja subirle dibujos con movimiento, pero sí enseñar uno que
-/// esté en internet: son los de `repartir/discord`, y si allí cambian de nombre dejan de verse.
-const DIBUJOS: &str = "https://raw.githubusercontent.com/imdaricky/lup/main/discord";
+use crate::brand::REPOSITORY;
+
+/// kiri's number at discord.com/developers. It is no secret: every program that shows in Discord carries its own. Empty,
+/// nothing is told to Discord and the setting is not offered. kiri has none yet: the one of before would show "Lup".
+const APLICACION: &str = "";
 
 /// Discord deja cambiarlo cinco veces cada veinte segundos.
 const ENTRE_CAMBIOS: Duration = Duration::from_secs(4);
@@ -139,7 +136,7 @@ fn pon(tuberia: &mut (impl Read + Write), estoy: Option<&Estoy>, desde: u64) -> 
 fn recado(estoy: Option<&Estoy>, desde: u64) -> Vec<u8> {
     let recado = json!({
         "cmd": "SET_ACTIVITY",
-        "args": { "pid": std::process::id(), "activity": estoy.map(|estoy| actividad(estoy, desde, INSTALAR)) },
+        "args": { "pid": std::process::id(), "activity": estoy.map(|estoy| actividad(estoy, desde, REPOSITORY)) },
         "nonce": ahora().to_string(),
     });
     trama(RECADO, &recado)
@@ -187,18 +184,11 @@ fn actividad(estoy: &Estoy, desde: u64, instalar: &str) -> Value {
         "details": con_quien(&estoy.con),
         "state": en_que(estoy.en_marcha),
         "timestamps": { "start": desde },
-        "assets": { "large_image": dibujo(estoy.en_marcha), "large_text": t!("presence.tagline") },
     });
     if !instalar.is_empty() {
-        actividad["assets"]["large_url"] = instalar.into();
         actividad["buttons"] = json!([{ "label": t!("presence.install"), "url": instalar }]);
     }
     actividad
-}
-
-/// Con algo en marcha corre la luz por la hebra; si no, mira con el ojo entornado.
-fn dibujo(en_marcha: usize) -> String {
-    format!("{DIBUJOS}/{}.gif", if en_marcha == 0 { "piensa" } else { "trabaja" })
 }
 
 fn con_quien(ias: &[&str]) -> String {
@@ -225,8 +215,10 @@ mod pruebas {
     use serde_json::json;
 
     use super::{
-        Estoy, LATE, LATIDO, RECADO, actividad, ahora, con_quien, conecta, contesta, en_que, lee, pon, recado, tells, trama,
+        Discord, Estoy, LATE, LATIDO, RECADO, actividad, ahora, con_quien, conecta, contesta, en_que, lee, pon, recado, tells,
+        trama,
     };
+    use crate::brand::REPOSITORY;
 
     /// Un Discord de mentira: lo que va a contestar y lo que se le ha dicho.
     struct DeMentira {
@@ -342,13 +334,18 @@ mod pruebas {
     }
 
     #[test]
-    fn el_lobo_se_mueve_segun_haya_algo_en_marcha_y_al_tocarlo_lleva_a_instalar() {
-        let dibujo = |en_marcha, instalar| actividad(&Estoy { con: vec![], en_marcha }, 5, instalar)["assets"].clone();
-        let [quieto, uno, varios] = [0, 1, 3].map(|cuantos| dibujo(cuantos, "https://github.com/"));
-        assert!(quieto["large_image"].as_str().unwrap().ends_with("/piensa.gif"));
-        assert!(uno["large_image"].as_str().unwrap().ends_with("/trabaja.gif"));
-        assert_eq!((&uno, &uno["large_url"]), (&varios, &json!("https://github.com/")));
-        assert!(dibujo(1, "").get("large_url").is_none());
+    fn with_no_number_of_its_own_nothing_is_offered_nor_told() {
+        assert!(!Discord::se_puede());
+        assert!(Discord::abre().is_none());
+    }
+
+    #[test]
+    fn what_would_be_told_leads_to_kiris_repository_and_has_nothing_of_lups() {
+        let (_, sent) = lee(&mut Cursor::new(recado(Some(&Estoy { con: vec![], en_marcha: 1 }), 5))).unwrap();
+        let activity = &sent["args"]["activity"];
+        assert_eq!(activity["buttons"][0]["url"], json!(REPOSITORY));
+        assert!(activity.get("assets").is_none(), "no drawing is asked of anyone");
+        assert!(!sent.to_string().to_lowercase().contains("lup"), "{sent}");
     }
 
     #[test]

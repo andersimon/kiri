@@ -4,7 +4,7 @@
 //! 2. The shot is written down whole, on the disk. If it cannot be, nothing is sent. At that same moment, with the list held, it
 //!    is seen to fit in what its video may still cost: two at once do not both take what is left.
 //! 3. It is sent, once. What is not a clear answer is `Unknown`, and is never sent again by itself.
-//! 4. It is asked for until it is over, also after closing Lup. Asking costs nothing.
+//! 4. It is asked for until it is over, also after closing kiri. Asking costs nothing.
 //! 5. The clip is brought, looked at and saved. If something fails here it can be tried again, and it costs nothing.
 //!
 //! A still picture is paid work too, and goes the same way: see "Still pictures" below.
@@ -142,7 +142,7 @@ type Kindred = (&'static str, Provider, With, Quality, u32, Option<String>);
 /// The stills that cost the same.
 type KindredStill = (&'static str, Provider, Resolution, Aspect, usize);
 
-/// What is only known while Lup is open.
+/// What is only known while kiri is open.
 #[derive(Default)]
 struct Live {
     /// The rate cards, and when they came.
@@ -417,7 +417,7 @@ impl Queue {
         hold(&self.live).account.get(&provider).cloned()
     }
 
-    /// Where the list of shots is that somebody else changed while Lup was open, if it could not be understood.
+    /// Where the list of shots is that somebody else changed while kiri was open, if it could not be understood.
     pub fn set_aside(&self) -> Option<PathBuf> {
         hold(&self.live).aside.clone()
     }
@@ -443,7 +443,7 @@ impl Queue {
         self.changed.try_send(()).ok();
     }
 
-    /// Before writing over the file, what somebody else may have put in it since: a `git pull` with Lup open brings shots.
+    /// Before writing over the file, what somebody else may have put in it since: a `git pull` with kiri open brings shots.
     fn takes_in_the_file(&self, held: &mut Manifest) -> Result<(), String> {
         let (theirs, aside) = Manifest::read(&self.project).map_err(|why| match why {
             Unusable::Newer => t!("studio.newer").into_owned(),
@@ -719,7 +719,7 @@ impl Queue {
         })
     }
 
-    /// What was left halfway when Lup was closed. It has to be asked before anything new is sent.
+    /// What was left halfway when kiri was closed. It has to be asked before anything new is sent.
     pub fn halfway(&self) -> HashSet<String> {
         let shots: Vec<String> = self.manifest().shots.iter().filter(|shot| shot.state.is_going()).map(|shot| shot.id.clone()).collect();
         let stills = self.stills().into_iter().filter(|still| still.state.is_going()).map(|still| still.id);
@@ -859,7 +859,7 @@ impl Queue {
     }
 
     async fn saves(&self, id: &str, provider: Provider, address: String) -> Result<(), NotSaved> {
-        let path = clip_of(id);
+        let path = clip_of(&self.project, id);
         let (this, name, at) = (self.clone(), id.to_string(), path.clone());
         unblock(move || {
             let to = to_write(&this.project, &at).map_err(|error| NotSaved::Disk(error.to_string()))?;
@@ -886,11 +886,11 @@ impl Queue {
             let ffmpeg = Ffmpeg::find()?;
             let clip = clip_at(&project, &clip)?;
             // Each of them, and not only their folder: any could be a link.
-            let to: Vec<PathBuf> = (1..=FRAMES).map(|n| to_write(&project, &frame_of(&name, n))).collect::<Result<_, _>>().ok()?;
+            let to: Vec<PathBuf> = (1..=FRAMES).map(|n| to_write(&project, &frame_of(&project, &name, n))).collect::<Result<_, _>>().ok()?;
             ffmpeg.frames(&clip, shot.seconds, |n| to[n - 1].clone()).ok()
         });
         if let Some(taken) = taken.await {
-            self.changes(id, |shot| shot.frames = (1..=taken).map(|n| frame_of(&shot.id, n)).collect());
+            self.changes(id, |shot| shot.frames = (1..=taken).map(|n| frame_of(&self.project, &shot.id, n)).collect());
         }
     }
 
@@ -1431,7 +1431,7 @@ mod tests {
         let queue = queue(&project, &fal);
         let shot = shoot(&queue, order()).unwrap();
         assert_eq!((shot.state, shot.id.as_str(), shot.seed, shot.prompt.as_str()), (State::Ready, "shot-001", 99, "a harbour at dawn"));
-        assert_eq!(std::fs::read_to_string(project.0.join(".lup/studio/shots/shot-001.mp4")).unwrap(), small_clip());
+        assert_eq!(std::fs::read_to_string(project.0.join(".kiri/studio/shots/shot-001.mp4")).unwrap(), small_clip());
         assert_eq!(fal.count("POST /alibaba"), 1);
         // What is on the disk is the same, and the key is nowhere in it.
         let written = std::fs::read_to_string(super::super::manifest::file(&project.0)).unwrap();
@@ -1447,7 +1447,7 @@ mod tests {
             let queue = queue(&project, &fal);
             assert_eq!(shoot(&queue, order()).unwrap().state, State::Unknown);
             assert_eq!(fal.count("POST /alibaba"), 1);
-            // Nor when Lup is opened again.
+            // Nor when kiri is opened again.
             let again = self::queue(&project, &fal);
             assert!(again.picks_up(&again.halfway()).is_empty());
             assert_eq!(fal.count("POST /alibaba"), 1);
@@ -1455,7 +1455,7 @@ mod tests {
     }
 
     #[test]
-    fn closing_lup_halfway_loses_nothing_and_pays_nothing_more() {
+    fn closing_kiri_halfway_loses_nothing_and_pays_nothing_more() {
         let project = Project::new("halfway");
         let mut waiting = shot("shot-001", State::Waiting { ahead: None });
         waiting.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
@@ -1470,11 +1470,36 @@ mod tests {
         assert_eq!(fal.count("POST /alibaba"), 0);
     }
 
+    /// A shot sent when the program was called Lup, and on its way there: it is found in Lup's folder, asked for and
+    /// brought there, and never sent again. What is made next goes in the same folder.
+    #[test]
+    fn a_shot_lup_sent_is_found_where_it_is_and_never_sent_twice() {
+        let project = Project::new("lup-halfway");
+        let mut waiting = shot("shot-001", State::Waiting { ahead: None });
+        waiting.remote = Some("764cabcf-b745-4b3e-ae38-1200304cf45b".into());
+        let leaving = shot("shot-002", State::Sending);
+        let lups = Manifest { shots: vec![waiting, leaving], ..Manifest::default() };
+        project.put(".lup/studio/manifest.json", &serde_json::to_vec(&lups).unwrap());
+        let fal = Fal::that(TAKEN, vec![MAKING, DONE], vec![(200, small_clip())]);
+        let queue = queue(&project, &fal);
+        block_on(queue.goes_on_with(queue.halfway()));
+        assert_eq!((queue.shot("shot-001").unwrap().state, queue.shot("shot-002").unwrap().state), (State::Ready, State::Unknown));
+        assert_eq!(fal.count("POST /alibaba"), 0);
+        assert_eq!(std::fs::read_to_string(project.0.join(".lup/studio/shots/shot-001.mp4")).unwrap(), small_clip());
+        // Opened once more, there is nothing left to ask, nor to send.
+        let again = self::queue(&project, &fal);
+        assert!(again.halfway().is_empty());
+        assert_eq!(shoot(&again, order()).unwrap().id, "shot-003");
+        assert_eq!(fal.count("POST /alibaba"), 1);
+        assert!(project.0.join(".lup/studio/shots/shot-003.mp4").is_file());
+        assert!(!project.0.join(".kiri").exists());
+    }
+
     #[test]
     fn nothing_is_sent_if_it_cannot_be_written_down() {
         let project = Project::new("nowhere");
         // A file where the folder should go.
-        project.put(".lup", b"in the way");
+        project.put(".kiri", b"in the way");
         let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
         assert!(matches!(shoot(&queue, order()), Err(NotShot::Disk(_))));
@@ -1485,8 +1510,8 @@ mod tests {
     #[test]
     fn nothing_is_sent_for_more_than_was_agreed_nor_with_something_wrong() {
         let project = Project::new("wrong");
-        project.put(".lup/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
-        project.put(".lup/studio/pictures/notes.png", b"these are notes");
+        project.put(".kiri/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
+        project.put(".kiri/studio/pictures/notes.png", b"these are notes");
         project.put("secret.png", b"\x89PNG\r\n\x1a\n");
         let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
@@ -1497,8 +1522,8 @@ mod tests {
             (Order { seconds: 31, ..order() }, NotShot::NotOffered),
             (Order { model: "veo-3.1-fast", ..order() }, NotShot::NotOffered),
             (Order { model: "h3-max-turbo", prompt: "@mira".into(), ..order() }, NotShot::NoCast),
-            (Order { prompt: "@mira".into(), first_frame: frame(".lup/studio/cast/mira.png"), ..order() }, NotShot::FrameAndCast),
-            (Order { first_frame: frame(".lup/studio/pictures/notes.png"), ..order() }, NotShot::Picture("notes.png".into())),
+            (Order { prompt: "@mira".into(), first_frame: frame(".kiri/studio/cast/mira.png"), ..order() }, NotShot::FrameAndCast),
+            (Order { first_frame: frame(".kiri/studio/pictures/notes.png"), ..order() }, NotShot::Picture("notes.png".into())),
             (Order { first_frame: frame("secret.png"), ..order() }, NotShot::Picture("secret.png".into())),
             // Its last picture is not left out quietly.
             (Order { model: "pixverse-v7", first_frame: frame("a.png"), last_frame: frame("b.png"), ..order() }, NotShot::NotOffered),
@@ -1514,8 +1539,8 @@ mod tests {
     #[test]
     fn the_price_is_fals_own_and_asking_for_it_says_nothing_of_the_person() {
         let project = Project::new("price");
-        project.put(".lup/studio/pictures/mine.png", b"\x89PNG\r\n\x1a\nmine");
-        let order = Order { first_frame: Some(".lup/studio/pictures/mine.png".into()), prompt: "my secret plan".into(), ..order() };
+        project.put(".kiri/studio/pictures/mine.png", b"\x89PNG\r\n\x1a\nmine");
+        let order = Order { first_frame: Some(".kiri/studio/pictures/mine.png".into()), prompt: "my secret plan".into(), ..order() };
         // It has gone up since the person read the price of its page.
         let fal = Fal::pricing(Some("0.260000000"), TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
@@ -1581,7 +1606,7 @@ mod tests {
     #[test]
     fn the_cast_goes_with_the_shot_and_a_master_keeps_its_drafts_seed() {
         let project = Project::new("master");
-        project.put(".lup/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
+        project.put(".kiri/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
         let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
         let order = Order { prompt: "@mira waves".into(), seed: Some(41), master_of: Some("shot-000".into()), ..order() };
@@ -1787,12 +1812,12 @@ mod tests {
         let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
         shoot(&queue, order()).unwrap();
-        project.put(".lup/studio/manifest.json", b"<<<<<<< HEAD");
+        project.put(".kiri/studio/manifest.json", b"<<<<<<< HEAD");
         shoot(&queue, order()).unwrap();
         assert_eq!(std::fs::read(queue.set_aside().unwrap()).unwrap(), b"<<<<<<< HEAD");
         assert_eq!(Manifest::read(&project.0).unwrap().0.shots.len(), 2);
-        // One of a newer Lup is not touched, and nothing is paid for that could not be written down.
-        project.put(".lup/studio/manifest.json", br#"{"version": 3}"#);
+        // One of a newer kiri is not touched, and nothing is paid for that could not be written down.
+        project.put(".kiri/studio/manifest.json", br#"{"version": 3}"#);
         assert!(matches!(shoot(&queue, order()), Err(NotShot::Disk(_))));
         assert_eq!(fal.count("POST /alibaba"), 2);
         assert_eq!(std::fs::read(super::super::manifest::file(&project.0)).unwrap(), br#"{"version": 3}"#);
@@ -1801,7 +1826,7 @@ mod tests {
     #[test]
     fn with_the_cast_the_price_is_that_of_the_version_that_takes_it() {
         let project = Project::new("castprice");
-        project.put(".lup/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
+        project.put(".kiri/studio/cast/mira.png", b"\x89PNG\r\n\x1a\n");
         let fal = Fal::pricing(Some("0.40"), TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
         let order = Order { prompt: "@mira waves".into(), ..order() };
@@ -1872,7 +1897,7 @@ mod tests {
         let fal = Fal::that(TAKEN, vec![(404, "{}")], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
         // A pull brings its end, and here it still says that nobody knows.
-        let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of("shot-001")), state: State::Ready, ..unknown };
+        let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of(&project.0, "shot-001")), state: State::Ready, ..unknown };
         Manifest { shots: vec![ended.clone()], ..Manifest::default() }.write(&project.0).unwrap();
         block_on(queue.look_again("shot-001"));
         assert_eq!(Manifest::read(&project.0).unwrap().0.shots, [ended]);
@@ -1883,7 +1908,7 @@ mod tests {
         let project = Project::new("twins");
         // Two branches with a `shot-002` each, put together by hand.
         let failed = Shot { job: "failed".into(), ..shot("shot-002", State::Cancelled) };
-        let paid = Shot { job: "paid".into(), clip: Some(clip_of("shot-002")), ..shot("shot-002", State::Ready) };
+        let paid = Shot { job: "paid".into(), clip: Some(clip_of(&project.0, "shot-002")), ..shot("shot-002", State::Ready) };
         Manifest { shots: vec![failed, paid], ..Manifest::default() }.write(&project.0).unwrap();
         let fal = Fal::that(TAKEN, vec![DONE], vec![(200, small_clip())]);
         let queue = queue(&project, &fal);
@@ -1987,10 +2012,10 @@ mod tests {
         block_on(queue.follow_still("still-001"));
         assert_eq!(fal.count(SENT), 1);
         let still = queue.still("still-001").unwrap();
-        assert_eq!((&still.state, still.picture()), (&State::Ready, Some(".lup/studio/stills/still-001.webp")));
-        assert_eq!(std::fs::read_to_string(project.0.join(".lup/studio/stills/still-001.webp")).unwrap(), PICTURE);
+        assert_eq!((&still.state, still.picture(&project.0)), (&State::Ready, Some(".kiri/studio/stills/still-001.webp")));
+        assert_eq!(std::fs::read_to_string(project.0.join(".kiri/studio/stills/still-001.webp")).unwrap(), PICTURE);
         assert_eq!(left(&queue, &video), 970_000);
-        let written = std::fs::read_to_string(project.0.join(".lup/studio/stills/stills.json")).unwrap();
+        let written = std::fs::read_to_string(project.0.join(".kiri/studio/stills/stills.json")).unwrap();
         assert!(!written.contains("invented-key") && !written.contains("clip.mp4"));
     }
 
@@ -2005,7 +2030,7 @@ mod tests {
             assert_eq!(still.state, State::Unknown);
             // It may have been charged, until the person says it was not.
             assert_eq!(left(&queue, &video), 970_000);
-            // Nor when Lup is opened again, nor if it is looked for.
+            // Nor when kiri is opened again, nor if it is looked for.
             let again = self::queue(&project, &fal);
             block_on(again.goes_on_with(again.halfway()));
             block_on(again.look_for_still(&still.id));
@@ -2016,7 +2041,7 @@ mod tests {
     }
 
     #[test]
-    fn one_that_was_leaving_when_lup_closed_is_not_sent_again() {
+    fn one_that_was_leaving_when_kiri_closed_is_not_sent_again() {
         let project = Project::new("stillleaving");
         let fal = still_fal(TAKEN);
         let first = queue(&project, &fal);
@@ -2066,14 +2091,14 @@ mod tests {
         assert!(matches!(make(&queue, still_order()), Err(NotShot::PriceUp(Price { micro: 90_000, .. }))));
         assert_eq!(queue.still_price(&still_order()).unwrap().micro, 90_000, "the button says the new one");
         project.put("secret.png", b"\x89PNG mine");
-        for outside in ["secret.png", "../secret.png", ".lup/studio/../../secret.png"] {
+        for outside in ["secret.png", "../secret.png", ".kiri/studio/../../secret.png"] {
             let order = StillOrder { references: vec![outside.into()], ..still_order() };
             assert!(matches!(make(&queue, order), Err(NotShot::Picture(_))), "{outside}");
         }
         assert!(queue.stills().is_empty());
         let project = Project::new("stillnowhere");
         // A file where the folder should go.
-        project.put(".lup", b"in the way");
+        project.put(".kiri", b"in the way");
         let fal = still_fal(TAKEN);
         let queue = self::queue(&project, &fal);
         assert!(matches!(make(&queue, still_order()), Err(NotShot::Disk(_))));
@@ -2135,17 +2160,17 @@ mod tests {
         let project = Project::new("stillbroken");
         let fal = still_fal(TAKEN);
         // When the project is opened.
-        project.put(".lup/studio/stills/stills.json", b"<<<<<<< HEAD");
+        project.put(".kiri/studio/stills/stills.json", b"<<<<<<< HEAD");
         let queue = queue(&project, &fal);
         let aside = queue.set_aside_stills().expect("it says where it is");
         assert_eq!(std::fs::read(aside).unwrap(), b"<<<<<<< HEAD");
         assert!(queue.stills().is_empty());
-        // And when something changes it from outside with Lup open, what is here goes on.
+        // And when something changes it from outside with kiri open, what is here goes on.
         let project = Project::new("stillbrokenlater");
         let queue = self::queue(&project, &fal);
         let written = block_on(queue.write_down_still(still_order(), A_STILL)).unwrap();
         assert_eq!(queue.set_aside_stills(), None);
-        project.put(".lup/studio/stills/stills.json", b">>>>>>> theirs");
+        project.put(".kiri/studio/stills/stills.json", b">>>>>>> theirs");
         block_on(queue.shoot_still(written));
         let aside = queue.set_aside_stills().expect("it says where it is");
         assert_eq!(std::fs::read(aside).unwrap(), b">>>>>>> theirs");
@@ -2234,7 +2259,7 @@ mod tests {
     #[test]
     fn the_cast_is_never_left_out_quietly_where_it_cannot_go() {
         let project = Project::new("nocast");
-        project.put(".lup/studio/cast/mira.png", b"\x89PNG....");
+        project.put(".kiri/studio/cast/mira.png", b"\x89PNG....");
         let (queue, heard) = elsewhere(&project, vec![(201, "{}")]);
         let order = Order { model: "kling-4.5", provider: Provider::Replicate, prompt: "@mira waves".into(), ..order() };
         assert_eq!(shoot(&queue, order).unwrap_err(), NotShot::NoCast);
@@ -2259,7 +2284,7 @@ mod tests {
         });
         let still = make();
         assert_eq!((still.state.clone(), still.provider), (State::Ready, Provider::Vercel));
-        assert_eq!(std::fs::read(project.0.join(still.picture().unwrap())).unwrap(), png);
+        assert_eq!(std::fs::read(project.0.join(still.picture(&project.0).unwrap())).unwrap(), png);
         // It may have been charged, and there is no name to ask for it by.
         let lost = make();
         assert_eq!((lost.state.clone(), lost.costs()), (State::Unknown, 7_500));

@@ -1,1 +1,1 @@
-@"%LUP_NODE%" "%~dp0claude.mjs" %*
+@"%KIRI_NODE%" "%~dp0claude.mjs" %*

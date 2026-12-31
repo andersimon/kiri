@@ -12,7 +12,7 @@ use super::globo::{AvisoGlobo, Datos, Globo, Momento};
 use super::{AvisoHilo, Conversacion, Recado};
 use crate::charla::Pieza;
 use crate::claves::CAP;
-use crate::efectos::arco;
+use crate::motion::arco;
 use crate::handoff::when::{Mode, Setting};
 use crate::hilo::Estado;
 use crate::ias::{Ia, Instaladas};
@@ -117,7 +117,7 @@ impl Conversacion {
     }
 
     /// Va a empezar de nuevo. Al volver a abrir el chat, lo de antes se lee de su archivo; lo de las demás IA lo guarda
-    /// Lup entero.
+    /// kiri entero.
     pub(super) fn apunta_de_donde_viene(&mut self) {
         if self.hilo.ia == Ia::Claude && self.charla.se_ha_hablado() {
             self.hilo.empieza_otra();
@@ -143,7 +143,7 @@ impl Conversacion {
         // With the word there, "time to start fresh" is already said.
         let aviso = lleno.aviso(nivel).filter(|_| word.is_none() || nivel != Nivel::Toca);
         let (luz, letra) =
-            if nivel == Nivel::Bien { (t.lana_tenue(), t.lana_tenue()) } else { (t.azul(), t.azul_letra()) };
+            if nivel == Nivel::Bien { (t.ink_muted(), t.ink_muted()) } else { (t.accent(), t.accent_ink()) };
         let tanto = t!("usage.percent", value = lleno.tanto()).into_owned();
         let explica: Vec<String> = aviso.as_ref().map(|aviso| aviso.to_string()).into_iter().chain([lleno.en_fichas()]).collect();
         let explica = explica.join(". ");
@@ -157,7 +157,7 @@ impl Conversacion {
             .accessibility_label(t!("meter.chat_at", percent = tanto, why = explica))
             .child(
                 lo_que_quepa(
-                    arco(lleno.parte(), luz, t.hebra_fuerte()),
+                    arco(lleno.parte(), luz, t.line_strong()),
                     [tanto.into()].into_iter().chain(a_la_vista.map(SharedString::from)),
                 )
                 .text_color(letra),
@@ -300,7 +300,6 @@ impl Conversacion {
         if let Some(motor) = &self.motor {
             motor.dice(orden);
         }
-        self.hebra.update(cx, |hebra, cx| hebra.manda(cx));
         self.medidor.al_dia = false;
         (self.desde, self.tardo) = (Some(Instant::now()), None);
         self.pasa_a(self.en_marcha(), cx);

@@ -121,11 +121,11 @@ pub fn orden(carpeta: &Path, argumentos: &[&str]) -> Command {
     let mut orden = orden_sin_ventana(Path::new("git"));
     if trust::keeps_git_out(carpeta) {
         // There git finds no repository, whatever it is asked. Neither can it make one: that is no name for a folder.
-        orden.arg("--git-dir=lup:not-trusted?");
+        orden.arg("--git-dir=kiri:not-trusted?");
     }
     if !matches!(argumentos.first(), Some(&("commit" | "push"))) {
-        // The project's hooks are for what the person does, not for Lup looking.
-        orden.arg("-c").arg(format!("core.hooksPath={}", std::env::temp_dir().join("lup-no-hooks-here").display()));
+        // The project's hooks are for what the person does, not for kiri looking.
+        orden.arg("-c").arg(format!("core.hooksPath={}", std::env::temp_dir().join("kiri-no-hooks-here").display()));
     }
     orden
         // Con las rutas de más de 259 letras git no puede si no se le dice, y las trata como si no estuvieran.
@@ -590,7 +590,7 @@ pub mod pruebas {
 
     impl Carpeta {
         pub fn nueva(nombre: &str) -> Self {
-            let sitio = std::env::temp_dir().join(format!("lup-{nombre}-{}", std::process::id()));
+            let sitio = std::env::temp_dir().join(format!("kiri-{nombre}-{}", std::process::id()));
             std::fs::create_dir_all(&sitio).unwrap();
             Self(sitio)
         }

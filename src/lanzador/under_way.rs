@@ -9,7 +9,6 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::Lanzador;
-use crate::efectos;
 use crate::ias::Ia;
 use crate::sugerencias::nombra;
 use crate::tema::ConTintes as _;
@@ -40,9 +39,9 @@ impl Lanzador {
         let project = self.under_way.as_ref()?;
         self.proyecto.as_ref().filter(|_| self.runs.is_empty())?;
         let t = cx.t();
-        let entered = efectos::frena((self.hebras.read(cx).entrado() - 0.6) / 0.4);
-        let line = |said: String| div().text_sm().line_height(rems(1.3)).text_color(t.lana_media()).line_clamp(2).child(said);
-        let what = project.what().map(|what| div().text_sm().text_color(t.lana_tenue()).child(what));
+        let entered = self.entrance.entered();
+        let line = |said: String| div().text_sm().line_height(rems(1.3)).text_color(t.ink_soft()).line_clamp(2).child(said);
+        let what = project.what().map(|what| div().text_sm().text_color(t.ink_muted()).child(what));
         let title = div()
             .h_flex()
             .flex_wrap()
@@ -71,8 +70,8 @@ impl Lanzador {
             .p_4()
             .rounded(px(10.))
             .border_1()
-            .border_color(t.hebra())
-            .bg(t.hondo())
+            .border_color(t.line())
+            .bg(t.well())
             .opacity(entered)
             .child(title)
             .children(project.lines().into_iter().map(line))

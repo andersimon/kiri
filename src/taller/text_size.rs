@@ -97,8 +97,8 @@ impl Taller {
             .py(px(10.))
             .rounded(px(14.))
             .border_1()
-            .border_color(t.hebra_fuerte())
-            .bg(t.realce())
+            .border_color(t.line_strong())
+            .bg(t.card())
             .shadow_lg()
             .track_focus(&panel.focus)
             .on_key_down(cx.listener(Self::key_on_text_size))
@@ -107,7 +107,7 @@ impl Taller {
                 row()
                     .justify_between()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("text_size.title")))
-                    .child(div().text_color(t.lana_media()).child(format!("{size}"))),
+                    .child(div().text_color(t.ink_soft()).child(format!("{size}"))),
             )
             .child(row().child(Slider::new(&panel.slider).accessibility_label(t!("text_size.title"))))
             .child(

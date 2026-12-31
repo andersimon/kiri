@@ -104,7 +104,7 @@ impl<T> Pestanas<T> {
 }
 
 /// Un panel con varios archivos, como se apunta de una vez para otra. En la mesa sigue yendo solo el que se ve, que es
-/// lo que sabe leer un Lup de antes.
+/// lo que sabe leer un kiri de antes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Juntos {
     pub se_ve: PathBuf,
@@ -247,7 +247,7 @@ mod pruebas {
         let sin_b = vuelve("b", &["b"]).unwrap();
         assert_eq!((sin_b.se_ve.as_path(), sin_b.todos.len()), (Path::new("a"), 2));
         assert_eq!(vuelve("b", &["a", "b", "c"]), None);
-        // Un Lup de antes ha dejado otro delante: lo apuntado ya no vale.
+        // Un kiri de antes ha dejado otro delante: lo apuntado ya no vale.
         assert_eq!(vuelve("z", &[]).unwrap().todos, [PathBuf::from("z")]);
     }
 }

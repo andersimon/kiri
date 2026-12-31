@@ -2,17 +2,21 @@
 //! closed at once: several programs use it at the same time, and an open one would keep a folder from being deleted.
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, Transaction, TransactionBehavior, params};
 
-use super::place::Place;
+use super::place::{Place, is_linked};
 use super::stale::{Change, Now, Print, look};
 use crate::enlace::secretos;
+use crate::guardado::insiste;
 use crate::lock;
 use crate::piezas::ahora;
 
-/// The shape of the file. One made by a later Lup is left alone.
+/// The shape of the file. One made by a later kiri is left alone.
 const SHAPE: i64 = 1;
 /// What another program that is writing gets to finish.
 const WAITS: Duration = Duration::from_secs(3);
@@ -33,9 +37,9 @@ const WORDS: usize = 48;
 pub enum Kind {
     /// An AI, with `memory_save`.
     Saved,
-    /// Lup, on refreshing a chat.
+    /// kiri, on refreshing a chat.
     Refresh,
-    /// Lup, on going back with a note.
+    /// kiri, on going back with a note.
     Rewind,
 }
 
@@ -59,7 +63,7 @@ pub struct Entry {
     pub body: String,
     /// The files it is about, as the AI names them.
     pub files: Vec<String>,
-    /// Which AI, and in which of Lup's chats.
+    /// Which AI, and in which of kiri's chats.
     pub ai: String,
     pub chat: String,
 }
@@ -108,14 +112,16 @@ impl<'a> Store<'a> {
     /// Opens it, and makes it the first time.
     pub fn open(place: &'a Place) -> anyhow::Result<Self> {
         anyhow::ensure!(!place.leads_elsewhere(), "the project's memory leads elsewhere");
+        bring_over(place);
         if let Some(folder) = place.file.parent() {
-            std::fs::create_dir_all(folder)?;
+            fs::create_dir_all(folder)?;
         }
         Self::opened(place)
     }
 
     /// Only if there is one already: to look something up nothing is made.
     pub fn existing(place: &'a Place) -> Option<Self> {
+        bring_over(place);
         if !place.file.is_file() || place.leads_elsewhere() { None } else { Self::opened(place).ok() }
     }
 
@@ -141,7 +147,7 @@ impl<'a> Store<'a> {
             }
             making.commit()?;
         }
-        anyhow::ensure!(shape(&file)? == SHAPE, "the project's memory was made by a later Lup");
+        anyhow::ensure!(shape(&file)? == SHAPE, "the project's memory was made by a later kiri");
         Ok(Self { place, file })
     }
 
@@ -309,6 +315,55 @@ impl<'a> Store<'a> {
     }
 }
 
+/// Brings over, once and whole, the memory the repository had when the program was called Lup. SQLite itself copies it,
+/// so that it comes out right while Lup is writing in it, and it is only read: it is left as it was. Whatever goes wrong,
+/// kiri's starts empty: nothing here keeps a chat from going on.
+fn bring_over(place: &Place) {
+    let Some(old) = place.of_lup() else { return };
+    if place.file.exists() || !old.is_file() || is_linked(&old) || place.leads_elsewhere() {
+        return;
+    }
+    brings(&old, &place.file).ok();
+}
+
+fn brings(old: &Path, file: &Path) -> anyhow::Result<()> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    // One at a time, also of two kiris: whoever comes second waits, and finds it made. Windows lets go of it by itself.
+    let turn = file.with_extension("lock");
+    anyhow::ensure!(!is_linked(&turn), "the project's memory leads elsewhere");
+    let _turn = insiste(100, || fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(&turn))?;
+    if file.exists() {
+        return Ok(());
+    }
+    let halfway = file.with_extension(format!("bringing-{}", uuid::Uuid::new_v4()));
+    let brought = copies(old, &halfway).and_then(|()| {
+        // A second name never goes on top of one made meanwhile, which may have notes by now. A disk that has no second
+        // names is renamed on.
+        if fs::hard_link(&halfway, file).is_err() && !file.exists() {
+            fs::rename(&halfway, file)?;
+        }
+        Ok(())
+    });
+    fs::remove_file(&halfway).ok();
+    brought
+}
+
+fn copies(old: &Path, to: &Path) -> anyhow::Result<()> {
+    let from = Connection::open_with_flags(old, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    from.busy_timeout(WAITS)?;
+    // It may have come with someone else's project: nothing its file says is run.
+    from.pragma_update(None, "trusted_schema", false)?;
+    from.execute("VACUUM INTO ?1", [to.to_string_lossy()])?;
+    let new = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    new.pragma_update(None, "trusted_schema", false)?;
+    // Where the data folder was not copied, kiri numbers its chats from 1 again: an old note is none of theirs, or saying
+    // something again would take it away.
+    new.execute("UPDATE notes SET chat = 'lup:' || chat WHERE chat <> ''", [])?;
+    Ok(())
+}
+
 /// Keeps a note. A file that turns out to be broken is put aside, not deleted, and another one started: without that
 /// nothing would ever be remembered again.
 pub fn keep(place: &Place, entry: &Entry) -> anyhow::Result<Saved> {
@@ -368,7 +423,7 @@ fn spelled(text: &str) -> String {
     all
 }
 
-/// Words that say nothing of what a message is about, in the languages Lup is most used in.
+/// Words that say nothing of what a message is about, in the languages kiri is most used in.
 const EMPTY: &str = include_str!("empty-words.txt");
 
 /// What to look for in what someone wrote.

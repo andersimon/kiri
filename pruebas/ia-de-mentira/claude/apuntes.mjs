@@ -126,7 +126,7 @@ export function devuelve({ user_message_id, dry_run }, each = 0) {
   const puts = ([ruta, era]) => era === null ? rmSync(ruta) : writeFileSync(ruta, era)
   const done = { canRewind: true, skippedLinks: 0 }
   if (!each) return cambian.forEach(puts), done
-  // One file, a wait, and the next: whoever closes Lup meanwhile finds them half way.
+  // One file, a wait, and the next: whoever closes kiri meanwhile finds them half way.
   return (async () => {
     for (const one of cambian) {
       puts(one)

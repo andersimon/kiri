@@ -15,7 +15,7 @@ type /away
 key enter
 pausa 800
 screenshot 00-turned-on-halfway.png
-# The turn ends, and what Lup sends by itself goes to an engine opened with the hook.
+# The turn ends, and what kiri sends by itself goes to an engine opened with the hook.
 pausa 6500
 type corre git push --force
 key enter
@@ -28,7 +28,7 @@ pausa 2500
 type /away
 key enter
 pausa 800
-type corre ls # the page goes in C:\lup-shop-web
+type corre ls # the page goes in C:\kiri-shop-web
 key enter
 pausa 1200
 screenshot 02-named-folder.png

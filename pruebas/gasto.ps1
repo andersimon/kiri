@@ -1,9 +1,9 @@
-# Cuánto gasta Lup: lo abre fuera de la pantalla con una memoria de prueba y mide el procesador, en tanto por
+# Cuánto gasta kiri: lo abre fuera de la pantalla con una memoria de prueba y mide el procesador, en tanto por
 # ciento de un núcleo. Con -escribe manda ese mensaje antes de medir (la memoria tiene que llevarla la IA de mentira).
 param([string]$exe,[string]$datos,[string]$carpeta,[string]$ventana='-4000,100,3400,1390',[string]$escribe='',
   [int]$segundos=20,[int]$espera=5)
 Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);}'
-$env:LUP_DATOS=$datos; $env:LUP_VENTANA=$ventana
+$env:KIRI_DATOS=$datos; $env:KIRI_VENTANA=$ventana
 $p=Start-Process -FilePath $exe -ArgumentList ('"'+$carpeta+'"') -PassThru
 $t=[Diagnostics.Stopwatch]::StartNew()
 while($p.MainWindowHandle -eq 0 -and $t.ElapsedMilliseconds -lt 8000){Start-Sleep -Milliseconds 20;$p.Refresh()}

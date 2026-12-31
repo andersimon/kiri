@@ -71,7 +71,7 @@ fn opcion(
     let foco = foco.clone();
     let etiqueta = nombre.clone();
     PopupMenuItem::element(move |_, cx| {
-        let tecla = div().text_sm().text_color(cx.t().lana_tenue()).child(tecla.to_string());
+        let tecla = div().text_sm().text_color(cx.t().ink_muted()).child(tecla.to_string());
         div().h_flex().flex_1().justify_between().gap_6().child(etiqueta.to_string()).child(tecla)
     })
     .icon(Icon::new(icono))

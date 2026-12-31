@@ -31,7 +31,7 @@ pub enum Pictures {
 /// All a provider needs to make a shot.
 #[derive(Clone)]
 pub struct Request {
-    /// Made by Lup before sending. Runware takes it as the job's own, and refuses it twice.
+    /// Made by kiri before sending. Runware takes it as the job's own, and refuses it twice.
     pub job: String,
     pub model: &'static Model,
     pub route: &'static Route,
@@ -330,7 +330,7 @@ impl Provider {
         matches!(self, Self::Fal | Self::Pika | Self::Replicate)
     }
 
-    /// Whether a shot whose answer was lost can be looked for: the name is Lup's own, so it is known.
+    /// Whether a shot whose answer was lost can be looked for: the name is kiri's own, so it is known.
     pub fn finds_lost_shots(self) -> bool {
         self == Self::Runware
     }

@@ -1,4 +1,4 @@
-//! Con quién hace el lobo lo suyo: el Claude de la persona o un modelo de un proveedor que ha puesto con su clave.
+//! Con quién hace kiri lo suyo: el Claude de la persona o un modelo de un proveedor que ha puesto con su clave.
 
 use std::path::PathBuf;
 
@@ -92,7 +92,7 @@ impl Ayuda {
 
 /// "$0.02". It never looks free if it isn't.
 pub(super) fn dinero(dolares: f64) -> String {
-    if dolares == 0. { t!("wolf.free").into_owned() } else { dollars(dolares) }
+    if dolares == 0. { t!("writing_help.free").into_owned() } else { dollars(dolares) }
 }
 
 #[cfg(test)]

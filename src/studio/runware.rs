@@ -1,6 +1,6 @@
 //! Runware, as Aura speaks to it: a list with one task in each request. What each error means was taken from Aura's table.
 //!
-//! The job's name is Lup's own and is refused twice, so a lost answer can be looked for. Where a reply is unclear about
+//! The job's name is kiri's own and is refused twice, so a lost answer can be looked for. Where a reply is unclear about
 //! money it stays unclear.
 
 use serde_json::{Value, json};
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn it_is_sent_once_under_lups_own_name() {
+    fn it_is_sent_once_under_kiris_own_name() {
         let (at, heard) = at(vec![(200, TAKEN)]);
         let sent = send(&at, &request("wan-3.0", Provider::Runware, Pictures::None), &key());
         assert_eq!(sent, Sent::Taken(JOB.into()));

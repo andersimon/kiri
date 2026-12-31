@@ -73,7 +73,7 @@ impl Conversacion {
         let cuts = CutsGit(stop.clone());
         let takes = cx.background_spawn(async move {
             // A script that drives the window can make the wait long enough to write or to stop during it.
-            let slow = std::env::var("LUP_SLOW_COPY").ok().filter(|_| FAST).and_then(|time| time.parse().ok());
+            let slow = std::env::var("KIRI_SLOW_COPY").ok().filter(|_| FAST).and_then(|time| time.parse().ok());
             slow.inspect(|time| std::thread::sleep(Duration::from_millis(*time)));
             away_files::take_with(&folders, &others, thread, away_files::BUDGET, Some(&stop))
         });
@@ -239,7 +239,7 @@ impl Conversacion {
         let (made, entries) = runs[shown];
         let when = |made| away_files::when(de_aqui(made), de_aqui(now));
         let several = runs.len() > 1;
-        let row = || div().h_flex().flex_wrap().w_full().min_h(px(28.)).gap_2().text_sm().text_color(cx.t().lana_media());
+        let row = || div().h_flex().flex_wrap().w_full().min_h(px(28.)).gap_2().text_sm().text_color(cx.t().ink_soft());
         let goes_back = |name: &'static str, ix: usize, label: SharedString| {
             Button::new((name, ix))
                 .ghost()

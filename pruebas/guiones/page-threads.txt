@@ -10,5 +10,5 @@ key ctrl-3
 type Change the hours on the door to match the website
 key enter
 pausa 1800
-screenshot lup-hilos.png
+screenshot kiri-hilos.png
 cierra

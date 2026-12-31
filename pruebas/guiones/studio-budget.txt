@@ -64,7 +64,7 @@ screenshot 08-the-videos.png
 click label:"Loose shots"
 pausa 1200
 screenshot 09-loose.png
-enseña .lup/studio/manifest.json
+enseña .kiri/studio/manifest.json
 # It opens again on the video that was being worked on, with its money as it was.
 reabre
 pausa 1500

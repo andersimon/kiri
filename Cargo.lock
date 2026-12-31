@@ -4101,6 +4101,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kiri"
+version = "0.5.0"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "base64 0.22.1",
+ "embed-resource",
+ "gpui-kit",
+ "image",
+ "qrcodegen",
+ "raw-window-handle",
+ "rusqlite",
+ "rust-i18n",
+ "serde",
+ "serde_json",
+ "smol",
+ "syntect",
+ "two-face",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "kqueue"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4276,29 +4299,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_repr",
-]
-
-[[package]]
-name = "lup"
-version = "0.5.0"
-dependencies = [
- "alacritty_terminal",
- "anyhow",
- "base64 0.22.1",
- "embed-resource",
- "gpui-kit",
- "image",
- "qrcodegen",
- "raw-window-handle",
- "rusqlite",
- "rust-i18n",
- "serde",
- "serde_json",
- "smol",
- "syntect",
- "two-face",
- "uuid",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

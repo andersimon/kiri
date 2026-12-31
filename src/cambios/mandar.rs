@@ -39,9 +39,9 @@ impl Manda {
 /// Lleno, si es el elegido.
 fn redondel(elegido: bool, cx: &App) -> Div {
     let t = cx.t();
-    let borde = if elegido { t.lana() } else { t.hebra_fuerte() };
+    let borde = if elegido { t.ink() } else { t.line_strong() };
     let redondel = div().flex_none().size(px(14.)).rounded_full().border_1().border_color(borde);
-    let punto = div().size(px(6.)).rounded_full().bg(t.lana());
+    let punto = div().size(px(6.)).rounded_full().bg(t.ink());
     redondel.flex().items_center().justify_center().when(elegido, |redondel| redondel.child(punto))
 }
 
@@ -166,7 +166,7 @@ impl Cambios {
                         .gap_2()
                         .child(redondel(aqui, cx))
                         .child(div().min_w_0().truncate().child(nombre))
-                        .child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(detalle)),
+                        .child(div().flex_none().text_xs().text_color(t.ink_muted()).child(detalle)),
                 )
                 .on_click(cx.listener(move |este, _, _, cx| {
                     if let Some(Hoja::Manda(manda)) = &mut este.hoja {
@@ -210,14 +210,14 @@ impl Cambios {
                         div()
                             .rounded(px(9.))
                             .border_1()
-                            .border_color(t.hebra())
-                            .bg(t.hondo())
+                            .border_color(t.line())
+                            .bg(t.well())
                             .px_1()
                             .py_1()
                             .child(Textarea::new(&manda.cuadro).appearance(false)),
                     ),
             )
-            .children(cambiados.map(|dicho| div().text_color(t.lana_media()).child(dicho)));
+            .children(cambiados.map(|dicho| div().text_color(t.ink_soft()).child(dicho)));
         let vacio = manda.cuadro.read(cx).value().trim().is_empty();
         let botones = div()
             .h_flex()

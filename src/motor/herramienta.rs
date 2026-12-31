@@ -569,7 +569,7 @@ mod pruebas {
 
     #[test]
     fn escribir_encima_ensena_lo_que_se_pierde() {
-        let casa = std::env::temp_dir().join(format!("lup-escribe-{}", std::process::id()));
+        let casa = std::env::temp_dir().join(format!("kiri-escribe-{}", std::process::id()));
         std::fs::create_dir_all(&casa).unwrap();
         std::fs::write(casa.join("lista.txt"), "pan\r\nleche\r\nhuevos\r\n").unwrap();
         std::fs::write(casa.join("foto.bin"), [0xff, 0xfe, 0x00]).unwrap();

@@ -63,8 +63,8 @@ impl Cambios {
             .max_h(relative(0.92))
             .rounded(px(14.))
             .border_1()
-            .border_color(t.hebra_fuerte())
-            .bg(t.realce())
+            .border_color(t.line_strong())
+            .bg(t.card())
             .shadow_lg()
             .text_sm()
             .track_focus(&self.foco_hoja)
@@ -76,7 +76,7 @@ impl Cambios {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(cabecera)
             .child(div().id("dentro-de-la-hoja").flex_1().min_h_0().overflow_y_scroll().px_4().pt_1().pb_4().child(dentro))
-            .children(pie.map(|pie| div().flex_none().px_4().py_3().border_t_1().border_color(t.hebra()).child(pie)));
+            .children(pie.map(|pie| div().flex_none().px_4().py_3().border_t_1().border_color(t.line()).child(pie)));
         Some(
             div()
                 .id("velo-de-los-cambios")
@@ -132,7 +132,7 @@ impl Cambios {
             .v_flex()
             .gap_2()
             .child(que)
-            .child(div().text_color(t.lana_tenue()).child(t!("changes.can_undo", path = tocado.ruta)));
+            .child(div().text_color(t.ink_muted()).child(t!("changes.can_undo", path = tocado.ruta)));
         let botones = div()
             .h_flex()
             .justify_end()

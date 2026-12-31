@@ -624,7 +624,7 @@ impl Selector {
     /// Con `pide` ya buscado.
     pub fn nuevo(para: Para, pide: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Cuentas::mira_si_hay_nuevas(cx);
-        // Recién abierto Lup aún no se sabe qué IA hay, ni si se ha entrado, ni qué dijeron la última vez: según se sabe,
+        // Recién abierto kiri aún no se sabe qué IA hay, ni si se ha entrado, ni qué dijeron la última vez: según se sabe,
         // se les puede preguntar.
         let ya_se_sabe_mas = |este: &mut Self, cx: &mut Context<Self>| {
             este.pide_lo_que_falta(cx);
@@ -1080,8 +1080,8 @@ impl Selector {
             .pl(px(antes))
             .pr(px(10.))
             .border_b_1()
-            .border_color(t.hebra())
-            .child(Icon::new(IconName::Search).size(px(15.)).flex_none().text_color(t.lana_tenue()))
+            .border_color(t.line())
+            .child(Icon::new(IconName::Search).size(px(15.)).flex_none().text_color(t.ink_muted()))
             .child(Input::new(busca).appearance(false).px_0());
         Some(linea)
     }
@@ -1090,7 +1090,7 @@ impl Selector {
         // Las listas de modelos llevan los logos; las demás se pintan como cualquier otra.
         let con_logos = matches!(self.para, Para::Todos { .. } | Para::Modelo { .. });
         let nota = |dicho: String, cx: &App| {
-            let nota = div().flex_none().pr(px(11.)).text_color(cx.t().lana_tenue()).child(dicho);
+            let nota = div().flex_none().pr(px(11.)).text_color(cx.t().ink_muted()).child(dicho);
             match con_logos {
                 true => nota.pl(px(dibujo::DONDE_VA_EL_NOMBRE)).py(px(6.)).text_size(rems(0.8)),
                 false => nota.pl(px(11.)).py(px(8.)).text_sm(),
@@ -1160,7 +1160,7 @@ impl Selector {
             .pt(px(9.))
             .pb(px(10.))
             .border_t_1()
-            .border_color(cx.t().hebra());
+            .border_color(cx.t().line());
         if regla.pasos.is_empty() {
             return pie.child(nota(t!("effort.no_choice", model = regla.modelo).into_owned(), cx));
         }
@@ -1383,7 +1383,7 @@ mod pruebas {
         assert_eq!(vistos[0].filas[3].renglon.detalle, "Reads and suggests, without touching anything");
         // Uno que no se conoce, en el botón se lee como el primero.
         assert_eq!(con("otro")[0].filas[0].renglon.marcado, Some(true));
-        // Las que solo saben preguntar: o se les contesta a mano, o lo hace Lup.
+        // Las que solo saben preguntar: o se les contesta a mano, o lo hace kiri.
         let vistos = de(Ia::Copilot, "bypassPermissions");
         assert_eq!(se_ve(&vistos), ["How much it can do on its own: Ask first, Never ask*"]);
     }

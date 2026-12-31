@@ -1,4 +1,4 @@
-//! Lup en el móvil: el pequeño servidor que lo enseña en la red de casa. Quién podría hacer qué, y cómo se para, está en
+//! kiri en el móvil: el pequeño servidor que lo enseña en la red de casa. Quién podría hacer qué, y cómo se para, está en
 //! `estudio/movil.md`.
 
 mod apreton;

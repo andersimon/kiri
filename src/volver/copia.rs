@@ -312,7 +312,7 @@ pub fn deja(ruta: &Path, como: Option<&[u8]>) -> io::Result<()> {
     }
 }
 
-/// Dónde guardar la próxima, dentro de lo de Lup. Quita las suyas que tengan más de un mes.
+/// Dónde guardar la próxima, dentro de lo de kiri. Quita las suyas que tengan más de un mes.
 pub fn sitio_para(sitio: &Path, hilo: u64) -> PathBuf {
     let todas = sitio.join("vueltas");
     for una in fs::read_dir(&todas).into_iter().flatten().flatten() {

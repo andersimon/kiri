@@ -156,7 +156,7 @@ pub mod pruebas {
     use super::*;
 
     pub fn carpeta() -> PathBuf {
-        let carpeta = std::env::temp_dir().join(format!("lup-moviles-{}", uuid::Uuid::new_v4()));
+        let carpeta = std::env::temp_dir().join(format!("kiri-moviles-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&carpeta).unwrap();
         carpeta
     }

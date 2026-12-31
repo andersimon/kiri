@@ -1,4 +1,4 @@
-// Una IA de mentira que habla la lengua común («Agent Client Protocol»), para ver Lup trabajando, esperando
+// Una IA de mentira que habla la lengua común («Agent Client Protocol»), para ver kiri trabajando, esperando
 // o fallando sin gastar. Hace lo que diga la primera palabra del mensaje, y el número son los segundos:
 //   trabaja 8    piensa, usa herramientas y contesta a trozos
 //   piensa 8     no dice nada en todo ese rato
@@ -27,11 +27,11 @@
 //                How it stands is told only to a client that asked for that, as the real one does.
 // Con la orden «cuentas» del guion (cuentas.mjs), además, no contesta hasta que se entra: «login» lo hace solo en un par
 // de segundos, y una «vieja» no sabe hablar la lengua común.
-// With LUP_ENGLISH it speaks English about the bakery of `bakery.mjs`, and `change` is `cambia`: for the README photos.
+// With KIRI_ENGLISH it speaks English about the bakery of `bakery.mjs`, and `change` is `cambia`: for the README photos.
 // Lo que le llega, tal cual, queda en oido.txt, con la memoria de la prueba.
 // One process holds as many conversations as it is asked for, each in its folder, as OpenCode 2.6.7 does. With
-// LUP_FAILS_SHARED it opens none in a process Lup meant to share (its config says to leave `.git` unwatched), and with
-// "dies" for its value it closes instead of saying so. With LUP_REFUSES, "initialize" or "session", it refuses that in
+// KIRI_FAILS_SHARED it opens none in a process kiri meant to share (its config says to leave `.git` unwatched), and with
+// "dies" for its value it closes instead of saying so. With KIRI_REFUSES, "initialize" or "session", it refuses that in
 // every process. `behind 20 ../b` leaves its command working in that folder.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn } from 'node:child_process'
@@ -43,7 +43,7 @@ import { apunta } from './que-ve.mjs'
 
 const manda = cosa => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...cosa })}\n`)
 const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
-const english = process.env.LUP_ENGLISH ? WORK : null
+const english = process.env.KIRI_ENGLISH ? WORK : null
 const FRASE = english?.phrase ?? 'He mirado la carta y las ventas de estas semanas. El pan de calabaza es lo que más se repite en los pedidos, '
   + 'así que lo subiría a la primera línea. El helado sigue en la segunda página desde julio y ya no se hace. '
   + 'Lo demás está bien como está, y no he tocado los precios. '
@@ -53,7 +53,7 @@ const PASOS = english?.steps ?? [['Leer carta.md', 'read', { file_path: 'carta.m
 // Con qué nombre la han llamado: el de su .cmd.
 const quien = process.argv[2] ?? 'opencode'
 const ordenes = process.argv.slice(3)
-const cuentas = process.env.LUP_CUENTAS
+const cuentas = process.env.KIRI_CUENTAS
 const mio = clase => join(cuentas, clase, quien)
 const dentro = () => !cuentas || quien === 'opencode' || existsSync(mio('dentro'))
 
@@ -62,9 +62,9 @@ if (/^(login|auth)$/.test(ordenes[0])) {
   const con_codigo = ordenes.some(orden => orden.startsWith('--device'))
   console.log('Opening your browser to sign in...')
   console.log(con_codigo ? 'Visit https://example.com/login/device and enter code WDJB-MJHT'
-    : 'If it does not open, visit: https://example.com/oauth/authorize?client_id=lup')
-  await pausa(Number(process.env.LUP_TARDA ?? 4000))
-  if (process.env.LUP_NO_ENTRA) {
+    : 'If it does not open, visit: https://example.com/oauth/authorize?client_id=kiri')
+  await pausa(Number(process.env.KIRI_TARDA ?? 4000))
+  if (process.env.KIRI_NO_ENTRA) {
     console.error('The sign-in was cancelled in the browser.')
     process.exit(1)
   }
@@ -130,8 +130,8 @@ function cambia() {
 let permisos = 0, esperan = new Map()
 const asksFirst = quien === 'opencode' && (JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || '{}').policies ?? [])
   .some(one => one.action === 'experimental.tool.auto' && one.effect === 'deny')
-// The room of Claude in OpenCode is said with LUP_ROOM.
-const room = Number(process.env.LUP_ROOM) || 200000
+// The room of Claude in OpenCode is said with KIRI_ROOM.
+const room = Number(process.env.KIRI_ROOM) || 200000
 const llena = tanto => novedad({ sessionUpdate: 'usage_update', used: tanto * room / 100, size: room })
 const novedad = update => manda({ method: 'session/update', params: { sessionId: esta().id, update } })
 const dice = text => novedad({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
@@ -152,8 +152,8 @@ async function trabaja(segundos) {
   const palabras = FRASE.split(/(?<= )/)
   for (let ix = 0; Date.now() < fin && !esta().parada; ix++) {
     dice(palabras[ix % palabras.length] + (ix % palabras.length === palabras.length - 1 ? '\n\n' : ''))
-    // How often a bit of text comes: LUP_PACE, in milliseconds.
-    await pausa(Number(process.env.LUP_PACE) || 60)
+    // How often a bit of text comes: KIRI_PACE, in milliseconds.
+    await pausa(Number(process.env.KIRI_PACE) || 60)
   }
 }
 
@@ -272,11 +272,11 @@ async function edita(pedido) {
 }
 
 async function contesta(id, texto) {
-  appendFileSync(join(process.env.LUP_DATOS, 'oido.txt'), `${quien}: ${texto}\n---\n`)
-  // Lup puede contarle algo delante, y no es lo que se le pide.
+  appendFileSync(join(process.env.KIRI_DATOS, 'oido.txt'), `${quien}: ${texto}\n---\n`)
+  // kiri puede contarle algo delante, y no es lo que se le pide.
   const [refused = ''] = /^(Not allowed in \/away: [^]*?go on without it\. )+/.exec(texto) ?? []
   if (refused) dice(`I was told: ${refused.trim()}\n\n`)
-  const pedido = texto.slice(refused.length).replace(/^\(Note from Lup: [^]*?\)\n\n/, '')
+  const pedido = texto.slice(refused.length).replace(/^\(Note from kiri: [^]*?\)\n\n/, '')
   const [que, cuanto] = pedido.trim().toLowerCase().split(/\s+/)
   const segundos = Number(cuanto) || 8
   esta().parada = false
@@ -352,21 +352,21 @@ async function contesta(id, texto) {
   manda({ id, result: { stopReason: esta().parada ? 'cancelled' : 'end_turn' } })
 }
 
-const meantShared = () => process.env.LUP_FAILS_SHARED && (process.env.OPENCODE_CONFIG_CONTENT ?? '').includes('"watcher"')
+const meantShared = () => process.env.KIRI_FAILS_SHARED && (process.env.OPENCODE_CONFIG_CONTENT ?? '').includes('"watcher"')
 
 for await (const linea of createInterface({ input: process.stdin })) {
   if (!linea.trim()) continue
   const { id, method, params, result } = JSON.parse(linea)
   const refused = () => manda({ id, error: { code: -32603, message: 'No, not here' } })
-  if (method === 'initialize' && process.env.LUP_REFUSES === 'initialize') refused()
-  else if (/^session\/(new|load)$/.test(method) && process.env.LUP_REFUSES === 'session') refused()
+  if (method === 'initialize' && process.env.KIRI_REFUSES === 'initialize') refused()
+  else if (/^session\/(new|load)$/.test(method) && process.env.KIRI_REFUSES === 'session') refused()
   else if (method === 'initialize') {
     asksForHelpers = Boolean(params.clientCapabilities?._meta?.['opencode/child-session-updates'])
     manda({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
   }
   else if (method === 'session/new' && !dentro()) manda({ id, error: { code: -32000, message: 'Authentication required' } })
   else if (method === 'session/new' && meantShared()) {
-    if (process.env.LUP_FAILS_SHARED === 'dies') process.exit(3)
+    if (process.env.KIRI_FAILS_SHARED === 'dies') process.exit(3)
     manda({ id, error: { code: -32603, message: 'No room here' } })
   }
   else if (method === 'session/new') {

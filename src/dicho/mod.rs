@@ -1,4 +1,4 @@
-//! Buscar dentro de lo que se dijo, en todas las conversaciones: las de Lup y las que Claude ya tenía de antes.
+//! Buscar dentro de lo que se dijo, en todas las conversaciones: las de kiri y las que Claude ya tenía de antes.
 //!
 //! Va de lo más nuevo a lo más viejo, mezclándolas: siempre sigue por la que puede tener lo más reciente. Lo que
 //! se dijo cabe de sobra en la memoria, así que la segunda búsqueda no toca el disco. Y de una vez para otra se
@@ -351,7 +351,7 @@ mod pruebas {
 
     impl Carpeta {
         fn nueva(nombre: &str) -> Self {
-            let carpeta = std::env::temp_dir().join(format!("lup-dicho-{nombre}-{}", std::process::id()));
+            let carpeta = std::env::temp_dir().join(format!("kiri-dicho-{nombre}-{}", std::process::id()));
             fs::create_dir_all(&carpeta).unwrap();
             Self(carpeta)
         }

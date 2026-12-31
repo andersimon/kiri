@@ -28,7 +28,7 @@ fn button(why: Why, away: bool) -> Next {
 }
 
 #[test]
-fn what_is_done_with_each_as_lup_opens() {
+fn what_is_done_with_each_as_kiri_opens() {
     let turn = Left { turn: true, ..left() };
     let working = Left { turn: true, away: away(true), ..left() };
     // Between two turns of `/away`, and waiting for the plan's limit.
@@ -83,14 +83,14 @@ struct Site(PathBuf);
 
 impl Site {
     fn new() -> Self {
-        let folder = std::env::temp_dir().join(format!("lup-at-work-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("kiri-at-work-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&folder).unwrap();
         Self(folder)
     }
 
-    /// Lup opening: what was written is read again from the disk.
+    /// kiri opening: what was written is read again from the disk.
     fn open(&self, list: &Pretend) -> Book {
-        Book::open(&self.0, Box::new(list.clone()), Path::new(r"C:\Lup\Lup.exe").into())
+        Book::open(&self.0, Box::new(list.clone()), Path::new(r"C:\kiri\kiri.exe").into())
     }
 
     fn file(&self) -> PathBuf {
@@ -200,7 +200,7 @@ fn what_after_restart_names_is_left_for_it_and_what_is_gone_or_used_is_dropped()
     };
     let mut book = site.open(&list);
     assert_eq!(book.opens(chat, &[2], |_| true, NOW), [1]);
-    // Neither offered nor gone on with: kept until it is told, in case Lup dies before that.
+    // Neither offered nor gone on with: kept until it is told, in case kiri dies before that.
     assert!(book.waits(2) && book.offer(2).is_none() && book.left(2).is_some());
     assert!(book.left(3).is_none() && book.left(4).is_none());
     book.forget(2);
@@ -222,7 +222,7 @@ fn a_file_that_is_not_there_or_cannot_be_read_or_has_more_in_it_opens_well() {
     assert_eq!(first_look(&mut site.open(&list)), Vec::<u64>::new());
     fs::write(site.file(), "{").unwrap();
     assert_eq!(first_look(&mut site.open(&list)), Vec::<u64>::new());
-    // As a later Lup might write it, and with most of it missing.
+    // As a later kiri might write it, and with most of it missing.
     fs::write(site.file(), r#"{"new": 1, "chats": {"1": {"turn": true, "offer": {"why": "Unheard", "away": false}, "x": 2}}}"#).unwrap();
     let book = site.open(&list);
     assert_eq!(book.left(1), Some(&Left { turn: true, ..Left::default() }));
@@ -240,9 +240,9 @@ fn the_goal_is_read_only_if_it_says_something() {
 }
 
 #[test]
-fn lup_opens_at_sign_in_only_while_some_chat_has_away_on() {
+fn kiri_opens_at_sign_in_only_while_some_chat_has_away_on() {
     let (site, list) = (Site::new(), Pretend::default());
-    let line = Some(r#""C:\Lup\Lup.exe""#.to_string());
+    let line = Some(r#""C:\kiri\kiri.exe""#.to_string());
     let mut book = site.open(&list);
     book.change(1, at_turn);
     assert!(list.holds().is_none() && !book.opens_at_sign_in());
@@ -257,7 +257,7 @@ fn lup_opens_at_sign_in_only_while_some_chat_has_away_on() {
     book.change(2, at_away);
     book.closed_by_the_person();
     assert!(list.holds().is_none());
-    // One left behind goes the next time Lup is opened, also with no record at all.
+    // One left behind goes the next time kiri is opened, also with no record at all.
     list.has("\"left behind\"");
     fs::remove_file(site.file()).unwrap();
     first_look(&mut site.open(&list));
@@ -310,7 +310,7 @@ fn while_it_cannot_be_read_nothing_goes_on_and_the_close_of_the_person_is_not_lo
     let lock = held(&site.file());
     let mut book = site.open(&list);
     assert_eq!(first_look(&mut book), Vec::<u64>::new());
-    // Nor is Lup's line taken out of the start-up list: what the record says is not known.
+    // Nor is kiri's line taken out of the start-up list: what the record says is not known.
     assert!(list.holds().is_some());
     drop(lock);
     book.closed_by_the_person();

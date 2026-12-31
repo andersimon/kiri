@@ -274,7 +274,7 @@ impl Vista {
             .gap(px(10.))
             .px(px(8.))
             .border_b_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(punto(mal, conectada, cx))
             .child(
                 div()
@@ -284,7 +284,7 @@ impl Vista {
                     .child(
                         div()
                             .truncate()
-                            .text_color(if apagada { t.lana_tenue() } else { t.lana() })
+                            .text_color(if apagada { t.ink_muted() } else { t.ink() })
                             .child(una.nombre.clone()),
                     )
                     .child(tenue(format!("{}{privada}", una.que), cx).truncate()),
@@ -294,7 +294,7 @@ impl Vista {
                     .max_w(px(240.))
                     .text_right()
                     .text_sm()
-                    .text_color(if mal { t.grana() } else { t.lana_tenue() })
+                    .text_color(if mal { t.error() } else { t.ink_muted() })
                     .child(como),
             )
             .children(reconecta)
@@ -334,7 +334,7 @@ impl Vista {
             .gap(px(10.))
             .px(px(8.))
             .border_b_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(punto(mal, viva.como == Situacion::Conectada, cx))
             .child(
                 div()
@@ -349,7 +349,7 @@ impl Vista {
                     .max_w(px(240.))
                     .text_right()
                     .text_sm()
-                    .text_color(if mal { t.grana() } else { t.lana_tenue() })
+                    .text_color(if mal { t.error() } else { t.ink_muted() })
                     .child(como),
             )
             .when(mal, |fila| {
@@ -428,11 +428,11 @@ impl Vista {
 fn punto(mal: bool, conectada: bool, cx: &App) -> Div {
     let t = cx.t();
     let color = if mal {
-        t.grana()
+        t.error()
     } else if conectada {
-        t.azul()
+        t.accent()
     } else {
-        t.hebra_fuerte()
+        t.line_strong()
     };
     div().flex_none().size(px(7.)).rounded_full().bg(color)
 }

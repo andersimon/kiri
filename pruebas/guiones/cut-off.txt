@@ -1,8 +1,8 @@
-# Lup killed with chats at work, and what each does as it is opened again. Chat 1 has /away on: it goes on by itself,
+# kiri killed with chats at work, and what each does as it is opened again. Chat 1 has /away on: it goes on by itself,
 # twice, and the third time it gets the button. Chat 2 is on the plan without /away and chat 3 is paid with a key: both
 # get the button and nothing goes until it is pressed. Then: closed by the person, the week's limit, after-restart.json.
 # Run it with TAM=3200x2000 where the Windows screen is at 200%, or the third column is out of sight.
-# The fake Claude, told that Lup was restarted, does what comes after "restarted" in the goal: here it says nothing more,
+# The fake Claude, told that kiri was restarted, does what comes after "restarted" in the goal: here it says nothing more,
 # so the turn it goes on with never ends well.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1],[2],[3]],"ias":{"1":"Claude","2":"Claude","3":"Claude"},"keys":{"3":"openrouter"},"nuevos":[1,2,3],"english":true,"on_close":"Ask"}

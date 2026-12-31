@@ -238,10 +238,10 @@ impl std::fmt::Display for Cortado {
 
 impl std::error::Error for Cortado {}
 
-/// The pushes under way. Closing Lup counts them, and "Quit" ends them with what git has opened, which would go on unseen.
+/// The pushes under way. Closing kiri counts them, and "Quit" ends them with what git has opened, which would go on unseen.
 static PUSHES: Mutex<Vec<EnCurso>> = Mutex::new(Vec::new());
 
-/// Whether something is being pushed, which closing Lup would cut.
+/// Whether something is being pushed, which closing kiri would cut.
 pub fn pushing() -> bool {
     !PUSHES.lock().unwrap().is_empty()
 }

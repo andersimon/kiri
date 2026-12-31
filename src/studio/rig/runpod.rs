@@ -23,6 +23,8 @@ pub const KEYS_PAGE: &str = "https://console.runpod.io/user/settings";
 pub const CONSOLE_PAGE: &str = "https://console.runpod.io/pods";
 /// RunPod says that it stops a machine "usually within about 90 seconds" of its time.
 pub const STOPS_WITHIN: u64 = 90;
+/// How the name of a machine of kiri's starts: the second, from when the program was called Lup.
+pub(super) const OUR_NAMES: [&str; 2] = ["kiri-", "lup-"];
 /// A small public image: the machine of step 1 does nothing.
 const IMAGE: &str = "alpine:3.21";
 /// How many times a creation whose answer is lost is asked, always with the same key.
@@ -75,7 +77,7 @@ pub(super) enum Look {
     Unknown,
 }
 
-/// One of the machines of RunPod's list that has a name of Lup's.
+/// One of the machines of RunPod's list that has a name of kiri's.
 pub(super) struct Found {
     pub id: String,
     pub name: String,
@@ -242,7 +244,7 @@ impl Client {
 
     /// What tells one key from another without keeping any of it. `salt` is the rental's own.
     pub(super) fn print(&self, salt: &str) -> String {
-        sha256_en_hex(format!("lup-runpod:{salt}:{}", self.key.entera()).as_bytes())
+        sha256_en_hex(format!("kiri-runpod:{salt}:{}", self.key.entera()).as_bytes())
     }
 
     /// Deletes it, which is what ends in a machine that costs nothing. Only after `looks` has said that it is the
@@ -270,7 +272,7 @@ impl Client {
         }
     }
 
-    /// Every machine with a name of Lup's, through all the pages. Or why it cannot be told.
+    /// Every machine with a name of kiri's, through all the pages. Or why it cannot be told.
     pub(super) fn lists(&self) -> Result<Vec<Found>, Trouble> {
         let unclear = || Trouble::new(Kind::Failed, "", &self.key);
         let (mut found, mut path) = (vec![], "/pods".to_string());
@@ -281,7 +283,7 @@ impl Client {
             }
             let body = answer.json();
             for pod in body["pods"].as_array().ok_or_else(unclear)? {
-                let Some(name) = pod["name"].as_str().filter(|name| name.starts_with("lup-")) else { continue };
+                let Some(name) = pod["name"].as_str().filter(|name| OUR_NAMES.iter().any(|start| name.starts_with(start))) else { continue };
                 let id = pod["id"].as_str().filter(|id| is_pod_id(id)).ok_or_else(unclear)?;
                 found.push(Found {
                     id: id.into(),

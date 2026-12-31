@@ -50,10 +50,10 @@ pub(super) fn por_uso_dicho(cx: &App) -> Div {
         .px(px(5.))
         .rounded(px(5.))
         .border_1()
-        .border_color(t.hebra_fuerte())
+        .border_color(t.line_strong())
         .text_xs()
         .line_height(rems(1.05))
-        .text_color(t.lana_media())
+        .text_color(t.ink_soft())
         .child(t!("payment.per_use"))
 }
 
@@ -92,7 +92,7 @@ impl Conversacion {
             Some(project) => t!("chat.box.folder_copy", project = project, folder = folder.display()),
             None => t!("chat.box.folder", folder = folder.display()),
         };
-        let mark = copy.map(|_| div().flex_none().text_color(cx.t().lana_tenue()).child(t!("chat.box.copy")));
+        let mark = copy.map(|_| div().flex_none().text_color(cx.t().ink_muted()).child(t!("chat.box.copy")));
         // One that is as short as that gives nothing away.
         let short = name.chars().count() <= 4;
         let mut button = Button::new("which-folder")
@@ -156,9 +156,9 @@ impl Conversacion {
                 let dicho = modelo.as_ref().map_or(ia.into(), |modelo| format!("{ia}, {modelo}"));
                 if por_uso.is_some() { t!("chat.model.per_use", said = dicho).into_owned() } else { dicho }
             })
-            .child(casa.logo(14., cx.t().de_marca(casa, cx.t().lana())))
+            .child(casa.logo(14., cx.t().de_marca(casa, cx.t().ink())))
             .child(lo_que_quepa(ia, modelo))
-            .children(nivel.map(|nivel| div().flex_none().text_color(cx.t().lana_tenue()).child(nivel)))
+            .children(nivel.map(|nivel| div().flex_none().text_color(cx.t().ink_muted()).child(nivel)))
             // También en una columna estrecha: es dinero.
             .children(por_uso.map(|_| por_uso_dicho(cx)))
             .aria_expanded(percha.is_some())

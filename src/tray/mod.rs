@@ -15,25 +15,25 @@ use crate::hilo::Estado;
 
 pub use win32::{Event, WindowsDesk, answers_about_consoles, asks_to_open, ends_what_runs_in};
 
-/// The tag of the notification that says, the first time, where Lup has gone. A thread's is its number.
+/// The tag of the notification that says, the first time, where kiri has gone. A thread's is its number.
 pub const FIRST_TIME: &str = "tray";
 
 /// What the close button does. Saved.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OnClose {
-    /// With something under way, Lup goes to the notification area and goes on.
+    /// With something under way, kiri goes to the notification area and goes on.
     #[default]
     Tray,
     /// It closes, after asking if that would cut something.
     Ask,
 }
 
-/// Who asks Lup to close.
+/// Who asks kiri to close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asked {
     /// The close button, Alt+F4 or anything else that closes a window in sight.
     Button,
-    /// "Quit" in the notification area, or something else asking a hidden Lup to close, as a script does.
+    /// "Quit" in the notification area, or something else asking a hidden kiri to close, as a script does.
     Quit,
 }
 

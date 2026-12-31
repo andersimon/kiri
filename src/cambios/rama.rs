@@ -211,7 +211,7 @@ impl Cambios {
     pub(super) fn la_rama(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.t();
         let rama = &self.subida.rama;
-        let franja = div().h_flex().flex_none().gap_2().px_2().h(px(40.)).border_t_1().border_color(t.hebra()).text_sm();
+        let franja = div().h_flex().flex_none().gap_2().px_2().h(px(40.)).border_t_1().border_color(t.line()).text_sm();
         if self.subida.mirando {
             return franja;
         }
@@ -226,7 +226,7 @@ impl Cambios {
                     .accessibility_label(t!("push.branch_state", name = nombre, state = como_va(rama)))
                     .icon(Icon::new(IconName::GitBranch))
                     .child(div().min_w_0().truncate().child(nombre))
-                    .child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(como_va(rama)))
+                    .child(div().flex_none().text_xs().text_color(t.ink_muted()).child(como_va(rama)))
                     .on_click(cx.listener(|este, _, window, cx| este.abre_la_rama(window, cx))),
             )
             .child(div().flex_1())
@@ -268,7 +268,7 @@ impl Cambios {
                 Some(_) => t!("push.no_remote"),
                 None => t!("push.detached"),
             };
-            return fila.text_color(t.lana_media()).child(dicho);
+            return fila.text_color(t.ink_soft()).child(dicho);
         };
         let mirado = rama.mirado.and_then(|cuando| cuando.duration_since(std::time::UNIX_EPOCH).ok());
         let mirado = mirado.map(|cuando| mirado_dicho(cuando.as_secs()));
@@ -278,10 +278,10 @@ impl Cambios {
                 .h_flex()
                 .flex_wrap()
                 .gap_x_1p5()
-                .child(div().text_color(t.lana_tenue()).child(t!("push.goes_to")))
+                .child(div().text_color(t.ink_muted()).child(t!("push.goes_to")))
                 // Si es una carpeta puede ser larga, y hay que poder leerla entera.
                 .child(div().max_w_full().font_weight(FontWeight::SEMIBOLD).child(destino.en_corto()))
-                .child(div().text_color(t.lana_tenue()).child(t!("push.branch_word")))
+                .child(div().text_color(t.ink_muted()).child(t!("push.branch_word")))
                 .child(div().max_w_full().font_weight(FontWeight::SEMIBOLD).child(destino.rama.clone())),
         )
         .child(
@@ -289,7 +289,7 @@ impl Cambios {
                 .h_flex()
                 .flex_wrap()
                 .gap_x_2()
-                .text_color(t.lana_tenue())
+                .text_color(t.ink_muted())
                 .children(mirado)
                 .child(
                     Button::new("pregunta-alli")
@@ -309,7 +309,7 @@ impl Cambios {
             div()
                 .flex()
                 .gap_2()
-                .child(div().flex_none().text_color(t.lana_tenue()).child("·"))
+                .child(div().flex_none().text_color(t.ink_muted()).child("·"))
                 .child(div().min_w_0().truncate().child(dice.clone()))
         });
         let mas = rama.sin_subir.saturating_sub(rama.dicen.len());
@@ -339,9 +339,9 @@ impl Cambios {
                 .gap_1()
                 .child(titulo)
                 .children(dicen)
-                .children((mas > 0).then(|| div().text_color(t.lana_tenue()).child(t!("push.and_more", count = mas))))
-                .children(alli.map(|alli| div().pt_1().text_color(t.lana_media()).child(alli)))
-                .children(faltan.map(|faltan| div().pt_1().text_color(t.lana_tenue()).child(faltan))),
+                .children((mas > 0).then(|| div().text_color(t.ink_muted()).child(t!("push.and_more", count = mas))))
+                .children(alli.map(|alli| div().pt_1().text_color(t.ink_soft()).child(alli)))
+                .children(faltan.map(|faltan| div().pt_1().text_color(t.ink_muted()).child(faltan))),
         )
     }
 
@@ -350,10 +350,10 @@ impl Cambios {
         let todas = self.subida.comprobaciones.as_ref()?;
         let una = |(ix, una): (usize, &Una)| {
             let (icono, color) = match una.como {
-                Como::Falla => (IconName::X, t.grana()),
-                Como::EnMarcha => (IconName::CircleDot, t.lana()),
-                Como::Bien => (IconName::Check, t.lana_media()),
-                Como::Nada => (IconName::Circle, t.lana_tenue()),
+                Como::Falla => (IconName::X, t.error()),
+                Como::EnMarcha => (IconName::CircleDot, t.ink()),
+                Como::Bien => (IconName::Check, t.ink_soft()),
+                Como::Nada => (IconName::Circle, t.ink_muted()),
             };
             let pagina = una.pagina.clone();
             div()
@@ -407,7 +407,7 @@ impl Cambios {
         let t = cx.t();
         let (rama, haciendo) = (&self.subida.rama, self.subida.haciendo.as_ref());
         let dicho = self.subida.dicho.as_ref().filter(|dicho| !dicho.texto.is_empty()).map(|dicho| {
-            let color = if dicho.ha_fallado { t.grana() } else { t.lana() };
+            let color = if dicho.ha_fallado { t.error() } else { t.ink() };
             div().w_full().text_color(color).child(dicho.texto.clone())
         });
         let fila = div().h_flex().flex_wrap().justify_end().gap_2();

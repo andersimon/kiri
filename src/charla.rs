@@ -16,14 +16,14 @@ pub enum Pieza {
     Persona {
         texto: String,
         imagenes: usize,
-        /// Segundos desde 1970. Las charlas que guardó un Lup de antes no lo llevan.
+        /// Segundos desde 1970. Las charlas que guardó un kiri de antes no lo llevan.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cuando: Option<u64>,
         /// Con el que su IA la reconoce, para poder volver ahí: en Claude es el del mensaje, y en Codex, el del turno.
         /// No lo llevan los que se escriben con la IA trabajando: ahí no guarda ningún punto.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         numero: Option<String>,
-        /// The names Lup keeps its images under (`kept`). Chats saved before have only how many there were.
+        /// The names kiri keeps its images under (`kept`). Chats saved before have only how many there were.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         kept: Vec<String>,
     },
@@ -74,7 +74,7 @@ pub struct Paso {
     pub resultado: Option<Fin>,
     /// Lo que va haciendo el ayudante que ha lanzado este paso.
     pub ayudante: Vec<String>,
-    /// The names Lup keeps the images it answered with under (`kept`).
+    /// The names kiri keeps the images it answered with under (`kept`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
 }
@@ -560,7 +560,7 @@ mod pruebas {
         assert!(fin(DICHO_QUE_NO, true).es_un_no());
         assert!(fin(&format!("PreToolUse:Write hook error: {DICHO_QUE_NO}"), true).es_un_no());
         assert!(fin(&format!("{DICHO_QUE_NO} Mejor en otra carpeta"), true).es_un_no());
-        // Saved by an older Lup.
+        // Saved by an older kiri.
         assert!(fin("La persona ha dicho que no.", true).es_un_no());
         assert!(fin("La persona ha dicho que no. Mejor en otra carpeta", true).es_un_no());
         assert!(!fin("No existe el archivo", true).es_un_no());

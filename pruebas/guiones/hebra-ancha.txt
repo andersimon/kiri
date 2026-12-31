@@ -1,9 +1,0 @@
-# Un solo chat en un monitor muy ancho: por la derecha se abre como en el principio.
-memoria {"mesa":[[1]]}
-pausa 1500
-tira 3 400 calma
-type trabaja 5
-key enter
-pausa 1600
-tira 4 200 trabaja
-cierra

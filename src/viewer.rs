@@ -54,7 +54,7 @@ pub fn keys() -> Vec<KeyBinding> {
 pub enum Source {
     /// A file of the person's, or of the project.
     File(PathBuf),
-    /// One Lup keeps in its own folder: it has no folder of the person's to be shown in.
+    /// One kiri keeps in its own folder: it has no folder of the person's to be shown in.
     Kept(PathBuf),
     /// An svg drawing as the AI wrote it.
     Drawing(Arc<str>),
@@ -399,9 +399,9 @@ pub fn openable(id: impl Into<ElementId>, name: &str, cx: &App) -> Stateful<Div>
         .cursor_pointer()
         .rounded(px(6.))
         .border_1()
-        .border_color(t.hebra())
-        .hover(move |style| style.border_color(t.lana_media()).opacity(0.88))
-        .focus_visible(move |style| style.border_color(t.azul()))
+        .border_color(t.line())
+        .hover(move |style| style.border_color(t.ink_soft()).opacity(0.88))
+        .focus_visible(move |style| style.border_color(t.accent()))
 }
 
 /// A button on the veil: light in both themes.

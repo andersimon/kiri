@@ -7,3 +7,20 @@ Lup's code is licensed under Apache-2.0 (the LICENSE file), with these exception
 - The name "Lup" and the drawing of the wolf (recursos/marca/, discord/, repartir/discord/, lup.png): not licensed.
 - Each company's logos (recursos/logos/) are trademarks of their owners.
 - Fonts, encryption and other people's pieces: each with its own license. See THIRD-PARTY.md.
+
+--------------------------------------------------------------------------------
+
+kiri
+Copyright 2026 Ander Simón, for the changes.
+
+kiri is an independent derivative work of Lup, maintained by Ander Simón. It is not affiliated with or endorsed by
+imdaricky. What is written above is Lup's notice, kept as it was.
+
+Changes made (Apache-2.0, section 4(b)): the source files of Lup have been modified. The program has been renamed
+throughout, and its visual identity and brand have been fully replaced.
+
+The name "Lup" and the drawing of the wolf are not used or distributed as kiri's brand and stay their owner's. The
+effects adapted from React Bits listed above are not part of kiri: they have been removed.
+
+The name "kiri" and its mark (assets/brand/, docs/brand/) are not licensed under Apache-2.0: that license grants
+no right to them beyond what its section 6 allows.

@@ -1,4 +1,4 @@
-// What Lup was asked to take up, left from ten minutes ago: the two chats it names have been used since.
+// What kiri was asked to take up, left from ten minutes ago: the two chats it names have been used since.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 

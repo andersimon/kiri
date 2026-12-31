@@ -40,7 +40,7 @@ pub fn send(at: &Direccion, request: &Request, key: &Clave) -> Sent {
     submit(at, request.route.at, &body(request), key)
 }
 
-/// The only way anything is asked of it that costs money, once. `model` comes from Lup's own table.
+/// The only way anything is asked of it that costs money, once. `model` comes from kiri's own table.
 pub fn submit(at: &Direccion, model: &str, input: &Value, key: &Clave) -> Sent {
     match pays(at.con(&format!("/models/{model}/predictions")), headers(key), &json!({"input": input})) {
         Ok(answer) => read_sent(&answer, key),
@@ -107,7 +107,7 @@ pub fn stop(at: &Direccion, remote: &str, key: &Clave) -> Stopped {
 
 /// Puts a picture in its files, and gives the address the model takes it from.
 pub fn upload(at: &Direccion, picture: &Picture, key: &Clave) -> Result<String, Sent> {
-    let edge = format!("lup-{}", uuid::Uuid::new_v4().simple());
+    let edge = format!("kiri-{}", uuid::Uuid::new_v4().simple());
     let head = format!(
         "--{edge}\r\nContent-Disposition: form-data; name=\"content\"; filename=\"{}\"\r\nContent-Type: image/{}\r\n\r\n",
         picture.name(),

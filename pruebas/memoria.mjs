@@ -1,4 +1,4 @@
-// Una memoria de mentira para probar Lup: hilos con sus charlas ya escritas, sin gastar con ninguna IA.
+// Una memoria de mentira para probar kiri: hilos con sus charlas ya escritas, sin gastar con ninguna IA.
 //
 //   node pruebas/memoria.mjs <carpeta de datos> <proyecto> '{"mesa":[[1],[2]],"piezas":24,"tema":"Blanco"}'
 //
@@ -7,12 +7,12 @@
 // los hilos que aún no han hablado; `en_otra`, los que trabajan en otra carpeta, y `sin_carpeta`, los que trabajaban en
 // una que ya no existe. `lleno` dice a qué tanto por ciento va cada uno ({"1":38}), y `avisa_al`, desde cuál se avisa.
 // With `refresh`, what is chosen about the clean context ({"mode":"Never"}); without it, by itself from 50 %, so that
-// the scripts see it happen (Lup's own default is to ask).
+// the scripts see it happen (kiri's own default is to ask).
 // `guardados` son cuántos hay además en la lista, sin abrir y llamados como su primera frase.
-// `hace_horas` los hace más viejos, y `ayuda` es lo que el lobo tiene encendido ({"al_dia":true}).
+// `hace_horas` los hace más viejos, y `ayuda` es lo que kiri tiene encendido ({"al_dia":true}).
 // `modos` dice cómo pregunta cada uno ({"2":"bypassPermissions"}), and `locked` the folder a chat is locked to
 // ({"1":"src"}). `keys` says which provider's key a chat is paid with ({"3":"openrouter"}). With `on_close` "Ask", the
-// close button asks before stopping anything; without it, Lup goes on in the notification area.
+// close button asks before stopping anything; without it, kiri goes on in the notification area.
 // Los lleva OpenCode, que en las pruebas es el programa de `ia-de-mentira/`; `ias` dice cuál lleva cada uno
 // ({"2":"Codex"}), menos Claude, que guarda sus charlas en otro sitio.
 // With `english`, all that is said is in English, about the bakery of `bakery.mjs`: it is for the README photos.

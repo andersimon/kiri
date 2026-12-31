@@ -49,8 +49,8 @@ impl Lanzador {
     pub(super) fn asks_for_trust(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.proyecto.as_ref().filter(|_| !self.runs.is_empty())?;
         let t = cx.t();
-        let line = |said: String| div().text_sm().line_height(rems(1.3)).text_color(t.lana_media()).child(said);
-        let named = |said: String| div().text_sm().text_color(t.lana()).truncate().child(said);
+        let line = |said: String| div().text_sm().line_height(rems(1.3)).text_color(t.ink_soft()).child(said);
+        let named = |said: String| div().text_sm().text_color(t.ink()).truncate().child(said);
         let more = self.runs.len().saturating_sub(SHOWN);
         let buttons = div()
             .h_flex()
@@ -77,8 +77,8 @@ impl Lanzador {
             .p_4()
             .rounded(px(10.))
             .border_1()
-            .border_color(t.hebra())
-            .bg(t.hondo())
+            .border_color(t.line())
+            .bg(t.well())
             .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("trust.title").into_owned()))
             .child(line(t!("trust.why").into_owned()))
             // In one line: it comes from the folder, and could be made to look like something else.

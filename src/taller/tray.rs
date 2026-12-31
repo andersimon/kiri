@@ -1,6 +1,6 @@
 //! Closing the window without stopping the AIs, on the screen: what the close button does, hiding the window and bringing
 //! it back, what the icon says meanwhile, the notifications of what happens in a thread, and quitting. What is decided is
-//! in `tray/mod.rs`. Hidden, it is the same Lup, with everything going on as it was: only the window is out of sight.
+//! in `tray/mod.rs`. Hidden, it is the same kiri, with everything going on as it was: only the window is out of sight.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -15,7 +15,7 @@ use super::{Taller, Vivo};
 use crate::cambios;
 use crate::conversacion::Conversacion;
 use crate::cuentas::{Cuentas, Paso, Situacion};
-use crate::efectos;
+use crate::motion;
 use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
 use crate::ias::Ia;
@@ -43,7 +43,7 @@ impl InTray {
 }
 
 impl Taller {
-    /// What the icon and its window ask for, for as long as Lup is open.
+    /// What the icon and its window ask for, for as long as kiri is open.
     pub(super) fn listens_to_the_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(events) = cx.try_global::<WindowsDesk>().map(WindowsDesk::events) else { return };
         cx.spawn_in(window, async move |this, cx| {
@@ -175,7 +175,7 @@ impl Taller {
     }
 
     fn goes_to_the_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Written as on closing, so that nothing is lost if Lup dies out of sight. If it cannot be, it stays to say so.
+        // Written as on closing, so that nothing is lost if kiri dies out of sight. If it cannot be, it stays to say so.
         if self.se_despide(cx) {
             return;
         }
@@ -208,7 +208,7 @@ impl Taller {
     fn is_out_of_sight(&mut self, cx: &mut Context<Self>) {
         // What finishes is told, and nothing moves.
         self.activa = false;
-        efectos::in_front(false);
+        motion::in_front(false);
         if !self.memoria.told_of_tray {
             self.memoria.told_of_tray = true;
             self.guarda(cx);
@@ -239,7 +239,7 @@ impl Taller {
         }
     }
 
-    /// The window as it was: for the icon, a notification or a second start of Lup. `in_front`: over what the person has.
+    /// The window as it was: for the icon, a notification or a second start of kiri. `in_front`: over what the person has.
     fn comes_back(&mut self, in_front: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(desk) = cx.try_global::<WindowsDesk>() else { return };
         let in_front = in_front && desk.takes_the_keyboard();
@@ -297,7 +297,7 @@ impl Taller {
         goes
     }
 
-    /// The person leaves, knowing what that cuts. The AIs' programs, and all they have opened, go with Lup, as they are
+    /// The person leaves, knowing what that cuts. The AIs' programs, and all they have opened, go with kiri, as they are
     /// tied to it. What a terminal has running is not, nor what git opens to push: they are ended here.
     fn ends_what_is_left(&mut self, cx: &mut Context<Self>) {
         self.closed_by_the_person(cx);
@@ -309,7 +309,7 @@ impl Taller {
                 tray::ends_what_runs_in(shell);
             }
         }
-        // Here, as the window that goes takes with it what would hear that Lup is quitting.
+        // Here, as the window that goes takes with it what would hear that kiri is quitting.
         if let Some(desk) = cx.try_global::<WindowsDesk>() {
             desk.gone();
         }

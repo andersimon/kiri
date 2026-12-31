@@ -1,4 +1,4 @@
-//! Taking up, on opening, the chats that were at work when Lup went away (`handoff/at_work.rs`), and saying that it was
+//! Taking up, on opening, the chats that were at work when kiri went away (`handoff/at_work.rs`), and saying that it was
 //! the person who closed it. What each chat does is in `conversacion/at_work.rs`.
 
 use std::time::Duration;
@@ -25,7 +25,7 @@ impl Taller {
         let goal_there = |thread| goal_of(&site, thread).is_some();
         let go_on = cx.update_global::<Book, _>(|book, _| book.opens(chat, named, goal_there, ahora()));
         // A script that drives the window can make the wait long enough to do something first.
-        let slow = std::env::var("LUP_SLOW_TAKE_UP").ok().filter(|_| cfg!(feature = "manejo"));
+        let slow = std::env::var("KIRI_SLOW_TAKE_UP").ok().filter(|_| cfg!(feature = "manejo"));
         let slow = slow.and_then(|time| time.parse().ok()).map(Duration::from_millis);
         cx.spawn_in(window, async move |this, cx| {
             if let Some(slow) = slow {
@@ -39,7 +39,7 @@ impl Taller {
         .detach();
     }
 
-    /// The person has closed Lup, knowing what that cuts: nothing of it goes on by itself the next time.
+    /// The person has closed kiri, knowing what that cuts: nothing of it goes on by itself the next time.
     pub(super) fn closed_by_the_person(&mut self, cx: &mut Context<Self>) {
         for alive in self.vivos.values() {
             if let Vivo::Charla(chat) = alive {

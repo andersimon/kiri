@@ -1,7 +1,7 @@
 # The real icon, for a few seconds on the screen of whoever runs this: it is put there, Explorer is made to have lost it,
 # its menu is opened and read, a click brings the window back and Quit takes it away. No notification is shown.
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
-entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","LUP_TRAY_ICON":"1"}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","KIRI_TRAY_ICON":"1"}
 claude de mentira
 pausa 3000
 key secondary-1
@@ -19,7 +19,7 @@ cierra
 sigue tray.mjs icon yes
 sigue tray.mjs log | Finished
 sigue tray.mjs tree
-# "Quit" with nothing going on, straight from the icon: Lup goes without showing, and Windows says it took the icon.
+# "Quit" with nothing going on, straight from the icon: kiri goes without showing, and Windows says it took the icon.
 sigue tray.mjs quit
 sigue tray.mjs gone
 sigue tray.mjs log icon-removed

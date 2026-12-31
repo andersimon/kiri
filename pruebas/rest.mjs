@@ -1,4 +1,4 @@
-// What `guiones/rest.txt` looks at: whether the program of a chat's fake AI is running under the driven Lup, and whether
+// What `guiones/rest.txt` looks at: whether the program of a chat's fake AI is running under the driven kiri, and whether
 // it took its conversation up again. It only reads the list of processes.
 //
 //   sigue rest.mjs gone|there|resumed [opencode]
@@ -17,7 +17,7 @@ function below(all, pid) {
   return all.filter(one => found.includes(one.ProcessId))
 }
 
-/** The fake Claude of a chat, not the ones Lup opens to ask for a list or a title. */
+/** The fake Claude of a chat, not the ones kiri opens to ask for a list or a title. */
 const IS = {
   claude: command => command.includes('claude.mjs') && command.includes('--replay-user-messages'),
   opencode: command => command.includes('ia.mjs'),
@@ -33,8 +33,8 @@ function written(datos) {
   return { sessions: files.map(name => name.split(/[\\/]/).at(-1).replace('.jsonl', '')), said }
 }
 
-export default async function ({ args: [expected, which = 'claude'], datos, lup }) {
-  const mine = below(await processes(), lup())
+export default async function ({ args: [expected, which = 'claude'], datos, kiri }) {
+  const mine = below(await processes(), kiri())
   const engines = mine.filter(one => one.Name === 'node.exe' && IS[which](one.CommandLine ?? ''))
   const check = (right, what) => {
     console.log(right ? 'Right:' : 'WRONG:', which, what)

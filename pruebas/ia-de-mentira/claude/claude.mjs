@@ -11,18 +11,18 @@
 //   trabaja 4    da cuatro pasos de segundo y medio. Entre uno y otro lee lo que le hayan escrito, como el de verdad
 //   trabaja 1 80   the same with steps of 80 seconds
 //   limite 12    two steps, and the plan's limit cuts it. It resets after 12 seconds, and until then it refuses everything
-//   crece 44     ten steps that fill the chat up from there, 3 % each. If Lup asks it to stop, it stops. "crece 44 deaf": it does not
+//   crece 44     ten steps that fill the chat up from there, 3 % each. If kiri asks it to stop, it stops. "crece 44 deaf": it does not
 //   cambia …     cambia de verdad carta.md y horario.md, en la carpeta en la que se prueba
 //   arregla …    otra vez carta.md, notas.md y una orden de consola, que no cambia nada
 //   cache 74490 5608   reads that much from the provider's cache and that much not, and says its tools. "cache 9000
 //                  21000 Bash" says another list of them
 //   /compact     resume lo anterior
 //   falla        one step, and the turn fails
-//   away work fail done   what each turn does from this one on, whoever writes: Lup's own messages take the next. "work"
-//                  is a step and no mark, "fail" a failed turn, "done" says LUP: DONE, "permission" asks first, "change"
+//   away work fail done   what each turn does from this one on, whoever writes: kiri's own messages take the next. "work"
+//                  is a step and no mark, "fail" a failed turn, "done" says KIRI: DONE, "permission" asks first, "change"
 //                  really changes the files of the throwaway project (also notas.txt, and pedido.md goes), "week"
 //                  is refused by a limit that resets in four days, "hang" says nothing more
-//                  "away work hang restarted hang": told later that Lup was restarted, it does what comes after that word
+//                  "away work hang restarted hang": told later that kiri was restarted, it does what comes after that word
 //   /noisy       a skill that runs apart
 //   images       a tool answers with an image, and the answer is what answer.md says, with a1.png to a8.png beside it
 //   escribe a b  writes those files. Opened with hooks, it asks before each one, as the real one, and obeys the answer
@@ -48,12 +48,12 @@ import { DE_TODO, TAREAS, escribe, largo, prepara } from './tareas.mjs'
 import * as apuntes from './apuntes.mjs'
 import { apunta as apuntaLoQueVe } from '../que-ve.mjs'
 
-const cuentas = process.env.LUP_CUENTAS
+const cuentas = process.env.KIRI_CUENTAS
 const dentro = cuentas && join(cuentas, 'dentro', 'claude')
 if (process.argv[2] === 'auth') {
   if (process.argv[3] === 'status') process.exit(existsSync(dentro) ? 0 : 1)
-  console.log('Opening browser to sign in…\nIf the browser didn\'t open, visit: https://example.com/oauth/authorize?client_id=lup')
-  await new Promise(sigue => setTimeout(sigue, Number(process.env.LUP_TARDA ?? 4000)))
+  console.log('Opening browser to sign in…\nIf the browser didn\'t open, visit: https://example.com/oauth/authorize?client_id=kiri')
+  await new Promise(sigue => setTimeout(sigue, Number(process.env.KIRI_TARDA ?? 4000)))
   writeFileSync(dentro, '')
   process.exit(0)
 }
@@ -75,7 +75,7 @@ let gancho = null
 /// The mode it is in, as it tells the hooks.
 let modo = process.argv[process.argv.indexOf('--permission-mode') + 1]
 
-// Un recado suelto, como los del lobo: contesta y se va.
+// Un recado suelto, como los de kiri: contesta y se va.
 if (process.argv.includes('--system-prompt')) {
   let leido = ''
   for await (const trozo of process.stdin) leido += trozo
@@ -252,7 +252,7 @@ function acaba(task_id, tool_use_id, status) {
 
 async function ordenDeFondo(id) {
   const [task_id, tool_use_id, description] = [`b-${id}`, `${id}-orden`, 'Arranca la web de pruebas']
-  const salida = join(mkdtempSync(join(tmpdir(), 'lup-orden-')), 'b.output')
+  const salida = join(mkdtempSync(join(tmpdir(), 'kiri-orden-')), 'b.output')
   dePrincipal([{ type: 'tool_use', id: tool_use_id, name: 'Bash', input: { command: 'npm run dev -- --port 5173', description, run_in_background: true } }])
   fondo.set(task_id, description)
   cuentaElFondo()
@@ -385,7 +385,7 @@ function compacta() {
 }
 
 async function turno(todo) {
-  // Lo que Lup le cuenta va delante, y no es de la persona.
+  // Lo que kiri le cuenta va delante, y no es de la persona.
   const texto = todo.replace(/^(?:<system-reminder>[^]*?<\/system-reminder>\s*)+/, '')
   const id = `m${++turnos}`
   const [que, cuanto, mas] = texto.trim().split(/\s+/)
@@ -403,8 +403,8 @@ async function turno(todo) {
   }
   // Only its first line: a goal can be a whole document.
   if (que === 'away') plan = texto.trim().split('\n')[0].split(/\s+/).slice(1)
-  // Told that Lup was restarted and given its goal again, a new one does what comes after "restarted" in the goal.
-  const again = turnos === 1 && todo.includes('Lup was restarted in the middle') && todo.match(/<goal>\s*away [^\n<]*? restarted ([^\n<]*)/)
+  // Told that kiri was restarted and given its goal again, a new one does what comes after "restarted" in the goal.
+  const again = turnos === 1 && todo.includes('kiri was restarted in the middle') && todo.match(/<goal>\s*away [^\n<]*? restarted ([^\n<]*)/)
   if (again) plan = again[1].trim().split(/\s+/)
   if (plan.length) return planned(plan.shift(), id)
   if (que === 'permiso' || que === 'delicado') await pide(`p${turnos}`, que === 'delicado')
@@ -458,14 +458,14 @@ async function turno(todo) {
   if (cuentas && !con_clave) {
     const en = horas => Math.floor(Date.now() / 1000) + horas * 3600
     manda({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: {
-      five_hour: { utilization: 0.24, resetsAt: en(2.4) }, seven_day: { utilization: Number(process.env.LUP_GASTADO ?? 0.61), resetsAt: en(98) } } } })
+      five_hour: { utilization: 0.24, resetsAt: en(2.4) }, seven_day: { utilization: Number(process.env.KIRI_GASTADO ?? 0.61), resetsAt: en(98) } } } })
   }
   manda({ type: 'result', subtype: 'success', is_error: false })
   // As the real one: a moment after the answer, and only if it was asked for.
   if (sugiere) setTimeout(() => manda({ type: 'prompt_suggestion', suggestion: 'dame más opciones con un tono más cercano', session_id: apuntes.sesion }), 900)
 }
 
-/// As a tool that Lup hears nothing from: a real program, still running when the turn is over.
+/// As a tool that kiri hears nothing from: a real program, still running when the turn is over.
 async function leaves(id, seconds) {
   dePrincipal([{ type: 'tool_use', id: `${id}-left`, name: 'Bash', input: { command: 'npm start', description: 'Start the server' } }])
   await pausa(300)
@@ -506,7 +506,7 @@ async function planned(step, id) {
   dePrincipal([{ type: 'tool_use', id: `${id}-1`, name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }])
   contesta(`${id}-1`, 'ok')
   if (step === 'fail') return manda({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' })
-  const text = step === 'done' ? 'Everything asked for is in, and the tests pass.\n\nLUP: DONE' : 'One step done, and more to go.'
+  const text = step === 'done' ? 'Everything asked for is in, and the tests pass.\n\nKIRI: DONE' : 'One step done, and more to go.'
   suceso({ type: 'content_block_delta', delta: { type: 'text_delta', text } })
   suceso({ type: 'content_block_stop' })
   apuntes.ella([{ type: 'text', text }])
@@ -560,7 +560,7 @@ async function note(asked) {
     return new Promise(sigue => esperan.set(id, sigue))
   }
   const call = { tool_name: 'Edit', tool_input: { file_path: join(process.cwd(), 'carta.md') } }
-  const hook = await answers('note-hook', { subtype: 'hook_callback', callback_id: 'lup-guard', input: { hook_event_name: 'PreToolUse', ...call } })
+  const hook = await answers('note-hook', { subtype: 'hook_callback', callback_id: 'kiri-guard', input: { hook_event_name: 'PreToolUse', ...call } })
   const permission = await answers('note-permission', { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo no > no.txt' } })
   apunta(`the tool was answered: ${hook?.hookSpecificOutput?.permissionDecision} and ${permission?.behavior}`)
   await pausa(about.includes('slow') ? 3_600_000 : 3000)

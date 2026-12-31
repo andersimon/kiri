@@ -1,4 +1,4 @@
-"""What Lup's window spends in each scene: processor, graphics card and memory of its own process, with fake AIs.
+"""What kiri's window spends in each scene: processor, graphics card and memory of its own process, with fake AIs.
 
   RUSTUP_TOOLCHAIN=1.101.0 ./compilar.sh build --release --features measure
   python pruebas/weighs.py before.exe after.exe        the same scenes, and the difference
@@ -20,7 +20,7 @@ SCENES = {
     "three chats, nothing going on": (THREE, 3),
     "three chats, a while like that": (THREE, 60),
     "one of the three writes": (THREE + "type trabaja 45\nkey enter\n", 9),
-    "one of the three writes fast": ('entorno {"LUP_PACE":"20"}\n' + THREE + "type trabaja 45\nkey enter\n", 9),
+    "one of the three writes fast": ('entorno {"KIRI_PACE":"20"}\n' + THREE + "type trabaja 45\nkey enter\n", 9),
     "one of the three thinks": (THREE + "type piensa 45\nkey enter\n", 9),
     "one chat, nothing going on": (THREE.replace("[1],[2],[3]", "[1]"), 3),
 }
@@ -51,11 +51,11 @@ def pid_of(program):
 
 def measures(exe, which, name, results):
     before, wait = SCENES[name]
-    script = os.path.join(tempfile.mkdtemp(prefix="lup-weighs-"), f"weighs-{which}-{list(SCENES).index(name)}.txt")
+    script = os.path.join(tempfile.mkdtemp(prefix="kiri-weighs-"), f"weighs-{which}-{list(SCENES).index(name)}.txt")
     with open(script, "w", encoding="utf-8", newline="\n") as f:
         f.write(before + f"pausa {(wait + MEASURES) * 1000}\nscreenshot seen.png\npausa 8000\ncierra\n")
-    env = dict(os.environ, LUP_EXE=os.path.abspath(exe), TAM="1920x1040")
-    place = os.path.join(HERE, "fotos", os.path.basename(script)[:-4], "lup-prueba.exe")
+    env = dict(os.environ, KIRI_EXE=os.path.abspath(exe), TAM="1920x1040")
+    place = os.path.join(HERE, "fotos", os.path.basename(script)[:-4], "kiri-prueba.exe")
     run = subprocess.Popen(["node", os.path.join(HERE, "maneja.mjs"), script, tempfile.mkdtemp()], env=env,
                            stdout=open(script + ".log", "w"), stderr=subprocess.STDOUT)
     try:

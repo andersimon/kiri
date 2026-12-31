@@ -1,5 +1,5 @@
 // Whether the installed OpenCode still asks before everything when it is given what `/away` gives it
-// (src/lock/away/opencode_held.json and Git Bash), and whether what Lup's alarm rests on still holds: a call that runs
+// (src/lock/away/opencode_held.json and Git Bash), and whether what kiri's alarm rests on still holds: a call that runs
 // without having been asked about ends `/away`. And whether it still says how its helpers stand, which go on after a
 // turn, and stops one whose session is closed. Run it after OpenCode updates:
 //
@@ -15,7 +15,7 @@ import { delimiter, dirname, join } from 'node:path'
 
 const program = process.env.OPENCODE_EXE ?? join(process.env.APPDATA, 'npm/node_modules/@opencode/cli/bin/opencode.exe')
 const held = JSON.parse(readFileSync(new URL('../src/lock/away/opencode_held.json', import.meta.url), 'utf8'))
-// Git Bash, found as Lup finds it.
+// Git Bash, found as kiri finds it.
 const beside = process.env.PATH.split(delimiter).filter(folder => existsSync(join(folder, 'git.exe'))).flatMap(folder => [dirname(folder), dirname(dirname(folder))])
 const usual = [process.env.ProgramFiles, process.env.ProgramW6432, join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean).map(folder => join(folder, 'Git'))
 const bash = [...beside, ...usual].filter(git => existsSync(join(git, 'cmd/git.exe'))).map(git => join(git, 'bin/bash.exe')).find(existsSync)
@@ -78,7 +78,7 @@ const remove = home => {
 // makes is answered `answer`. `told` is what it says of each call, in the order it comes, and `stands` how it says its
 // helpers stand. With `closes`, the session of a helper is closed once it has asked to run something.
 async function run(theirs, calls, answer = 'reject', closes = false) {
-  const home = mkdtempSync(join(tmpdir(), 'lup-opencode-'))
+  const home = mkdtempSync(join(tmpdir(), 'kiri-opencode-'))
   homes.push(home)
   const [project, config] = [join(home, 'project'), join(home, 'config', 'opencode')]
   for (const folder of [project, config]) {
@@ -162,7 +162,7 @@ const checks = {
   'commands are Git Bash': /using bash/.test(shell),
   'code mode, automations and other sessions are off': plain.offered.length > 0 && !plain.offered.some(name => off.some(start => name.startsWith(start))),
   'their agent\'s rules do not stop it asking': command(agents.asked) && !agents.ran('shell.txt'),
-  'their agent\'s rules bring code mode back, and it asks as `execute`, which Lup refuses': agents.asked.some(one => one.name === 'execute') && !agents.ran('code.txt'),
+  'their agent\'s rules bring code mode back, and it asks as `execute`, which kiri refuses': agents.asked.some(one => one.name === 'execute') && !agents.ran('code.txt'),
   'a command is asked about before it says it has started': through.told.includes(inOrder),
   'a helper\'s command is told, and asked about in the same order': through.told.includes('helper pending, helper in_progress, asked, helper in_progress, helper completed'),
   'their `policies` can lift the asking, and the call then says it started and ended unasked, which sets the alarm off':

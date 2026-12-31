@@ -6,7 +6,7 @@
 //! What keeps a chat out, or out of a particular one, all of it from what OpenCode 2.6.7 does
 //! (`pruebas/opencode-shared.mjs` looks whether it still does):
 //! - Anything different in program, arguments or environment; held for `/away`; in a copy of the project (its port).
-//! - Its MCP servers, and so Lup's memory with the chat's number, are one set for each folder, where a later session's
+//! - Its MCP servers, and so kiri's memory with the chat's number, are one set for each folder, where a later session's
 //!   replace an earlier one's under the same name. A process has one chat for each folder, and none inside another's.
 //! - What it watches in a folder keeps Windows from renaming that folder until the process ends. `.git/HEAD` is left
 //!   unwatched (`watcher.ignore`); a folder with the other things it watches gets a process to itself.
@@ -295,7 +295,7 @@ impl Process {
     /// opens it as a chat's own always is.
     fn opens(arranque: &Arranque, shared: Option<(Key, PathBuf, String)>) -> std::io::Result<Arc<Self>> {
         let mut order = super::order(arranque);
-        // Not one that Lup was opened with: it would make everything that session's.
+        // Not one that kiri was opened with: it would make everything that session's.
         order.env_remove(SESSION);
         let key = shared.map(|(key, neutral, config)| {
             // Not in a project's folder, which it would hold.
@@ -621,10 +621,10 @@ fn leaving_git(given: Option<String>) -> Option<String> {
     Some(all.to_string())
 }
 
-/// The folder a shared process works in: one of Lup's, so that it holds no project's.
+/// The folder a shared process works in: one of kiri's, so that it holds no project's.
 fn neutral() -> Option<PathBuf> {
     let at = match cfg!(test) {
-        true => std::env::temp_dir().join("lup-shared-neutral"),
+        true => std::env::temp_dir().join("kiri-shared-neutral"),
         false => crate::guardado::sitio().join("opencode"),
     };
     std::fs::create_dir_all(&at).ok()?;
@@ -637,7 +637,7 @@ mod tests {
 
     #[test]
     fn folders_are_compared_where_they_are_and_one_inside_another_counts() {
-        let folder = std::env::temp_dir().join(format!("lup-shared-named-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kiri-shared-named-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("Sub")).unwrap();
         let name = named(&folder).unwrap();
         assert_eq!(named(&folder.join("Sub").join("..")), Some(name.clone()));
@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn a_folder_with_what_cannot_be_left_unwatched_is_not_given_to_a_shared_one() {
-        let folder = std::env::temp_dir().join(format!("lup-shared-watched-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kiri-shared-watched-{}", std::process::id()));
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(folder.join(".claude")).unwrap();
         std::fs::write(folder.join("opencode.json"), r#"{"permissions": [], "model": "a/b"}"#).unwrap();
@@ -784,7 +784,7 @@ mod with_a_fake {
 
     impl Lab {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("lup-shared-{name}-{}", std::process::id()));
+            let root = std::env::temp_dir().join(format!("kiri-shared-{name}-{}", std::process::id()));
             std::fs::remove_dir_all(&root).ok();
             std::fs::create_dir_all(root.join("data")).unwrap();
             Self { root, extra: vec![] }
@@ -800,7 +800,7 @@ mod with_a_fake {
             let path = std::env::var_os("PATH").unwrap();
             let node = std::env::split_paths(&path).map(|one| one.join("node.exe")).find(|one| one.is_file());
             let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/ia-de-mentira/ia.mjs");
-            let data = ("LUP_DATOS".to_string(), self.root.join("data").to_string_lossy().into_owned());
+            let data = ("KIRI_DATOS".to_string(), self.root.join("data").to_string_lossy().into_owned());
             Arranque {
                 programa: node.expect("node is needed"),
                 argumentos: vec![fake.to_string_lossy().into_owned(), "opencode".into()],
@@ -836,7 +836,7 @@ mod with_a_fake {
     }
 
     fn memory(chat: &str) -> Option<Tools> {
-        Some(Tools { program: "lup".into(), args: vec![chat.into()] })
+        Some(Tools { program: "kiri".into(), args: vec![chat.into()] })
     }
 
     fn until(what: impl FnMut() -> bool) -> bool {
@@ -980,7 +980,7 @@ mod with_a_fake {
         // The same chat again, as when a fresh session is opened before the one before is closed, does sit with it.
         let mut fresh = lab.opens("a", "1");
         assert_ne!(fresh.is_open(), "de-mentira");
-        lab.extra = vec![("LUP_CLAVE_X".into(), "other".into())];
+        lab.extra = vec![("KIRI_CLAVE_X".into(), "other".into())];
         let paid = own(lab.opens("e", "7"), "it is paid with something else");
         drop((another, inside, skilled, forgetful, alone, held, paid));
     }
@@ -1015,7 +1015,7 @@ mod with_a_fake {
     fn what_is_refused_twice_is_said_once_and_no_more_programs_are_opened() {
         for what in ["initialize", "session"] {
             let mut lab = Lab::new(&format!("refuses-{what}"));
-            lab.extra = vec![("LUP_REFUSES".into(), what.into())];
+            lab.extra = vec![("KIRI_REFUSES".into(), what.into())];
             let mut chat = lab.opens("a", "1");
             let closed = chat.hears(|event| matches!(event, Suceso::Cerrado(Some(_))));
             std::thread::sleep(Duration::from_secs(1));
@@ -1034,7 +1034,7 @@ mod with_a_fake {
         // It says no, or it dies trying.
         for how in ["no", "dies"] {
             let mut lab = Lab::new(&format!("fails-{how}"));
-            lab.extra = vec![("LUP_FAILS_SHARED".into(), how.into())];
+            lab.extra = vec![("KIRI_FAILS_SHARED".into(), how.into())];
             let (mut a, mut b) = (lab.opens("a", "1"), lab.opens("b", "2"));
             a.is_open();
             b.is_open();

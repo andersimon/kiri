@@ -127,7 +127,6 @@ impl Conversacion {
                 let id = uuid::Uuid::new_v4().to_string();
                 motor.dice(Orden::AMitad { id: id.clone(), texto, imagenes, ya });
                 self.de_camino.sale(id, recado, ya);
-                self.hebra.update(cx, |hebra, cx| hebra.manda(cx));
             }
             (Sale::Parando, _) => {
                 self.cola.push_front(recado);
@@ -249,7 +248,7 @@ impl Conversacion {
             let prisa = trabaja && n == 0 && primero.is_none();
             filas.push(self.uno_sin_leer(recado, cuando, ancha, prisa, Some(quita), cx));
         }
-        let caja = div().v_flex().w_full().max_w(ANCHO).mx_auto().pb_2().gap_1().text_color(t.lana());
+        let caja = div().v_flex().w_full().max_w(ANCHO).mx_auto().pb_2().gap_1().text_color(t.ink());
         Some(caja.children(filas).into_any_element())
     }
 
@@ -282,7 +281,7 @@ impl Conversacion {
                 .tooltip(explica)
                 .on_click(cx.listener(|este, _, _, cx| este.da_prisa(cx)))
         });
-        let tecla = (prisa && self.says_the_key()).then(|| div().flex_none().text_xs().text_color(t.lana_tenue()).child(t!("chat.unread.key")));
+        let tecla = (prisa && self.says_the_key()).then(|| div().flex_none().text_xs().text_color(t.ink_muted()).child(t!("chat.unread.key")));
         div()
             .h_flex()
             .gap_2()
@@ -290,10 +289,10 @@ impl Conversacion {
             .pr_1()
             .h(px(34.))
             .rounded(px(8.))
-            .bg(t.realce())
+            .bg(t.card())
             .text_sm()
             .child(div().flex_1().min_w_0().truncate().child(dicho))
-            .when(ancha, |fila| fila.child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(cuando)))
+            .when(ancha, |fila| fila.child(div().flex_none().text_xs().text_color(t.ink_muted()).child(cuando)))
             .children(ya)
             .children(tecla)
             .children(quita)

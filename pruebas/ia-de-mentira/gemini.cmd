@@ -1,1 +1,1 @@
-@"%LUP_NODE%" "%~dp0ia.mjs" gemini
+@"%KIRI_NODE%" "%~dp0ia.mjs" gemini

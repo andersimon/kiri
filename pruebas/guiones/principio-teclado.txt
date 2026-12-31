@@ -1,4 +1,4 @@
-# Ir y volver solo con el teclado: al lobo y a «Volver a lo que tenías» se llega con el tabulador, y se nota.
+# Ir y volver solo con el teclado: a kiri y a «Volver a lo que tenías» se llega con el tabulador, y se nota.
 # DATOS=pruebas/memorias/panaderia TAM=1500x950 …/maneja.mjs pruebas/guiones/principio-teclado.txt <carpeta>
 pausa 800
 key tab
@@ -14,7 +14,7 @@ key tab
 key tab
 pausa 900
 find label:"Back to the start (Alt+Home)"
-screenshot 01-en-el-lobo.png
+screenshot 01-en-kiri.png
 aprieta 13 100 28
 pausa 1800
 # Se escribe en el principio sin tocar nada más.
@@ -55,4 +55,4 @@ key tab
 key tab
 pausa 900
 find label:"Back to the start (Alt+Home)"
-screenshot 05-en-el-lobo-en-blanco.png
+screenshot 05-en-kiri-en-blanco.png

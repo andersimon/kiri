@@ -525,7 +525,7 @@ impl ShotCard {
 pub(super) fn model_item(name: String, hint: String) -> PopupMenuItem {
     let said = format!("{name}. {hint}");
     PopupMenuItem::element(move |_, cx| {
-        let hint = div().text_xs().text_color(cx.t().lana_tenue()).child(hint.clone());
+        let hint = div().text_xs().text_color(cx.t().ink_muted()).child(hint.clone());
         div().v_flex().py(px(3.)).child(name.clone()).child(hint)
     })
     .accessibility_label(said)
@@ -555,11 +555,11 @@ pub(super) fn gateway_item() -> PopupMenuItem {
 
 /// A warning about money, before pressing. Nothing has failed, so it is not red.
 pub(super) fn dear_line(text: impl Into<SharedString>, cx: &App) -> Div {
-    let icon = Icon::new(IconName::TriangleAlert).xsmall().text_color(cx.t().lana());
+    let icon = Icon::new(IconName::TriangleAlert).xsmall().text_color(cx.t().ink());
     div().h_flex().gap_1p5().child(icon).child(div().min_w_0().flex_1().text_sm().font_semibold().child(text.into()))
 }
 
-/// An order for the same as a shot. None if this Lup no longer has its model.
+/// An order for the same as a shot. None if this kiri no longer has its model.
 fn again(shot: &Shot, video: Option<String>, thread: Option<u64>) -> Option<Order> {
     let model = Model::of(&shot.model)?;
     model.route(shot.provider)?;
@@ -592,7 +592,7 @@ pub(super) fn is_low(window: &Window) -> bool {
 }
 
 pub(super) fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_sm().text_color(cx.t().lana_tenue()).child(text.into())
+    div().text_sm().text_color(cx.t().ink_muted()).child(text.into())
 }
 
 pub(super) fn wrong_line(text: impl Into<SharedString>, cx: &App) -> Div {
@@ -603,7 +603,7 @@ pub(super) fn wrong_line(text: impl Into<SharedString>, cx: &App) -> Div {
         .gap_2()
         .text_sm()
         .line_height(rems(1.35))
-        .child(Icon::new(IconName::CircleAlert).size(px(15.)).mt(px(2.)).flex_none().text_color(t.grana()))
+        .child(Icon::new(IconName::CircleAlert).size(px(15.)).mt(px(2.)).flex_none().text_color(t.error()))
         .child(div().min_w_0().child(text.into()))
 }
 
@@ -633,9 +633,9 @@ impl ShotCard {
                 .border_color(transparent_black())
                 .cursor_pointer()
                 .text_sm()
-                .text_color(if on { t.lana() } else { t.lana_tenue() })
-                .map(|one| if on { one.bg(t.pulsado()) } else { one.hover(|one| one.bg(t.roce())) })
-                .focus_visible(|one| one.border_color(t.lana()))
+                .text_color(if on { t.ink() } else { t.ink_muted() })
+                .map(|one| if on { one.bg(t.selected()) } else { one.hover(|one| one.bg(t.raised())) })
+                .focus_visible(|one| one.border_color(t.ink()))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| this.changes(|order| change(order, value), cx)))
         };
@@ -646,7 +646,7 @@ impl ShotCard {
             .gap(px(1.))
             .rounded(px(7.))
             .border_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .children(choices.into_iter().enumerate().map(one))
     }
 
@@ -742,14 +742,14 @@ impl ShotCard {
             .pr_1()
             .rounded(px(7.))
             .border_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(
                 div()
                     .size(px(28.))
                     .flex_none()
                     .rounded(px(4.))
                     .overflow_hidden()
-                    .bg(t.realce())
+                    .bg(t.card())
                     .children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Cover))),
             )
             .child(div().text_sm().child(label))
@@ -798,7 +798,7 @@ impl ShotCard {
         let members = named.iter().map(|member| {
             let picture = self.reel.update(cx, |reel, cx| reel.picture(&member.picture, cx));
             let t = cx.t();
-            let face = div().size(px(20.)).rounded_full().overflow_hidden().bg(t.realce());
+            let face = div().size(px(20.)).rounded_full().overflow_hidden().bg(t.card());
             div()
                 .h_flex()
                 .gap_1p5()
@@ -980,7 +980,7 @@ impl ShotCard {
             .into_iter()
             .map(|(path, role)| {
                 let picture = self.reel.update(cx, |reel, cx| reel.picture(&path, cx));
-                let small = div().flex_none().w(px(48.)).h(px(32.)).rounded(px(4.)).overflow_hidden().bg(cx.t().realce());
+                let small = div().flex_none().w(px(48.)).h(px(32.)).rounded(px(4.)).overflow_hidden().bg(cx.t().card());
                 let small = small.children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain)));
                 div().h_flex().gap_2().child(small).child(div().min_w_0().text_sm().child(role))
             })
@@ -1105,8 +1105,8 @@ impl ShotCard {
                 div()
                     .rounded(px(8.))
                     .border_1()
-                    .border_color(t.hebra())
-                    .bg(t.hondo())
+                    .border_color(t.line())
+                    .bg(t.well())
                     .px_1p5()
                     .py_1()
                     .child(Textarea::new(&self.prompt).appearance(false)),
@@ -1125,7 +1125,7 @@ impl ShotCard {
         let (come, whole) = self.reel.read(cx).queue().coming(&shot.id)?;
         let part = whole.filter(|whole| *whole > 0).map(|whole| come as f32 / whole as f32);
         let t = cx.t();
-        let bar = part.map(|part| div().h(px(3.)).w(px(120.)).rounded_full().bg(t.hebra()).child(div().h_full().rounded_full().bg(t.lana_media()).w(relative(part.min(1.)))));
+        let bar = part.map(|part| div().h(px(3.)).w(px(120.)).rounded_full().bg(t.line()).child(div().h_full().rounded_full().bg(t.ink_soft()).w(relative(part.min(1.)))));
         let weighs = peso_en(come, &crate::i18n::current());
         Some(div().h_flex().gap_2().children(bar).child(quiet(weighs, cx)))
     }
@@ -1343,7 +1343,7 @@ impl ShotCard {
         div()
             .h_flex()
             .gap_2()
-            .child(Icon::new(IconName::Clapperboard).small().text_color(t.lana_tenue()))
+            .child(Icon::new(IconName::Clapperboard).small().text_color(t.ink_muted()))
             .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(title))
             .children(about.map(|about| quiet(about, cx).min_w_0().truncate()))
             .child(div().flex_1())
@@ -1385,8 +1385,8 @@ impl Render for ShotCard {
             .p_3()
             .rounded(px(11.))
             .border_1()
-            .border_color(t.hebra())
-            .bg(t.realce())
+            .border_color(t.line())
+            .bg(t.card())
             .on_drop(cx.listener(Self::drops))
             .child(head.flex_none())
             .children(notice.map(|notice| wrong_line(notice, cx).flex_none()))

@@ -178,7 +178,7 @@ impl Taller {
             let cada_una = columnas.iter().enumerate().map(|(ix, (copia, cambios))| {
                 let (estado, _) = self.como_va(copia, cx);
                 let puesta = ix == comparar.mira;
-                let color = if puesta { t.lana() } else { t.lana_media() };
+                let color = if puesta { t.ink() } else { t.ink_soft() };
                 Button::new(("pestana", ix))
                     .ghost()
                     .small()
@@ -205,7 +205,7 @@ impl Taller {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .when(caben && ix > 0, |columna| columna.border_l_1().border_color(t.hebra()))
+                    .when(caben && ix > 0, |columna| columna.border_l_1().border_color(t.line()))
                     .child(self.una_copia(ix, copia, cambios, &copias, cx))
                     .into_any_element()
             })
@@ -213,7 +213,7 @@ impl Taller {
         div()
             .v_flex()
             .size_full()
-            .bg(t.pano())
+            .bg(t.base())
             .key_context("Comparar")
             .track_focus(&comparar.foco)
             .on_action(cx.listener(|este, _: &Siguiente, _, cx| este.pasa_a_la_de_al_lado(1, cx)))
@@ -221,7 +221,7 @@ impl Taller {
             .on_action(cx.listener(|este, Hueco(cual): &Hueco, _, cx| este.pasa_a_la(*cual, cx)))
             .child(self.cabeza_de_comparar(comparar.encargo, &copias, cx))
             .children(pestanas)
-            .child(div().flex().flex_1().min_h_0().w_full().border_t_1().border_color(t.hebra()).children(vistas))
+            .child(div().flex().flex_1().min_h_0().w_full().border_t_1().border_color(t.line()).children(vistas))
             .into_any_element()
     }
 
@@ -259,14 +259,14 @@ impl Taller {
                         div()
                             .h_flex()
                             .gap_3()
-                            .text_color(t.lana_media())
+                            .text_color(t.ink_soft())
                             .child(t!("compare.back"))
-                            .child(div().text_xs().text_color(t.lana_tenue()).child("Esc")),
+                            .child(div().text_xs().text_color(t.ink_muted()).child("Esc")),
                     )
                     .on_click(cx.listener(|este, _, window, cx| este.deja_el_principio(window, cx))),
             )
             .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(titulo))
-            .children(cuales.map(|cuales| div().flex_none().text_sm().text_color(t.lana_tenue()).child(cuales)))
+            .children(cuales.map(|cuales| div().flex_none().text_sm().text_color(t.ink_muted()).child(cuales)))
             .child(div().flex_1())
             .child(
                 Button::new("quita-copias")
@@ -337,7 +337,7 @@ impl Taller {
                     .pt_3()
                     .pb_3()
                     .border_b_1()
-                    .border_color(t.hebra())
+                    .border_color(t.line())
                     .child(
                         div()
                             .h_flex()
@@ -352,10 +352,10 @@ impl Taller {
                                 )
                             })),
                     )
-                    .child(cuenta.min_h(px(20.)).text_sm().text_color(t.lana_media()))
+                    .child(cuenta.min_h(px(20.)).text_sm().text_color(t.ink_soft()))
                     .children(sin_leer.map(|unos| {
                         let dicho = no_se_lee(unos, Unread::NotShown);
-                        div().text_sm().text_color(t.lana_media()).child(dicho)
+                        div().text_sm().text_color(t.ink_soft()).child(dicho)
                     }))
                     .child(self.que_hacer_con_ella(ix, copia, todas, ha_cambiado, cx))
                     .children(dicho.map(|dicho| {
@@ -363,7 +363,7 @@ impl Taller {
                             .v_flex()
                             .gap_1()
                             .text_sm()
-                            .text_color(t.lana_media())
+                            .text_color(t.ink_soft())
                             .child(
                                 div()
                                     .flex()
@@ -372,7 +372,7 @@ impl Taller {
                                     .child(div().min_w_0().child(dicho.texto.clone())),
                             )
                             .children(dicho.archivos.iter().take(6).map(|ruta| {
-                                div().pl(px(20.)).truncate().text_color(t.lana()).child(ruta.clone())
+                                div().pl(px(20.)).truncate().text_color(t.ink()).child(ruta.clone())
                             }))
                             .when(dicho.archivos.len() > 6, |caja| {
                                 caja.child(div().pl(px(20.)).child(t!("compare.and_more", count = dicho.archivos.len() - 6)))
@@ -411,11 +411,11 @@ impl Taller {
                     1 => t!("compare.stays_one", names = names),
                     _ => t!("compare.stays_many", names = names),
                 };
-                div().w_full().text_xs().text_color(t.lana_tenue()).child(dicho)
+                div().w_full().text_xs().text_color(t.ink_muted()).child(dicho)
             });
             let sin_leer = (!llevada.sin_leer.is_empty()).then(|| {
                 let dicho = no_se_lee(&llevada.sin_leer, Unread::StaysInCopy);
-                div().w_full().text_xs().text_color(t.lana_tenue()).child(dicho)
+                div().w_full().text_xs().text_color(t.ink_muted()).child(dicho)
             });
             let dicho = match todas.len() {
                 1 => t!("compare.kept_changes", folder = donde),

@@ -22,7 +22,7 @@ pub struct Job {
     pub pieces: Vec<Pieza>,
     /// Claude's earlier sessions and the one that is open: their files hold what the chat has not brought up.
     pub claude: Option<(Vec<Tramo>, Option<String>)>,
-    /// Where Lup keeps its things.
+    /// Where kiri keeps its things.
     pub data: PathBuf,
     /// The name of its AI.
     pub ai: String,
@@ -43,8 +43,15 @@ pub fn record(data: &Path, thread: u64, n: u32) -> PathBuf {
     data.join("handoff").join(thread.to_string()).join(format!("{n}.json"))
 }
 
+/// The highest number of that thread with a record. A data folder brought over from Lup has some whose note is not where
+/// kiri looks for one: none is written over.
+fn last_record(data: &Path, thread: u64) -> u32 {
+    let records = std::fs::read_dir(data.join("handoff").join(thread.to_string())).into_iter().flatten().flatten();
+    records.filter_map(|record| record.file_name().to_str()?.strip_suffix(".json")?.parse().ok()).max().unwrap_or(0)
+}
+
 pub fn prepare(job: Job) -> anyhow::Result<Prepared> {
-    let after = note::last_number(&job.project, job.thread);
+    let after = note::last_number(&job.project, job.thread).max(last_record(&job.data, job.thread));
     let checkpoint = checkpoint::take(&job.project, job.thread, Shelf::Refresh, after, CHECKPOINT)?;
     let mut facts = gather::from_pieces(&job.pieces);
     if let Some((before, session)) = &job.claude {
@@ -60,7 +67,7 @@ pub fn prepare(job: Job) -> anyhow::Result<Prepared> {
     facts.checkpoint = checkpoint.as_ref().map(|checkpoint| checkpoint.short().to_string());
     let n = checkpoint.as_ref().map_or(after + 1, |checkpoint| checkpoint.n);
     let made = note::note(&facts, &note::folder(job.thread, n));
-    note::write(&job.project, job.thread, n, &made.whole, &facts.said).context(".lup/handoff")?;
+    note::write(&job.project, job.thread, n, &made.whole, &facts.said).context(".kiri/handoff")?;
     if let Some(checkpoint) = &checkpoint {
         crate::guardado::escribe_json(&record(&job.data, job.thread, n), checkpoint)?;
     }

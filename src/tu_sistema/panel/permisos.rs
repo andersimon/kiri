@@ -120,7 +120,7 @@ impl Vista {
             .gap(px(12.))
             .px(px(8.))
             .border_b_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(div().flex_1().min_w_0().truncate().child(regla.dicha.clone()))
             .children(de_quien.map(|dice| tenue(dice, cx).flex_none()))
             .child(gesto(("quita-regla", n), IconName::X, t!("allowed.remove_named", what = regla.dicha)).on_click(cx.listener(

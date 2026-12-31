@@ -1,4 +1,4 @@
-//! Lo que el lobo hace por la persona con un modelo barato de los suyos. Todo lo que gasta viene apagado, nada se manda sin que lo
+//! Lo que kiri hace por la persona con un modelo barato de los suyos. Todo lo que gasta viene apagado, nada se manda sin que lo
 //! haya encendido ella, y lo que gasta se le dice.
 
 pub mod al_dia;
@@ -51,9 +51,9 @@ impl Titulos {
 
     pub fn nombre(self) -> Cow<'static, str> {
         match self {
-            Self::No => t!("wolf.off"),
-            Self::DeClaude => t!("wolf.claude_ones"),
-            Self::Todos => t!("wolf.all_of_them"),
+            Self::No => t!("writing_help.off"),
+            Self::DeClaude => t!("writing_help.claude_ones"),
+            Self::Todos => t!("writing_help.all_of_them"),
         }
     }
 }
@@ -216,7 +216,7 @@ impl Ayuda {
 pub enum DeDonde {
     /// De lo que guarda Claude, o de lo que se ve si ahí no hay nada.
     Claude { proyecto: PathBuf, sesion: String, se_ve: Vec<Dicho> },
-    /// De lo que guarda Lup.
+    /// De lo que guarda kiri.
     Guardada(u64),
     SeVe(Vec<Dicho>),
 }
@@ -248,7 +248,7 @@ pub struct Encargo {
     pub quien: Quien,
     pub ayuda: Ayuda,
     pub de: DeDonde,
-    /// El que tiene ahora, si se lo puso el lobo.
+    /// El que tiene ahora, si se lo puso kiri.
     pub tiene: String,
 }
 
@@ -327,11 +327,11 @@ mod pruebas {
     use crate::ias::Ia;
 
     fn el_claude_de_verdad() -> Quien {
-        let programa = std::env::var("LUP_CLAUDE").expect("falta LUP_CLAUDE").into();
+        let programa = std::env::var("KIRI_CLAUDE").expect("falta KIRI_CLAUDE").into();
         Quien::Claude { programa, modelo: "haiku".into() }
     }
 
-    /// Para afinar lo que se le pide: LUP_CLAUDE=ruta ./compilar.sh test de_verdad -- --ignored --nocapture
+    /// Para afinar lo que se le pide: KIRI_CLAUDE=ruta ./compilar.sh test de_verdad -- --ignored --nocapture
     #[test]
     #[ignore = "gasta de la cuenta de Claude"]
     fn de_verdad_ordena() {

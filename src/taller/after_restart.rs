@@ -1,4 +1,4 @@
-//! Taking up, on opening, what Lup was asked to before it was closed (`handoff/after_restart.rs`): once the chats on the
+//! Taking up, on opening, what kiri was asked to before it was closed (`handoff/after_restart.rs`): once the chats on the
 //! table are back, those it names are opened and each is told its part.
 
 use std::time::Duration;

@@ -50,7 +50,7 @@ impl Studio {
 
     pub(super) fn asks(&mut self, form: Form, window: &mut Window, cx: &mut Context<Self>) {
         let purse = self.purse(cx);
-        // With the limit there is, to change it. Of a new one Lup says nothing.
+        // With the limit there is, to change it. Of a new one kiri says nothing.
         let limit = purse.filter(|_| form == Form::Limit).map(|purse| shown(purse.limit).replace('$', "")).unwrap_or_default();
         self.name.update(cx, |name, cx| name.set_value("", window, cx));
         self.amount.update(cx, |amount, cx| amount.set_value(limit, window, cx));

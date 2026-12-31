@@ -83,7 +83,7 @@ impl Lock {
         Ok(Self { folder: names.ok_or(NoLock::Missing)?.join("/"), ..Self::kept(project, "") })
     }
 
-    /// The lock of a saved chat. What Lup would not have saved lets nothing through.
+    /// The lock of a saved chat. What kiri would not have saved lets nothing through.
     pub fn kept(project: &Path, folder: &str) -> Self {
         Self { project: project.into(), folder: folder.into(), papers: papers(project) }
     }

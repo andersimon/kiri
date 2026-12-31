@@ -1,4 +1,4 @@
-//! What a chat does with the commands of Lup's own (`own_commands`). Nothing here reaches its AI or goes into what was said.
+//! What a chat does with the commands of kiri's own (`own_commands`). Nothing here reaches its AI or goes into what was said.
 
 use gpui_kit::*;
 

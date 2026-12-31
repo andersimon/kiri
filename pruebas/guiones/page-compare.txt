@@ -22,5 +22,5 @@ click label:"Start with 3"
 pausa 14000
 click label:"Compare" nth=0
 pausa 6000
-screenshot lup-comparar.png
+screenshot kiri-comparar.png
 cierra

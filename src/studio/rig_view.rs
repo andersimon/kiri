@@ -248,7 +248,7 @@ impl RigView {
 
     /// Whether there is a key, and how the last rental is.
     fn looks_around(&mut self, cx: &mut Context<Self>) {
-        let looks = cx.background_spawn(async { (almacen::lee(KEY_ID).is_some(), Keeper::of_lup().lease()) });
+        let looks = cx.background_spawn(async { (almacen::lee(KEY_ID).is_some(), Keeper::of_kiri().lease()) });
         cx.spawn(async move |this, cx| {
             let (has_key, lease) = looks.await;
             this.update(cx, |this, cx| {
@@ -289,7 +289,7 @@ impl RigView {
                     return;
                 }
                 if second % 5 == 0 {
-                    let lease = cx.background_spawn(async { Keeper::of_lup().lease() }).await;
+                    let lease = cx.background_spawn(async { Keeper::of_kiri().lease() }).await;
                     this.update(cx, |this, cx| this.hears(lease, cx)).ok();
                 }
             }
@@ -328,7 +328,7 @@ impl RigView {
         (self.busy, self.asking, self.wrong) = (true, None, None);
         cx.notify();
         let rents = cx.background_spawn(smol::unblock(move || {
-            let keeper = Keeper::of_lup();
+            let keeper = Keeper::of_kiri();
             let rented = Client::from_store().map(|client| keeper.rent(&client, &plan, typed, ahora()));
             (rented, keeper.lease())
         }));
@@ -352,7 +352,7 @@ impl RigView {
         self.wrong = None;
         cx.notify();
         let off = cx.background_spawn(smol::unblock(|| {
-            let keeper = Keeper::of_lup();
+            let keeper = Keeper::of_kiri();
             match Client::from_store() {
                 Some(client) => keeper.turn_off(&client, ahora()),
                 None => keeper.lease(),
@@ -406,13 +406,13 @@ impl RigView {
             .py_2()
             .rounded(px(8.))
             .border_1()
-            .border_color(if on { t.lana() } else { t.hebra() })
+            .border_color(if on { t.ink() } else { t.line() })
             .cursor_pointer()
-            .map(|row| if on { row.bg(t.pulsado()) } else { row.hover(|row| row.bg(t.roce())) })
-            .focus_visible(|row| row.border_color(t.lana()))
+            .map(|row| if on { row.bg(t.selected()) } else { row.hover(|row| row.bg(t.raised())) })
+            .focus_visible(|row| row.border_color(t.ink()))
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(profile.name.clone()))
-            .child(div().text_sm().text_color(t.lana_media()).child(profile.line.clone()))
-            .child(div().text_xs().text_color(t.lana_tenue()).child(license))
+            .child(div().text_sm().text_color(t.ink_soft()).child(profile.line.clone()))
+            .child(div().text_xs().text_color(t.ink_muted()).child(license))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.changes(
                     |rig| {
@@ -473,9 +473,9 @@ impl RigView {
                             .flex_wrap()
                             .gap_x_2()
                             .child(div().text_sm().child(addon.name.clone()))
-                            .child(div().text_xs().text_color(t.lana_tenue()).child(adds(addon))),
+                            .child(div().text_xs().text_color(t.ink_muted()).child(adds(addon))),
                     )
-                    .child(div().text_sm().text_color(t.lana_tenue()).child(addon.line.clone()))
+                    .child(div().text_sm().text_color(t.ink_muted()).child(addon.line.clone()))
                     .children(field),
             )
     }
@@ -497,7 +497,7 @@ impl RigView {
         // Apart and last: what can be done without renting, which none of the above is for.
         for (n, profile) in home {
             let gb = profile.local_vram_gb.unwrap_or_default();
-            let apart = div().mt_4().pt_3().border_t_1().border_color(cx.t().hebra()).child(quiet(t!("studio.rig.at_home", gb = gb), cx));
+            let apart = div().mt_4().pt_3().border_t_1().border_color(cx.t().line()).child(quiet(t!("studio.rig.at_home", gb = gb), cx));
             left = left.child(apart).child(self.profile_row(n, profile, cx));
         }
         left.child(Self::known(catalog, cx))
@@ -512,7 +512,7 @@ impl RigView {
             .mt_4()
             .pt_3()
             .border_t_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(Self::title(t!("studio.rig.known")))
             .child(quiet(t!("studio.rig.known_why", day = catalog.known_checked), cx));
         catalog.known.iter().enumerate().fold(head, |all, (n, model)| {
@@ -524,10 +524,10 @@ impl RigView {
                 .border_1()
                 .border_color(transparent_black())
                 .text_xs()
-                .text_color(t.lana_media())
+                .text_color(t.ink_soft())
                 .underline()
-                .hover(|address| address.text_color(t.lana()))
-                .focus_visible(|address| address.border_color(t.lana()))
+                .hover(|address| address.text_color(t.ink()))
+                .focus_visible(|address| address.border_color(t.ink()))
                 .child(model.link.trim_start_matches("https://").to_string())
                 .on_click(move |_, _, cx| cx.open_url(&model.link));
             all.child(
@@ -536,7 +536,7 @@ impl RigView {
                     .gap_1()
                     .pt_2()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(model.name.clone()))
-                    .child(div().text_sm().text_color(t.lana_media()).child(model.line.clone()))
+                    .child(div().text_sm().text_color(t.ink_soft()).child(model.line.clone()))
                     .child(Self::pair(t!("studio.rig.licence"), model.license.clone(), cx))
                     .child(Self::pair(t!("studio.rig.size_price"), model.size_or_price.clone(), cx))
                     .child(address),
@@ -550,7 +550,7 @@ impl RigView {
             .items_start()
             .gap_3()
             .text_sm()
-            .child(div().flex_none().w(px(110.)).text_color(cx.t().lana_tenue()).child(label.into()))
+            .child(div().flex_none().w(px(110.)).text_color(cx.t().ink_muted()).child(label.into()))
             .child(div().flex_1().min_w_0().child(value.into()))
     }
 
@@ -587,8 +587,8 @@ impl RigView {
             .p_3()
             .rounded(px(11.))
             .border_1()
-            .border_color(cx.t().hebra())
-            .bg(cx.t().realce())
+            .border_color(cx.t().line())
+            .bg(cx.t().card())
             .child(Self::title(t!("studio.rig.summary")));
         let Some(profile) = catalog.profile(&self.rig.profile) else { return card.child(quiet(t!("rig_engine.no_profile"), cx)) };
         let least = least(catalog, &self.rig);
@@ -601,11 +601,11 @@ impl RigView {
                     .gap_3()
                     .text_sm()
                     .child(div().flex_1().min_w_0().child(name))
-                    .child(div().flex_none().text_color(cx.t().lana_media()).child(size)),
+                    .child(div().flex_none().text_color(cx.t().ink_soft()).child(size)),
             );
         }
         card = card
-            .child(div().h(px(1.)).bg(cx.t().hebra()))
+            .child(div().h(px(1.)).bg(cx.t().line()))
             .child(Self::pair(t!("studio.rig.disk"), at_least(gb_said(sum.disk_gb), least.disk), cx))
             .child(Self::pair(
                 t!("studio.rig.prep"),
@@ -618,7 +618,7 @@ impl RigView {
                     .h_flex()
                     .gap_3()
                     .text_sm()
-                    .child(div().flex_none().w(px(110.)).text_color(cx.t().lana_tenue()).child(t!("studio.rig.card").into_owned()))
+                    .child(div().flex_none().w(px(110.)).text_color(cx.t().ink_muted()).child(t!("studio.rig.card").into_owned()))
                     .child(div().flex_1().min_w_0().child(self.card_menu(sum, cx))),
             )
             .child(Self::pair(t!("studio.rig.licence"), may_be_sold(sum.commercial), cx))
@@ -661,7 +661,7 @@ impl RigView {
                     .h_flex()
                     .gap_3()
                     .text_sm()
-                    .child(div().flex_none().w(px(110.)).text_color(cx.t().lana_tenue()).child(t!("studio.rig.at_most").into_owned()))
+                    .child(div().flex_none().w(px(110.)).text_color(cx.t().ink_muted()).child(t!("studio.rig.at_most").into_owned()))
                     .child(div().w(px(130.)).child(Input::new(&self.limit).small())),
             )
             .children(gives)
@@ -695,7 +695,7 @@ impl RigView {
         let lease = self.lease.as_ref().filter(|lease| lease.is_running());
         let now = ahora();
         let said = match lease {
-            // Lup did not have it written down: neither its limit nor the time it has left is known, so neither is said.
+            // kiri did not have it written down: neither its limit nor the time it has left is known, so neither is said.
             Some(lease) if lease.found => t!("studio.rig.found", name = lease.shown_name()),
             Some(lease) => t!(
                 "studio.rig.running",
@@ -705,8 +705,8 @@ impl RigView {
             ),
             None => t!("studio.rig.asking"),
         };
-        // One whose name Lup did not give is never deleted from here.
-        let off = lease.is_none_or(Lease::is_lups).then(|| {
+        // One whose name kiri did not give is never deleted from here.
+        let off = lease.is_none_or(Lease::is_kiris).then(|| {
             let off = Button::new("rig-off").small().primary().label(t!("studio.rig.turn_off"));
             off.on_click(cx.listener(|this, _, _, cx| this.turns_off(cx)))
         });
@@ -864,7 +864,7 @@ impl Render for RigView {
                 .px_4()
                 .py_3()
                 .border_t_1()
-                .border_color(cx.t().hebra())
+                .border_color(cx.t().line())
                 .children(line.map(|line| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(line)))
                 .child(trial)
         });

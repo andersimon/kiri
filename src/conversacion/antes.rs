@@ -23,12 +23,12 @@ const OLVIDADO: f32 = 0.7;
 /// Una raya fina con lo que quiere decir en medio.
 pub(super) fn raya(dentro: impl IntoElement, cx: &App) -> Div {
     let t = cx.t();
-    let raya = || div().flex_1().min_w(px(12.)).h(px(1.)).bg(t.hebra());
+    let raya = || div().flex_1().min_w(px(12.)).h(px(1.)).bg(t.line());
     div()
         .h_flex()
         .gap_3()
         .text_sm()
-        .text_color(t.lana_tenue())
+        .text_color(t.ink_muted())
         .child(raya())
         .child(div().min_w_0().text_center().child(dentro))
         .child(raya())
@@ -147,7 +147,7 @@ impl Conversacion {
             .icon(Icon::new(IconName::ArrowUp))
             .label(nombre)
             .on_click(cx.listener(|este, _, _, cx| este.trae_mas(cx)));
-        Some(div().h_flex().justify_center().pb_2().text_color(cx.t().lana_tenue()).child(boton))
+        Some(div().h_flex().justify_center().pb_2().text_color(cx.t().ink_muted()).child(boton))
     }
 
     /// De lo que hay por encima de la última raya, la IA no recuerda nada, o solo un resumen.
@@ -173,10 +173,10 @@ impl Conversacion {
             .v_flex()
             .gap_1()
             .child(raya(dicho, cx))
-            .children(ver.map(|ver| div().h_flex().justify_center().text_color(t.lana_tenue()).child(ver)))
+            .children(ver.map(|ver| div().h_flex().justify_center().text_color(t.ink_muted()).child(ver)))
             .when(abierto, |caja| {
-                let dentro = div().text_sm().text_color(t.lana_tenue()).child(trozo.pinta(0, resumen, cx));
-                caja.child(div().mt_1().px_4().py_3().rounded(px(11.)).border_1().border_color(t.hebra()).child(dentro))
+                let dentro = div().text_sm().text_color(t.ink_muted()).child(trozo.pinta(0, resumen, cx));
+                caja.child(div().mt_1().px_4().py_3().rounded(px(11.)).border_1().border_color(t.line()).child(dentro))
             })
             .into_any_element()
     }

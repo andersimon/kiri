@@ -1,4 +1,4 @@
-# Lo escrito y sin mandar sigue ahí al volver a abrir Lup: lo del cuadro, lo que esperaba turno y lo del principio.
+# Lo escrito y sin mandar sigue ahí al volver a abrir kiri: lo del cuadro, lo que esperaba turno y lo del principio.
 memoria {"mesa":[[1]],"on_close":"Ask"}
 pausa 1200
 type trabaja 20

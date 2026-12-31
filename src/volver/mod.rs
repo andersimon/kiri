@@ -46,7 +46,7 @@ pub struct Tramo {
     /// La siguiente no empezó de cero: sigue desde un resumen de esta, y lo lleva al principio.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sigue: bool,
-    /// The next one is a fresh session that Lup started here, with a note of this one.
+    /// The next one is a fresh session that kiri started here, with a note of this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refreshed: Option<Line>,
     /// It was cut from another one that is read before it, and repeats it up to this message: it shows from there on.
@@ -60,7 +60,7 @@ impl Tramo {
     }
 }
 
-/// Un Lup de antes solo recordaba una, y guardaba su nombre a secas.
+/// Un kiri de antes solo recordaba una, y guardaba su nombre a secas.
 pub fn los_de_antes<'de, D: Deserializer<'de>>(lee: D) -> Result<Vec<Tramo>, D::Error> {
     Ok(match Value::deserialize(lee)? {
         Value::String(sesion) => vec![Tramo::entero(&sesion)],
@@ -169,7 +169,7 @@ pub enum TurnoDeAntes {
     /// Es el primero: no queda nada que recordar.
     Ninguno,
     Este(String),
-    /// Se habló con un Lup que no lo apuntaba.
+    /// Se habló con un kiri que no lo apuntaba.
     NoSeSabe,
 }
 
@@ -224,7 +224,7 @@ mod pruebas {
 
     #[test]
     fn se_recuerdan_todas_las_veces_que_se_ha_empezado_de_nuevo() {
-        // Un Lup de antes solo guardaba el nombre de una.
+        // Un kiri de antes solo guardaba el nombre de una.
         let mut hilo = hilo(json!({"sesion": "b", "anterior": "a"}));
         assert_eq!(hilo.antes, [Tramo::entero("a")]);
         hilo.empieza_otra();

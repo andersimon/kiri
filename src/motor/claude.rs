@@ -27,22 +27,22 @@ use crate::lleno::Lleno;
 const PARADO: &str = "[Request interrupted";
 
 /// Cómo empieza el número de cuando se le pregunta cómo está puesto, para reconocer su respuesta.
-const COMO: &str = "lup-como";
+const COMO: &str = "kiri-como";
 /// Y el de cuando se le pregunta cuánto lleva lleno el chat.
-const CUANTO: &str = "lup-cuanto";
+const CUANTO: &str = "kiri-cuanto";
 /// Y los de cuando se le pide que se pueda seguir desde el móvil, o que deje de poderse.
-const MOVIL: &str = "lup-movil";
-const SIN_MOVIL: &str = "lup-sin-movil";
+const MOVIL: &str = "kiri-movil";
+const SIN_MOVIL: &str = "kiri-sin-movil";
 /// Y los de cuando se retira algo que se le ha escrito.
-const RETIRA: &str = "lup-retira";
-/// The name Claude calls back with when Lup has asked to hear its tools before they run.
-const GUARD: &str = "lup-guard";
+const RETIRA: &str = "kiri-retira";
+/// The name Claude calls back with when kiri has asked to hear its tools before they run.
+const GUARD: &str = "kiri-guard";
 /// How many seconds Claude waits for the hook of a lock: the person may be away. If it runs out, the tool does not run.
 const WAITS: u32 = 86_400;
-/// Where the card Lup shows for a hook keeps the number of the call it is about.
-pub const HOOKED: &str = "lup_hook";
+/// Where the card kiri shows for a hook keeps the number of the call it is about.
+pub const HOOKED: &str = "kiri_hook";
 
-/// What Lup holds Claude to beyond its mode. It is asked for on saying hello, so it holds in every mode, also in
+/// What kiri holds Claude to beyond its mode. It is asked for on saying hello, so it holds in every mode, also in
 /// "Never ask", and for its helpers.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub enum Guard {
@@ -75,7 +75,7 @@ fn rules_on() -> Value {
     json!({"subtype": "apply_flag_settings", "settings": {"permissions": {"ask": rules}}})
 }
 
-/// Lup sets no other permissions this way, so this leaves the person's own as they were.
+/// kiri sets no other permissions this way, so this leaves the person's own as they were.
 fn rules_off() -> Value {
     json!({"subtype": "apply_flag_settings", "settings": {"permissions": null}})
 }
@@ -285,7 +285,7 @@ impl Claude {
     }
 
     fn control(&mut self, pedido: Value) -> Value {
-        self.pide("lup", pedido)
+        self.pide("kiri", pedido)
     }
 
     fn pide(&mut self, que: &str, pedido: Value) -> Value {
@@ -708,7 +708,7 @@ impl Lengua for Claude {
         if self.guard != Guard::Nothing {
             // No matcher: every tool.
             let mut heard = json!({"hookCallbackIds": [GUARD]});
-            // If Lup cannot answer, the tool waits: it never runs unjudged.
+            // If kiri cannot answer, the tool waits: it never runs unjudged.
             if matches!(self.guard, Guard::Inside(_) | Guard::Away(..)) {
                 heard["timeout"] = WAITS.into();
             }
@@ -749,7 +749,7 @@ impl Lengua for Claude {
                     let held = self.guard.lock().filter(|_| asked).map(Lock::folder);
                     vec![Self::permiso(linea, held)]
                 }
-                // A tool about to run. One that was not asked for gets the answer for what Lup does not know.
+                // A tool about to run. One that was not asked for gets the answer for what kiri does not know.
                 "hook_callback" if self.guard != Guard::Nothing && texto(&linea["request"], "callback_id") == GUARD => {
                     return self.heard(linea);
                 }
@@ -757,7 +757,7 @@ impl Lengua for Claude {
                 otro => {
                     let no = json!({"type": "control_response", "response": {
                         "subtype": "error", "request_id": linea["request_id"],
-                        "error": format!("Lup does not know how to do \"{otro}\"")}});
+                        "error": format!("kiri does not know how to do \"{otro}\"")}});
                     return (vec![], vec![no]);
                 }
             },
@@ -880,7 +880,7 @@ impl Claude {
                 self.asked.insert(number.into());
                 // Only in these two does Claude ask the person whenever a hook says to. In the others, for the files it
                 // holds as sensitive (`.git`, `.claude`, `.bashrc`), it runs the command and asks nobody (2.1.358): so
-                // Lup asks, and the hook waits for the answer.
+                // kiri asks, and the hook waits for the answer.
                 if !matches!(texto(call, "permission_mode"), "default" | "acceptEdits") {
                     let request = json!({"tool_name": call["tool_name"], "input": call["tool_input"],
                         "agent_id": call["agent_id"], "tool_use_id": number});
@@ -897,7 +897,7 @@ impl Claude {
         (vec![], vec![answered(line, answer)])
     }
 
-    /// The person's answer to a card of Lup's, given to the hook that waits for it.
+    /// The person's answer to a card of kiri's, given to the hook that waits for it.
     fn decided(&mut self, card: &Permiso, answer: Respuesta) -> Value {
         let line = json!({"request_id": card.id});
         match answer {
@@ -1082,7 +1082,7 @@ fn capacidades(respuesta: &Value) -> Capacidades {
     }
 }
 
-/// Así llama Claude a un ayudante que se nombra en un mensaje: «@agent-panadero». En Lup se escribe sin eso.
+/// Así llama Claude a un ayudante que se nombra en un mensaje: «@agent-panadero». En kiri se escribe sin eso.
 pub const AGENTE: &str = "agent-";
 
 /// Lo escrito, con los ayudantes nombrados como los entiende Claude.
@@ -1142,12 +1142,12 @@ fn agentes<'a>(todos: impl Iterator<Item = &'a Value>) -> Vec<Agente> {
 }
 
 /// Algunas son para sus programas y no para una persona, y otras ya solo dicen que se han quitado. El modelo y
-/// cuánto piensa se eligen en la lista de Lup; escritas a mano, le llegan igual.
+/// cuánto piensa se eligen en la lista de kiri; escritas a mano, le llegan igual.
 fn se_ensena(orden: &Value) -> bool {
     let (nombre, detalle) = (texto(orden, "name"), texto(orden, "description"));
     let suya = nombre.starts_with("__") || nombre == "workflow-launch-exec";
-    let de_lup = orden["builtin"] == true && ["model", "effort"].contains(&nombre);
-    !suya && !de_lup && !detalle.starts_with("(removed)") && !detalle.starts_with("Renamed to ")
+    let de_kiri = orden["builtin"] == true && ["model", "effort"].contains(&nombre);
+    !suya && !de_kiri && !detalle.starts_with("(removed)") && !detalle.starts_with("Renamed to ")
 }
 
 fn orden(c: &Value) -> OrdenDeIa {
@@ -1299,7 +1299,7 @@ mod pruebas {
             let mut claude = claude;
             claude.saludo()[1].to_string()
         };
-        let plain = r#"{"type":"control_request","request_id":"lup-2","request":{"subtype":"initialize"}}"#;
+        let plain = r#"{"type":"control_request","request_id":"kiri-2","request":{"subtype":"initialize"}}"#;
         assert_eq!(hello(Claude::default()), plain);
         assert_eq!(hello(Claude::default().guarded(Guard::Nothing)), plain);
     }
@@ -1316,9 +1316,9 @@ mod pruebas {
     fn with_no_tools_every_one_is_heard_and_refused() {
         let mut claude = Claude::default().guarded(Guard::NoTools);
         assert_eq!(claude.saludo()[1]["request"],
-            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"]}]}}));
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["kiri-guard"]}]}}));
         for tool in ["Read", "Edit", "Bash", "mcp__files__write_file"] {
-            let (events, lines) = claude.oye(&about_to("lup-guard", tool, json!({})));
+            let (events, lines) = claude.oye(&about_to("kiri-guard", tool, json!({})));
             assert!(events.is_empty() && lines.len() == 1, "{events:?} {lines:?}");
             assert_eq!(lines[0]["response"]["subtype"], "success");
             assert_eq!(lines[0]["response"]["request_id"], "r-1");
@@ -1337,13 +1337,13 @@ mod pruebas {
 
     /// Locked to `src/studio` of a project that is not there: nothing is read or written.
     fn locked() -> Claude {
-        let project = std::path::Path::new(r"C:\lup-no-such-shop");
+        let project = std::path::Path::new(r"C:\kiri-no-such-shop");
         Claude::default().guarded(Guard::Inside(Lock::kept(project, "src/studio")))
     }
 
     fn in_the_shop(tool: &str, input: Value) -> Value {
-        let mut line = about_to("lup-guard", tool, input);
-        line["request"]["input"]["cwd"] = json!(r"C:\lup-no-such-shop");
+        let mut line = about_to("kiri-guard", tool, input);
+        line["request"]["input"]["cwd"] = json!(r"C:\kiri-no-such-shop");
         // Where a hook that says to ask is enough.
         line["request"]["input"]["permission_mode"] = json!("default");
         line
@@ -1353,7 +1353,7 @@ mod pruebas {
     fn locked_to_a_folder_each_tool_is_judged_before_it_runs() {
         let mut claude = locked();
         assert_eq!(claude.saludo()[1]["request"],
-            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"],"timeout":86400}]}}));
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["kiri-guard"],"timeout":86400}]}}));
         let mut told = |line: Value| {
             let (events, lines) = claude.oye(&line);
             assert_eq!(events, []);
@@ -1361,21 +1361,21 @@ mod pruebas {
             lines[0]["response"]["response"].clone()
         };
         let edit = |path: &str| in_the_shop("Edit", json!({"file_path":path,"old_string":"a","new_string":"b","replace_all":false}));
-        assert_eq!(told(edit(r"C:\lup-no-such-shop\src\studio\y.txt")), json!({}));
-        let outside = told(edit(r"C:\lup-no-such-shop\other\x.txt"))["hookSpecificOutput"].clone();
+        assert_eq!(told(edit(r"C:\kiri-no-such-shop\src\studio\y.txt")), json!({}));
+        let outside = told(edit(r"C:\kiri-no-such-shop\other\x.txt"))["hookSpecificOutput"].clone();
         assert_eq!((outside["hookEventName"].as_str(), outside["permissionDecision"].as_str()), (Some("PreToolUse"), Some("deny")));
         assert!(outside["permissionDecisionReason"].as_str().unwrap().contains("\"src/studio\""));
         let command = told(in_the_shop("Bash", json!({"command":"echo hi > made.txt"})));
         assert_eq!(command["hookSpecificOutput"]["permissionDecision"], "ask");
         assert_eq!(told(in_the_shop("Bash", json!({"command":"ls"}))), json!({}));
         // A helper's call comes the same way.
-        let mut helpers = edit(r"C:\lup-no-such-shop\other\x2.txt");
+        let mut helpers = edit(r"C:\kiri-no-such-shop\other\x2.txt");
         helpers["request"]["input"]["agent_id"] = json!("a1");
         assert_eq!(told(helpers)["hookSpecificOutput"]["permissionDecision"], "deny");
     }
 
     #[test]
-    fn where_an_ask_could_reach_nobody_lup_asks_and_the_hook_waits() {
+    fn where_an_ask_could_reach_nobody_kiri_asks_and_the_hook_waits() {
         for mode in ["bypassPermissions", "auto", "plan", "dontAsk", ""] {
             let mut claude = locked();
             let mut line = in_the_shop("Bash", json!({"command":"echo x > .git/config"}));
@@ -1437,14 +1437,14 @@ mod pruebas {
 
     /// `/away` on, on a project that is not there, and the folder lock too if asked: nothing is read or written.
     fn away(lock: Option<&str>) -> (Claude, away::Shared) {
-        let project = std::path::Path::new(r"C:\lup-no-such-shop");
+        let project = std::path::Path::new(r"C:\kiri-no-such-shop");
         let shared = away::Shared::default();
         shared.set(Some(away::Limits::new(project, None)));
         let lock = lock.map(|folder| Lock::kept(project, folder));
         (Claude::default().guarded(Guard::Away(shared.clone(), lock)), shared)
     }
 
-    /// A call of a tool in that project, in "Never ask", and what Lup answers the hook.
+    /// A call of a tool in that project, in "Never ask", and what kiri answers the hook.
     fn in_never_ask(claude: &mut Claude, tool: &str, input: Value) -> (Vec<Suceso>, Vec<Value>) {
         let mut line = in_the_shop(tool, input);
         line["request"]["input"]["permission_mode"] = json!("bypassPermissions");
@@ -1470,18 +1470,18 @@ mod pruebas {
     fn with_away_on_it_is_refused_at_once_also_in_never_ask() {
         let (mut claude, _) = away(None);
         assert_eq!(claude.saludo()[1]["request"],
-            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["lup-guard"],"timeout":86400}]}}));
+            json!({"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["kiri-guard"],"timeout":86400}]}}));
         for (tool, input, why) in [
             ("Bash", json!({"command":"git push --force"}), AwayNo::Push),
             ("PowerShell", json!({"command":"git push origin --delete old"}), AwayNo::Push),
-            ("Read", json!({"file_path":r"C:\lup-no-such-shop\.env"}), AwayNo::Secret),
+            ("Read", json!({"file_path":r"C:\kiri-no-such-shop\.env"}), AwayNo::Secret),
             ("Bash", json!({"command":"rm -rf .git"}), AwayNo::NoWayBack),
-            ("Edit", json!({"file_path":r"C:\lup-no-such-elsewhere\x.txt"}), AwayNo::Outside),
+            ("Edit", json!({"file_path":r"C:\kiri-no-such-elsewhere\x.txt"}), AwayNo::Outside),
         ] {
             assert_eq!(denied(&mut claude, tool, input), not_in_away(why), "{tool} {why:?}");
         }
         assert_eq!(answered_by_the_hook(&mut claude, "Bash", json!({"command":"git push -u origin x"})), json!({}));
-        assert_eq!(answered_by_the_hook(&mut claude, "Read", json!({"file_path":r"C:\lup-no-such-shop\src\main.rs"})), json!({}));
+        assert_eq!(answered_by_the_hook(&mut claude, "Read", json!({"file_path":r"C:\kiri-no-such-shop\src\main.rs"})), json!({}));
         // A helper's call comes the same way.
         let mut helpers = in_the_shop("Bash", json!({"command":"git push -f"}));
         helpers["request"]["input"]["agent_id"] = json!("a1");
@@ -1493,10 +1493,10 @@ mod pruebas {
     fn with_away_and_the_folder_lock_the_stricter_answer_wins() {
         let (mut claude, _) = away(Some("src/studio"));
         // What only the lock holds it to: it refuses as ever.
-        let inside_the_project = json!({"file_path":r"C:\lup-no-such-shop\other\x.txt"});
+        let inside_the_project = json!({"file_path":r"C:\kiri-no-such-shop\other\x.txt"});
         assert!(denied(&mut claude, "Edit", inside_the_project).contains("\"src/studio\""));
         // What `/away` refuses is not asked about, though the lock would ask.
-        let both = json!({"command":"echo x > ../lup-no-such-elsewhere/x"});
+        let both = json!({"command":"echo x > ../kiri-no-such-elsewhere/x"});
         assert_eq!(denied(&mut claude, "Bash", both), not_in_away(AwayNo::Outside));
         // And what only the lock doubts is asked about, as ever.
         let (events, lines) = in_never_ask(&mut claude, "Bash", json!({"command":"echo x > made.txt"}));
@@ -1516,19 +1516,19 @@ mod pruebas {
         shared.set(None);
         assert_eq!(answered_by_the_hook(&mut claude, "Bash", json!({"command":"git push --force"})), json!({}));
         // The lock that came with it goes on holding.
-        let outside = json!({"file_path":r"C:\lup-no-such-shop\other\x.txt"});
+        let outside = json!({"file_path":r"C:\kiri-no-such-shop\other\x.txt"});
         assert!(denied(&mut claude, "Edit", outside).contains("\"src/studio\""));
     }
 
     #[test]
-    fn a_call_back_lup_did_not_ask_for_is_answered_as_one_it_does_not_know() {
+    fn a_call_back_kiri_did_not_ask_for_is_answered_as_one_it_does_not_know() {
         let unknown = |mut claude: Claude, callback: &str| {
             let (events, lines) = claude.oye(&about_to(callback, "Edit", json!({})));
             assert_eq!(events, []);
             assert_eq!(lines, [json!({"type":"control_response","response":{"subtype":"error","request_id":"r-1",
-                "error":"Lup does not know how to do \"hook_callback\""}})]);
+                "error":"kiri does not know how to do \"hook_callback\""}})]);
         };
-        unknown(Claude::default(), "lup-guard");
+        unknown(Claude::default(), "kiri-guard");
         unknown(Claude::default().guarded(Guard::NoTools), "someone-elses");
     }
 
@@ -2170,13 +2170,13 @@ mod pruebas {
 
     /// Lo que contesta la 2.1.358, recortado. En lo demás van todos los ajustes de la persona, y no se miran.
     fn esta_puesto(modelo: &str, esfuerzo: Value) -> Value {
-        json!({"type":"control_response","response":{"subtype":"success","request_id":"lup-1","response":{
+        json!({"type":"control_response","response":{"subtype":"success","request_id":"kiri-1","response":{
             "effective":{"model":"opus"},"applied":{"model":modelo,"effort":esfuerzo,"ultracode":false}}}})
     }
 
     /// Lo que contesta la 2.1.358 a cuánto lleva, recortado: lo demás son listas de lo que tiene cargado.
     fn lleva(dicho: Value) -> Value {
-        json!({"type":"control_response","response":{"subtype":"success","request_id":"lup-cuanto-3","response":dicho}})
+        json!({"type":"control_response","response":{"subtype":"success","request_id":"kiri-cuanto-3","response":dicho}})
     }
 
     fn lleno(lleva: u64, cabe: u64) -> Suceso {

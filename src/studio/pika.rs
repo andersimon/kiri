@@ -109,7 +109,7 @@ pub fn send(at: &Direccion, request: &Request, first: Option<&str>, key: &Clave)
     submit(at, &api, body, &request.job, request.most_micro, key)
 }
 
-/// The only way anything is asked of it that costs money, once. `api` comes from Lup's own table.
+/// The only way anything is asked of it that costs money, once. `api` comes from kiri's own table.
 pub fn submit(at: &Direccion, api: &str, mut body: Value, job: &str, most_micro: Option<u64>, key: &Clave) -> Sent {
     if let Some(most) = most_micro {
         body["max_micro_usd"] = most.into();

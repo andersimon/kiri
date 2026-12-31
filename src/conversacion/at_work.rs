@@ -1,4 +1,4 @@
-//! `handoff/at_work.rs` on the screen: writing down where a chat stands as it changes, what it takes up after Lup went
+//! `handoff/at_work.rs` on the screen: writing down where a chat stands as it changes, what it takes up after kiri went
 //! away, and the line above the box that asks whether it carries on. Nothing here sends anything but that button and,
 //! through the clock of `away.rs`, a chat whose `/away` goes on.
 
@@ -70,7 +70,7 @@ impl Conversacion {
     /// A turn is over, and whether it ended well, or its engine closed with it halfway.
     pub(super) fn notes_the_turn_over(&mut self, well: bool, closed: bool, cx: &mut Context<Self>) {
         let stopped = std::mem::take(&mut self.stopped_by_the_person);
-        // Cut and not ended: its engine has gone halfway, Windows is closing everything, or Lup is about to tell it to
+        // Cut and not ended: its engine has gone halfway, Windows is closing everything, or kiri is about to tell it to
         // carry on after a refresh.
         let cut = !stopped && (closed || sistema::is_shutting_down()) || self.refresh.midway.stopped();
         let over = |left: &mut Left| {
@@ -131,7 +131,7 @@ impl Conversacion {
         written(self.hilo.id, |left| left.tries = left.tries.saturating_add(1), cx)
     }
 
-    /// Who is charged for what is asked of it, as far as Lup knows now.
+    /// Who is charged for what is asked of it, as far as kiri knows now.
     fn billed(&self, cx: &App) -> Cobro {
         let said = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
         Claves::cobro(self.hilo.ia, self.hilo.clave_de.as_deref(), self.hilo.modelo.as_deref(), &said, cx)
@@ -142,7 +142,7 @@ impl Conversacion {
         !self.is_paid_per_use(cx) && at_work::may_go_on_alone(self.billed(cx))
     }
 
-    /// Lup went away with this chat's `/away` on, and it goes on by itself, unless something has changed meanwhile: how
+    /// kiri went away with this chat's `/away` on, and it goes on by itself, unless something has changed meanwhile: how
     /// it is paid is looked at now, not taken from what was written.
     pub fn takes_up_what_was_cut(&mut self, cx: &mut Context<Self>) {
         let chat = self.hilo.id;
@@ -213,7 +213,7 @@ impl Conversacion {
         cx.notify();
     }
 
-    /// Something of it is under way or waits, so that closing Lup would cut it: a turn, a question, helpers or commands
+    /// Something of it is under way or waits, so that closing kiri would cut it: a turn, a question, helpers or commands
     /// left running, `/away` or the wait for the plan's limit, a refresh of the context, files being moved.
     pub fn is_under_way(&self) -> bool {
         self.ocupada()
@@ -234,7 +234,7 @@ impl Conversacion {
         self.away.is_on()
     }
 
-    /// The person is closing Lup, and has been told what that cuts: that gets the button next time, and what it does not
+    /// The person is closing kiri, and has been told what that cuts: that gets the button next time, and what it does not
     /// cut was not under way. `/away` still waiting for its goal has nothing to carry on with.
     pub fn is_left_by_the_person(&mut self, cx: &mut Context<Self>) {
         let cuts = self.ocupada()
@@ -280,6 +280,6 @@ impl Conversacion {
         let row = div().h_flex().flex_wrap().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().pb_1().text_sm();
         // It can be long, and a column narrow: it breaks in lines, and the buttons stay in sight.
         let said = div().min_w_0().child(said);
-        Some(row.text_color(cx.t().lana()).child(said).child(carry_on).child(put_away).into_any_element())
+        Some(row.text_color(cx.t().ink()).child(said).child(carry_on).child(put_away).into_any_element())
     }
 }

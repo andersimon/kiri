@@ -22,9 +22,9 @@ const LOOKS: Duration = Duration::from_secs(30);
 /// be heard of a moment after. In the count of `sistema::now_as_windows`, two seconds.
 const MARGIN: u64 = 2 * 10_000_000;
 
-/// In a driven build, `LUP_REST=6,4` makes them seconds: how long idle on the table, and off it.
+/// In a driven build, `KIRI_REST=6,4` makes them seconds: how long idle on the table, and off it.
 fn driven() -> Option<[Duration; 2]> {
-    let said = std::env::var("LUP_REST").ok().filter(|_| cfg!(feature = "manejo"))?;
+    let said = std::env::var("KIRI_REST").ok().filter(|_| cfg!(feature = "manejo"))?;
     let (on, off) = said.split_once(',')?;
     Some([Duration::from_secs(on.parse().ok()?), Duration::from_secs(off.parse().ok()?)])
 }

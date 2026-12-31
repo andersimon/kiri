@@ -21,7 +21,7 @@ fn en_su_sitio(caja: Caja) -> Div {
 
 /// El fondo de un marco y el de las fichas que lleva dentro: en los dos temas, las fichas quedan por encima.
 fn fondos(t: &Tintes) -> (Hsla, Hsla) {
-    if t.oscuro { (t.hondo(), t.realce()) } else { (t.realce(), t.pano()) }
+    if t.oscuro { (t.well(), t.card()) } else { (t.card(), t.base()) }
 }
 
 impl Esquema {
@@ -38,7 +38,7 @@ impl Esquema {
             Some((Some(_), tarea)) => t!("diagram.asks_you", task = tarea).into_owned(),
             _ => manda.hace.clone(),
         };
-        let color = if te_pide.is_some() { t.azul_letra() } else { color };
+        let color = if te_pide.is_some() { t.accent_ink() } else { color };
         let estado = if te_pide.is_some() { Estado::Espera } else { manda.estado };
         let llama = te_pide.is_some();
         // Si no cabe todo junto a «Contestar», se queda el modelo.
@@ -63,11 +63,11 @@ impl Esquema {
                     .size(px(LOGO * letra))
                     .rounded(px(10.))
                     .border_1()
-                    .border_color(if se_mira { t.lana_media() } else { t.hebra_fuerte() })
+                    .border_color(if se_mira { t.ink_soft() } else { t.line_strong() })
                     .bg(fondos(&t).1)
                     .cursor_pointer()
-                    .hover(|caja| caja.bg(t.pulsado()))
-                    .child(manda.casa.logo(LOGO * letra * 0.56, t.de_marca(manda.casa, t.lana())))
+                    .hover(|caja| caja.bg(t.selected()))
+                    .child(manda.casa.logo(LOGO * letra * 0.56, t.de_marca(manda.casa, t.ink())))
                     .on_click(cx.listener(|este, _, _, cx| {
                         este.elige(None, cx);
                         if este.aqui {
@@ -92,12 +92,12 @@ impl Esquema {
                                     .px_1p5()
                                     .rounded(px(5.))
                                     .border_1()
-                                    .border_color(t.hebra_fuerte())
+                                    .border_color(t.line_strong())
                                     .text_xs()
-                                    .text_color(t.lana_media())
+                                    .text_color(t.ink_soft())
                                     .child(nivel)
                             }))
-                            .children(empresa.map(|nombre| div().min_w_0().truncate().text_sm().text_color(t.lana_tenue()).child(nombre))),
+                            .children(empresa.map(|nombre| div().min_w_0().truncate().text_sm().text_color(t.ink_muted()).child(nombre))),
                     )
                     .child(
                         div()
@@ -106,16 +106,16 @@ impl Esquema {
                             .mt(px(1.))
                             .text_sm()
                             .child(glifo(estado, color, cx))
-                            .child(div().min_w_0().truncate().text_color(if te_pide.is_some() { color } else { t.lana_media() }).child(hace)),
+                            .child(div().min_w_0().truncate().text_color(if te_pide.is_some() { color } else { t.ink_soft() }).child(hace)),
                     ),
             )
             // En el sitio del chat, el permiso está debajo y lo que dice la barra también.
             .when(self.aqui, |fila| {
                 let ancha = ancho > 34. * letra;
-                let boton = Button::new("al-lado").ghost().small().icon(Icon::new(IconName::Columns2).text_color(t.lana_tenue()));
+                let boton = Button::new("al-lado").ghost().small().icon(Icon::new(IconName::Columns2).text_color(t.ink_muted()));
                 fila.child(
                     boton
-                        .when(ancha, |boton| boton.label(t!("diagram.show_beside")).text_color(t.lana_media()))
+                        .when(ancha, |boton| boton.label(t!("diagram.show_beside")).text_color(t.ink_soft()))
                         .tooltip(t!("diagram.see_beside"))
                         .accessibility_label(t!("diagram.see_beside"))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoEsquema::AlLado))),
@@ -128,7 +128,7 @@ impl Esquema {
                 }))
             }))
             .children(retrato.dicho.clone().filter(|_| retrato.suyos.len() > 1 && !llama && !self.aqui && ancho > 38. * letra).map(|dicho| {
-                div().flex_none().max_w(relative(0.55)).truncate().text_xs().line_height(rems(1.4)).text_color(t.lana_tenue()).child(dicho)
+                div().flex_none().max_w(relative(0.55)).truncate().text_xs().line_height(rems(1.4)).text_color(t.ink_muted()).child(dicho)
             }))
             .into_any_element()
     }
@@ -152,7 +152,7 @@ impl Esquema {
         en_su_sitio(self.plano.marcos[n])
             .rounded(px(12.))
             .border_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .bg(fondos(&t).0)
             .child(
                 div()
@@ -166,10 +166,10 @@ impl Esquema {
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if siguen > 0 { t.lana() } else { t.lana_media() })
+                            .text_color(if siguen > 0 { t.ink() } else { t.ink_soft() })
                             .child(nombre),
                     )
-                    .when(todos > 1, |fila| fila.child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(cuantos))),
+                    .when(todos > 1, |fila| fila.child(div().flex_none().text_xs().text_color(t.ink_muted()).child(cuantos))),
             )
             .into_any_element()
     }
@@ -180,7 +180,7 @@ impl Esquema {
         let elegida = se_mira == Some(suyo.id.as_str());
         let (sigue, te_espera) = (suyo.sigue(), suyo.te_espera());
         let color = match suyo.estado {
-            Estado::Lista => t.lana_tenue(),
+            Estado::Lista => t.ink_muted(),
             otro => otro.color(&t),
         };
         let suelta = suelta && !self.plano.estrecho;
@@ -191,7 +191,7 @@ impl Esquema {
             .min_w_0()
             .font_weight(FontWeight::MEDIUM)
             .line_height(rems(1.2))
-            .text_color(if sigue || elegida { t.lana() } else { t.lana_media() })
+            .text_color(if sigue || elegida { t.ink() } else { t.ink_soft() })
             .map(|tarea| if suelta { tarea.text_base() } else { tarea.text_size(rems(0.92)) })
             .map(|tarea| if una_linea { tarea.truncate() } else { tarea.text_ellipsis().line_clamp(2) })
             .child(suyo.tarea.clone());
@@ -205,24 +205,24 @@ impl Esquema {
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(if te_espera || suyo.estado == Estado::Fallo { color } else { t.lana_tenue() })
+                    .text_color(if te_espera || suyo.estado == Estado::Fallo { color } else { t.ink_muted() })
                     .child(suyo.ahora.clone()),
             );
-        let tiempo = div().flex_none().text_color(t.lana_tenue()).child(duracion(suyo.lleva.as_secs()));
+        let tiempo = div().flex_none().text_color(t.ink_muted()).child(duracion(suyo.lleva.as_secs()));
         let modelo = suyo.modelo.as_ref().map(|(casa, modelo)| {
             div()
                 .h_flex()
                 .min_w_0()
                 .gap_1()
-                .text_color(t.lana_tenue())
-                .child(casa.logo(11., t.de_marca(*casa, t.lana_tenue())))
+                .text_color(t.ink_muted())
+                .child(casa.logo(11., t.de_marca(*casa, t.ink_muted())))
                 .child(div().min_w_0().truncate().child(modelo.clone()))
         });
         let borde = match (te_espera, elegida) {
-            (true, _) => t.azul(),
-            (_, true) => t.lana_media(),
-            _ if sigue => t.hebra_fuerte(),
-            _ => t.hebra(),
+            (true, _) => t.accent(),
+            (_, true) => t.ink_soft(),
+            _ if sigue => t.line_strong(),
+            _ => t.line(),
         };
         let (_, fondo) = fondos(&t);
         en_su_sitio(self.plano.fichas[ix])
@@ -232,7 +232,7 @@ impl Esquema {
             .rounded(px(9.))
             .border_1()
             .border_color(borde)
-            .bg(if elegida { t.pulsado() } else { fondo })
+            .bg(if elegida { t.selected() } else { fondo })
             .px_3()
             .py(rems(if self.plano.apretado { 0.45 } else { 0.55 }))
             .overflow_hidden()
@@ -246,7 +246,7 @@ impl Esquema {
                 ficha
                     .pulsable(format!("{}: {}", suyo.tarea, suyo.ahora))
                     .cursor_pointer()
-                    .when(!elegida, |ficha| ficha.hover(|ficha| ficha.bg(t.roce())))
+                    .when(!elegida, |ficha| ficha.hover(|ficha| ficha.bg(t.raised())))
                     .on_click(cx.listener(move |este, clic: &ClickEvent, _, cx| {
                         este.elige(Some(&id), cx);
                         if este.aqui || clic.click_count() > 1 {
@@ -282,6 +282,6 @@ impl Esquema {
             .gap_1()
             .text_sm()
             .child(t!("diagram.alone"))
-            .child(div().text_color(t.lana_tenue()).child(t!("diagram.will_show")))
+            .child(div().text_color(t.ink_muted()).child(t!("diagram.will_show")))
     }
 }

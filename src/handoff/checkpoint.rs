@@ -1,4 +1,4 @@
-//! The checkpoint: the files of the project as they are, kept as a commit under `refs/lup/` that nothing of the
+//! The checkpoint: the files of the project as they are, kept as a commit under `refs/kiri/` that nothing of the
 //! person's points at. It is made with an index of its own, so HEAD, the branch, their index, their files, the stash
 //! and the hooks are not touched, and an ordinary push does not take it.
 //!
@@ -75,20 +75,20 @@ impl Shelf {
 
     fn says(self) -> &'static str {
         match self {
-            Shelf::Refresh | Shelf::Look => "Lup: the files as they were before a context refresh",
-            Shelf::BeforeBack => "Lup: the files as they were before going back",
-            Shelf::Away => "Lup: the files as they were before /away",
-            Shelf::Turn => "Lup: the files around a turn",
+            Shelf::Refresh | Shelf::Look => "kiri: the files as they were before a context refresh",
+            Shelf::BeforeBack => "kiri: the files as they were before going back",
+            Shelf::Away => "kiri: the files as they were before /away",
+            Shelf::Turn => "kiri: the files around a turn",
         }
     }
 
     fn of(self, thread: u64) -> String {
         match self {
-            Shelf::Refresh => format!("refs/lup/checkpoints/{thread}/"),
-            Shelf::Look => format!("refs/lup/look-back/{thread}/"),
-            Shelf::BeforeBack => format!("refs/lup/before-back/{thread}/"),
-            Shelf::Away => format!("refs/lup/away/{thread}/"),
-            Shelf::Turn => format!("refs/lup/turns/{thread}/"),
+            Shelf::Refresh => format!("refs/kiri/checkpoints/{thread}/"),
+            Shelf::Look => format!("refs/kiri/look-back/{thread}/"),
+            Shelf::BeforeBack => format!("refs/kiri/before-back/{thread}/"),
+            Shelf::Away => format!("refs/kiri/away/{thread}/"),
+            Shelf::Turn => format!("refs/kiri/turns/{thread}/"),
         }
     }
 }
@@ -470,7 +470,7 @@ fn write_tree(
         }
     }
     entries.extend(held.iter().map(|(path, mode, name)| format!("{mode} {name}\t{path}\0")));
-    let index = Index(std::env::temp_dir().join(format!("lup-index-{}", uuid::Uuid::new_v4())));
+    let index = Index(std::env::temp_dir().join(format!("kiri-index-{}", uuid::Uuid::new_v4())));
     let apart = Git { index: Some(&index.0), ..*git };
     if !entries.is_empty() {
         apart.run(&["update-index", "-z", "--add", "--index-info"], entries.as_bytes())?;

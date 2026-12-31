@@ -1,5 +1,5 @@
 //! What `/away` holds a chat to, on the screen: the limits of `lock/away.rs` put to the engine and kept up with the goal,
-//! and what the chat says of them. Claude asks Lup before each tool. OpenCode does when it is opened for it, which is in
+//! and what the chat says of them. Claude asks kiri before each tool. OpenCode does when it is opened for it, which is in
 //! "Never ask" (`lock/away/opencode.rs`). The others cannot be held.
 
 use std::path::PathBuf;
@@ -158,7 +158,7 @@ impl Conversacion {
         self.nueva_pieza(Pieza::Aviso(said), cx);
     }
 
-    /// Its AI ran something without asking Lup, although it was opened to ask about everything: it cannot be held. The
+    /// Its AI ran something without asking kiri, although it was opened to ask about everything: it cannot be held. The
     /// turn is stopped, `/away` goes off and that is said.
     pub(super) fn away_ran_unasked(&mut self, what: String, cx: &mut Context<Self>) {
         if !self.away.is_on() {

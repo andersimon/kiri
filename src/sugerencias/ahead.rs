@@ -30,7 +30,7 @@ const NOT_THEIRS: [&str; 5] =
 pub const KEPT: usize = 5_000;
 
 /// The line of a sent message that may be offered some day. Never one with something that looks like a key, a command
-/// or a wall of text. Both of Lup's lists of what a key looks like have to let it through.
+/// or a wall of text. Both of kiri's lists of what a key looks like have to let it through.
 pub fn kept(message: &str) -> Option<&str> {
     let message = message.trim();
     let never = NOT_THEIRS.iter().any(|start| message.starts_with(start))

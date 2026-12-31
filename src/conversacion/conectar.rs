@@ -160,12 +160,12 @@ impl Conversacion {
             .py(px(14.))
             .rounded(px(11.))
             .border_1()
-            .border_color(t.hebra_fuerte())
-            .bg(t.realce())
+            .border_color(t.line_strong())
+            .bg(t.card())
             .child(conexion(("conecta", ix), ia, al_pedir))
             .when(falta && !self.enviado.vacio(), |tarjeta| {
                 let dicho = t!("chat.connect.goes_by_itself");
-                tarjeta.child(div().text_sm().text_color(t.lana_tenue()).child(dicho))
+                tarjeta.child(div().text_sm().text_color(t.ink_muted()).child(dicho))
             })
             .when(falta, |tarjeta| tarjeta.children(self.o_con_la_de_windows(cx)));
         Some(tarjeta.into_any_element())

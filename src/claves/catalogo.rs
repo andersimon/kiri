@@ -67,7 +67,7 @@ pub fn trae(sitio: &Path) -> Result<Vec<Hallado>, String> {
     {
         return Ok(guardado.hay.clone());
     }
-    let a = Direccion::de(DONDE).expect("la de Lup vale");
+    let a = Direccion::de(DONDE).expect("la de kiri vale");
     let trae = pide(&Peticion { a, cabeceras: vec![], cuerpo: None, paciencia: PACIENCIA, tope: TOPE });
     let hay = trae.map_err(|fallo| fallo.dicho("models.dev")).map(|dicho| entiende(&dicho.json()));
     match (hay, guardado) {
@@ -170,7 +170,7 @@ mod pruebas {
         assert_eq!(novita.precios.get("pan"), Some(&(0.1, 0.2)));
         assert!(de("azure").pide_mas && de("infomaniak").pide_mas);
         assert_eq!(de("cerebras").proveedor.direccion().unwrap().servidor, "api.cerebras.ai");
-        // De los de la lista corta manda lo que sabe Lup, diga lo que diga el catálogo.
+        // De los de la lista corta manda lo que sabe kiri, diga lo que diga el catálogo.
         assert_eq!(de("openrouter").proveedor.direccion().unwrap().servidor, "openrouter.ai");
     }
 
@@ -185,7 +185,7 @@ mod pruebas {
 
     #[test]
     fn el_guardado_sirve_unos_dias_y_da_los_precios() {
-        let sitio = std::env::temp_dir().join(format!("lup-catalogo-{}", std::process::id()));
+        let sitio = std::env::temp_dir().join(format!("kiri-catalogo-{}", std::process::id()));
         let guardado = Guardado { cuando: ahora(), hay: dicho() };
         guardado::escribe_json(&ruta(&sitio), &guardado).unwrap();
         // Sin salir a internet: está recién guardado.

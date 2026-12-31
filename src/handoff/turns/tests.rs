@@ -15,7 +15,7 @@ use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
 const PLENTY: Duration = Duration::from_secs(60);
 const CHAT: u64 = 7;
 
-/// A turn of the message "m1" begins in that project, with a folder of Lup's own for the records.
+/// A turn of the message "m1" begins in that project, with a folder of kiri's own for the records.
 fn begins(project: &Path, name: &str) -> Carpeta {
     let data = Carpeta::nueva(&format!("turns-data-{name}"));
     let checkpoint = snapshot(project, CHAT, PLENTY, None).unwrap().unwrap();
@@ -196,10 +196,10 @@ fn many_turns_never_push_out_the_checkpoints_of_a_refresh_or_of_away() {
     for _ in 0..KEPT_OF_TURNS + 5 {
         snapshot(&base, CHAT, PLENTY, None).unwrap().unwrap();
     }
-    let turns = git(&base, &["for-each-ref", "--format=%(refname)", "refs/lup/turns"]);
+    let turns = git(&base, &["for-each-ref", "--format=%(refname)", "refs/kiri/turns"]);
     assert_eq!(turns.lines().count(), KEPT_OF_TURNS);
-    assert_eq!(git(&base, &["rev-parse", "refs/lup/checkpoints/7/1"]), refresh.commit);
-    assert_eq!(git(&base, &["rev-parse", "refs/lup/away/7/1"]), away.commit);
+    assert_eq!(git(&base, &["rev-parse", "refs/kiri/checkpoints/7/1"]), refresh.commit);
+    assert_eq!(git(&base, &["rev-parse", "refs/kiri/away/7/1"]), away.commit);
 }
 
 #[test]

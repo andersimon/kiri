@@ -185,7 +185,7 @@ impl Turnos {
             Lectura::Bien(turnos) => turnos,
             _ => vec![],
         };
-        // Al cerrarse Lup a mitad de uno, ahí se acabó.
+        // Al cerrarse kiri a mitad de uno, ahí se acabó.
         turnos.iter_mut().for_each(|turno| turno.acabo = turno.acabo.or(Some(turno.empezo)));
         Self { archivo, turnos }
     }

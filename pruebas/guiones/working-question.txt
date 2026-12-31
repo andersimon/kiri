@@ -1,0 +1,12 @@
+# The question before closing, with an AI working: it comes out over the working line, and saying no everything goes on.
+memoria {"mesa":[[1]]}
+pausa 1500
+type trabaja 20
+key enter
+pausa 2500
+cierra
+pausa 600
+screenshot 01-pregunta.png
+key escape
+pausa 900
+screenshot 02-sigue.png

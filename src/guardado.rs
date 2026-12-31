@@ -1,6 +1,6 @@
-//! Lo que Lup recuerda de una vez para otra: proyectos, hilos, ventana y gustos.
+//! Lo que kiri recuerda de una vez para otra: proyectos, hilos, ventana y gustos.
 //!
-//! Va en `%APPDATA%\Lup`. Ahí no hay claves ni cuentas: las cuentas las guarda cada IA por su lado, y las claves,
+//! Va en `%APPDATA%\kiri`. Ahí no hay claves ni cuentas: las cuentas las guarda cada IA por su lado, y las claves,
 //! Windows (`claves/almacen.rs`).
 //!
 //! Nada se escribe encima de algo que no se haya podido leer: lo roto se aparta con otro nombre y lo
@@ -42,7 +42,7 @@ pub struct Memoria {
     #[serde(deserialize_with = "los_conocidos")]
     pub hilos: Vec<HiloGuardado>,
     /// The highest number a thread has had. It is not used again once that one is gone: what is noted under it
-    /// (`memory/`, `.lup/handoff/`) would pass for the new one's.
+    /// (`memory/`, `.kiri/handoff/`) would pass for the new one's.
     pub last_thread: u64,
     #[serde(deserialize_with = "columna_a_columna")]
     pub mesa: Vec<Vec<HuecoGuardado>>,
@@ -60,7 +60,7 @@ pub struct Memoria {
     /// Whether a chat that fills up is given a fresh context, and from how full.
     #[serde(deserialize_with = "si_se_conoce")]
     pub refresh: Setting,
-    /// Lo que el lobo hace solo, si se le ha dicho.
+    /// Lo que kiri hace solo, si se le ha dicho.
     pub ayuda: Ayuda,
     /// Los proveedores a los que se va con una clave. Cada clave, en el Administrador de credenciales de Windows.
     #[serde(deserialize_with = "los_conocidos")]
@@ -70,7 +70,7 @@ pub struct Memoria {
     pub lateral: bool,
     /// Of each turn, only what was asked and what came of it.
     pub focus_view: bool,
-    /// Whether the Discord profile shows that Lup is in use. Off until chosen: 0.4.0 saved `discord: true` for everyone
+    /// Whether the Discord profile shows that kiri is in use. Off until chosen: 0.4.0 saved `discord: true` for everyone
     /// without asking, so that name is not read.
     pub show_in_discord: bool,
     /// Whether the studio may buy from kie.ai, which resells without saying that it may. Off until chosen.
@@ -82,7 +82,7 @@ pub struct Memoria {
     /// What the close button does.
     #[serde(deserialize_with = "si_se_conoce")]
     pub on_close: OnClose,
-    /// Whether it has been said once that Lup goes on in the notification area.
+    /// Whether it has been said once that kiri goes on in the notification area.
     pub told_of_tray: bool,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
@@ -175,7 +175,7 @@ pub struct HiloGuardado {
     pub titulo: String,
     #[serde(default)]
     pub titulo_a_mano: bool,
-    /// Los mensajes que se le han escrito, y los que llevaba cuando el lobo le puso el título.
+    /// Los mensajes que se le han escrito, y los que llevaba cuando kiri le puso el título.
     #[serde(default, skip_serializing_if = "es_cero")]
     pub mensajes: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,7 +189,7 @@ pub struct HiloGuardado {
     pub modo: String,
     /// Segundos desde 1970 de lo último que pasó.
     pub cuando: u64,
-    /// Lo que se estaba escribiendo cuando se cerró Lup.
+    /// Lo que se estaba escribiendo cuando se cerró kiri.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub borrador: String,
     /// Las conversaciones de Claude que ha habido aquí antes, de la más vieja a la más nueva: solo para seguir
@@ -228,7 +228,7 @@ pub enum HuecoGuardado {
     Studio(PathBuf),
 }
 
-/// Lo que haya puesto otra versión de Lup y esta no entienda se queda como de fábrica.
+/// Lo que haya puesto otra versión de kiri y esta no entienda se queda como de fábrica.
 pub(crate) fn si_se_conoce<'de, D: Deserializer<'de>, T: Default + DeserializeOwned>(lee: D) -> Result<T, D::Error> {
     Ok(serde_json::from_value(Value::deserialize(lee)?).unwrap_or_default())
 }
@@ -251,65 +251,16 @@ fn conocidos<T: DeserializeOwned>(lista: Vec<Value>) -> Vec<T> {
 }
 
 pub fn sitio() -> PathBuf {
-    std::env::var_os("LUP_DATOS")
+    std::env::var_os("KIRI_DATOS")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("Lup")))
-        .unwrap_or_else(|| PathBuf::from("lup-datos"))
-}
-
-/// Donde lo guardaba cuando se llamaba Llop.
-pub fn sitio_de_antes(ahora: &Path) -> PathBuf {
-    ahora.with_file_name("Llop")
-}
-
-#[derive(Debug, PartialEq)]
-pub enum DeAntes {
-    /// Ya se trajo, o nunca hubo nada.
-    NoHaceFalta,
-    Traido,
-    /// Lo que se hiciera en él después de traerlo se perdería: antes hay que cerrarlo.
-    SigueAbierto,
-}
-
-/// La primera vez que se abre con el nombre nuevo se trae lo que recordaba con el de antes. Se copia entero o nada: con
-/// la mitad parecería que lo demás se ha perdido. Lo de antes se queda donde estaba.
-pub fn trae_lo_de_antes(antes: &Path, ahora: &Path) -> anyhow::Result<DeAntes> {
-    if ahora.exists() || !antes.exists() {
-        return Ok(DeAntes::NoHaceFalta);
-    }
-    // Mientras se copia, que tampoco se abra.
-    let cerrojo = File::options().write(true).open(antes.join(ABIERTO)).ok();
-    if cerrojo.as_ref().is_some_and(|cerrojo| cerrojo.try_lock().is_err()) {
-        return Ok(DeAntes::SigueAbierto);
-    }
-    let a_medias = ahora.with_extension(format!("trayendo-{}", std::process::id()));
-    let traido = copia_carpeta(antes, &a_medias).and_then(|()| insiste(10, || fs::rename(&a_medias, ahora)));
-    if let Err(error) = traido {
-        // Es la copia que se acaba de empezar.
-        fs::remove_dir_all(&a_medias).ok();
-        return Err(error.into());
-    }
-    Ok(DeAntes::Traido)
+        .or_else(|| std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("kiri")))
+        .unwrap_or_else(|| PathBuf::from("kiri-datos"))
 }
 
 /// Con esto cogido se sabe que está abierto.
 pub const ABIERTO: &str = "abierto";
 
-fn copia_carpeta(de: &Path, a: &Path) -> io::Result<()> {
-    fs::create_dir_all(a)?;
-    for uno in fs::read_dir(de)? {
-        let uno = uno?;
-        let nombre = uno.file_name();
-        if uno.file_type()?.is_dir() {
-            copia_carpeta(&uno.path(), &a.join(nombre))?;
-        } else if nombre != ABIERTO {
-            insiste(10, || fs::copy(uno.path(), a.join(&nombre)))?;
-        }
-    }
-    Ok(())
-}
-
-/// Donde se apunta la memoria mientras Lup está abierto, y lo que haya que contarle a la persona.
+/// Donde se apunta la memoria mientras kiri está abierto, y lo que haya que contarle a la persona.
 pub struct Cuaderno {
     sitio: PathBuf,
     aviso: Option<String>,
@@ -332,7 +283,9 @@ impl Cuaderno {
             }
         };
         let letra = memoria.letra.clamp(12., 20.);
-        (Self { sitio, aviso, avisado }, Memoria { letra, ..memoria })
+        let mut memoria = Memoria { letra, ..memoria };
+        undo_copies_from_here(&mut memoria, &sitio);
+        (Self { sitio, aviso, avisado }, memoria)
     }
 
     pub fn guarda(&mut self, memoria: &Memoria) {
@@ -362,6 +315,18 @@ impl Cuaderno {
     }
 }
 
+/// A data folder copied over from when the program was called Lup still names the copies for undoing where Lup had them.
+/// Where kiri has that copy too, it is its own that it looks at: nothing of Lup's is read or changed.
+fn undo_copies_from_here(memoria: &mut Memoria, sitio: &Path) {
+    let lups = sitio.with_file_name("Lup");
+    for vuelta in memoria.hilos.iter_mut().flat_map(|hilo| &mut hilo.vueltas) {
+        let inside = vuelta.copia.as_ref().and_then(|copy| copy.strip_prefix(&lups).ok());
+        if let Some(here) = inside.map(|inside| sitio.join(inside)).filter(|here| here.is_dir()) {
+            vuelta.copia = Some(here);
+        }
+    }
+}
+
 fn ruta_memoria(sitio: &Path) -> PathBuf {
     sitio.join("memoria.json")
 }
@@ -374,7 +339,7 @@ pub fn hay_charla(sitio: &Path, hilo: u64) -> bool {
     ruta_charla(sitio, hilo).is_file()
 }
 
-/// Las conversaciones que no guarda Claude Code las guarda Lup, para verlas al volver.
+/// Las conversaciones que no guarda Claude Code las guarda kiri, para verlas al volver.
 pub fn lee_charla(sitio: &Path, hilo: u64) -> Vec<Pieza> {
     match lee_json(&ruta_charla(sitio, hilo)) {
         Lectura::Bien(piezas) => conocidos(piezas),
@@ -481,7 +446,7 @@ mod pruebas {
     use super::*;
 
     fn carpeta(nombre: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("lup-{nombre}-{}", std::process::id()))
+        std::env::temp_dir().join(format!("kiri-{nombre}-{}", std::process::id()))
     }
 
     /// Una carpeta de usar y tirar con esto en `memoria.json`.
@@ -560,78 +525,24 @@ mod pruebas {
         fs::remove_dir_all(sitio).ok();
     }
 
-    /// Lo que hay en una carpeta, con lo que pone en cada archivo.
-    fn lo_de_dentro(sitio: &Path) -> Vec<(PathBuf, String)> {
-        let mut todo = vec![];
-        for uno in fs::read_dir(sitio).unwrap().map(|uno| uno.unwrap().path()) {
-            if uno.is_dir() {
-                todo.extend(lo_de_dentro(&uno).into_iter().map(|(ruta, dice)| (Path::new(uno.file_name().unwrap()).join(ruta), dice)));
-            } else {
-                todo.push((uno.file_name().unwrap().into(), fs::read_to_string(&uno).unwrap()));
-            }
-        }
-        todo.sort();
-        todo
-    }
-
-    /// Lo que tenía quien usaba Llop: su memoria, una charla y la señal de que estaba abierto.
-    fn con_uno_de_antes(nombre: &str) -> (PathBuf, PathBuf, PathBuf) {
-        let base = carpeta(nombre);
-        let (antes, ahora) = (base.join("Llop"), base.join("Lup"));
-        fs::create_dir_all(antes.join("hilos")).unwrap();
-        fs::write(antes.join("memoria.json"), r#"{"letra":17.0}"#).unwrap();
-        fs::write(antes.join("hilos").join("6.json"), "[]").unwrap();
-        fs::write(antes.join("abierto"), "").unwrap();
-        (base, antes, ahora)
-    }
-
     #[test]
-    fn lo_de_cuando_se_llamaba_llop_se_trae_la_primera_vez() {
-        let (base, antes, ahora) = con_uno_de_antes("de-antes");
-        let habia = lo_de_dentro(&antes);
-        assert_eq!(trae_lo_de_antes(&antes, &ahora).unwrap(), DeAntes::Traido);
-        let sin_la_senal: Vec<_> = habia.iter().filter(|(ruta, _)| ruta != Path::new("abierto")).cloned().collect();
-        assert_eq!(lo_de_dentro(&ahora), sin_la_senal);
-        // Lo suyo se queda donde estaba, por si hace falta.
-        assert_eq!(lo_de_dentro(&antes), habia);
-        // Y no se vuelve a traer: pisaría lo de ahora.
-        fs::write(ahora.join("memoria.json"), r#"{"letra":13.0}"#).unwrap();
-        assert_eq!(trae_lo_de_antes(&antes, &ahora).unwrap(), DeAntes::NoHaceFalta);
-        assert_eq!(Cuaderno::abre(ahora).1.letra, 13.);
-        fs::remove_dir_all(base).ok();
-    }
-
-    #[test]
-    fn quien_no_lo_usaba_empieza_de_cero() {
-        let base = carpeta("sin-antes");
-        assert_eq!(trae_lo_de_antes(&base.join("Llop"), &base.join("Lup")).unwrap(), DeAntes::NoHaceFalta);
-        assert!(!base.exists());
-    }
-
-    /// Lo que se hiciera en él después de traerlo no llegaría: antes hay que cerrarlo.
-    #[test]
-    fn mientras_el_de_antes_siga_abierto_no_se_trae_nada() {
-        let (base, antes, ahora) = con_uno_de_antes("de-antes-abierto");
-        let abierto = File::create(antes.join("abierto")).unwrap();
-        abierto.try_lock().unwrap();
-        assert_eq!(trae_lo_de_antes(&antes, &ahora).unwrap(), DeAntes::SigueAbierto);
-        assert!(!ahora.exists());
-        drop(abierto);
-        assert_eq!(trae_lo_de_antes(&antes, &ahora).unwrap(), DeAntes::Traido);
-        fs::remove_dir_all(base).ok();
-    }
-
-    /// Con la mitad parecería que lo demás se ha perdido, y ya no se volvería a traer.
-    #[test]
-    fn si_no_se_puede_traer_todo_no_se_trae_nada() {
-        let (base, antes, ahora) = con_uno_de_antes("de-antes-cogido");
-        let cogido = coge(antes.join("hilos").join("6.json"));
-        assert!(trae_lo_de_antes(&antes, &ahora).is_err());
-        assert!(!ahora.exists());
-        drop(cogido);
-        assert_eq!(trae_lo_de_antes(&antes, &ahora).unwrap(), DeAntes::Traido);
-        assert_eq!(lo_de_dentro(&ahora).len(), 2);
-        assert_eq!(fs::read_dir(&base).unwrap().count(), 2, "no queda nada a medias");
+    fn an_undo_copy_brought_over_from_lup_is_looked_for_in_kiris_own_folder() {
+        let base = carpeta("brought-over");
+        let (lups, ours) = (base.join("Lup"), base.join("kiri"));
+        fs::create_dir_all(ours.join("vueltas").join("7-100")).unwrap();
+        let undo = |copy: &Path| {
+            json!({"mensaje": "m", "hablado": false, "archivos": 1, "copia": copy, "sesion": null, "corte": null,
+                "antes": [], "mudado": null})
+        };
+        let here_too = lups.join("vueltas").join("7-100");
+        let only_lups = lups.join("vueltas").join("7-200");
+        let elsewhere = base.join("other").join("vueltas").join("7-100");
+        let chat = json!({"id": 7, "ia": "Claude", "proyecto": "C:\\a", "titulo": "", "modo": "", "cuando": 0,
+            "vueltas": [undo(&here_too), undo(&only_lups), undo(&elsewhere)]});
+        fs::write(ours.join("memoria.json"), json!({"hilos": [chat]}).to_string()).unwrap();
+        let (_, memory) = Cuaderno::abre(ours.clone());
+        let copies: Vec<PathBuf> = memory.hilos[0].vueltas.iter().filter_map(|one| one.copia.clone()).collect();
+        assert_eq!(copies, [ours.join("vueltas").join("7-100"), only_lups, elsewhere]);
         fs::remove_dir_all(base).ok();
     }
 
@@ -653,7 +564,7 @@ mod pruebas {
 
     #[test]
     fn the_number_of_a_thread_that_is_gone_is_not_given_again() {
-        // One saved by a Lup that did not write the highest down.
+        // One saved by a kiri that did not write the highest down.
         let threads = json!([{"id": 4, "ia": "Claude", "proyecto": "C:\\a", "titulo": "", "modo": "", "cuando": 9},
             {"id": 5, "ia": "Claude", "proyecto": "C:\\a", "titulo": "", "modo": "", "cuando": 9}]);
         let mut memory: Memoria = serde_json::from_value(json!({"hilos": threads})).unwrap();
@@ -767,7 +678,7 @@ mod pruebas {
     }
 
     #[test]
-    fn the_focus_view_is_kept_and_a_memory_from_a_lup_without_it_has_it_off() {
+    fn the_focus_view_is_kept_and_a_memory_from_a_kiri_without_it_has_it_off() {
         let sitio = con_memoria("focus", r#"{"lateral":false}"#);
         let (mut book, old) = Cuaderno::abre(sitio.clone());
         assert_eq!((old.focus_view, old.lateral), (false, false));
@@ -789,7 +700,7 @@ mod pruebas {
         for (saved, on_close, told) in [
             ("{}", OnClose::Tray, false),
             (r#"{"on_close":"Ask","told_of_tray":true}"#, OnClose::Ask, true),
-            // Written by a later Lup with something else to choose.
+            // Written by a later kiri with something else to choose.
             (r#"{"on_close":"Sleep"}"#, OnClose::Tray, false),
         ] {
             let memoria: Memoria = serde_json::from_str(saved).unwrap();
@@ -832,7 +743,7 @@ mod pruebas {
     }
 
     #[test]
-    fn what_an_older_lup_saved_about_its_workflows_is_passed_over() {
+    fn what_an_older_kiri_saved_about_its_workflows_is_passed_over() {
         let old = r#"{"letra":17,"flows":[{"project":"C:\\one","task":"Web","way":"Everything","changed":[]}]}"#;
         let memory: Memoria = serde_json::from_str(old).unwrap();
         assert_eq!(memory, Memoria { letra: 17., ..Memoria::default() });

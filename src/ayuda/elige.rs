@@ -1,4 +1,4 @@
-//! Con qué modelo hace el lobo lo suyo: los de Claude, que van con la cuenta, y los de cada proveedor que tenga la
+//! Con qué modelo hace kiri lo suyo: los de Claude, que van con la cuenta, y los de cada proveedor que tenga la
 //! persona, por uso y con lo que cuestan.
 
 use gpui_kit::assets::IconName;
@@ -10,7 +10,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{Ayuda, AvisoAyuda, LOS_DE_SIEMPRE, PanelAyuda};
-use crate::claves::{Claves, Elegido, Puesto, para_el_lobo, precio_corto, shown_name};
+use crate::claves::{Claves, Elegido, Puesto, for_the_help, precio_corto, shown_name};
 use crate::flotante::{Renglon, cabecera, llano};
 use crate::modelos;
 use crate::piezas::Pulsable as _;
@@ -52,16 +52,16 @@ fn grupos(claude: &[(String, String)], puestos: &[Puesto], ayuda: &Ayuda, pide: 
     let pide = llano(pide.trim());
     let casa = |textos: [&str; 2]| textos.iter().any(|texto| llano(texto).contains(&pide));
     let suyos = claude.iter().filter(|(valor, nombre)| casa([valor, nombre])).map(|(valor, nombre)| {
-        let detalle = if valor == "haiku" { t!("wolf.spends_least") } else { "".into() };
+        let detalle = if valor == "haiku" { t!("writing_help.spends_least") } else { "".into() };
         let puesto = ayuda.con.is_none() && *valor == ayuda.modelo;
         (renglon(IconName::Box, nombre, &detalle, String::new(), Some(puesto)), Pone::DeClaude(valor.clone()))
     });
-    let mut grupos = vec![Grupo { nombre: t!("wolf.from_claude").into_owned(), filas: suyos.collect() }];
+    let mut grupos = vec![Grupo { nombre: t!("writing_help.from_claude").into_owned(), filas: suyos.collect() }];
     // Con los que hablan a su manera no se sabe pedir nada.
     for puesto in puestos.iter().filter(|puesto| puesto.listo() && puesto.proveedor.direccion().is_some()) {
         let quien = &puesto.proveedor;
         let elegido = ayuda.con.as_ref().filter(|con| con.proveedor.id == quien.id).map(|con| con.modelo.id.as_str());
-        let (hay, delante) = para_el_lobo(&puesto.modelos);
+        let (hay, delante) = for_the_help(&puesto.modelos);
         let caben = if !pide.is_empty() || todos_de == Some(&quien.id) { usize::MAX } else { delante };
         let se_ven = |n: usize, id: &str| if pide.is_empty() { n < caben || elegido == Some(id) } else { true };
         let vistos = hay.iter().enumerate().filter(|(n, uno)| se_ven(*n, &uno.id) && casa([&uno.id, &uno.nombre]));
@@ -70,7 +70,7 @@ fn grupos(claude: &[(String, String)], puestos: &[Puesto], ayuda: &Ayuda, pide: 
             .take(tope)
             .map(|(_, uno)| {
                 let pone = Elegido { proveedor: quien.clone(), modelo: (*uno).clone() };
-                let detalle = if uno.no_guarda { t!("wolf.keeps_nothing") } else { "".into() };
+                let detalle = if uno.no_guarda { t!("writing_help.keeps_nothing") } else { "".into() };
                 let precio = uno.precio.map(precio_corto).unwrap_or_default();
                 let fila = renglon(IconName::Box, &uno.nombre, &detalle, precio, Some(elegido == Some(&uno.id)));
                 (fila, Pone::De(Box::new(pone)))
@@ -78,12 +78,12 @@ fn grupos(claude: &[(String, String)], puestos: &[Puesto], ayuda: &Ayuda, pide: 
             .collect();
         if pide.is_empty() && filas.len() < hay.len() {
             let quedan = (hay.len() - filas.len()).to_string();
-            let (name, hint) = (t!("wolf.more_models"), t!("wolf.searchable"));
+            let (name, hint) = (t!("writing_help.more_models"), t!("writing_help.searchable"));
             let mas = renglon(IconName::Ellipsis, &name, &hint, quedan, None);
             filas.push((mas, Pone::LosDemas(quien.id.clone())));
         }
         let name = shown_name(&quien.nombre);
-        let nombre = if puesto.tapada.is_some() { t!("wolf.provider_paid", provider = name).into_owned() } else { name };
+        let nombre = if puesto.tapada.is_some() { t!("writing_help.provider_paid", provider = name).into_owned() } else { name };
         grupos.push(Grupo { nombre, filas });
     }
     grupos.retain(|grupo| !grupo.filas.is_empty());
@@ -104,7 +104,7 @@ fn donde_cae(en: usize, filas: &[usize]) -> usize {
 impl PanelAyuda {
     fn abre_los_modelos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.eligiendo.take().is_none() {
-            let busca = cx.new(|cx| InputState::new(window, cx).placeholder(t!("wolf.search_model")));
+            let busca = cx.new(|cx| InputState::new(window, cx).placeholder(t!("writing_help.search_model")));
             let _oye = cx.subscribe(&busca, |este, _, suceso: &InputEvent, cx| {
                 if matches!(suceso, InputEvent::Change) {
                     este.eligiendo.iter_mut().for_each(|una| una.en = 0);
@@ -166,35 +166,35 @@ impl PanelAyuda {
             }
         };
         let abierta = self.eligiendo.is_some();
-        let elige = Button::new("modelo-del-lobo")
+        let elige = Button::new("modelo-of-the-help")
             .small()
             .outline()
-            .accessibility_label(t!("wolf.model_named", name = nombre))
+            .accessibility_label(t!("writing_help.model_named", name = nombre))
             .child(div().max_w(px(260.)).truncate().child(nombre))
             .child(Icon::new(if abierta { IconName::ChevronUp } else { IconName::ChevronDown }).size(px(13.)))
             .aria_expanded(abierta)
             .on_click(cx.listener(|este, _, window, cx| este.abre_los_modelos(window, cx)));
         let datos = ayuda.con.as_ref().and_then(|elegido| elegido.proveedor.lo_que_guarda());
-        self.una(t!("wolf.which_model"), elige, self.como_va(ayuda, cx), cx)
-            .children(datos.map(|dicho| div().max_w(px(470.)).text_sm().line_height(rems(1.35)).text_color(cx.t().lana_media()).child(dicho)))
+        self.una(t!("writing_help.which_model"), elige, self.como_va(ayuda, cx), cx)
+            .children(datos.map(|dicho| div().max_w(px(470.)).text_sm().line_height(rems(1.35)).text_color(cx.t().ink_soft()).child(dicho)))
             .children(self.la_lista(cx))
     }
 
     /// Quién lee lo que se le manda y de dónde se paga.
     fn como_va(&self, ayuda: &Ayuda, cx: &App) -> String {
-        let y_mas = t!("wolf.reads_only");
+        let y_mas = t!("writing_help.reads_only");
         let Some(elegido) = &ayuda.con else {
             let paga = match self.sabe.cobra {
-                Some(true) => t!("wolf.claude_has_key"),
-                _ => t!("wolf.claude_account"),
+                Some(true) => t!("writing_help.claude_has_key"),
+                _ => t!("writing_help.claude_account"),
             };
-            return t!("wolf.with_claude", pays = paga, also = y_mas).into_owned();
+            return t!("writing_help.with_claude", pays = paga, also = y_mas).into_owned();
         };
         let quien = shown_name(&elegido.proveedor.nombre);
         match Claves::de(&elegido.proveedor.id, cx).map(|puesto| (puesto.listo(), &puesto.tapada)) {
-            Some((true, Some(tapada))) => t!("wolf.with_key", provider = quien, key = tapada, also = y_mas),
-            Some((true, None)) => t!("wolf.without_key", provider = quien, also = y_mas),
-            _ => t!("wolf.key_missing", provider = quien),
+            Some((true, Some(tapada))) => t!("writing_help.with_key", provider = quien, key = tapada, also = y_mas),
+            Some((true, None)) => t!("writing_help.without_key", provider = quien, also = y_mas),
+            _ => t!("writing_help.key_missing", provider = quien),
         }
         .into_owned()
     }
@@ -249,17 +249,17 @@ impl PanelAyuda {
         let con_claves = Claves::puestos(cx).iter().any(Puesto::listo);
         let nada = grupos.is_empty();
         let mut cual = 0usize;
-        let mut dentro = div().id("modelos-del-lobo").v_flex().max_h(px(330.)).overflow_y_scroll().track_scroll(corre);
+        let mut dentro = div().id("modelos-of-the-help").v_flex().max_h(px(330.)).overflow_y_scroll().track_scroll(corre);
         for grupo in grupos {
             dentro = dentro.child(cabecera(grupo.nombre, cx));
             for (fila, pone) in grupo.filas {
-                let pinta = fila.pinta(cual == en, cx).id(("modelo-del-lobo", cual)).pulsable(fila.nombre.clone());
+                let pinta = fila.pinta(cual == en, cx).id(("modelo-of-the-help", cual)).pulsable(fila.nombre.clone());
                 cual += 1;
-                let pinta = pinta.cursor_pointer().hover(|fila| fila.bg(t.roce()));
+                let pinta = pinta.cursor_pointer().hover(|fila| fila.bg(t.raised()));
                 dentro = dentro.child(pinta.on_click(cx.listener(move |este, _, window, cx| este.pone(pone.clone(), window, cx))));
             }
         }
-        let anade = Button::new("anade-un-proveedor").small().ghost().icon(Icon::new(IconName::Plus)).label(t!("wolf.use_another"));
+        let anade = Button::new("anade-un-proveedor").small().ghost().icon(Icon::new(IconName::Plus)).label(t!("writing_help.use_another"));
         let anade = anade.on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoAyuda::Claves)));
         Some(
             div()
@@ -268,17 +268,17 @@ impl PanelAyuda {
                 .p(px(6.))
                 .rounded(px(10.))
                 .border_1()
-                .border_color(t.hebra())
-                .bg(t.hondo())
+                .border_color(t.line())
+                .bg(t.well())
                 .when(con_claves, |caja| {
-                    let lupa = Icon::new(IconName::Search).size(px(15.)).text_color(t.lana_tenue());
+                    let lupa = Icon::new(IconName::Search).size(px(15.)).text_color(t.ink_muted());
                     caja.child(Input::new(busca).appearance(false).prefix(lupa).cleanable(true))
                 })
                 .child(dentro)
-                .when(nada, |caja| caja.child(div().p(px(10.)).text_sm().text_color(t.lana_tenue()).child(t!("wolf.none_by_name"))))
+                .when(nada, |caja| caja.child(div().p(px(10.)).text_sm().text_color(t.ink_muted()).child(t!("writing_help.none_by_name"))))
                 .when(con_claves, |caja| {
-                    let explica = t!("wolf.per_million");
-                    caja.child(div().px(px(10.)).pt(px(6.)).text_xs().text_color(t.lana_tenue()).child(explica))
+                    let explica = t!("writing_help.per_million");
+                    caja.child(div().px(px(10.)).pt(px(6.)).text_xs().text_color(t.ink_muted()).child(explica))
                 })
                 .child(div().h_flex().pt(px(4.)).child(anade)),
         )

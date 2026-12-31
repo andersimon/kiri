@@ -1,4 +1,4 @@
-// Makes a worktree of a script's project, from outside Lup, as another program would: `two` the first time, `three` the
+// Makes a worktree of a script's project, from outside kiri, as another program would: `two` the first time, `three` the
 // next, beside the project.
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'

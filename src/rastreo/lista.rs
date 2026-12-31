@@ -58,12 +58,12 @@ impl Linea {
     fn dibuja(&self, por: Option<&Plantilla>, cx: &App) -> StyledText {
         let t = cx.t();
         let azul = HighlightStyle {
-            color: Some(t.azul_letra()),
+            color: Some(t.accent_ink()),
             font_weight: Some(FontWeight::SEMIBOLD),
             ..HighlightStyle::default()
         };
         let quitado = HighlightStyle {
-            color: Some(t.lana_tenue()),
+            color: Some(t.ink_muted()),
             strikethrough: Some(StrikethroughStyle { thickness: px(1.), ..StrikethroughStyle::default() }),
             ..HighlightStyle::default()
         };
@@ -207,10 +207,10 @@ impl Rastreo {
             .px_4()
             .py_2()
             .mb_1()
-            .bg(t.realce())
+            .bg(t.card())
             .border_t_1()
             .border_b_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(
                 div().h_flex().text_sm().child(div().flex_1().min_w_0().child(resultado.dicho.clone())).child(cierra),
             )
@@ -247,12 +247,12 @@ impl Rastreo {
         let nombre = nombre_de(ruta.as_ref());
         let plegado = self.plegados.contains(&ruta);
         let veces: usize = hallado.lineas.iter().map(|linea| linea.sitios.len()).sum();
-        fila(ix, format!("{}, {veces}", hallado.ruta), t.roce())
+        fila(ix, format!("{}, {veces}", hallado.ruta), t.raised())
             .px_2()
             .child(
                 Icon::new(if plegado { IconName::ChevronRight } else { IconName::ChevronDown })
                     .xsmall()
-                    .text_color(t.lana_tenue()),
+                    .text_color(t.ink_muted()),
             )
             .child(div().flex_none().max_w(relative(0.7)).truncate().text_size(rems(0.94)).child(nombre))
             .child(nota(carpeta_de(&ruta), cx).flex_1().min_w_0().truncate())
@@ -277,10 +277,10 @@ impl Rastreo {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = cx.t();
-        fila(ix, t!("find.line", number = linea.numero, text = linea.visto).into_owned(), t.roce())
+        fila(ix, t!("find.line", number = linea.numero, text = linea.visto).into_owned(), t.raised())
             .pl(px(26.))
             .pr_2()
-            .when(self.elegida == Some(ix), |fila| fila.bg(t.pulsado()))
+            .when(self.elegida == Some(ix), |fila| fila.bg(t.selected()))
             .child(
                 div()
                     .flex_1()
@@ -288,7 +288,7 @@ impl Rastreo {
                     .truncate()
                     .font_family(FIJA)
                     .text_xs()
-                    .text_color(t.lana_media())
+                    .text_color(t.ink_soft())
                     .child(linea.dibuja(por, cx)),
             )
             .child(nota(linea.numero.to_string(), cx))

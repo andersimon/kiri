@@ -2,7 +2,7 @@
 # window: left unanswered, it is not there later, saying what has finished. The fake winget takes half a minute.
 cuentas {"puestas":["agy"],"dentro":["agy"],"viejas":["agy"],"nuevas":["Google.AntigravityCLI"]}
 memoria {"mesa":[[1]],"nuevos":[1],"ias":{"1":"Antigravity"}}
-entorno {"LUP_TARDA":"40000"}
+entorno {"KIRI_TARDA":"40000"}
 pausa 1500
 type di Ya soy la nueva
 key enter
@@ -11,7 +11,7 @@ click label:"Update it"
 pausa 2000
 cierra
 sigue tray.mjs hidden
-sigue tray.mjs log icon: Lup: 1 working
+sigue tray.mjs log icon: kiri: 1 working
 sigue tray.mjs quit
 sigue tray.mjs visible
 screenshot 01-quit-names-the-update.png

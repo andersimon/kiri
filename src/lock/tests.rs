@@ -17,7 +17,7 @@ struct Stage {
 
 impl Stage {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!("lup-lock-{}", uuid::Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("kiri-lock-{}", uuid::Uuid::new_v4()));
         let project = base.join("shop");
         for folder in ["src/studio/deep", "src/studio2", "other", "a folder with spaces"] {
             fs::create_dir_all(project.join(folder)).unwrap();
@@ -264,7 +264,7 @@ fn what_was_saved_holds_in_a_copy_of_the_project() {
     assert!(lock.allows("src/studio/a.txt", &cwd));
     assert!(!lock.allows("other/x.txt", &cwd));
     assert!(!lock.allows(&stage.at("src/studio/a.txt"), &cwd), "the real folder is not the copy's");
-    // Nothing Lup writes: whatever it is, it lets nothing through.
+    // Nothing kiri writes: whatever it is, it lets nothing through.
     for saved in ["", ".", "..", "../outside", "src/../..", "/src", "C:/Windows", "src\\studio", "src//studio"] {
         let lock = Lock { papers: vec![], ..Lock::kept(&stage.project, saved) };
         assert!(!lock.allows("src/studio/a.txt", &stage.cwd()), "{saved:?}");

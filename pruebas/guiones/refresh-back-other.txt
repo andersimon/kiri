@@ -1,4 +1,4 @@
-# Going back with an AI whose history Lup keeps, in white and in narrow columns, leaving the files as they are.
+# Going back with an AI whose history kiri keeps, in white and in narrow columns, leaving the files as they are.
 repositorio {"sin_guardar":true}
 memoria {"tema":"Blanco","mesa":[[1],[2],[3]],"nuevos":[1],"lateral":false}
 pausa 3000

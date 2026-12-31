@@ -1,4 +1,4 @@
-# Lup closed and opened again with nobody in front: it puts after-restart.json away, starts one chat on its goal with
+# kiri closed and opened again with nobody in front: it puts after-restart.json away, starts one chat on its goal with
 # /away on, and carries on two more, one of them paid with a key. Opened once more, it does nothing.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[2]],"guardados":2,"ias":{"2":"Claude","3":"Claude","4":"Claude"},"keys":{"3":"openrouter"},"modos":{"4":"bypassPermissions"},"english":true}

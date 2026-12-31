@@ -42,5 +42,5 @@ pausa 700
 screenshot 07-blanco.png
 click label:"Back to the start (Alt+Home)"
 pausa 600
-screenshot 08-el-lobo-la-cierra.png
+screenshot 08-kiri-la-cierra.png
 cierra

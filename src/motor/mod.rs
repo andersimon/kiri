@@ -43,10 +43,10 @@ pub const YA_NO_ESTA: &str = "Esta conversación ya no está en el ordenador. Lo
 
 /// What an AI gets back when it asked for permission and didn't get it. The reason may follow.
 pub const DICHO_QUE_NO: &str = "The person said no.";
-/// What older Lups sent: saved chats still carry it.
+/// What older Kiris sent: saved chats still carry it.
 pub const DICHO_QUE_NO_BEFORE: &str = "La persona ha dicho que no.";
 
-/// El modo en el que a los permisos que pida la IA contesta Lup. La palabra es la de Claude Code.
+/// El modo en el que a los permisos que pida la IA contesta kiri. La palabra es la de Claude Code.
 pub const SIN_PREGUNTAR: &str = "bypassPermissions";
 
 /// Claude's mode that works without stopping but asks before deleting or pushing. The word is Claude Code's, and only
@@ -128,7 +128,7 @@ pub enum Suceso {
     Tools(Vec<String>),
     /// Ha empezado de nuevo: de lo anterior ya no se acuerda.
     DeNuevo,
-    /// Lup changed the session behind the chat here. No engine says it: it is read back with what was said.
+    /// kiri changed the session behind the chat here. No engine says it: it is read back with what was said.
     Refreshed(Line),
     Modelo(String),
     /// Cuánto piensa antes de contestar. `None` es que con ese modelo no se elige.
@@ -137,7 +137,7 @@ pub enum Suceso {
     /// Dice que no a ponerse así: sigue con lo que llevaba.
     Rechaza(Box<Suceso>),
     Aviso(String),
-    /// It was opened to ask Lup about everything and ran that without asking: it cannot be held.
+    /// It was opened to ask kiri about everything and ran that without asking: it cannot be held.
     RanUnasked(String),
     /// Algo que la persona ha escrito en este chat desde otro sitio.
     Persona {
@@ -392,7 +392,7 @@ pub enum Orden {
         texto: String,
         imagenes: Vec<Imagen>,
     },
-    /// Algo que se le escribe mientras trabaja, con el número que le pone Lup. Lo lee sin parar, en cuanto acaba el
+    /// Algo que se le escribe mientras trabaja, con el número que le pone kiri. Lo lee sin parar, en cuanto acaba el
     /// paso en el que está. Con `ya`, deja lo que hace.
     AMitad {
         id: String,
@@ -882,8 +882,8 @@ mod pruebas {
 
     #[test]
     fn soltar_un_motor_que_no_se_va_cierra_tambien_lo_que_hay_detras() {
-        // Not the temporary folder itself: other tests leave projects in it, and Lup minds what is in the one it opens.
-        let folder = std::env::temp_dir().join(format!("lup-engine-{}", std::process::id()));
+        // Not the temporary folder itself: other tests leave projects in it, and kiri minds what is in the one it opens.
+        let folder = std::env::temp_dir().join(format!("kiri-engine-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         // A ninguno le importa quedarse sin entrada.
         let arranque = Arranque {
@@ -972,7 +972,7 @@ mod pruebas {
 
     #[test]
     fn the_moment_of_its_first_tool_is_kept_and_words_are_not_one() {
-        let folder = std::env::temp_dir().join(format!("lup-engine-tool-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kiri-engine-tool-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("text.json"), "{\"tool\":false}\n").unwrap();
         std::fs::write(folder.join("tool.json"), "{\"tool\":true}\n").unwrap();

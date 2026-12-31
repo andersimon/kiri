@@ -356,7 +356,8 @@ fn kept_by_git(path: &Path) -> bool {
     let Some(git) = all.iter().position(|part| part == ".git") else { return false };
     let under = all[git + 1..].join("/");
     let starts = |folder: &str| under.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-    ["refs/lup", "logs/refs/lup", "packed-refs", "worktrees"].iter().any(|folder| starts(folder))
+    // Under kiri's name and under Lup's, from before: its refs, and the folder it keeps inside git.
+    ["refs/kiri", "logs/refs/kiri", "kiri", "refs/lup", "logs/refs/lup", "lup", "packed-refs", "worktrees"].iter().any(|folder| starts(folder))
 }
 
 /// Whether that folder has a repository in it, a few folders down at most. What is built is not looked through.

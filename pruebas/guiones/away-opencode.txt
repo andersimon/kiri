@@ -1,4 +1,4 @@
-# /away holds OpenCode to the same limits as Claude, in "Never ask". It is opened to ask about everything and Lup answers:
+# /away holds OpenCode to the same limits as Claude, in "Never ask". It is opened to ask about everything and kiri answers:
 # a forced push and writing outside are refused at once, the turn ends there, and what /away sends next says why (the fake
 # one answers with what it was told). Writing inside goes on. Off again, the engine is opened as before and nothing asks.
 repositorio {"sin_guardar":true}

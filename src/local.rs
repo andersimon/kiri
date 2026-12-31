@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_file_is_found_and_through_a_local_junction_too() {
-        let base = std::env::temp_dir().join(format!("lup-local-{}", uuid::Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("kiri-local-{}", uuid::Uuid::new_v4()));
         let project = base.join("project");
         let apart = base.join("apart");
         std::fs::create_dir_all(&project).unwrap();

@@ -1,5 +1,5 @@
-// La conexión con Lup. Si se corta vuelve sola, y lo que se mandó sin que llegara el acuse sale otra vez con la misma seña:
-// Lup solo lo hace una vez.
+// La conexión con kiri. Si se corta vuelve sola, y lo que se mandó sin que llegara el acuse sale otra vez con la misma seña:
+// kiri solo lo hace una vez.
 import { VERSION, azar, clave_de, claves, en_letras } from './cifrado.js';
 import { t } from './texts.js';
 
@@ -86,9 +86,9 @@ export class Canal {
           return;
         }
         if (dicho.no) return void this.no_entra(dicho.no, dicho.segundos);
-        const de_lup = clave_de(dicho.azar);
-        if (llaves || !de_lup) return;
-        llaves = claves(con, suyo, de_lup, movil);
+        const de_kiri = clave_de(dicho.azar);
+        if (llaves || !de_kiri) return;
+        llaves = claves(con, suyo, de_kiri, movil);
         toma.send(llaves.manda.cierra(JSON.stringify({ que: 'hola', nombre: como_se_llama() })));
         return;
       }
@@ -96,7 +96,7 @@ export class Canal {
       try {
         mensaje = JSON.parse(llaves.recibe.abre(new Uint8Array(data)));
       } catch {
-        // No lo ha cerrado Lup, o falta alguno: no se cree nada más de esta conexión.
+        // No lo ha cerrado kiri, o falta alguno: no se cree nada más de esta conexión.
         this.se_corta();
         return;
       }
@@ -149,7 +149,7 @@ export class Canal {
     return true;
   }
 
-  /** Lo que se pide a Lup. Devuelve su seña. */
+  /** Lo que se pide a kiri. Devuelve su seña. */
   ordena(orden) {
     const sena = en_letras(azar(16));
     const salio = this.dice({ que: 'orden', sena, orden });
@@ -163,7 +163,7 @@ export class Canal {
     for (const [sena, una] of this.van) {
       const escrito = una.orden.hace === 'escribe' || una.orden.hace === 'empieza';
       const reciente = Date.now() - una.cuando < SE_ENFRIA;
-      // Con el mismo Lup, la seña evita que se haga dos veces. Con otro no lo sabe nadie: se pregunta.
+      // Con el mismo kiri, la seña evita que se haga dos veces. Con otro no lo sabe nadie: se pregunta.
       if (una.arranque === this.arranque ? escrito || reciente : una.arranque === null && reciente) {
         una.arranque = this.arranque;
         una.duda = false;

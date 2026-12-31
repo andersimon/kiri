@@ -352,9 +352,9 @@ mod tests {
             ("Open /f/dev/x and /c/work/y.txt.", vec![r"F:\dev\x", r"C:\work\y.txt"]),
             ("Twice: D:\\shop and d:/SHOP", vec![r"D:\shop"]),
             ("path=D:\\shop\nD:\\web", vec![r"D:\shop", r"D:\web"]),
-            (r"C:\Users\ana\code\lup and C:\Users\ana\AppData\Roaming\lup", vec![
-                r"C:\Users\ana\code\lup",
-                r"C:\Users\ana\AppData\Roaming\lup",
+            (r"C:\Users\ana\code\kiri and C:\Users\ana\AppData\Roaming\kiri", vec![
+                r"C:\Users\ana\code\kiri",
+                r"C:\Users\ana\AppData\Roaming\kiri",
             ]),
             (r"D:\a\..\b", vec![r"D:\b"]),
             (r#"In "D:\Games (old)" and D:\v(2), now"#, vec![r"D:\Games (old)", r"D:\v(2)"]),
@@ -625,7 +625,7 @@ mod tests {
 
     #[test]
     fn what_is_in_the_project_is_left_out_by_its_name_there() {
-        let project = std::env::temp_dir().join(format!("lup-named-{}", uuid::Uuid::new_v4())).join("shop");
+        let project = std::env::temp_dir().join(format!("kiri-named-{}", uuid::Uuid::new_v4())).join("shop");
         for file in ["src/legacy/old.rs", "src/lock/mod.rs", "src/main.rs", "docs/a.md", "README.md"] {
             let path = project.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn on_this_computer_a_folder_need_not_exist() {
-        let temp = std::env::temp_dir().join("lup-named-not-there").join("new");
+        let temp = std::env::temp_dir().join("kiri-named-not-there").join("new");
         assert_eq!(named_in(&format!("Make `{}` for it", temp.display())), [temp]);
         let home = std::env::var("USERPROFILE").unwrap();
         assert_eq!(named_in(&format!("Look in {home} and C:\\Windows")), Vec::<PathBuf>::new());

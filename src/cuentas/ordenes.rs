@@ -71,7 +71,7 @@ pub fn instala(ia: Ia, npm: Option<&Path>) -> Vec<Encargo> {
     }
 }
 
-/// Donde deja Node.js el suyo: recién instalado, el PATH de Lup aún no lo sabe.
+/// Donde deja Node.js el suyo: recién instalado, el PATH de kiri aún no lo sabe.
 fn en_su_sitio() -> PathBuf {
     let programas = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
     PathBuf::from(programas).join("nodejs").join("npm.cmd")

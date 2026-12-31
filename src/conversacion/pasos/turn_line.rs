@@ -168,24 +168,24 @@ impl Conversacion {
             .rounded(px(7.))
             .text_sm()
             .cursor_pointer()
-            .hover(|row| row.bg(t.roce()))
+            .hover(|row| row.bg(t.raised()))
             .child(self.dibujo(IconName::Layers, now, cx))
             .child(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(if now { t.lana() } else { t.lana_media() })
+                    .text_color(if now { t.ink() } else { t.ink_soft() })
                     .child(self.marcado.llano(said, cx).con_mano(true)),
             )
             .when(!behind.is_empty(), |row| {
-                row.child(div().flex_none().text_color(t.lana_tenue()).child(self.marcado.llano(behind, cx).con_mano(true)))
+                row.child(div().flex_none().text_color(t.ink_muted()).child(self.marcado.llano(behind, cx).con_mano(true)))
             })
             .when(summary.failed > 0, |row| {
                 let said = match summary.failed {
                     1 => t!("step.one_failed"),
                     count => t!("step.some_failed", count = count),
                 };
-                row.child(div().flex_none().text_color(t.grana()).child(said))
+                row.child(div().flex_none().text_color(t.error()).child(said))
             })
             .child(self.flecha(open, cx))
             .on_click(cx.listener(move |this, _, _, cx| {

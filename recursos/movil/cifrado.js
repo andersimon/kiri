@@ -51,18 +51,18 @@ export class Cerradura {
   }
 }
 
-export function una_clave(secreto, del_movil, de_lup, movil, hacia) {
+export function una_clave(secreto, del_movil, de_kiri, movil, hacia) {
   const sal = new Uint8Array(64);
   sal.set(del_movil);
-  sal.set(de_lup, 32);
-  const para = a_letras.encode(`Lup en el móvil ${VERSION} · ${movil ?? 'nuevo'} · ${hacia}`);
+  sal.set(de_kiri, 32);
+  const para = a_letras.encode(`kiri en el móvil ${VERSION} · ${movil ?? 'nuevo'} · ${hacia}`);
   return hkdf(sha256, secreto, sal, para, 32);
 }
 
 /** Las dos llaves de una conexión. */
-export function claves(secreto, del_movil, de_lup, movil) {
+export function claves(secreto, del_movil, de_kiri, movil) {
   return {
-    manda: new Cerradura(una_clave(secreto, del_movil, de_lup, movil, 'hacia Lup')),
-    recibe: new Cerradura(una_clave(secreto, del_movil, de_lup, movil, 'hacia el móvil')),
+    manda: new Cerradura(una_clave(secreto, del_movil, de_kiri, movil, 'hacia kiri')),
+    recibe: new Cerradura(una_clave(secreto, del_movil, de_kiri, movil, 'hacia el móvil')),
   };
 }

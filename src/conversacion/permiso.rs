@@ -17,10 +17,10 @@ use super::{Conversacion, SIN_PREGUNTAR};
 use super::piezas::{ANCHO, fijo};
 use super::twice::Target;
 use super::vista::{Archivo, Cuerpo, Fila, Lineas, Vista};
-use crate::efectos::{self, Mantener};
 use crate::hilo::Estado;
 use crate::ias::Ia;
 use crate::marcar::{Texto, Trozo, Zona};
+use crate::motion::{self, Hold};
 use crate::motor::herramienta::{self, Clase, a_la_vista, recorta};
 use crate::motor::{ClaseOpcion, ClasePermiso, OpcionPermiso, Orden, Permiso, Pregunta, Respuesta};
 use crate::piezas::{Pulsable as _, cuantas, de_azul, linea_de_cambio};
@@ -56,8 +56,8 @@ pub struct Borrador {
     /// De qué permiso es.
     id: String,
     desde: Option<Instant>,
-    /// Desde cuándo la recorre la luz: empieza cuando de verdad la tienes delante.
-    luz: Option<Instant>,
+    /// Since when the card has been seen: its edge fades in when it is really in front of you.
+    seen: Option<Instant>,
     /// Lo que pide, preparado. Falta mientras se compara con lo que hay en el disco.
     pub(super) vista: Option<Vista>,
     elegidas: Vec<BTreeSet<usize>>,
@@ -320,7 +320,7 @@ impl Conversacion {
                 Some(vista) => (self.marcado.llano(vista.titulo.clone(), cx), self.accion(vista, cx)),
                 None => (
                     self.marcado.llano(t!("card.wants_change_one", ai = nombre).into_owned(), cx),
-                    div().px_4().text_sm().text_color(t.lana_tenue()).child(t!("card.looking")).into_any_element(),
+                    div().px_4().text_sm().text_color(t.ink_muted()).child(t!("card.looking")).into_any_element(),
                 ),
             },
             ClasePermiso::Preguntas(preguntas) => {
@@ -331,17 +331,17 @@ impl Conversacion {
         };
         // En las pruebas la ventana está fuera de la pantalla y nunca es la activa.
         if window.is_window_active() || cfg!(feature = "manejo") {
-            self.borrador.luz.get_or_insert_with(Instant::now);
+            self.borrador.seen.get_or_insert_with(Instant::now);
         }
-        let desde = self.borrador.luz.filter(|_| !self.marcado.leyendo());
-        let luz = efectos::vuelta(desde, 11., t.azul_letra(), window, cx);
+        // To be copied it is drawn all at once.
+        let shown = if self.marcado.leyendo() { 1. } else { motion::fade_in(self.borrador.seen, window, cx) };
         let tarjeta = div()
             .v_flex()
             .w_full()
             .rounded(px(11.))
             .border_1()
-            .border_color(t.azul().opacity(0.7))
-            .bg(t.realce())
+            .border_color(t.line_strong().blend(t.accent().opacity(shown)))
+            .bg(t.card())
             .overflow_hidden()
             .child(
                 div()
@@ -355,14 +355,14 @@ impl Conversacion {
                             div()
                                 .flex_none()
                                 .text_sm()
-                                .text_color(t.lana_tenue())
+                                .text_color(t.ink_muted())
                                 .child(t!("card.more", count = quedan)),
                         )
                     }),
             )
             .child(cuerpo)
             .child(self.botones(&permiso, cx));
-        let zona = self.marcado.zona(Zona::Fija).w_full().max_w(ANCHO).mx_auto().mb_2().child(tarjeta).children(luz);
+        let zona = self.marcado.zona(Zona::Fija).w_full().max_w(ANCHO).mx_auto().mb_2().child(tarjeta);
         Some(self.se_copia(zona, cx).into_any_element())
     }
 
@@ -377,7 +377,7 @@ impl Conversacion {
                 .items_start()
                 .gap_2()
                 .text_sm()
-                .child(div().pt(px(3.)).child(Icon::new(IconName::TriangleAlert).xsmall().text_color(t.lana())))
+                .child(div().pt(px(3.)).child(Icon::new(IconName::TriangleAlert).xsmall().text_color(t.ink())))
                 .child(div().min_w_0().child(texto(aviso)))
         }));
         let archivo = vista.archivo.as_ref().map(|archivo| cabecera(archivo, texto(&archivo.ruta), cx));
@@ -389,7 +389,7 @@ impl Conversacion {
                     .max_h(px(300.))
                     .overflow_y_scroll()
                     .track_scroll(&self.borrador.rueda)
-                    .child(fijo(texto(dicho), t.lana()).px_4()),
+                    .child(fijo(texto(dicho), t.ink()).px_4()),
                 Scrollbar::vertical(&self.borrador.rueda).id("barra-detalle"),
             )),
             Cuerpo::Lineas(lineas) => Some(con_barras(
@@ -399,7 +399,7 @@ impl Conversacion {
         };
         div()
             .v_flex()
-            .children(explica.into_iter().map(|dicho| dicho.px_4().text_sm().text_color(t.lana_media())))
+            .children(explica.into_iter().map(|dicho| dicho.px_4().text_sm().text_color(t.ink_soft())))
             .when(!vista.avisos.is_empty(), |caja| {
                 caja.child(con_barras(
                     div()
@@ -414,7 +414,7 @@ impl Conversacion {
                 ))
             })
             .children(archivo.map(|archivo| archivo.px_4().pt_1p5()))
-            .children(cuerpo.map(|cuerpo| cuerpo.mt_2().bg(t.hondo())))
+            .children(cuerpo.map(|cuerpo| cuerpo.mt_2().bg(t.well())))
             .into_any_element()
     }
 
@@ -425,7 +425,7 @@ impl Conversacion {
             div()
                 .v_flex()
                 .gap_2()
-                .child(div().text_color(t.lana_media()).child(self.marcado.llano(pregunta.texto.clone(), cx)))
+                .child(div().text_color(t.ink_soft()).child(self.marcado.llano(pregunta.texto.clone(), cx)))
                 .children(pregunta.opciones.iter().enumerate().map(|(o, opcion)| {
                     let elegida = self.borrador.elegidas.get(p).is_some_and(|e| e.contains(&o));
                     let texto = |dicho: &str| self.marcado.llano(dicho.to_string(), cx).con_mano(true);
@@ -446,18 +446,18 @@ impl Conversacion {
                         .py_2()
                         .rounded(px(7.))
                         .border_1()
-                        .border_color(if elegida { t.lana_tenue() } else { t.hebra() })
-                        .bg(if elegida { t.pulsado() } else { t.pano() })
+                        .border_color(if elegida { t.ink_muted() } else { t.line() })
+                        .bg(if elegida { t.selected() } else { t.base() })
                         .cursor_pointer()
-                        .hover(|s| s.border_color(t.hebra_fuerte()))
-                        .child(div().pt(px(2.)).child(Icon::new(icono).small().text_color(t.lana_media())))
+                        .hover(|s| s.border_color(t.line_strong()))
+                        .child(div().pt(px(2.)).child(Icon::new(icono).small().text_color(t.ink_soft())))
                         .child(
                             div()
                                 .v_flex()
                                 .min_w_0()
                                 .child(div().font_weight(FontWeight::MEDIUM).child(nombre))
                                 .when(!opcion.detalle.is_empty(), |caja| {
-                                    caja.child(div().text_sm().text_color(t.lana_media()).child(detalle))
+                                    caja.child(div().text_sm().text_color(t.ink_soft()).child(detalle))
                                 }),
                         )
                         .on_click(cx.listener(move |este, _, _, cx| {
@@ -515,7 +515,7 @@ impl Conversacion {
             _ => None,
         };
         let pista = |texto: std::borrow::Cow<'static, str>| {
-            let (texto, color) = again.clone().map_or((texto, t.lana_tenue()), |again| (again, t.lana()));
+            let (texto, color) = again.clone().map_or((texto, t.ink_muted()), |again| (again, t.ink()));
             div().ml_auto().text_xs().text_color(color).child(texto)
         };
         if let ClasePermiso::Preguntas(preguntas) = &permiso.clase {
@@ -547,7 +547,7 @@ impl Conversacion {
             let suyo = (SharedString::from(format!("permiso-{id}")), ix);
             if permiso.delicado && opcion.clase == ClaseOpcion::Permitir && !mirando {
                 let este = cx.entity().downgrade();
-                return Mantener::nuevo(suyo, t!("card.hold"), move |window, cx| {
+                return Hold::new(suyo, t!("card.hold"), move |window, cx| {
                     let si = Respuesta::Opcion(elegida.clone());
                     este.update(cx, |este, cx| este.contesta(&id, si, window, cx)).ok();
                 })
@@ -598,8 +598,8 @@ fn cabecera(archivo: &Archivo, ruta: Texto, cx: &App) -> Div {
         .items_center()
         .gap_2()
         .text_sm()
-        .text_color(t.lana_media())
-        .child(div().min_w_0().text_color(t.lana()).child(ruta))
+        .text_color(t.ink_soft())
+        .child(div().min_w_0().text_color(t.ink()).child(ruta))
         .children(archivo.dicho.clone().map(|dicho| div().flex_none().child(dicho)))
         .child(cuantas(archivo.cuenta, cx))
 }
@@ -625,7 +625,7 @@ fn lista_de_lineas(
                         .px_4()
                         .font_family(crate::tema::LETRA)
                         .whitespace_nowrap()
-                        .bg(t.pulsado())
+                        .bg(t.selected())
                 }
             })
             .collect()

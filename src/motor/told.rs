@@ -1,7 +1,7 @@
-//! What an AI is told when Lup holds it to something. It is for the AI, not for the person: all of it in English.
+//! What an AI is told when kiri holds it to something. It is for the AI, not for the person: all of it in English.
 
 /// When a tool is asked for where only words are wanted.
-pub const WORDS_ONLY: &str = "Lup asked for words only here, so no tool can be used. Answer in plain text with what you already know.";
+pub const WORDS_ONLY: &str = "kiri asked for words only here, so no tool can be used. Answer in plain text with what you already know.";
 
 /// When the person allows a command the lock asked about.
 pub const SAID_YES: &str = "The person said yes.";
@@ -78,14 +78,14 @@ pub fn not_in_away(why: AwayNo) -> &'static str {
     match why {
         AwayNo::Push => "Not allowed in /away: forcing a push or deleting anything on the server; go on without it.",
         AwayNo::NoWayBack => {
-            "Not allowed in /away: it could not be undone (.git, Lup's checkpoints or ignored files); go on without it."
+            "Not allowed in /away: it could not be undone (.git, kiri's checkpoints or ignored files); go on without it."
         }
         AwayNo::Outside => {
             "Not allowed in /away: changing anything outside the project and what the request names; go on without it."
         }
         AwayNo::Secret => "Not allowed in /away: opening or changing a secret file or a sign-in; go on without it.",
         AwayNo::Untold => {
-            "Not allowed in /away: Lup cannot tell what this would change; write the paths out in full (`find … -exec sed \
+            "Not allowed in /away: kiri cannot tell what this would change; write the paths out in full (`find … -exec sed \
              -i … {} +` and `git apply` pass too), or go on without it."
         }
         AwayNo::Settings => {

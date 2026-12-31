@@ -217,7 +217,7 @@ pub(super) fn files_back(
         Err(why) if back.archivos.is_empty() => return Err(why),
         Err(why) => (vec![], Some(t!("back.commands_failed", why = why).into_owned())),
     };
-    // The disk is not looked at again: this has taken a while, and what was saved meanwhile is not Lup's to undo.
+    // The disk is not looked at again: this has taken a while, and what was saved meanwhile is not kiri's to undo.
     copy.wrote(&back.archivos, &written)
         .map_err(|error| t!("undo.no_undo", saved = copy.carpeta().display(), error = error).into_owned())?;
     back.archivos.extend(written.into_iter().map(|(path, _)| path));
@@ -266,7 +266,7 @@ mod tests {
     use crate::repo::pruebas::{Carpeta, guarda_todo, pon, repo_de_usar_y_tirar};
     use crate::volver::Corte;
     use crate::volver::punto::Tocado;
-    use crate::volver::vuelve::{Quien, los_de_lup};
+    use crate::volver::vuelve::{Quien, los_de_kiri};
 
     /// The card for going back to "m1" in that repository, with every row ticked. `edited` are the AI's own files, with
     /// what each said before it (nothing, if it was not there) and what it left in it.
@@ -283,7 +283,7 @@ mod tests {
                 Tocado { ruta: base.join(name), copia: copy, dejo, exacto, borro: false, cuando: None, otra_mano: false, con, parecidos }
             })
             .collect();
-        let (files, unknown) = los_de_lup(&touched, &[], data, base);
+        let (files, unknown) = los_de_kiri(&touched, &[], data, base);
         assert!(unknown.is_empty() && files.len() == edited.len(), "{unknown:?}");
         let known: Vec<_> = touched.iter().map(|one| one.ruta.clone()).collect();
         let found = turns::changed(base, 7, data, "m1", &known, LOOKS).unwrap().unwrap();
@@ -291,7 +291,7 @@ mod tests {
         let chat = serde_json::json!({"id": 7, "ia": "Claude", "proyecto": base, "titulo": "", "modo": "", "cuando": 0});
         let chat = serde_json::from_value(chat).unwrap();
         let mut plan = Plan::sin_archivos("m1".into(), "go".into(), 1, Corte::default(), &chat);
-        (plan.archivos, plan.quien) = (files, Some(Quien::Lup));
+        (plan.archivos, plan.quien) = (files, Some(Quien::Kiri));
         plan.commands = ByCommand::Found(Box::new(found), ticked);
         plan
     }

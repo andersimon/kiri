@@ -172,7 +172,7 @@ impl Trozo {
         // La letra tenue no se leería sobre el azul.
         let como = HighlightStyle {
             background_color: Some(cx.theme().selection),
-            color: Some(cx.t().lana()),
+            color: Some(cx.t().ink()),
             ..HighlightStyle::default()
         };
         let marcado = marcado.filter(|marcado| !marcado.is_empty()).map(|marcado| (marcado, como));
@@ -363,10 +363,10 @@ impl Marcado {
             .py_1()
             .rounded(px(7.))
             .border_1()
-            .border_color(t.hebra_fuerte())
-            .bg(t.realce())
+            .border_color(t.line_strong())
+            .bg(t.card())
             .text_sm()
-            .text_color(t.lana())
+            .text_color(t.ink())
             .child(Icon::new(IconName::Check).xsmall())
             .child(t!("chat.copy.done"));
         let encima = anchored().position(donde + point(px(12.), px(12.))).snap_to_window_with_margin(px(8.));

@@ -1,4 +1,4 @@
-//! El pie de la conversación: lo que haya que decir, lo que espera turno, el sitio de la hebra y el cuadro de
+//! El pie de la conversación: lo que haya que decir, lo que espera turno, la raya de trabajo y el cuadro de
 //! escribir.
 
 use std::borrow::Cow;
@@ -26,13 +26,13 @@ use crate::ayuda::Ayuda;
 use crate::charla::Pieza;
 use crate::claves::Claves;
 use crate::copias::Copias;
-use crate::efectos::{self, FRANJA, FRANJA_BAJA, Viva};
 use crate::flotante::ancho_en_un_cuadro;
 use crate::hilo::Estado;
 use crate::ias::{Habla, Ia};
 use crate::esquema::CONTEXTO as EN_EL_ESQUEMA;
 use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
+use crate::motion::working;
 use crate::motor::{ClasePermiso, Imagen, ONLY_IF_RISKY, VACIA, lee_a_mitad};
 use crate::piezas::{boton, duracion};
 use crate::sugerencias::ahead::{first_word, to_walk};
@@ -70,7 +70,7 @@ pub fn modos(ia: Ia) -> &'static [Modo] {
     }
 }
 
-/// Si a esa IA se le dice en qué modo va. A las que no, solo les contesta Lup a los permisos.
+/// Si a esa IA se le dice en qué modo va. A las que no, solo les contesta kiri a los permisos.
 pub fn se_le_dice_el_modo(ia: Ia) -> bool {
     modos(ia).len() > SI_PREGUNTA_O_NO.len()
 }
@@ -232,14 +232,6 @@ impl Conversacion {
         self.adjuntos.len() + self.los_sin_leer().map(|recado| recado.adjuntos.len()).sum::<usize>()
     }
 
-    /// La hebra nota cada letra, a la altura del cursor.
-    pub(super) fn pellizca(&mut self, cx: &mut Context<Self>) {
-        let entrada = self.entrada.read(cx);
-        let algo = !entrada.value().trim().is_empty();
-        let cursor = entrada.prepaint_caret_geometry().map(|sitio| f32::from(sitio.cursor_bounds().left()));
-        self.hebra.update(cx, |hebra, cx| hebra.escribe(cursor, algo, cx));
-    }
-
     pub(super) fn ha_escrito(&mut self, cx: &mut Context<Self>) {
         // Al empezar a escribir se va despertando la IA, para que conteste antes.
         let dormida = self.motor.is_none() && !self.se_resiste;
@@ -381,7 +373,7 @@ impl Conversacion {
     }
 
     /// The grey that finishes what is being typed: also while the AI works, but not with something waiting for an
-    /// answer, the wolf tidying it or where nothing can be written.
+    /// answer, kiri tidying it or where nothing can be written.
     fn grey_typed(&self, window: &Window, cx: &App) -> Option<SharedString> {
         let hidden = !self.permisos.is_empty()
             || self.abierta_en.is_some()
@@ -432,7 +424,7 @@ impl Conversacion {
         let harmless = if self.sugerencias.update(cx, |lista, cx| lista.escapa(window, cx))
             || self.marcado.desmarca(cx)
             || self.deja_lo_de_volver(window, cx)
-            || self.quita_lo_del_lobo(cx)
+            || self.quita_la_ayuda(cx)
         {
             true
         } else if !self.se_ve_lo_hablado() {
@@ -599,7 +591,7 @@ impl Conversacion {
         self.pon_la_invitacion(window, cx);
         self.gives_back_to_box(window, cx);
         let t = cx.t();
-        // While the wolf works on it, what is written waits, dimmed.
+        // While kiri works on it, what is written waits, dimmed.
         let tidying = self.preparador.read(cx).is_working();
         let tarjeta = self.tarjeta(window, cx);
         // They never meet: one is for the empty box and the other needs something typed.
@@ -627,7 +619,8 @@ impl Conversacion {
             .children(self.cut_off_line(cx))
             .children(self.limit_line(cx))
             .children(self.shot_above_the_box(cx))
-            .child(self.sitio_de_la_hebra(cx))
+            // Over the box, and inside its rounded corners.
+            .child(div().w_full().max_w(ANCHO).mx_auto().px(px(11.)).py(px(3.)).child(working::line(self.estado)))
             .child(
                 div()
                     .relative()
@@ -639,8 +632,8 @@ impl Conversacion {
                             .v_flex()
                             .rounded(px(11.))
                             .border_1()
-                            .border_color(if enfocado { t.hebra_fuerte() } else { t.hebra() })
-                            .bg(t.hondo())
+                            .border_color(if enfocado { t.line_strong() } else { t.line() })
+                            .bg(t.well())
                             .when(!self.adjuntos.is_empty(), |caja| {
                                 caja.child(div().h_flex().flex_wrap().gap_2().px_3().pt_3().children(
                                     self.adjuntos.iter().enumerate().map(|(ix, adjunto)| {
@@ -668,27 +661,10 @@ impl Conversacion {
             )
     }
 
-    /// Encima del cuadro. Aquí solo se le guarda el sitio: se pinta aparte, que no para de moverse.
-    fn sitio_de_la_hebra(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let este = cx.entity();
-        let coloca = move |franja, window: &mut Window, cx: &mut App| {
-            let Self { hebra, hueco, .. } = este.read(cx);
-            let (hebra, Some(hueco)) = (hebra.clone(), *hueco) else { return };
-            hebra.update(cx, |hebra, _| hebra.coloca(franja, hueco));
-            efectos::pon(&hebra, Viva::pinta, window, cx);
-        };
-        canvas(coloca, |_, _, _, _| {})
-            .flex_none()
-            .w_full()
-            .max_w(ANCHO)
-            .mx_auto()
-            .h(if self.es_bajo() { FRANJA_BAJA } else { FRANJA })
-    }
-
-    /// Lo que solo pasa a veces y hay que decir con palabras. Lo demás lo cuentan la hebra y la cabecera.
+    /// Lo que solo pasa a veces y hay que decir con palabras. Lo demás lo cuentan la raya y la cabecera.
     fn hay_que_decir(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = cx.t();
-        let fila = div().h_flex().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().text_sm().text_color(t.lana_tenue());
+        let fila = div().h_flex().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().text_sm().text_color(t.ink_muted());
         if let Some(programa) = &self.abierta_en {
             let dicho = t!("chat.box.open_in", program = programa);
             let sigue = Button::new("de-todos-modos")
@@ -697,7 +673,7 @@ impl Conversacion {
                 .label(t!("chat.box.go_anyway"))
                 .tooltip(t!("chat.box.go_anyway_tip"))
                 .on_click(cx.listener(|este, _, _, cx| este.sigue_de_todos_modos(cx)));
-            let fila = fila.flex_wrap().justify_between().child(div().text_color(t.lana()).child(dicho)).child(sigue);
+            let fila = fila.flex_wrap().justify_between().child(div().text_color(t.ink()).child(dicho)).child(sigue);
             return Some(fila.into_any_element());
         }
         if self.cargando {
@@ -754,12 +730,12 @@ impl Conversacion {
             .child(canvas(mide, |_, _, _, _| {}).absolute().size_full());
         // After one Esc, asking for the second takes the place of it all, and is said even if it has to push.
         if let Some(Target::Stop(_)) = self.waiting_for_esc() {
-            let otra = div().flex_none().px_1().text_sm().text_color(t.lana()).child(t!("chat.box.esc_again"));
+            let otra = div().flex_none().px_1().text_sm().text_color(t.ink()).child(t!("chat.box.esc_again"));
             return hueco.child(otra);
         }
         let tiempo = self.tiempo();
         let cifra = |(dicho, explica): (SharedString, Cow<'static, str>)| {
-            let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(t.lana_tenue());
+            let cifra = div().id("tiempo").flex_none().px_1().text_sm().text_color(t.ink_muted());
             cifra.child(dicho).tooltip(move |window, cx| Tooltip::new(explica.clone().into_owned()).build(window, cx))
         };
         if !self.trabaja() {
@@ -771,7 +747,7 @@ impl Conversacion {
                 .small()
                 .flex_none()
                 .cursor_pointer()
-                .text_color(t.lana_tenue())
+                .text_color(t.ink_muted())
                 .label(dicho)
                 .tooltip(t!("chat.box.stop"))
                 .accessibility_label(t!("chat.box.stop"))

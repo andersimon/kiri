@@ -24,7 +24,7 @@ pub use lista::{Suyo, dollars, precio_corto};
 pub use panel::Contenido as ContenidoDeClaves;
 pub use pide::{Contestado, Elegido, pregunta};
 pub use proveedor::Proveedor;
-pub use surtido::{para_el_lobo, unos_cuantos};
+pub use surtido::{for_the_help, unos_cuantos};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -43,7 +43,7 @@ use clave::Clave;
 use conocidos::{CONOCIDOS, Suya, conocido};
 use entorno::{claude_con, claude_de_siempre, codex_con, en_windows, la_de_windows, opencode_con};
 
-/// En un hilo, que se paga con la clave que la persona tiene en las variables de Windows, y no con una puesta en Lup.
+/// En un hilo, que se paga con la clave que la persona tiene en las variables de Windows, y no con una puesta en kiri.
 pub const LA_DE_WINDOWS: &str = "windows";
 
 /// Un proveedor de los que ha puesto la persona.
@@ -97,7 +97,7 @@ pub enum Cobro {
     Gratis,
     /// Corre en su ordenador.
     EnCasa,
-    /// Va con algo que se puso fuera de Lup, y no se sabe con qué. Mejor avisar de más.
+    /// Va con algo que se puso fuera de kiri, y no se sabe con qué. Mejor avisar de más.
     PuedeCobrar,
     /// Su IA lo dirá al contestar, y aún no ha contestado.
     NoSeSabe,
@@ -149,7 +149,7 @@ fn ruta_de_los_modelos(sitio: &Path) -> PathBuf {
 }
 
 impl Claves {
-    /// Al abrir Lup, con lo que haya apuntado en su memoria. De cada clave solo se mira cómo acaba.
+    /// Al abrir kiri, con lo que haya apuntado en su memoria. De cada clave solo se mira cómo acaba.
     pub fn abre(proveedores: &[Proveedor], cx: &mut App) {
         let mut modelos: BTreeMap<String, Vec<Suyo>> = match proveedores.is_empty() {
             true => BTreeMap::new(),
@@ -175,7 +175,7 @@ impl Claves {
         Self::puestos(cx).iter().find(|puesto| puesto.proveedor.id == id)
     }
 
-    /// Lo que se apunta en la memoria de Lup: cuáles hay, sin sus claves.
+    /// Lo que se apunta en la memoria de kiri: cuáles hay, sin sus claves.
     pub fn apuntados(cx: &App) -> Vec<Proveedor> {
         Self::puestos(cx).iter().map(|puesto| puesto.proveedor.clone()).collect()
     }
@@ -350,7 +350,7 @@ impl Claves {
         clave_de.is_some_and(|id| Self::de(id, cx).is_none_or(Puesto::cobra))
     }
 
-    /// Claude como lo abre Lup con la cuenta de la persona: sin las claves que haya en Windows. Con ellas puestas diría que
+    /// Claude como lo abre kiri con la cuenta de la persona: sin las claves que haya en Windows. Con ellas puestas diría que
     /// se ha entrado aunque no, y cobraría a la clave.
     pub fn solo_con_la_cuenta() -> Entorno {
         claude_de_siempre(en_windows)

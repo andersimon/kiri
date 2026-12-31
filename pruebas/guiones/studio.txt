@@ -34,5 +34,5 @@ screenshot 05-master.png
 key secondary-shift-m
 pausa 1500
 screenshot 06-the-studio.png
-enseña .lup/studio/manifest.json
+enseña .kiri/studio/manifest.json
 cierra

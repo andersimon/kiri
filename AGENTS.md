@@ -1,6 +1,6 @@
-# Lup
+# kiri
 
-A Windows program, in Rust and with GPUI, for working with many AIs at once. What it does and why, in `GUIDE.md`.
+A Windows program, in Rust and with GPUI, for working with many AIs at once. Its name is always lowercase. A derivative of imdaricky/LUP (`NOTICE`). What it does and why, in `GUIDE.md`.
 
 ## Commands
 You need Windows 11, Visual Studio's C++ tools and **Rust 1.101 or newer**: with 1.100, Cargo does not understand `trim-paths` and does not even start compiling.
@@ -29,7 +29,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 
 - `locales/`: every text people see, one file per language. English is the default. `src/i18n.rs` checks that they match
 - `src/ias.rs`: which AIs there are, how they are installed and how you sign in to each
-- `src/motor/`: how Lup talks to them. `claude.rs`, `codex.rs`, and `acp.rs` for the rest
+- `src/motor/`: how kiri talks to them. `claude.rs`, `codex.rs`, and `acp.rs` for the rest
 - `src/modelos.rs`, `src/selector.rs`: the models and the list where they are chosen
 - `src/under_way.rs`: what a project is when its folder is chosen, and the first messages of its card (`src/lanzador/under_way.rs`)
 - `src/claves/`: providers with your own key. `entorno.rs` decides what each program receives
@@ -41,7 +41,10 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/terminal.rs`: the terminal, on Alacritty's engine
 - `src/trust.rs`: whether a folder may run things: before git or an AI starts in it, its git settings are read, and if they run programs the person is asked
 - `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
-- `src/tema.rs`: the only place with colors
+- `src/tema.rs`: the only place with colors. Tetsu (dark, default) and Washi (light); `docs/brand/TOKENS.json` mirrors it
+- `src/brand.rs`, `src/motion/`: the name and the mark, and what moves
+- `assets/brand/`: the name and a placeholder monogram; to change them, see the top of `make.mjs` there. `docs/brand/`: the brand book
+- `poner-al-dia.sh` builds `kiri.exe` (`kiri-studio.exe` with `--features studio`); `repartir/hacer.mjs` packs the zip
 - `pruebas/guiones/`: scripts that drive the window. `pruebas/ia-de-mentira/`: fake AIs, which cost nothing
 
 ## Rules
@@ -49,13 +52,12 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - A text people see goes in `locales/`, never in the code. Texts sent to an AI, and anything saved or used to find things, are not visible texts: translating them can break something.
 - Nobody pays by accident: the subscription is the normal way, and a key is only used if the person chooses it.
 - Keys go to the Windows Credential Manager. Never to a file, a log or a program's arguments.
-- Lup does not touch passwords or account sign-ins: each AI opens its own with its own program.
+- kiri does not touch passwords or account sign-ins: each AI opens its own with its own program.
 - What pays for a video is sent from one place, `studio/queue.rs`, once, after being written on the disk. An unclear answer is `Unknown` and is never repeated.
-- `.lup/studio/manifest.json` may come from someone else's project: nothing in it is taken as an address for a key, nor as a file outside its folder.
+- `.kiri/studio/manifest.json` may come from someone else's project: nothing in it is taken as an address for a key, nor as a file outside its folder.
 - In `copias/`, `cambios/`, `volver/`, `rastreo/` and `papelera.rs`, a bug deletes someone's work: the test comes first.
-- Blue only to point at something, red only if something has failed. The brands' logos are the one exception.
+- Persimmon only to point at something; rose only if something failed; brass only to measure; texture on at most 5% of the surface: seal, pill, 2px meter. The brands' logos are the one exception.
 - Tests marked `#[ignore]` can use real accounts and spend money: they are not run without permission.
-- The effects in `src/efectos/` that come from React Bits have another license: see `NOTICE`.
 
 ## Which model does what
 A must whenever an AI works in this folder, asked for by the owner on December 30, 2026: the other way is slow and spends too much.
@@ -64,8 +66,8 @@ A must whenever an AI works in this folder, asked for by the owner on December 3
 - Whoever wrote it does not review it. Pieces that do not touch the same files go side by side, three at most without asking.
 
 ## Traps
-- `git worktree remove --force` of git 2.52 on Windows follows folder links and deletes what is behind them (seen on December 29, 2026). In Lup, only through `remove_worktree` in `src/copias/quitar.rs`, which takes them out first.
-- `el_navegador_que_se_abre_no_se_cierra_con_lup` can fail when other tests run beside it. If it does, run it alone.
+- `git worktree remove --force` of git 2.52 on Windows follows folder links and deletes what is behind them (seen on December 29, 2026). In kiri, only through `remove_worktree` in `src/copias/quitar.rs`, which takes them out first.
+- `el_navegador_que_se_abre_no_se_cierra_con_kiri` can fail when other tests run beside it. If it does, run it alone.
 - A script without `claude de mentira`, `cuentas` or `memoria` opens the real Claude, and if it sends something it spends from the account: `permiso-delicado` and `sin-preguntar`, for example. Look before running one.
 - The fake AIs write files in the folder the script works in: give it a throwaway one, not `.`.
 - With the Windows screen at 200%, scripts that click by coordinates need `TAM=3200x2000`.
@@ -73,4 +75,4 @@ A must whenever an AI works in this folder, asked for by the owner on December 3
 - `./compilar.sh test | tail` hides a failure: look at the real exit code.
 
 ## Contributing
-A branch and a small pull request for each thing. Say what changes, how you checked it and what you could not check. Do not include `Lup.zip` or `Lup.exe` with a code change.
+A branch and a small pull request for each thing. Say what changes, how you checked it and what you could not check. Do not include a zip or an exe with a code change.

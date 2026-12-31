@@ -29,8 +29,8 @@ const A_OTRO_SITIO: [&str; 8] = [
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
     "ANTHROPIC_DEFAULT_FABLE_MODEL",
 ];
-/// Donde Codex busca la clave. Se la inventa Lup, para no pisar ninguna de la persona.
-const LA_DE_CODEX: &str = "LUP_CLAVE";
+/// Donde Codex busca la clave. Se la inventa kiri, para no pisar ninguna de la persona.
+const LA_DE_CODEX: &str = "KIRI_CLAVE";
 /// The room OpenCode leaves every Claude that has more (2.6.7), so that it spends less.
 pub const CAP: u64 = 432_000;
 
@@ -106,16 +106,20 @@ pub fn claude_con(suya: &Suya, clave: Option<Clave>, modelo: Option<&str>) -> En
 /// Codex con la clave de un proveedor: el entorno, y lo que va delante de sus argumentos.
 pub fn codex_con(id: &str, suya: &Suya, clave: Option<Clave>) -> (Entorno, Vec<String>) {
     let mut ajustes = vec![
-        "model_provider='lup'".to_string(),
-        format!("model_providers.lup.name='{id}'"),
-        format!("model_providers.lup.base_url='{}'", suya.direccion),
-        "model_providers.lup.wire_api='responses'".into(),
+        "model_provider='kiri'".to_string(),
+        format!("model_providers.kiri.name='{id}'"),
+        format!("model_providers.kiri.base_url='{}'", suya.direccion),
+        "model_providers.kiri.wire_api='responses'".into(),
         // Que las órdenes que ejecute no vean ninguna clave.
         "shell_environment_policy.ignore_default_excludes=false".into(),
     ];
     if clave.is_some() {
-        ajustes.push(format!("model_providers.lup.env_key='{LA_DE_CODEX}'"));
+        ajustes.push(format!("model_providers.kiri.env_key='{LA_DE_CODEX}'"));
     }
+    // Codex keeps in each conversation the name of the provider it started with, and will not take it up again without
+    // one of that name. Those started when the program was called Lup say "lup".
+    let lups: Vec<String> = ajustes.iter().filter_map(|one| Some(format!("model_providers.lup.{}", one.strip_prefix("model_providers.kiri.")?))).collect();
+    ajustes.extend(lups);
     let claves = clave.map(|clave| (LA_DE_CODEX.into(), clave)).into_iter().collect();
     (Entorno { claves, ..Entorno::default() }, ajustes.into_iter().flat_map(|uno| ["-c".into(), uno]).collect())
 }
@@ -123,7 +127,7 @@ pub fn codex_con(id: &str, suya: &Suya, clave: Option<Clave>) -> (Entorno, Vec<S
 /// Donde OpenCode encuentra la clave de los que no conoce.
 fn variable_de_uno_a_mano(id: &str) -> String {
     let letra = |letra: char| if letra.is_ascii_alphanumeric() { letra.to_ascii_uppercase() } else { '_' };
-    format!("LUP_CLAVE_{}", id.chars().map(letra).collect::<String>())
+    format!("KIRI_CLAVE_{}", id.chars().map(letra).collect::<String>())
 }
 
 /// OpenCode con todos los que haya puestos: el modelo de cualquiera se puede elegir a mitad de un hilo. A los de su
@@ -167,7 +171,7 @@ pub fn opencode_con(puestos: Vec<(&Puesto, Option<Clave>)>, ya_tiene: Option<Str
     este
 }
 
-/// `None` si lo que ya había no se entiende: mejor quedarse sin los de Lup que tirar lo de la persona.
+/// `None` si lo que ya había no se entiende: mejor quedarse sin los de kiri que tirar lo de la persona.
 fn junta(ya_tiene: Option<String>, suyos: Map<String, Value>, room: Room) -> Option<String> {
     let mut entero: Value = match ya_tiene.filter(|dice| !dice.trim().is_empty()) {
         Some(dice) => serde_json::from_str(&dice).ok()?,
@@ -317,10 +321,15 @@ mod pruebas {
     fn la_clave_no_va_en_los_argumentos_de_codex() {
         let suya = conocido("openrouter").unwrap().codex.unwrap();
         let (este, delante) = codex_con("openrouter", &suya, clave());
-        assert_eq!(pone(&este, "LUP_CLAVE"), Some("inventada-0000"));
+        assert_eq!(pone(&este, "KIRI_CLAVE"), Some("inventada-0000"));
         let dicho = delante.join(" ");
-        assert!(dicho.contains("model_providers.lup.base_url='https://openrouter.ai/api/v1'"), "{dicho}");
-        assert!(dicho.contains("env_key='LUP_CLAVE'") && !dicho.contains("inventada"), "{dicho}");
+        assert!(dicho.contains("model_providers.kiri.base_url='https://openrouter.ai/api/v1'"), "{dicho}");
+        assert!(dicho.contains("env_key='KIRI_CLAVE'") && !dicho.contains("inventada"), "{dicho}");
+        // A conversation started in Lup names its provider "lup": it is there under that name too, and is not the chosen one.
+        for also in ["model_providers.lup.name=", "model_providers.lup.base_url='https://openrouter.ai/api/v1'",
+            "model_providers.lup.wire_api='responses'", "model_providers.lup.env_key='KIRI_CLAVE'", "model_provider='kiri'"] {
+            assert!(dicho.contains(also), "{also}: {dicho}");
+        }
         // A lo de casa no hace falta decirle dónde está.
         assert!(!codex_con("ollama", &suya, None).1.join(" ").contains("env_key"));
     }
@@ -339,7 +348,7 @@ mod pruebas {
         let (uno, otro) = (puesto(conocido("groq").unwrap().into()), puesto(a_mano));
         let ya_tenia = Some(r#"{"model":"groq/x","provider":{"suyo":{}}}"#.to_string());
         let este = opencode_con(vec![(&uno, clave()), (&otro, clave())], ya_tenia, Room::new());
-        assert_eq!((pone(&este, "GROQ_API_KEY"), pone(&este, "LUP_CLAVE_MIO_MI_CASA")), (Some("inventada-0000"), Some("inventada-0000")));
+        assert_eq!((pone(&este, "GROQ_API_KEY"), pone(&este, "KIRI_CLAVE_MIO_MI_CASA")), (Some("inventada-0000"), Some("inventada-0000")));
         let dice = pone(&este, "OPENCODE_CONFIG_CONTENT").unwrap();
         assert!(!dice.contains("inventada"), "la clave no va ahí escrita: {dice}");
         let dice: Value = serde_json::from_str(dice).unwrap();
@@ -347,7 +356,7 @@ mod pruebas {
         let suyo = &dice["provider"]["mio-mi-casa"];
         assert_eq!(suyo["options"]["baseURL"], "http://127.0.0.1:9000/v1");
         assert_eq!(suyo["models"], json!({"hogaza": {"name": "hogaza"}, "pan": {"name": "pan"}}));
-        assert_eq!(suyo["env"], json!(["LUP_CLAVE_MIO_MI_CASA"]));
+        assert_eq!(suyo["env"], json!(["KIRI_CLAVE_MIO_MI_CASA"]));
         // Si lo que tenía no se entiende, no se toca.
         assert!(opencode_con(vec![(&otro, None)], Some("{no".into()), Room::new()).pon.is_empty());
         assert_eq!(opencode_con(vec![(&uno, clave())], None, Room::new()).pon, []);
@@ -391,14 +400,14 @@ mod pruebas {
     #[test]
     fn viste_a_un_programa_de_verdad() {
         let este = Entorno {
-            claves: vec![("LUP_UNA".into(), clave().unwrap())],
-            pon: vec![("LUP_OTRA".into(), "si".into())],
+            claves: vec![("KIRI_UNA".into(), clave().unwrap())],
+            pon: vec![("KIRI_OTRA".into(), "si".into())],
             quita: vec!["PATHEXT"],
         };
         let mut orden = crate::motor::orden_sin_ventana("cmd".as_ref());
-        este.viste(orden.args(["/c", "echo %LUP_UNA% %LUP_OTRA% %PATHEXT%"]));
+        este.viste(orden.args(["/c", "echo %KIRI_UNA% %KIRI_OTRA% %PATHEXT%"]));
         let dicho = String::from_utf8_lossy(&orden.output().unwrap().stdout).trim().to_string();
         assert!(dicho.starts_with("inventada-0000 si"), "{dicho}");
-        assert_eq!(std::env::var_os("LUP_UNA"), None, "lo de Lup no cambia, y sus terminales tampoco la ven");
+        assert_eq!(std::env::var_os("KIRI_UNA"), None, "lo de kiri no cambia, y sus terminales tampoco la ven");
     }
 }

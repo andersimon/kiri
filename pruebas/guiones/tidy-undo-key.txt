@@ -15,9 +15,9 @@ type a ver la carta de la web hay que ponerla igual que la de la tienda o sea qu
 pausa 500
 click label:"Tidy up"
 pausa 2700
-click id:"usa-la-del-lobo"
+click id:"usa-la-of-the-help"
 pausa 900
-screenshot 01-the-wolfs-model-with-the-key.png
+screenshot 01-the-helpers-model-with-the-key.png
 # Back to the account, and then the tidy-up is undone.
 click label:"Sonnet 5.6"
 pausa 2500

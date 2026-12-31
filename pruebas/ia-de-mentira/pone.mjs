@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { pon } from '../cuentas.mjs'
 
-const sitio = process.env.LUP_CUENTAS
+const sitio = process.env.KIRI_CUENTAS
 const [, , que, orden, ...resto] = process.argv
 const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
 const PROGRAMAS = { 'Anthropic.ClaudeCode': 'claude', 'OpenAI.Codex': 'codex', 'Google.AntigravityCLI': 'agy', 'GitHub.Copilot': 'copilot',
@@ -17,9 +17,9 @@ if (orden === 'list') {
 }
 for (let va = 0; va <= 10; va++) {
   process.stdout.write(`\r  ${'█'.repeat(va)}${'▒'.repeat(10 - va)}  ${va * 9} MB / 90 MB`)
-  await pausa(Number(process.env.LUP_TARDA ?? 4000) / 11)
+  await pausa(Number(process.env.KIRI_TARDA ?? 4000) / 11)
 }
-if (process.env.LUP_NO_PONE) {
+if (process.env.KIRI_NO_PONE) {
   console.log('\nNo hay conexión con el servidor.')
   process.exit(5)
 }

@@ -1,5 +1,5 @@
 # /away in a project with a worktree made before: its files are saved too, so it can be changed, as can one made after it
-# was turned on. A folder beside them that is no worktree is refused. All the same after Lup is killed and opened again.
+# was turned on. A folder beside them that is no worktree is refused. All the same after kiri is killed and opened again.
 # Each write is sent while /away is certainly on: the fake's idle turns would end it after a few seconds.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"modos":{"1":"bypassPermissions"},"nuevos":[1],"english":true}

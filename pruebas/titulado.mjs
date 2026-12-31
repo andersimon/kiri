@@ -1,4 +1,4 @@
-// Waits until Lup has saved the title the wolf gave the first thread, and fails if it never does: a sidebar row can't be
+// Waits until kiri has saved the title kiri gave the first thread, and fails if it never does: a sidebar row can't be
 // found by its label. Used by guiones/titulos.txt.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

@@ -1,4 +1,4 @@
-//! The plan's limit is reached halfway through some work: Lup waits until it resets and tells the AI to carry on, with
+//! The plan's limit is reached halfway through some work: kiri waits until it resets and tells the AI to carry on, with
 //! nobody in front. Only with a plan whose limit says when it resets: a key has none, and nothing is ever tried with one.
 //! With `/away` on it waits however far that is, and as often as it takes; then it is `away` that says what comes next.
 
@@ -68,7 +68,7 @@ pub(super) struct Limit {
     refused: Option<Option<i64>>,
     wait: Option<Wait>,
     tries: u8,
-    /// Lup has set it going again and the person has not written since: it does not spend credits on its own.
+    /// kiri has set it going again and the person has not written since: it does not spend credits on its own.
     alone: bool,
     /// It has been stopped for that: what is in line waits for the person too.
     holds: bool,
@@ -114,7 +114,7 @@ impl Limit {
         self.refused.is_some()
     }
 
-    /// Lup has stopped the turn for spending credits: it is waited for as a refusal that did not say when.
+    /// kiri has stopped the turn for spending credits: it is waited for as a refusal that did not say when.
     pub fn stopped_for_credits(&mut self) {
         self.refused.get_or_insert(None);
     }
@@ -161,7 +161,7 @@ impl Conversacion {
         self.waits_until(until, cx);
     }
 
-    /// It waits until then, as it did before Lup went away or after being refused.
+    /// It waits until then, as it did before kiri went away or after being refused.
     pub(super) fn waits_until(&mut self, until: u64, cx: &mut Context<Self>) {
         let looks = cx.spawn(async move |this, cx| {
             loop {
@@ -232,7 +232,7 @@ impl Conversacion {
     }
 
     /// It has begun to spend usage credits. If it goes on because the person wrote to it, that is theirs to decide. Set going
-    /// by Lup, with nobody in front, it is stopped.
+    /// by kiri, with nobody in front, it is stopped.
     pub(super) fn spends_credits(&mut self, cx: &mut Context<Self>) {
         // With `/away` on nobody is in front, whoever wrote last.
         if self.away.is_on() {
@@ -263,7 +263,7 @@ impl Conversacion {
                 cx.notify();
             }));
         let row = div().h_flex().flex_wrap().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().pb_1().text_sm();
-        let said = row.text_color(cx.t().lana()).child(t!("handoff.limit_waits", when = when)).child(stop);
+        let said = row.text_color(cx.t().ink()).child(t!("handoff.limit_waits", when = when)).child(stop);
         Some(said.into_any_element())
     }
 }

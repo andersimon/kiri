@@ -2,7 +2,7 @@
 # Stop and closing send nothing, and the words are back in the box. Then two already in line when /away is turned on.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true,"on_close":"Ask"}
-entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","LUP_SLOW_COPY":"5000"}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","KIRI_SLOW_COPY":"5000"}
 claude de mentira
 pausa 3000
 type /away

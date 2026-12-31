@@ -43,7 +43,7 @@ impl Taller {
                 .small()
                 .accessibility_label(nombre.clone())
                 .selected(puesta)
-                .child(div().text_color(if puesta { t.lana() } else { t.lana_tenue() }).child(nombre))
+                .child(div().text_color(if puesta { t.ink() } else { t.ink_muted() }).child(nombre))
                 .on_click(cx.listener(move |este, _, window, cx| {
                     if vista == Vista::Buscar {
                         return este.al_buscar_en_todos(&BuscaEnTodos, window, cx);
@@ -59,7 +59,7 @@ impl Taller {
         div()
             .v_flex()
             .size_full()
-            .bg(t.orillo())
+            .bg(t.chrome())
             .child(
                 div()
                     .h_flex()
@@ -126,7 +126,7 @@ impl Taller {
                         .px_2()
                         .pt_2()
                         .text_sm()
-                        .text_color(t.lana_tenue())
+                        .text_color(t.ink_muted())
                         .child(t!("sidebar.empty").into_owned()),
                 )
             })
@@ -163,7 +163,7 @@ impl Taller {
                     .pr_1()
                     .rounded(px(7.))
                     .cursor_pointer()
-                    .hover(|fila| fila.bg(t.roce()))
+                    .hover(|fila| fila.bg(t.raised()))
                     .child(
                         div()
                             .flex_1()
@@ -171,11 +171,11 @@ impl Taller {
                             .truncate()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(t.lana_media())
+                            .text_color(t.ink_soft())
                             .child(nombre_de(proyecto)),
                     )
                     .when(plegado && total > 0, |fila| {
-                        fila.child(div().text_xs().text_color(t.lana_tenue()).child(total.to_string()))
+                        fila.child(div().text_xs().text_color(t.ink_muted()).child(total.to_string()))
                     })
                     .child(
                         div().h_flex().invisible().group_hover("carpeta", |b| b.visible()).child(
@@ -194,7 +194,7 @@ impl Taller {
                     .child(
                         Icon::new(if plegado { IconName::ChevronRight } else { IconName::ChevronDown })
                             .xsmall()
-                            .text_color(t.lana_tenue()),
+                            .text_color(t.ink_muted()),
                     )
                     .on_click(cx.listener({
                         let ruta = ruta.clone();
@@ -224,14 +224,14 @@ impl Taller {
             )
             .children(filas)
             .when(!plegado && total == 0, |caja| {
-                caja.child(div().px_2().py_1().text_sm().text_color(t.lana_tenue()).child(t!("sidebar.no_threads").into_owned()))
+                caja.child(div().px_2().py_1().text_sm().text_color(t.ink_muted()).child(t!("sidebar.no_threads").into_owned()))
             })
             .when(!plegado && sobran > 0, |caja| {
                 caja.child(
                     Button::new(SharedString::from(format!("mas-{clave}")))
                         .ghost()
                         .small()
-                        .child(div().w_full().text_color(t.lana_tenue()).child(t!("sidebar.show_more", count = sobran).into_owned()))
+                        .child(div().w_full().text_color(t.ink_muted()).child(t!("sidebar.show_more", count = sobran).into_owned()))
                         .on_click(cx.listener(move |este, _, _, cx| {
                             este.enteros.insert(ruta.clone());
                             cx.notify();
@@ -293,7 +293,7 @@ impl Taller {
                 .invisible()
                 .group_hover(group.clone(), |button| button.visible())
                 .rounded(px(7.))
-                .bg(t.roce())
+                .bg(t.raised())
                 // Neither the click nor the drag of the row.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(boton(("beside", id), IconName::Columns2, t!("sidebar.open_beside")).xsmall().on_click(cx.listener(
@@ -322,8 +322,8 @@ impl Taller {
             .py(px(7.))
             .rounded(px(7.))
             .cursor_pointer()
-            .when(activo, |fila| fila.bg(t.pulsado()))
-            .when(!activo, |fila| fila.hover(|fila| fila.bg(t.roce())))
+            .when(activo, |fila| fila.bg(t.selected()))
+            .when(!activo, |fila| fila.hover(|fila| fila.bg(t.raised())))
             .child(div().h(px(20.)).h_flex().child(glifo(estado, color, cx)))
             .child(
                 div()
@@ -335,7 +335,7 @@ impl Taller {
                             .truncate()
                             .line_height(px(20.))
                             .text_size(rems(0.94))
-                            .text_color(if en_la_mesa || estado.te_llama() { t.lana() } else { t.lana_media() })
+                            .text_color(if en_la_mesa || estado.te_llama() { t.ink() } else { t.ink_soft() })
                             .child(titulo.clone()),
                     )
                     .child(
@@ -344,7 +344,7 @@ impl Taller {
                             .gap_2()
                             .text_xs()
                             .line_height(px(17.))
-                            .text_color(if activo { t.lana_media() } else { t.lana_tenue() })
+                            .text_color(if activo { t.ink_soft() } else { t.ink_muted() })
                             .child(div().min_w_0().truncate().child(con_quien))
                             .child(div().flex_1())
                             .child(if palabra.is_empty() {
@@ -426,7 +426,7 @@ impl Taller {
     pub(super) fn de_que_copia(&self, cx: &App) -> Option<Div> {
         let copia = self.en_copia.as_ref()?;
         let dicho = t!("sidebar.copy_of", name = copia.de).into_owned();
-        Some(div().flex_none().px_4().pb_2().text_sm().text_color(cx.t().lana_tenue()).child(dicho))
+        Some(div().flex_none().px_4().pb_2().text_sm().text_color(cx.t().ink_muted()).child(dicho))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -445,7 +445,7 @@ impl Taller {
             .px_2()
             .py(px(7.))
             .border_t_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(self.lo_gastado(cx))
             .child(
                 boton("ajustes", IconName::Settings, t!("sidebar.settings")).dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
@@ -465,7 +465,7 @@ impl Taller {
                                 claves.update(cx, |este, cx| este.abre_las_claves(window, cx)).ok();
                             },
                         ))
-                        .item(PopupMenuItem::new(t!("sidebar.wolf_helps")).icon(Icon::new(IconName::Sparkles)).on_click(
+                        .item(PopupMenuItem::new(t!("sidebar.writing_help")).icon(Icon::new(IconName::Sparkles)).on_click(
                             move |_, window, cx| {
                                 ayuda.update(cx, |este, cx| este.abre_la_ayuda(window, cx)).ok();
                             },
@@ -508,7 +508,7 @@ impl Taller {
                     menu.when(Discord::se_puede(), |menu| {
                         // Under its name, what others would see.
                         let item = PopupMenuItem::element(|_, cx| {
-                            let shown = div().text_xs().text_color(cx.t().lana_tenue()).child(t!("sidebar.discord_shows"));
+                            let shown = div().text_xs().text_color(cx.t().ink_muted()).child(t!("sidebar.discord_shows"));
                             div().v_flex().py(px(3.)).child(t!("sidebar.show_in_discord")).child(shown)
                         });
                         let name = format!("{}. {}", t!("sidebar.show_in_discord"), t!("sidebar.discord_shows"));
@@ -536,8 +536,8 @@ impl Taller {
             .py(px(1.))
             .rounded(px(7.))
             .cursor_pointer()
-            .when(percha.is_some(), |lineas| lineas.bg(t.roce()))
-            .hover(|lineas| lineas.bg(t.roce()))
+            .when(percha.is_some(), |lineas| lineas.bg(t.raised()))
+            .hover(|lineas| lineas.bg(t.raised()))
             .children(gastos.iter().filter_map(|gasto| gasto::linea(gasto, cx)))
             .on_click(cx.listener(|este, _, window, cx| este.abre_el_gasto(window, cx)));
         colgador(percha, lineas).flex_1().min_w_0()
@@ -675,7 +675,7 @@ fn las_copias(todas: &[Copia]) -> Vec<Cosa> {
         .collect()
 }
 
-/// Lo que se le puede pedir a Lup. En el principio no se ofrece quitar un hueco ni partirlo: ninguno está a la vista.
+/// Lo que se le puede pedir a kiri. En el principio no se ofrece quitar un hueco ni partirlo: ninguno está a la vista.
 fn mandos(en_el_principio: bool) -> Vec<Cosa> {
     // `key` is where its name and the other words it is found by are, in `locales/`.
     let mando = |icono: IconName, key: &str, tecla: Cow<'static, str>, mando: Mando| Cosa {
@@ -699,7 +699,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::FolderPlus, "other_folder", none(), Mando::OtraCarpeta),
         mando(IconName::Bot, "ais", none(), Mando::TusIas),
         mando(IconName::KeyRound, "keys", none(), Mando::Claves),
-        mando(IconName::Sparkles, "wolf", none(), Mando::Ayuda),
+        mando(IconName::Sparkles, "helper", none(), Mando::Ayuda),
         mando(IconName::SlidersHorizontal, "setup", none(), Mando::TuSistema),
         mando(IconName::Smartphone, "phone", none(), Mando::Movil),
         mando(IconName::PanelLeft, "sidebar", "Ctrl B".into(), Mando::Lateral),
@@ -751,12 +751,12 @@ mod pruebas {
             mandos(false).into_iter().filter(|cosa| cosa.se_busca_con(asked)).map(|cosa| cosa.eleccion).collect::<Vec<_>>()
         };
         for asked in [
-            "wolf", "tidy", "improve", "enhance", "prompt", "suggest", "next message", "titles", "catch up", "ordenar",
-            "mejorar", "lobo", "writing help",
+            "helper", "tidy", "improve", "enhance", "prompt", "suggest", "next message", "titles", "catch up", "ordenar",
+            "mejorar", "writing help",
         ] {
             assert!(found(asked).contains(&Eleccion::Mando(Mando::Ayuda)), "{asked}");
         }
-        assert!(!found("wolf").contains(&Eleccion::Mando(Mando::Principio)));
+        assert!(!found("helper").contains(&Eleccion::Mando(Mando::Principio)));
     }
 
     #[test]

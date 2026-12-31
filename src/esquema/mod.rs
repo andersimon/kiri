@@ -300,7 +300,7 @@ impl Render for Esquema {
         div()
             .relative()
             .size_full()
-            .bg(t.pano())
+            .bg(t.base())
             .key_context(CONTEXTO)
             .track_focus(&self.foco)
             .on_action(cx.listener(|este, _: &Arriba, _, cx| este.mueve(Hacia::Arriba, cx)))

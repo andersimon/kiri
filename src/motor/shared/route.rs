@@ -374,7 +374,7 @@ mod tests {
         acts.iter().filter_map(|act| if let Act::Program(line) = act { Some(line) } else { None }).collect()
     }
 
-    /// Two chats greeted and each in its session, `ses_a` and `ses_b`, as Lup and OpenCode 2.6.7 say it.
+    /// Two chats greeted and each in its session, `ses_a` and `ses_b`, as kiri and OpenCode 2.6.7 say it.
     fn two() -> Router {
         let mut router = Router::default();
         for (chat, session) in [(1, "ses_a"), (2, "ses_b")] {

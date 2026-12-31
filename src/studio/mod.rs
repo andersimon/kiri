@@ -1,4 +1,4 @@
-//! The studio: making video clips from inside Lup, with the person's own keys.
+//! The studio: making video clips from inside kiri, with the person's own keys.
 //!
 //! What it does comes from Aura, an earlier program of ours that was never finished, written again here without its window.
 //!

@@ -84,7 +84,7 @@ fn lo_que_lee(ia: Ia, donde: Donde, sitios: &Sitios) -> (Vec<PathBuf>, PathBuf) 
             }
             Ia::Grok => {
                 let rules = sitios.grok.join("rules");
-                // One that an older Lup made keeps its Spanish name.
+                // One that an older kiri made keeps its Spanish name.
                 let older = rules.join("instrucciones.md");
                 let own = if older.is_file() { older } else { rules.join("instructions.md") };
                 (los_md_de(&rules), own)
@@ -523,7 +523,7 @@ mod pruebas {
     }
 
     #[test]
-    fn a_grok_file_an_older_lup_made_is_kept() {
+    fn a_grok_file_an_older_kiri_made_is_kept() {
         let todo = [Ia::Codex, Ia::Grok];
         for written in ["las de antes\n", ""] {
             let (_base, sitios) =

@@ -121,7 +121,7 @@ pub struct Unanswered {
 /// de la ruta. Si no lo hay, es como no tener internet.
 #[cfg(feature = "manejo")]
 fn a_donde(a: &Direccion) -> Result<Direccion, Fallo> {
-    let mentira = std::env::var("LUP_INTERNET").map_err(|_| Fallo::NoLlega)?;
+    let mentira = std::env::var("KIRI_INTERNET").map_err(|_| Fallo::NoLlega)?;
     let suya = Direccion::de(&mentira).map_err(|_| Fallo::NoLlega)?;
     Ok(suya.con(&format!("/{}{}", a.servidor, a.ruta)))
 }
@@ -216,7 +216,7 @@ fn llama(
     let a = &a_donde(&peticion.a).map_err(antes_de_salir)?;
     // A lo de casa se va derecho; a internet, por donde salga la persona.
     let por_donde = if a.es_de_casa() { WINHTTP_ACCESS_TYPE_NO_PROXY } else { WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY };
-    let (quien, servidor, ruta) = (ancho("Lup"), ancho(a.servidor.trim_matches(['[', ']'])), ancho(&a.ruta));
+    let (quien, servidor, ruta) = (ancho("kiri"), ancho(a.servidor.trim_matches(['[', ']'])), ancho(&a.ruta));
     let verbo = ancho(verbo);
     let nada = std::ptr::null();
     let abre = || {

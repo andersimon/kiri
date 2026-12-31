@@ -344,7 +344,7 @@ impl Rastreo {
         self.escribiendo
     }
 
-    /// Algo ha cambiado de nombre desde Lup. Lo encontrado se sigue pudiendo abrir y cambiar, y lo cambiado, deshacer.
+    /// Algo ha cambiado de nombre desde kiri. Lo encontrado se sigue pudiendo abrir y cambiar, y lo cambiado, deshacer.
     pub fn se_muda(&mut self, de: &Path, a: &Path, cx: &mut Context<Self>) {
         let muda = |raiz: &Path, ruta: &mut String| {
             if let Some(nueva) = disco::mudada(&raiz.join(&*ruta), de, a).and_then(|nueva| corta(&nueva, raiz)) {
@@ -365,7 +365,7 @@ impl Rastreo {
         cx.notify();
     }
 
-    /// Se ha borrado desde Lup: ya no hay nada que abrir ahí.
+    /// Se ha borrado desde kiri: ya no hay nada que abrir ahí.
     pub fn se_borra(&mut self, ruta: &Path, cx: &mut Context<Self>) {
         self.hallados.retain(|hallado| disco::dentro(&self.raiz.join(&hallado.ruta), ruta).is_none());
         self.elegida = None;

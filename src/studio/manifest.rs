@@ -1,5 +1,6 @@
-//! What is known of every shot, inside the project: `.lup/studio/manifest.json`. The clips and pictures are beside it, so that
-//! whoever works in the folder, a person or an AI, finds them by their path.
+//! What is known of every shot, inside the project: `.kiri/studio/manifest.json`. The clips and pictures are beside it, so that
+//! whoever works in the folder, a person or an AI, finds them by their path. A project that has its shots in `.lup/studio`,
+//! from when the program was called Lup, goes on with them there (`folder`).
 //!
 //! The project may come from someone else, and this file with it. So nothing written here is ever taken as a place to send a
 //! key, a file outside the studio's folder is never read, sent nor written, what is not a clip is never opened as one, and
@@ -20,14 +21,37 @@ use super::provider::Trouble;
 use super::rig::Rig;
 use crate::guardado::{Lectura, escribe_json, lee_json};
 
-/// Goes up when an older Lup could no longer read it, or would lose something that matters: 2 brought the videos' limits.
+/// Goes up when an older kiri could no longer read it, or would lose something that matters: 2 brought the videos' limits.
 const VERSION: u32 = 2;
-const FOLDER: &str = ".lup/studio";
+const FOLDER: &str = ".kiri/studio";
+/// Where it was when the program was called Lup.
+const OF_LUP: &str = ".lup/studio";
+
+/// The studio's folder of that project, from the project. One that has shots or stills from Lup, and none of kiri's folder,
+/// goes on in Lup's, read and written where they are: they weigh gigabytes, they are paid for, and some may be on their
+/// way. Nothing of it is copied or moved.
+pub fn folder(project: &Path) -> &'static str {
+    let there = |path: PathBuf| fs::symlink_metadata(path).is_ok();
+    if there(project.join(FOLDER)) {
+        return FOLDER;
+    }
+    let old = project.join(OF_LUP);
+    // A list that could not be understood is put aside under another name: what it named is still there.
+    let aside = |folder: PathBuf, list: &str| {
+        let files = fs::read_dir(folder).into_iter().flatten().flatten();
+        files.filter_map(|file| file.file_name().into_string().ok()).any(|name| name.starts_with(list))
+    };
+    let used = there(old.join("manifest.json"))
+        || there(old.join("stills").join("stills.json"))
+        || aside(old.clone(), "manifest.roto-")
+        || aside(old.join("stills"), "stills.roto-");
+    if used { OF_LUP } else { FOLDER }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "at")]
 pub enum State {
-    /// Written down, and leaving. If it is still here when Lup opens, nobody knows whether it arrived.
+    /// Written down, and leaving. If it is still here when kiri opens, nobody knows whether it arrived.
     Sending,
     /// Its answer was lost, or was not clear. It may have been charged.
     Unknown,
@@ -91,7 +115,7 @@ fn uncut(trim: &Trim) -> bool {
 pub struct Shot {
     /// "shot-007", which is also how its files are called.
     pub id: String,
-    /// The name Lup gave the job before sending it.
+    /// The name kiri gave the job before sending it.
     pub job: String,
     /// The provider's name for it, once it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -210,7 +234,7 @@ impl Default for Manifest {
 /// Why a project's shots cannot be used. Nothing is made while it is so: there would be nowhere to write it down.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Unusable {
-    /// A newer Lup wrote it.
+    /// A newer kiri wrote it.
     Newer,
     Locked(String),
 }
@@ -361,13 +385,14 @@ impl Manifest {
         let names = self.shots.iter().flat_map(|shot| [Some(&shot.id), shot.take_of.as_ref()]).flatten().cloned();
         let (taken, project) = (names.collect::<HashSet<_>>(), project.to_path_buf());
         let mut ids = (self.shots.len() + 1..).map(|n| format!("shot-{n:03}"));
-        let used = move |id: &String| taken.contains(id) || place(&project, &clip_of(id)).is_some_and(|path| path.exists());
+        let used = move |id: &String| taken.contains(id) || place(&project, &clip_of(&project, id)).is_some_and(|path| path.exists());
         move || ids.find(|id| !used(id)).expect("endless")
     }
 
     pub fn next_film(&self, project: &Path) -> String {
         let used = |path: &String| place(project, path).is_some_and(|path| path.exists());
-        (self.films.len() + 1..).map(|n| format!("{FOLDER}/films/film-{n:03}.mp4")).find(|path| !used(path)).expect("endless")
+        let folder = folder(project);
+        (self.films.len() + 1..).map(|n| format!("{folder}/films/film-{n:03}.mp4")).find(|path| !used(path)).expect("endless")
     }
 
     pub fn video(&self, id: &str) -> Option<&Video> {
@@ -475,32 +500,32 @@ impl Manifest {
 }
 
 pub fn file(project: &Path) -> PathBuf {
-    project.join(FOLDER).join("manifest.json")
+    project.join(folder(project)).join("manifest.json")
 }
 
 pub fn cast_folder(project: &Path) -> PathBuf {
-    project.join(FOLDER).join("cast")
+    project.join(folder(project)).join("cast")
 }
 
-pub fn clip_of(id: &str) -> String {
-    format!("{FOLDER}/shots/{id}.mp4")
+pub fn clip_of(project: &Path, id: &str) -> String {
+    format!("{}/shots/{id}.mp4", folder(project))
 }
 
-pub fn frame_of(id: &str, n: usize) -> String {
-    format!("{FOLDER}/frames/{id}/{n:02}.png")
+pub fn frame_of(project: &Path, id: &str, n: usize) -> String {
+    format!("{}/frames/{id}/{n:02}.png", folder(project))
 }
 
-pub fn audio(name: &str) -> String {
-    format!("{FOLDER}/audio/{name}")
+pub fn audio(project: &Path, name: &str) -> String {
+    format!("{}/audio/{name}", folder(project))
 }
 
-pub fn picture(name: &str) -> String {
-    format!("{FOLDER}/pictures/{name}")
+pub fn picture(project: &Path, name: &str) -> String {
+    format!("{}/pictures/{name}", folder(project))
 }
 
 /// Where one of the manifest's paths is. None if it leaves the studio's folder.
 pub fn place(project: &Path, path: &str) -> Option<PathBuf> {
-    let inside = Path::new(path).strip_prefix(FOLDER).ok()?;
+    let inside = Path::new(path).strip_prefix(folder(project)).ok()?;
     let plain = inside.components().all(|part| matches!(part, Component::Normal(_)));
     // A colon names another drive, or a hidden part of a file.
     (plain && !path.contains([':', '\\'])).then(|| project.join(path))
@@ -514,7 +539,7 @@ pub fn existing(project: &Path, path: &str) -> Option<PathBuf> {
 /// Where it is, and what Windows says that is in truth.
 fn real(project: &Path, path: &str) -> Option<(PathBuf, PathBuf)> {
     let place = place(project, path)?;
-    let (real, folder) = (place.canonicalize().ok()?, project.canonicalize().ok()?.join(FOLDER));
+    let (real, folder) = (place.canonicalize().ok()?, project.canonicalize().ok()?.join(folder(project)));
     (real.is_file() && real.starts_with(folder)).then_some((place, real))
 }
 
@@ -565,12 +590,12 @@ pub fn real_folder(project: &Path) -> PathBuf {
 
 /// Clips weigh too much for git. The manifest and the cast do go in.
 fn keep_clips_out_of_git(project: &Path) -> io::Result<()> {
-    let file = project.join(FOLDER).join(".gitignore");
+    let file = project.join(folder(project)).join(".gitignore");
     without_links(project, &file)?;
     if file.exists() {
         return Ok(());
     }
-    fs::create_dir_all(project.join(FOLDER))?;
+    fs::create_dir_all(project.join(folder(project)))?;
     fs::write(file, "/shots/\n/frames/\n/films/\n/pictures/\n/audio/\n*.part\n*.nuevo\n*.roto-*\n")
 }
 
@@ -585,7 +610,7 @@ pub mod tests {
 
     impl Project {
         pub fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("lup-studio-{name}-{}", uuid::Uuid::new_v4()));
+            let folder = std::env::temp_dir().join(format!("kiri-studio-{name}-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(&folder).unwrap();
             Self(folder)
         }
@@ -620,7 +645,7 @@ pub mod tests {
             seed: 7,
             first_frame: None,
             last_frame: None,
-            cast: vec![Member { name: "mira".into(), picture: ".lup/studio/cast/mira.png".into(), outfit: None }],
+            cast: vec![Member { name: "mira".into(), picture: ".kiri/studio/cast/mira.png".into(), outfit: None }],
             follows: None,
             master_of: None,
             finishes: None,
@@ -650,15 +675,15 @@ pub mod tests {
         let manifest = Manifest { shots, ..Manifest::default() };
         manifest.write(&project.0).unwrap();
         assert_eq!(Manifest::read(&project.0), Ok((manifest, None)));
-        let ignored = fs::read_to_string(project.0.join(".lup/studio/.gitignore")).unwrap();
+        let ignored = fs::read_to_string(project.0.join(".kiri/studio/.gitignore")).unwrap();
         assert!(ignored.contains("/shots/") && !ignored.contains("manifest") && !ignored.contains("cast"));
     }
 
     #[test]
-    fn one_from_a_newer_lup_is_left_alone() {
+    fn one_from_a_newer_kiri_is_left_alone() {
         let project = Project::new("newer");
         let text = br#"{"version": 3, "shots": {"another": "shape"}}"#;
-        project.put(".lup/studio/manifest.json", text);
+        project.put(".kiri/studio/manifest.json", text);
         assert_eq!(Manifest::read(&project.0), Err(Unusable::Newer));
         assert_eq!(fs::read(file(&project.0)).unwrap(), text);
     }
@@ -666,7 +691,7 @@ pub mod tests {
     #[test]
     fn a_broken_one_is_put_aside_and_not_lost() {
         let project = Project::new("broken");
-        project.put(".lup/studio/manifest.json", b"{ half");
+        project.put(".kiri/studio/manifest.json", b"{ half");
         let (manifest, aside) = Manifest::read(&project.0).unwrap();
         assert!(manifest.shots.is_empty());
         assert_eq!(fs::read(aside.unwrap()).unwrap(), b"{ half");
@@ -676,12 +701,12 @@ pub mod tests {
     fn a_path_never_leaves_the_studio() {
         let project = Project::new("paths");
         project.put("secret.txt", b"x");
-        project.put(".lup/studio/cast/mira.png", b"x");
-        for bad in ["secret.txt", "../secret.txt", ".lup/studio/../../secret.txt", "C:\\Users\\x\\.ssh\\id_rsa", "C:/Users/x", "//server/share/x", ".lup/studio/cast/mira.png:hidden", ".lup/studio\\..\\..\\secret.txt", "/etc/passwd", ""] {
+        project.put(".kiri/studio/cast/mira.png", b"x");
+        for bad in ["secret.txt", "../secret.txt", ".kiri/studio/../../secret.txt", "C:\\Users\\x\\.ssh\\id_rsa", "C:/Users/x", "//server/share/x", ".kiri/studio/cast/mira.png:hidden", ".kiri/studio\\..\\..\\secret.txt", "/etc/passwd", ""] {
             assert_eq!(existing(&project.0, bad), None, "{bad}");
         }
-        assert!(existing(&project.0, ".lup/studio/cast/mira.png").is_some());
-        assert_eq!(existing(&project.0, ".lup/studio/cast/nobody.png"), None);
+        assert!(existing(&project.0, ".kiri/studio/cast/mira.png").is_some());
+        assert_eq!(existing(&project.0, ".kiri/studio/cast/nobody.png"), None);
     }
 
     /// A junction, which needs no special permission. It has to be taken away before the folder is.
@@ -694,22 +719,99 @@ pub mod tests {
     }
 
     #[test]
+    fn a_new_project_gets_kiris_folder_and_one_with_a_studio_from_lup_keeps_it() {
+        let new = Project::new("folder-new");
+        assert_eq!(folder(&new.0), ".kiri/studio");
+        Manifest::default().write(&new.0).unwrap();
+        assert!(new.0.join(".kiri/studio/manifest.json").is_file() && !new.0.join(".lup").exists());
+        // The list of shots, that of stills, or one of them put aside for not being understood.
+        for sign in ["manifest.json", "stills/stills.json", "manifest.roto-2026-12-30-101010.json", "stills/stills.roto-2026-12-30-101010.json"] {
+            let old = Project::new("folder-old");
+            old.put(&format!(".lup/studio/{sign}"), b"{}");
+            assert_eq!(folder(&old.0), ".lup/studio", "{sign}");
+        }
+        // What else Lup kept in the project is no studio.
+        let notes = Project::new("folder-notes");
+        notes.put(".lup/handoff/1/1/note.md", b"x");
+        assert_eq!(folder(&notes.0), ".kiri/studio");
+        // With both, kiri's, and Lup's paths are no longer in it.
+        let both = Project::new("folder-both");
+        both.put(".lup/studio/manifest.json", b"{}");
+        both.put(".lup/studio/cast/mira.png", b"x");
+        both.put(".kiri/studio/cast/mira.png", b"x");
+        assert_eq!(folder(&both.0), ".kiri/studio");
+        assert_eq!(file(&both.0), both.0.join(".kiri/studio/manifest.json"));
+        assert_eq!(existing(&both.0, ".lup/studio/cast/mira.png"), None);
+        assert!(existing(&both.0, ".kiri/studio/cast/mira.png").is_some());
+    }
+
+    #[test]
+    fn a_project_from_lup_is_read_and_written_where_its_studio_is() {
+        let project = Project::new("of-lup");
+        for file in ["shots/shot-001.mp4", "cast/mira.png", "stills/still-001.png"] {
+            project.put(&format!(".lup/studio/{file}"), b"x");
+        }
+        let old = Shot { clip: Some(".lup/studio/shots/shot-001.mp4".into()), ..shot("shot-001", State::Ready) };
+        let written = Manifest { shots: vec![old.clone()], ..Manifest::default() };
+        project.put(".lup/studio/manifest.json", &serde_json::to_vec(&written).unwrap());
+        let (read, aside) = Manifest::read(&project.0).unwrap();
+        assert_eq!((&read.shots, aside), (&vec![old], None));
+        assert!(existing(&project.0, ".lup/studio/shots/shot-001.mp4").is_some());
+        let cast = super::super::cast::all(&project.0);
+        assert_eq!(cast.iter().map(|one| one.picture.as_str()).collect::<Vec<_>>(), [".lup/studio/cast/mira.png"]);
+        let added = super::super::cast::place_for(&project.0, Path::new("C:/x/mira.jpg"));
+        assert_eq!(added.as_deref(), Some(".lup/studio/cast/mira-2.jpg"));
+        assert_eq!(read.next_id(&project.0), "shot-002");
+        assert_eq!(clip_of(&project.0, "shot-002"), ".lup/studio/shots/shot-002.mp4");
+        assert_eq!(read.next_film(&project.0), ".lup/studio/films/film-001.mp4");
+        read.write(&project.0).unwrap();
+        assert!(project.0.join(".lup/studio/.gitignore").is_file());
+        assert_eq!(Manifest::read(&project.0).unwrap().0, read);
+        assert!(!project.0.join(".kiri").exists(), "nothing of it is copied or moved");
+    }
+
+    #[test]
+    fn lups_folder_is_held_to_the_same_as_kiris() {
+        let (project, elsewhere) = (Project::new("lup-hostile"), Project::new("lup-elsewhere"));
+        project.put(".lup/studio/manifest.json", b"{}");
+        project.put("secret.txt", b"secret");
+        for bad in ["secret.txt", ".lup/studio/../../secret.txt", ".lup/studio\\..\\..\\secret.txt", ".lup/handoff/x", ".kiri/studio/x.png",
+            "C:/Users/x", "//server/share/x", ".lup/studio/cast/mira.png:hidden", "/etc/passwd", ""] {
+            assert_eq!(existing(&project.0, bad), None, "{bad}");
+            assert!(to_write(&project.0, bad).is_err(), "{bad}");
+        }
+        elsewhere.put("id_rsa.png", b"secret");
+        let way = link(&project, ".lup/studio/cast", &elsewhere.0);
+        assert_eq!(existing(&project.0, ".lup/studio/cast/id_rsa.png"), None);
+        assert!(to_write(&project.0, ".lup/studio/cast/mira.png").is_err());
+        fs::remove_dir(way).unwrap();
+        // The whole of `.lup` a way out: its list is not read, nor anything written through it.
+        let through = Project::new("lup-through");
+        elsewhere.put("studio/manifest.json", b"{}");
+        let way = link(&through, ".lup", &elsewhere.0);
+        assert!(matches!(Manifest::read(&through.0), Err(Unusable::Locked(_))));
+        assert!(Manifest::default().write(&through.0).is_err());
+        assert_eq!(fs::read(elsewhere.0.join("studio/manifest.json")).unwrap(), b"{}");
+        fs::remove_dir(way).unwrap();
+    }
+
+    #[test]
     fn a_link_inside_the_folder_does_not_lead_out() {
         let (project, elsewhere) = (Project::new("link"), Project::new("elsewhere"));
         elsewhere.put("id_rsa.png", b"secret");
-        let link = link(&project, ".lup/studio/cast", &elsewhere.0);
-        assert_eq!(existing(&project.0, ".lup/studio/cast/id_rsa.png"), None);
-        assert!(to_write(&project.0, ".lup/studio/cast/mira.png").is_err());
-        assert!(to_write(&project.0, ".lup/studio/pictures/mira.png").is_ok());
+        let link = link(&project, ".kiri/studio/cast", &elsewhere.0);
+        assert_eq!(existing(&project.0, ".kiri/studio/cast/id_rsa.png"), None);
+        assert!(to_write(&project.0, ".kiri/studio/cast/mira.png").is_err());
+        assert!(to_write(&project.0, ".kiri/studio/pictures/mira.png").is_ok());
         fs::remove_dir(link).unwrap();
-        assert!(to_write(&project.0, ".lup/studio/../../mira.png").is_err());
+        assert!(to_write(&project.0, ".kiri/studio/../../mira.png").is_err());
     }
 
     #[test]
     fn nothing_is_put_aside_nor_written_in_another_folder() {
-        for at in [".lup", ".lup/studio"] {
+        for at in [".kiri", ".kiri/studio"] {
             let (project, elsewhere) = (Project::new("away"), Project::new("theirs"));
-            let inside = if at == ".lup" { "studio/manifest.json" } else { "manifest.json" };
+            let inside = if at == ".kiri" { "studio/manifest.json" } else { "manifest.json" };
             elsewhere.put(inside, b"{ not ours");
             let link = link(&project, at, &elsewhere.0);
             assert!(matches!(Manifest::read(&project.0), Err(Unusable::Locked(_))));
@@ -725,21 +827,21 @@ pub mod tests {
         let project = Project::new("clips");
         let whole = super::super::clip::tests::small_clip();
         for (file, inside) in [("a.mp4", whole.as_str()), ("b.MP4", &whole), ("a.mp4.exe", &whole), ("a.lnk", &whole), ("list.mp4", "#EXTM3U\nC:/secret.ts")] {
-            project.put(&format!(".lup/studio/shots/{file}"), inside.as_bytes());
+            project.put(&format!(".kiri/studio/shots/{file}"), inside.as_bytes());
         }
         project.put("outside.mp4", whole.as_bytes());
         let is_one = |path: &str| clip_at(&project.0, path).is_some();
-        assert!(is_one(".lup/studio/shots/a.mp4") && is_one(".lup/studio/shots/b.MP4"));
-        for bad in [".lup/studio/shots/a.mp4.exe", ".lup/studio/shots/a.lnk", ".lup/studio/shots/list.mp4", ".lup/studio/shots/none.mp4", "outside.mp4"] {
+        assert!(is_one(".kiri/studio/shots/a.mp4") && is_one(".kiri/studio/shots/b.MP4"));
+        for bad in [".kiri/studio/shots/a.mp4.exe", ".kiri/studio/shots/a.lnk", ".kiri/studio/shots/list.mp4", ".kiri/studio/shots/none.mp4", "outside.mp4"] {
             assert!(!is_one(bad), "{bad}");
         }
-        assert_eq!(called_a_clip(&project.0, ".lup/studio/shots/a.mp4.exe"), None);
+        assert_eq!(called_a_clip(&project.0, ".kiri/studio/shots/a.mp4.exe"), None);
     }
 
     #[test]
     fn how_it_ended_elsewhere_is_taken_by_one_that_nobody_knows_how_it_ended() {
         let project = Project::new("ended");
-        let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of("shot-001")), ..shot("shot-001", State::Ready) };
+        let ended = Shot { charged_micro_usd: Some(250_000), clip: Some(clip_of(&project.0, "shot-001")), ..shot("shot-001", State::Ready) };
         // What it is of and what was agreed to do not change because of what comes.
         let theirs = Manifest { shots: vec![Shot { video: Some("another".into()), estimate_micro_usd: 0, not_charged: true, ..ended.clone() }], ..Manifest::default() };
         for (ours, now) in [(State::Unknown, State::Ready), (State::Making, State::Making), (State::Cancelled, State::Cancelled)] {
@@ -755,7 +857,7 @@ pub mod tests {
     #[test]
     fn one_that_has_to_change_its_name_does_not_keep_the_files_of_the_other() {
         let project = Project::new("both");
-        let one = |job: &str| Shot { job: job.into(), clip: Some(clip_of("shot-002")), frames: vec![frame_of("shot-002", 1)], ..shot("shot-002", State::Ready) };
+        let one = |job: &str| Shot { job: job.into(), clip: Some(clip_of(&project.0, "shot-002")), frames: vec![frame_of(&project.0, "shot-002", 1)], ..shot("shot-002", State::Ready) };
         Manifest { shots: vec![one("a"), one("b")], ..Manifest::default() }.write(&project.0).unwrap();
         let read = Manifest::read(&project.0).unwrap().0.shots;
         assert_eq!(read[0], one("a"));
@@ -767,7 +869,7 @@ pub mod tests {
         let project = Project::new("more");
         let named = |state| Shot { remote: Some("764cabcf-b745".into()), ..shot("shot-001", state) };
         let failed = shot("shot-001", State::Cancelled);
-        let ready = Shot { clip: Some(clip_of("shot-001")), ..named(State::Ready) };
+        let ready = Shot { clip: Some(clip_of(&project.0, "shot-001")), ..named(State::Ready) };
         for (less, more) in [(shot("shot-001", State::Unknown), named(State::Making)), (failed.clone(), ready.clone()), (named(State::Making), failed)] {
             for shots in [vec![less.clone(), more.clone()], vec![more.clone(), less.clone()]] {
                 Manifest { shots, ..Manifest::default() }.write(&project.0).unwrap();
@@ -800,9 +902,9 @@ pub mod tests {
     #[test]
     fn what_comes_from_elsewhere_goes_beside_what_is_here() {
         let project = Project::new("beside");
-        let named = |id: &str, job: &str, state| Shot { job: job.into(), clip: Some(clip_of(id)), ..shot(id, state) };
+        let named = |id: &str, job: &str, state| Shot { job: job.into(), clip: Some(clip_of(&project.0, id)), ..shot(id, state) };
         let mut ours = Manifest { shots: vec![named("shot-001", "a", State::Ready)], ..Manifest::default() };
-        let film = Film { clip: ".lup/studio/films/film-001.mp4".into(), shots: vec![], video: None, created: 1 };
+        let film = Film { clip: ".kiri/studio/films/film-001.mp4".into(), shots: vec![], video: None, created: 1 };
         let theirs = Manifest {
             shots: vec![named("shot-001", "a", State::Making), named("shot-001", "b", State::Ready), named("shot-007", "c", State::Making), named("shot-008", "gone", State::Unknown)],
             films: vec![film.clone()],
@@ -860,7 +962,7 @@ pub mod tests {
         let mut manifest = Manifest::default();
         assert_eq!(manifest.next_id(&project.0), "shot-001");
         // A clip that is there, though the manifest was lost.
-        project.put(&clip_of("shot-001"), b"x");
+        project.put(&clip_of(&project.0, "shot-001"), b"x");
         assert_eq!(manifest.next_id(&project.0), "shot-002");
         manifest.shots.push(shot("shot-002", State::Ready));
         assert_eq!(manifest.next_id(&project.0), "shot-003");

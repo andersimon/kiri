@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::super::antes::pruebas::Casa;
 use super::super::copia;
-use super::super::vuelve::{Quien, los_de_lup, vuelve};
+use super::super::vuelve::{Quien, los_de_kiri, vuelve};
 use super::*;
 
 /// Una carpeta de proyecto y un hilo que trabaja en ella.
@@ -60,13 +60,13 @@ impl Obra {
     /// Vuelve como lo haría la persona sin mirar mucho: lo que sale marcado se queda. Devuelve los que han vuelto.
     fn vuelve(&self, diario: &mut Diario, numero: &str) -> Vec<PathBuf> {
         let punto = diario.punto(numero).unwrap();
-        let (vistos, _) = los_de_lup(&punto.archivos, &punto.hecho.archivos, diario.carpeta(), &self.sitio());
+        let (vistos, _) = los_de_kiri(&punto.archivos, &punto.hecho.archivos, diario.carpeta(), &self.sitio());
         let se_quedan: Vec<PathBuf> = vistos.iter().filter(|uno| uno.otra_mano).map(|uno| uno.ruta.clone()).collect();
         if vistos.len() == se_quedan.len() {
             return vec![];
         }
         let sitio = copia::sitio_para(self.casa.sitio(), 1);
-        let vuelto = vuelve(&Quien::Lup, &vistos, &se_quedan, sitio).unwrap();
+        let vuelto = vuelve(&Quien::Kiri, &vistos, &se_quedan, sitio).unwrap();
         assert_eq!(vuelto.no, [] as [PathBuf; 0]);
         diario.han_vuelto(copia::Copia::abre(&vuelto.copia).unwrap().lo_vuelto());
         vuelto.archivos
@@ -101,7 +101,7 @@ fn se_sabe_como_estaba_en_cada_mensaje_hasta_el_ultimo_byte() {
     obra.cambia(&mut diario, "b", "src/nuevo.rs", "a\n");
     diario.mensaje("m2");
     obra.cambia(&mut diario, "c", "carta.md", "UNO\r\nDOS\r\n");
-    // Se cierra Lup y se vuelve a abrir.
+    // Se cierra kiri y se vuelve a abrir.
     let mut diario = obra.hilo(1);
     assert_eq!(obra.era(&mut diario, "m1", "carta.md"), Some(Some(carta.to_vec())));
     assert_eq!(obra.era(&mut diario, "m1", "src/nuevo.rs"), Some(None));
@@ -118,7 +118,7 @@ fn si_se_mira_tarde_vale_lo_que_ella_cuenta() {
     let obra = Obra::nueva("tarde");
     let mut diario = obra.hilo(1);
     diario.mensaje("m1");
-    // Cuando Lup llega a mirar, ya está hecho.
+    // Cuando kiri llega a mirar, ya está hecho.
     obra.pon("carta.md", b"\xef\xbb\xbfDOS\r\n");
     obra.cuenta(&mut diario, "a", "carta.md", Some("dos\r\n"), "DOS\r\n");
     assert_eq!(obra.era(&mut diario, "m1", "carta.md"), Some(Some(b"\xef\xbb\xbfdos\r\n".to_vec())));
@@ -166,7 +166,7 @@ fn varios_cambios_seguidos_en_el_mismo_archivo_no_son_de_otro() {
     obra.pon("a.md", b"3");
     let mut diario = obra.hilo(1);
     diario.mensaje("m1");
-    // Los ha hecho todos antes de que Lup mire el primero.
+    // Los ha hecho todos antes de que kiri mire el primero.
     for (id, antes, ahora) in [("a", "0", "1"), ("b", "1", "2"), ("c", "2", "3")] {
         obra.cuenta(&mut diario, id, "a.md", Some(antes), ahora);
     }
@@ -251,7 +251,7 @@ fn si_dice_que_es_nuevo_y_ya_estaba_no_se_borra() {
     assert_eq!(obra.era(&mut diario, "m1", "carta.md"), Some(Some(b"de la persona\n".to_vec())));
 }
 
-/// Lo que mandó OpenCode 2.6.7 de verdad, con un modelo de mentira. Lup casi siempre mira tarde.
+/// Lo que mandó OpenCode 2.6.7 de verdad, con un modelo de mentira. kiri casi siempre mira tarde.
 #[test]
 fn dos_cambios_en_un_paso_y_del_primero_no_cuenta_nada() {
     let obra = Obra::nueva("dos-en-uno");
@@ -294,7 +294,7 @@ fn dos_cambios_en_un_paso_y_del_primero_no_cuenta_nada() {
 fn al_escribir_uno_entero_se_sabe_como_estaba_por_lo_que_ya_se_sabia() {
     let obra = Obra::nueva("escribe");
     let mut diario = obra.hilo(1);
-    // Lo escribe antes de que Lup mire, y solo dice si estaba.
+    // Lo escribe antes de que kiri mire, y solo dice si estaba.
     let escribe = |diario: &mut Diario, id: &str, nombre: &str, content: &str, dicho: &str| {
         obra.pon(nombre, content.as_bytes());
         diario.va_a(id, "Write", &json!({"file_path": obra.ruta(nombre), "content": content}), &obra.sitio());
@@ -421,7 +421,7 @@ fn un_titulo_no_es_un_archivo_que_se_haya_movido() {
     obra.pon("a.md", b"uno\n");
     let mut diario = obra.hilo(1);
     diario.mensaje("m1");
-    // Al anunciarlo solo dice un título, y Lup lo pone donde iría el archivo.
+    // Al anunciarlo solo dice un título, y kiri lo pone donde iría el archivo.
     diario.va_a("a", "Edit", &json!({"file_path": "Edita a.md"}), &obra.sitio());
     obra.pon("a.md", b"dos\n");
     obra.cuenta(&mut diario, "a", "a.md", Some("uno\n"), "dos\n");
@@ -439,7 +439,7 @@ fn si_dice_que_es_nuevo_y_se_sabe_que_estaba_no_se_borra() {
     let obra = Obra::nueva("nuevo-sabido");
     let mut diario = obra.hilo(1);
     diario.mensaje("m1");
-    // Lo había leído, y Lup mira tarde.
+    // Lo había leído, y kiri mira tarde.
     obra.pon("leido.md", b"de la persona\n");
     obra.lee(&mut diario, "leido.md");
     obra.pon("leido.md", b"suyo\n");
@@ -725,7 +725,7 @@ fn otras_maneras_de_contarlo() {
     diario.hecho("f", true, "");
     obra.cuenta(&mut diario, "e", "dos.md", Some("uno\n"), "dos\n");
     assert!(!obra.de_otro(&mut diario, "m1", "dos.md"));
-    // Mueve uno y cambia otro a la vez, y Lup mira tarde.
+    // Mueve uno y cambia otro a la vez, y kiri mira tarde.
     obra.pon("b.md", b"UNO\n");
     obra.pon("c.md", b"DOS\n");
     let (b, c) = (obra.ruta("b.md"), obra.ruta("c.md"));
@@ -1028,7 +1028,7 @@ impl Historia {
         if !(a_tiempo || espera) {
             self.dice(id, herramienta, &entrada(&nueva));
         }
-        // Justo después, antes de que Lup mire.
+        // Justo después, antes de que kiri mire.
         if self.azar.si(6) {
             self.otro_mete();
         }
@@ -1048,7 +1048,7 @@ impl Historia {
         let antes = self.foto();
         let punto = self.diario.punto(numero).unwrap();
         // Lo mismo que enseña la tarjeta.
-        let (vistos, sin_saber) = los_de_lup(&punto.archivos, &punto.hecho.archivos, self.diario.carpeta(), &self.obra.sitio());
+        let (vistos, sin_saber) = los_de_kiri(&punto.archivos, &punto.hecho.archivos, self.diario.carpeta(), &self.obra.sitio());
         let marcados: Vec<_> = vistos.iter().filter(|uno| uno.otra_mano).map(|uno| uno.ruta.clone()).collect();
         let vueltos = self.obra.vuelve(&mut self.diario, numero);
         self.di(format!("vuelve a {numero}: {vueltos:?}"));
@@ -1085,8 +1085,8 @@ impl Historia {
 /// más: ahí todo tiene que quedar justo como estaba, o decirse que no, y no se puede sospechar de nadie.
 #[test]
 fn pase_lo_que_pase_no_se_pierde_nada_de_otro() {
-    // Para probar muchas más: LUP_HISTORIAS=1000-1999
-    let cuales = std::env::var("LUP_HISTORIAS").ok();
+    // Para probar muchas más: KIRI_HISTORIAS=1000-1999
+    let cuales = std::env::var("KIRI_HISTORIAS").ok();
     let cuales = cuales.as_deref().and_then(|dicho| dicho.split_once('-')).and_then(|(de, a)| Some((de.parse().ok()?, a.parse().ok()?)));
     let (de, a): (u64, u64) = cuales.unwrap_or((1, 60));
     let mut han_vuelto = 0;
@@ -1138,7 +1138,7 @@ fn lo_que_cambia_codex_tambien_vuelve() {
     let mut diario = obra.hilo(1);
     diario.mensaje("t1");
     let hace = |diario: &mut Diario, id: &str, archivos: Value| {
-        // Lo que cuenta al empezar y al acabar es lo mismo. Aquí ya estaba hecho cuando Lup miró.
+        // Lo que cuenta al empezar y al acabar es lo mismo. Aquí ya estaba hecho cuando kiri miró.
         for _ in 0..2 {
             diario.va_a(id, "Edit", &json!({"file_path": archivos[0]["ruta"], "archivos": archivos}), &obra.sitio());
         }
@@ -1167,7 +1167,7 @@ fn lo_que_cambia_codex_tambien_vuelve() {
     assert_eq!(diario.punto("t1").unwrap().archivos.len(), 5);
 }
 
-/// Quien escribe un archivo primero lo vacía y luego lo llena: Lup puede mirar justo en medio.
+/// Quien escribe un archivo primero lo vacía y luego lo llena: kiri puede mirar justo en medio.
 #[test]
 fn mirar_a_mitad_de_escribir_no_engana() {
     let obra = Obra::nueva("a-mitad");
@@ -1265,7 +1265,7 @@ fn se_apunta_lo_que_no_se_puede_deshacer() {
 }
 
 #[test]
-fn lo_que_devuelve_lup_no_parece_de_otro() {
+fn lo_que_devuelve_kiri_no_parece_de_otro() {
     let obra = Obra::nueva("vuelta");
     obra.pon("a.md", b"0");
     let mut diario = obra.hilo(1);

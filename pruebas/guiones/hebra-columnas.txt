@@ -1,5 +1,0 @@
-# Cuatro hilos distintos en cuatro columnas estrechas: se tienen que distinguir de un vistazo.
-memoria {"mesa":[[1],[2],[3],[4]],"lateral":false}
-pausa 1500
-tira 4 400 calma
-cierra

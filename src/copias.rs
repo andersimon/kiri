@@ -1,10 +1,10 @@
 //! Una copia del proyecto para cada IA, para que varias trabajen a la vez sin pisarse.
 //!
-//! Cada copia es un «git worktree» en una rama suya, `lup/…`, y sale de como está la carpeta en ese momento, con lo
+//! Cada copia es un «git worktree» en una rama suya, `kiri/…`, y sale de como está la carpeta en ese momento, con lo
 //! que aún no se ha guardado. Aquí está todo lo que se le pide a git. Tres reglas protegen el trabajo de la persona:
 //! - hacerla no cambia nada del proyecto: ni un archivo, ni lo preparado para guardar, ni sus ramas;
 //! - llevar los cambios a la carpeta de verdad es todo o nada, y lo que hubiera se aparta, no se borra (`llevar.rs`);
-//! - solo se quita lo que ha hecho Lup, con la orden de git y habiendo dicho antes qué se pierde.
+//! - solo se quita lo que ha hecho kiri, con la orden de git y habiendo dicho antes qué se pierde.
 
 mod apuntadas;
 mod equipaje;
@@ -34,9 +34,9 @@ pub use llevar::{Hecho, Llevada, NoSePuede, devuelve, lleva, recupera, ya_apunta
 pub use quitar::{Dentro, que_lleva, quita};
 
 /// Con qué empiezan las ramas de las copias, y cómo se llama lo que se apunta de ellas dentro de git.
-const MARCA: &str = "lup";
-/// La que llevan las de cuando esto se llamaba Llop: siguen valiendo, cada una donde se hizo.
-const DE_ANTES: &str = "llop";
+const MARCA: &str = "kiri";
+/// La que llevan las de cuando esto se llamaba Lup: siguen valiendo, cada una donde se hizo.
+const DE_ANTES: &str = "lup";
 const MARCAS: [&str; 2] = [MARCA, DE_ANTES];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,7 +60,7 @@ pub struct Copia {
     pub de: String,
     #[serde(default)]
     pub ocupa: u64,
-    /// Se apunta antes de hacerla. Si Lup se cierra a mitad, así se sabe que hay que deshacerla.
+    /// Se apunta antes de hacerla. Si kiri se cierra a mitad, así se sabe que hay que deshacerla.
     #[serde(default)]
     pub a_medias: bool,
     /// Sus cambios ya están en la carpeta de verdad.
@@ -83,7 +83,7 @@ impl Copia {
         self.marca().map_or(&self.rama, |marca| &self.rama[marca.len() + 1..])
     }
 
-    /// La de su rama. Si no lleva ninguna, no la ha hecho Lup.
+    /// La de su rama. Si no lleva ninguna, no la ha hecho kiri.
     fn marca(&self) -> Option<&'static str> {
         MARCAS.into_iter().find(|marca| self.rama.strip_prefix(marca).is_some_and(|resto| resto.starts_with('/')))
     }
@@ -99,21 +99,21 @@ fn dentro(raiz: &Path, ruta: &str) -> PathBuf {
     ruta.split('/').filter(|trozo| !trozo.is_empty()).fold(raiz.to_path_buf(), |hasta, trozo| hasta.join(trozo))
 }
 
-/// Dónde van todas: en este ordenador y no con lo demás de Lup, que Windows puede llevarse a otros.
+/// Dónde van todas: en este ordenador y no con lo demás de kiri, que Windows puede llevarse a otros.
 pub fn sitio() -> PathBuf {
     sitio_de(MARCA)
 }
 
 /// Las de antes no se mueven: git las tiene apuntadas donde están.
 fn sitio_de(marca: &str) -> PathBuf {
-    if let Some(de_prueba) = std::env::var_os("LUP_DATOS") {
+    if let Some(de_prueba) = std::env::var_os("KIRI_DATOS") {
         return PathBuf::from(de_prueba).join("copias");
     }
     sitio_en(&std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from), marca)
 }
 
 fn sitio_en(base: &Path, marca: &str) -> PathBuf {
-    base.join(if marca == DE_ANTES { "Llop" } else { "Lup" }).join("copias")
+    base.join(if marca == DE_ANTES { "Lup" } else { "kiri" }).join("copias")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -143,9 +143,9 @@ impl<'a> Git<'a> {
         if let Some(indice) = self.indice {
             orden.env("GIT_INDEX_FILE", indice);
         }
-        // Lo que guarda Lup por su cuenta no va a nombre de nadie.
+        // Lo que guarda kiri por su cuenta no va a nombre de nadie.
         for quien in ["GIT_AUTHOR", "GIT_COMMITTER"] {
-            orden.env(format!("{quien}_NAME"), "Lup").env(format!("{quien}_EMAIL"), "lup@localhost");
+            orden.env(format!("{quien}_NAME"), "kiri").env(format!("{quien}_EMAIL"), "kiri@localhost");
         }
         orden
     }
@@ -194,7 +194,7 @@ impl Indice {
     fn de(git: Git) -> anyhow::Result<Self> {
         static CUAL: AtomicU64 = AtomicU64::new(0);
         let cual = CUAL.fetch_add(1, Ordering::Relaxed);
-        let aparte = Self(std::env::temp_dir().join(format!("lup-indice-{}-{cual}", std::process::id())));
+        let aparte = Self(std::env::temp_dir().join(format!("kiri-indice-{}-{cual}", std::process::id())));
         let suyo = PathBuf::from(git.texto(&["rev-parse", "--path-format=absolute", "--git-path", "index"])?);
         // En un repositorio recién hecho todavía no hay.
         if suyo.exists() {

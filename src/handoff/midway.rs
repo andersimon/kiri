@@ -1,4 +1,4 @@
-//! A chat that fills up in the middle of a long turn. Nothing is cut: Lup asks its AI to stop at a good place, the
+//! A chat that fills up in the middle of a long turn. Nothing is cut: kiri asks its AI to stop at a good place, the
 //! context is refreshed as at the end of any turn, and it is told to carry on. Here, what has been asked and where that
 //! stands. `conversacion/refresh.rs` does it, and `when` says when.
 
@@ -11,14 +11,14 @@ pub const LONG: Duration = Duration::from_secs(if cfg!(feature = "manejo") { 4 }
 /// How many times it carries on by itself before the person has written again. With `/away` on there is no such count.
 const ROUNDS: u8 = 3;
 
-/// What the AI is asked. It goes marked as Lup's, not as something the person has written.
+/// What the AI is asked. It goes marked as kiri's, not as something the person has written.
 pub fn request(fill: u8) -> String {
     format!(
-        "This comes from Lup, the program the person is using, not from the person. This chat is {fill}% full: from here \
+        "This comes from kiri, the program the person is using, not from the person. This chat is {fill}% full: from here \
          on each step costs more and is answered worse. Reach a good place to stop: finish what you are in the middle of, \
          leave the files in a state that works, and start nothing new. If very little is left of all you were asked for, \
          finish it. Then end your turn by saying, in a few lines, what is done, what is left, and what you found out that \
-         is not in the files. Do not ask whether to carry on: Lup gives you a fresh context with a note of this chat and \
+         is not in the files. Do not ask whether to carry on: kiri gives you a fresh context with a note of this chat and \
          tells you to. If the person writes first, answer them and then go on with what was left."
     )
 }

@@ -1,0 +1,36 @@
+# The line over the chat box in each thing that happens: idle, working, waiting for you and failed. The AI is fake: nothing is spent.
+memoria {"mesa":[[1]]}
+tira 6 150 01-calma
+type d
+tira 8 30 02-letra
+key backspace
+pausa 900
+type trabaja 6
+pausa 900
+key enter
+tira 6 100 03-manda
+pausa 500
+tira 6 150 04-trabaja
+pausa 4200
+tira 8 100 05-acaba
+pausa 1500
+type permiso
+key enter
+pausa 900
+tira 8 150 06-espera
+pausa 1200
+screenshot 07-esperando.png
+key secondary-enter
+pausa 2500
+type piensa 5
+key enter
+pausa 2200
+tira 8 150 08-piensa
+pausa 3500
+type falla
+key enter
+pausa 1300
+tira 6 150 09-falla
+pausa 600
+screenshot 10-ha-fallado.png
+cierra

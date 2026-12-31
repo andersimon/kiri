@@ -72,7 +72,7 @@ mod pruebas {
     use windows_sys::Win32::System::StationsAndDesktops::{CreateWindowStationW, SetProcessWindowStation};
 
     /// En un puesto aparte, con su propio portapapeles: el de la persona no se toca. Cambia de puesto a todo el
-    /// programa, así que va sola: `lup-….exe tu_sistema::portapapeles --ignored`.
+    /// programa, así que va sola: `kiri-….exe tu_sistema::portapapeles --ignored`.
     #[test]
     #[ignore = "cambia de puesto a todo el programa: se lanza sola"]
     fn se_copia_y_se_dice_que_no_se_guarde() {

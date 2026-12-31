@@ -1,5 +1,5 @@
 //! What a rented machine can be set up with: profiles, add-ons and cards, read from `recursos/studio/rigs.json`, which is
-//! built into Lup. What could not be checked there is `null`: it is never guessed, and it is said to be not known.
+//! built into kiri. What could not be checked there is `null`: it is never guessed, and it is said to be not known.
 //!
 //! `Catalog::sum` is pure: it only adds up what the person has chosen.
 
@@ -19,7 +19,7 @@ pub struct Catalog {
     pub gpus: Vec<Gpu>,
     pub profiles: Vec<Profile>,
     pub addons: Vec<Addon>,
-    /// Models to know about that Lup cannot run yet. They are only told of: nothing of them is rented, sent or added up.
+    /// Models to know about that kiri cannot run yet. They are only told of: nothing of them is rented, sent or added up.
     #[serde(default)]
     pub known: Vec<Known>,
     /// The day their figures were looked up.

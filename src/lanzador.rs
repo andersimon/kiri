@@ -21,13 +21,13 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use crate::ayuda::{Tidy, Ayuda, Preparador};
+use crate::brand;
 use crate::claves::{Claves, Cobro};
 use crate::conversacion::video_order;
 use crate::conversacion::{
     Adjunto, Recado, Tecla, a_la_izquierda, boton_de_modo, invita, modo_con, modo_para, modos_de, recupera,
 };
 use crate::cuentas::{Cuentas, Paso, Situacion};
-use crate::efectos::{self, Hebras};
 use crate::flotante::{Junto, ancho_en_un_cuadro};
 use crate::guardado::Gusto;
 use crate::historial::{self, Vieja};
@@ -35,6 +35,7 @@ use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
 use crate::logos::Casa;
 use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
+use crate::motion::{self, Entrance, smoke};
 use crate::conversacion::FocusView;
 use crate::own_commands::Own;
 use crate::motor::Capacidades;
@@ -52,7 +53,7 @@ pub use pago::cobro_de;
 
 /// Pone o quita la IA número tal de la fila, contando desde la izquierda.
 #[derive(Clone, PartialEq, Action)]
-#[action(namespace = lup, no_json)]
+#[action(namespace = kiri, no_json)]
 pub struct PonIa(pub usize);
 
 pub fn teclas() -> Vec<KeyBinding> {
@@ -94,8 +95,8 @@ pub struct Lanzador {
     typed: Typed,
     /// Lo escrito, ordenado antes de mandarlo.
     preparador: Entity<Preparador>,
-    /// Lo que había elegido antes de usar el modelo que propone el lobo, que vale para un hilo y no más.
-    antes_del_lobo: Option<Gusto>,
+    /// Lo que había elegido antes de usar el modelo que propone kiri, que vale para un hilo y no más.
+    antes_de_la_ayuda: Option<Gusto>,
     /// Lo que había elegido en cada una antes de pagar con una clave, que también vale para un hilo y no más.
     antes_de_la_clave: Vec<Gusto>,
     /// La lista de uno de los botones, mientras está abierta.
@@ -111,8 +112,8 @@ pub struct Lanzador {
     under_way: Option<UnderWay>,
     /// What its git settings would run, while the person has not said that it is fine.
     runs: Vec<crate::trust::Runs>,
-    hebras: Entity<Hebras>,
-    /// Tiene que entrar con todo su movimiento: es lo primero que se ve de Lup, o se acaba de volver al principio.
+    entrance: Entrance,
+    /// It has to make its entrance: it is the first thing seen of kiri, or one has just come back to the start.
     estreno: bool,
     /// Cuándo han llegado las conversaciones de otros días.
     llegaron: Option<Instant>,
@@ -131,6 +132,12 @@ impl Focusable for Lanzador {
 }
 
 const VIEJAS: usize = 7;
+
+/// The name over the title and the smoke behind it. In a window lower than `NAME_NEEDS` they give way: what is needed is
+/// the box.
+const SEAL: f32 = 112.;
+const NAME: f32 = 44.;
+const NAME_NEEDS: Pixels = px(720.);
 
 /// Lo que tarda en aparecer cada conversación de otro día, y lo que espera a la de encima, en segundos.
 const FILA: f32 = 0.22;
@@ -155,7 +162,6 @@ impl Lanzador {
             InputEvent::PressEnter { shift: false, .. } => este.empieza(window, cx),
             InputEvent::Change => {
                 este.typed.changed();
-                este.hebras.update(cx, |hebras, cx| hebras.corren(1., cx));
                 cx.notify();
             }
             _ => {}
@@ -183,14 +189,6 @@ impl Lanzador {
         });
         let preparador = cx.new(|_| Preparador::default());
         let _oye_preparador = cx.subscribe_in(&preparador, window, Self::oye_al_preparador);
-        let hebras = cx.new(|_| Hebras::nuevas());
-        // Lo demás de la pantalla entra a su paso.
-        cx.observe(&hebras, |_, hebras, cx| {
-            if hebras.read(cx).entrando() {
-                cx.notify();
-            }
-        })
-        .detach();
         Self {
             proyecto: None,
             elegidas,
@@ -210,7 +208,7 @@ impl Lanzador {
             viejas: vec![],
             under_way: None,
             runs: vec![],
-            hebras,
+            entrance: Entrance::default(),
             estreno: true,
             llegaron: None,
             _oye,
@@ -227,12 +225,12 @@ impl Lanzador {
                 cx.observe_global::<Cuentas>(|_, cx| cx.notify()),
             ],
             preparador,
-            antes_del_lobo: None,
+            antes_de_la_ayuda: None,
             antes_de_la_clave: vec![],
         }
     }
 
-    /// Que llegue todo desde fuera otra vez, como al abrir Lup.
+    /// Que llegue todo desde fuera otra vez, como al abrir kiri.
     pub fn entra(&mut self, cx: &mut Context<Self>) {
         self.estreno = true;
         cx.notify();
@@ -441,7 +439,7 @@ impl Lanzador {
             cx.emit(AvisoLanzador::Video(prompt.to_string()));
             return self.vacia(window, cx);
         }
-        // Lup's own are not messages: they are not offered again in grey.
+        // kiri's own are not messages: they are not offered again in grey.
         if let Some(project) = self.proyecto.as_ref().filter(|_| own.is_none()) {
             Sent::add(project, &texto, cx);
         }
@@ -631,14 +629,14 @@ impl Lanzador {
         self.elige_gusto(gusto, cx);
     }
 
-    /// Las elegidas ya no son las mismas: el modelo que propusiera el lobo era para las de antes.
+    /// Las elegidas ya no son las mismas: el modelo que propusiera kiri era para las de antes.
     fn van_otras(&self, cx: &mut Context<Self>) {
         self.preparador.update(cx, |preparador, cx| preparador.van_otras(&self.elegidas, cx));
     }
 
-    /// Lo elige la persona: se queda para la próxima vez, aunque antes hubiera puesto otro el lobo.
+    /// Lo elige la persona: se queda para la próxima vez, aunque antes hubiera puesto otro kiri.
     fn elige_gusto(&mut self, gusto: &Gusto, cx: &mut Context<Self>) {
-        self.antes_del_lobo.take_if(|antes| antes.ia == gusto.ia);
+        self.antes_de_la_ayuda.take_if(|antes| antes.ia == gusto.ia);
         self.pon_gusto(gusto, cx);
     }
 
@@ -683,7 +681,7 @@ impl Lanzador {
             .rounded(ButtonRounded::None)
             .rounded_l(ESQUINA)
             .when(!varios, |boton| boton.rounded_r(ESQUINA))
-            .child(casa.logo(14., cx.t().de_marca_en_macizo(casa, cx.t().pano())))
+            .child(casa.logo(14., cx.t().de_marca_en_macizo(casa, cx.t().base())))
             .child(letrero.clone())
             .children(uso.nivel(&sabe).map(|nivel| div().opacity(0.6).child(nivel)))
             .children(cobro.puede_costar().then(|| en_macizo(cobro.dicho(), cx)))
@@ -724,7 +722,7 @@ impl Lanzador {
             .flex_wrap()
             .gap_2()
             .min_h(px(30.))
-            .opacity(efectos::frena((self.hebras.read(cx).entrado() - 0.25) / 0.4))
+            .opacity(self.entrance.entered())
             .children(quienes.into_iter().enumerate().map(|(n, ia)| self.uno(n, ia, varios, cx)))
             .when(Instaladas::se_sabe(cx), |fila| fila.child(colgador(percha, otro)))
     }
@@ -764,8 +762,8 @@ impl Lanzador {
             .v_flex()
             .rounded(px(11.))
             .border_1()
-            .border_color(if enfocado { t.hebra_fuerte() } else { t.hebra() })
-            .bg(t.hondo())
+            .border_color(if enfocado { t.line_strong() } else { t.line() })
+            .bg(t.well())
             .when(!self.adjuntos.is_empty(), |caja| {
                 caja.child(div().h_flex().flex_wrap().gap_2().px_3().pt_3().children(
                     self.adjuntos.iter().enumerate().map(|(ix, adjunto)| {
@@ -780,7 +778,7 @@ impl Lanzador {
                     }),
                 ))
             })
-            // While the wolf works on it, what is written waits, dimmed.
+            // While kiri works on it, what is written waits, dimmed.
             .child(div().px_1p5().pt_1().when(self.preparador.read(cx).is_working(), |wrap| wrap.opacity(0.45)).child(Textarea::new(&self.entrada).appearance(false).token(|token, _, _| named::label(token)).disabled(self.copias.en_ello().is_some()).on_paste({
                 let este = cx.entity().downgrade();
                 move |cosa, _, cx| {
@@ -836,7 +834,7 @@ impl Lanzador {
     fn aviso(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = cx.t();
         let quienes = self.quienes(cx);
-        let fila = div().h_flex().flex_wrap().gap_2().text_sm().text_color(t.lana_tenue());
+        let fila = div().h_flex().flex_wrap().gap_2().text_sm().text_color(t.ink_muted());
         // En una columna estrecha sigue en la línea de abajo en vez de salirse.
         let frase = |texto: SharedString| div().flex_1().min_w(px(240.)).child(texto);
         if !Instaladas::se_sabe(cx) {
@@ -896,11 +894,11 @@ impl Lanzador {
 
     fn seguir(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (t, llegaron) = (cx.t(), self.llegaron);
-        // La primera vez, además, esperan a que el lobo esté en su sitio.
-        let entrado = (self.hebras.read(cx).entrado() - 0.6) / 0.4;
+        // La primera vez, además, entran con todo lo demás.
+        let entrado = self.entrance.entered();
         let se_ve = move |ix: usize| {
             let lleva = llegaron.map_or(f32::MAX, |llegaron| llegaron.elapsed().as_secs_f32());
-            efectos::frena(((lleva - ix as f32 * SIGUIENTE) / FILA).min(entrado))
+            motion::frena((lleva - ix as f32 * SIGUIENTE) / FILA).min(entrado)
         };
         (!self.viejas.is_empty()).then(|| {
             div()
@@ -910,7 +908,7 @@ impl Lanzador {
                     div()
                         .pb_1()
                         .text_sm()
-                        .text_color(t.lana_tenue())
+                        .text_color(t.ink_muted())
                         .opacity(se_ve(0))
                         .child(t!("start.resume").into_owned()),
                 )
@@ -928,9 +926,9 @@ impl Lanzador {
                         .rounded(px(7.))
                         .opacity(se_ve(ix + 1))
                         .cursor_pointer()
-                        .hover(|fila| fila.bg(t.roce()))
+                        .hover(|fila| fila.bg(t.raised()))
                         .child(div().flex_1().min_w_0().truncate().child(vieja.titulo.clone()))
-                        .child(div().flex_none().text_sm().text_color(t.lana_tenue()).child(hace_en(cuando, &crate::i18n::current())))
+                        .child(div().flex_none().text_sm().text_color(t.ink_muted()).child(hace_en(cuando, &crate::i18n::current())))
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(AvisoLanzador::Sigue(vieja.clone()))))
                 }))
                 .into_any_element()
@@ -981,21 +979,24 @@ impl Lanzador {
 
 impl Render for Lanzador {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let algo = !self.entrada.read(cx).value().trim().is_empty() || !self.adjuntos.is_empty();
-        let elegidas: Vec<bool> = Instaladas::cuales(cx).iter().map(|ia| self.elegidas.contains(ia)).collect();
-        self.hebras.update(cx, |hebras, cx| {
-            hebras.hay_algo(algo, cx);
-            hebras.elige(elegidas, cx);
-        });
         if std::mem::take(&mut self.estreno) {
-            self.hebras.update(cx, |hebras, cx| hebras.entran(cx));
+            self.entrance.begin(cx.reduce_motion());
+        }
+        if self.entrance.entering() {
+            window.request_animation_frame();
         }
         let todas = FILA + SIGUIENTE * (VIEJAS + 1) as f32;
         self.llegaron = self.llegaron.filter(|llegaron| llegaron.elapsed().as_secs_f32() < todas);
         if self.llegaron.is_some() {
             window.request_animation_frame();
         }
-        let titulo = efectos::se_enciende(t!("start.title").into_owned(), (self.hebras.read(cx).entrado() - 0.08) / 0.55, cx);
+        let entered = self.entrance.entered();
+        let roomy = window.viewport_size().height >= NAME_NEEDS;
+        let name = roomy.then(|| {
+            let behind = div().absolute().inset_0().flex().justify_center().opacity(0.7).child(smoke::seal(SEAL));
+            let name = div().relative().h(px(SEAL)).flex().justify_center().items_center();
+            name.opacity(entered).child(behind).child(brand::wordmark(NAME, cx))
+        });
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);
         let borde = Some(self.borde.clone());
@@ -1022,13 +1023,21 @@ impl Render for Lanzador {
                     .max_w(px(680.))
                     .mx_auto()
                     .px_6()
-                    .pt(relative(0.1))
+                    .map(|column| if roomy { column.pt(px(32.)) } else { column.pt(relative(0.1)) })
                     .pb_8()
                     .gap_4()
-                    .child(div().text_size(rems(1.85)).line_height(rems(2.3)).font_weight(FontWeight::SEMIBOLD).child(titulo))
+                    .children(name)
+                    .child(
+                        div()
+                            .text_size(rems(1.85))
+                            .line_height(rems(2.3))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .opacity(entered)
+                            .child(t!("start.title").into_owned()),
+                    )
                     .child(div().pr(px(124.)).child(self.quien(cx)))
                     .children(self.asks_for_trust(cx))
-                    .child(colgador(borde, Hebras::en_su_sitio(&self.hebras)).child(self.cuadro(window, cx)))
+                    .child(colgador(borde, self.cuadro(window, cx)))
                     .children(self.tarjeta_de_ordenar(cx))
                     .children(self.las_copias(cx))
                     .children(self.where_it_is(cx))
@@ -1071,7 +1080,7 @@ mod pruebas {
             dice("acceptEdits", &[copilot, Ia::Grok, antigravity]),
             "You chose \"Edit without asking\", and Copilot and Grok can't do that: they ask first."
         );
-        // Que no pregunten nada vale para todas: contesta Lup.
+        // Que no pregunten nada vale para todas: contesta kiri.
         assert_eq!(dice("bypassPermissions", &[claude, copilot, antigravity]), "");
         // Antigravity sí sabe planear, y editar sin preguntar.
         assert_eq!(dice("plan", &[claude, antigravity]), "");

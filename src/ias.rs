@@ -1,6 +1,6 @@
-//! Las IA que Lup sabe manejar: cómo se llaman, dónde están y cómo se instalan.
+//! Las IA que kiri sabe manejar: cómo se llaman, dónde están y cómo se instalan.
 //!
-//! Las órdenes salen de la página oficial de cada una y de «winget show» (2026-12-27). Lup no instala nada por su
+//! Las órdenes salen de la página oficial de cada una y de «winget show» (2026-12-27). kiri no instala nada por su
 //! cuenta: lo pide la persona, y mientras se hace se ve la orden (`cuentas/`).
 
 use std::borrow::Cow;
@@ -219,10 +219,10 @@ fn mas_nueva(carpetas: Vec<PathBuf>) -> Option<PathBuf> {
 }
 
 /// Las carpetas donde Windows busca programas, leídas ahora: si se acaba de instalar algo, el
-/// PATH con el que arrancó Lup ya está viejo.
+/// PATH con el que arrancó kiri ya está viejo.
 pub fn sitios() -> Vec<PathBuf> {
     // En las pruebas, las que se digan: las que haya de verdad en el ordenador ni se miran.
-    if let Some(estos) = std::env::var_os("LUP_SITIOS").filter(|_| cfg!(feature = "manejo")) {
+    if let Some(estos) = std::env::var_os("KIRI_SITIOS").filter(|_| cfg!(feature = "manejo")) {
         return std::env::split_paths(&estos).collect();
     }
     let mut sitios: Vec<PathBuf> = Vec::new();
@@ -344,7 +344,7 @@ mod pruebas {
 
     #[test]
     fn elige_la_extension_mas_nueva_por_numero_y_no_por_letra() {
-        let base = std::env::temp_dir().join(format!("lup-ext-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("kiri-ext-{}", std::process::id()));
         for version in ["2.1.99", "2.1.358", "2.1.400"] {
             let carpeta = base.join(format!("anthropic.claude-code-{version}-win32-x64"));
             let dentro = carpeta.join("resources").join("native-binary");
@@ -361,7 +361,7 @@ mod pruebas {
     }
 
     #[test]
-    fn todas_las_ia_hablan_con_la_pantalla_de_lup() {
+    fn todas_las_ia_hablan_con_la_pantalla_de_kiri() {
         let en_un_terminal: Vec<&str> = Ia::TODAS.into_iter().filter(|ia| !ia.conversa()).map(Ia::nombre).collect();
         assert_eq!(en_un_terminal, ["Terminal"]);
         assert_eq!(Ia::Antigravity.ficha().habla, Habla::Comun(&["acp"]));
@@ -369,7 +369,7 @@ mod pruebas {
 
     #[test]
     fn encuentra_un_programa_instalado_con_npm() {
-        let base = std::env::temp_dir().join(format!("lup-npm-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("kiri-npm-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
         std::fs::write(base.join("opencode.cmd"), "").unwrap();
         let e = busca(Ia::OpenCode, &[base.clone()]).unwrap();

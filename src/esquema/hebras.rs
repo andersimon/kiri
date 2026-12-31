@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui_kit::*;
 
-use crate::efectos::{self, Curva, SeMueve, Trazo};
+use crate::motion::{self, Curva, SeMueve, Trazo};
 use crate::tema::Tintes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,21 +89,21 @@ pub fn hebras(suyas: Vec<Hebra>, luz: &Entity<Luz>, con_punta: bool, t: Tintes, 
     let deja_sitio = move |zona: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
         if corren {
             let suyas = encima.clone();
-            efectos::pon(&luz, move |luz, window, _| ilumina(&suyas, luz.0, zona.origin, t, window), window, cx);
+            motion::pon(&luz, move |luz, window, _| ilumina(&suyas, luz.0, zona.origin, t, window), window, cx);
         }
     };
     let quieto = move |zona: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
         for una in suyas.iter() {
             let color = match una.como {
-                Como::Quieta => t.hebra_fuerte().opacity(0.75),
-                Como::Corre => t.hebra_fuerte(),
-                Como::TeEspera => t.azul(),
+                Como::Quieta => t.line_strong().opacity(0.75),
+                Como::Corre => t.line_strong(),
+                Como::TeEspera => t.accent(),
             };
             let mut trazo = Trazo::nuevo();
             trazo.tira(&una.curva.en(zona.origin), |_| GRUESO);
             trazo.pinta(color, window);
             if let Some(fin) = una.camino.last().filter(|_| con_punta) {
-                punta(*fin, zona.origin, if una.como == Como::Corre { t.lana_media() } else { color }, window);
+                punta(*fin, zona.origin, if una.como == Como::Corre { t.ink_soft() } else { color }, window);
             }
         }
     };
@@ -150,10 +150,10 @@ fn ilumina(suyas: &[Hebra], andado: f32, origen: Point<Pixels>, t: Tintes, windo
             5. * (de_atras(punto) / 40.).min(1.) * (de_delante(punto) / 9.).min(1.)
         });
     }
-    halo.pinta(t.lana().opacity(if t.oscuro { 0.14 } else { 0.09 }), window);
+    halo.pinta(t.ink().opacity(if t.oscuro { 0.14 } else { 0.09 }), window);
     for (n, trozo) in trozos.into_iter().enumerate() {
         let parte = (n + 1) as f32 / TROZOS as f32;
-        trozo.pinta(t.lana().opacity(parte.powf(1.6)), window);
+        trozo.pinta(t.ink().opacity(parte.powf(1.6)), window);
     }
 }
 

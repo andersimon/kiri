@@ -1,5 +1,5 @@
 # Copying what includes a message of the person, which carries the "Go back here" buttons. Drawing them again just to read
-# them closed Lup, with Ctrl C and with the right button. The answer goes along in the second one.
+# them closed kiri, with Ctrl C and with the right button. The answer goes along in the second one.
 # node pruebas/maneja.mjs pruebas/guiones/copy-own-message.txt <throwaway folder>
 cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira

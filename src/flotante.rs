@@ -11,7 +11,7 @@ use gpui_kit::component::{Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::efectos;
+use crate::motion;
 use crate::tema::ConTintes as _;
 
 /// Lo que mide de alto un renglón, y el nombre de un grupo.
@@ -58,7 +58,7 @@ impl Renglon {
     /// En una línea. Si el detalle no cabe se recorta por el final: con `text_ellipsis_start`, por el principio.
     pub fn pinta(&self, elegido: bool, cx: &App) -> Div {
         let detalle = al_pie(DETALLE).flex_auto().min_w_0().overflow_x_hidden().whitespace_nowrap();
-        let detalle = detalle.text_color(cx.t().lana_tenue()).child(self.detalle.clone());
+        let detalle = detalle.text_color(cx.t().ink_muted()).child(self.detalle.clone());
         let texto = div()
             .h_flex()
             .gap(px(10.))
@@ -72,7 +72,7 @@ impl Renglon {
 
     /// Con el detalle debajo y entero, para cuando hay que leerlo antes de elegir.
     pub fn pinta_explicado(&self, elegido: bool, cx: &App) -> Div {
-        let detalle = div().text_size(rems(DETALLE)).line_height(rems(1.3)).text_color(cx.t().lana_tenue());
+        let detalle = div().text_size(rems(DETALLE)).line_height(rems(1.3)).text_color(cx.t().ink_muted());
         let texto = div().v_flex().child(self.con_sus_letras()).child(detalle.child(self.detalle.clone()));
         self.fila(texto, elegido, cx).items_start().pt(px(4.)).pb(px(6.))
     }
@@ -86,7 +86,7 @@ impl Renglon {
     /// Lo que se lee, entre el icono y lo que va a la derecha, que se quedan a la altura del nombre.
     fn fila(&self, texto: Div, elegido: bool, cx: &App) -> Div {
         let t = cx.t();
-        let tinta = if elegido { t.lana() } else { t.lana_tenue() };
+        let tinta = if elegido { t.ink() } else { t.ink_muted() };
         let a_la_altura = || div().h_flex().flex_none().h(LINEA);
         div()
             .h_flex()
@@ -95,14 +95,14 @@ impl Renglon {
             .px(px(DENTRO))
             .rounded(px(7.))
             .line_height(LINEA)
-            .when(elegido, |fila| fila.bg(t.pulsado()))
+            .when(elegido, |fila| fila.bg(t.selected()))
             .child(a_la_altura().child(Icon::new(self.icono).size(ICONO).flex_none().text_color(tinta)))
             .child(texto.flex_auto().min_w_0())
             .when(!self.valor.is_empty(), |fila| {
-                fila.child(al_pie(VALOR).flex_none().text_color(t.lana_tenue()).child(self.valor.clone()))
+                fila.child(al_pie(VALOR).flex_none().text_color(t.ink_muted()).child(self.valor.clone()))
             })
             .children(self.marcado.map(|si| {
-                let marca = || Icon::new(IconName::Check).size(ICONO).text_color(t.azul_letra());
+                let marca = || Icon::new(IconName::Check).size(ICONO).text_color(t.accent_ink());
                 a_la_altura().w(ICONO).children(si.then(marca))
             }))
     }
@@ -117,7 +117,7 @@ pub fn cabecera(nombre: impl Into<SharedString>, cx: &App) -> Div {
         .pt(px(3.))
         .px(px(DENTRO))
         .text_xs()
-        .text_color(cx.t().lana_tenue())
+        .text_color(cx.t().ink_muted())
         .child(div().min_w_0().truncate().child(nombre.into()))
 }
 
@@ -132,8 +132,8 @@ pub fn cabecera_explicada(nombre: impl Into<SharedString>, explica: impl Into<Sh
         .pt(px(3.))
         .px(px(DENTRO))
         .text_xs()
-        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(t.lana_media()).child(nombre.into()))
-        .child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(explica.into()))
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(t.ink_soft()).child(nombre.into()))
+        .child(div().min_w_0().truncate().text_color(t.ink_muted()).child(explica.into()))
 }
 
 /// Donde van los renglones. De 420 a 680 px de ancho según lo que lleve, y menos si no hay sitio.
@@ -149,8 +149,8 @@ pub fn hoja(cx: &App) -> Div {
         .p(px(MARGEN))
         .rounded(px(12.))
         .border_1()
-        .border_color(t.hebra_fuerte())
-        .bg(t.realce())
+        .border_color(t.line_strong())
+        .bg(t.card())
         .shadow_lg()
         // Un puntal que no se ve: la abre hasta lo menos que mide y, si no cabe, cede.
         .child(div().flex_none().h_0().w(px(ESTRECHA - 2. * (MARGEN + RAYA))))
@@ -192,7 +192,7 @@ impl Junto {
     }
 
     /// Un botón del cuadro de escribir, o de justo encima. Sale del borde que tenga debajo y no se pasa de los lados:
-    /// así no tapa los demás botones ni al lobo, que se asoma por detrás.
+    /// así no tapa los demás botones ni a kiri, que se asoma por detrás.
     pub fn al_cuadro(boton: Bounds<Pixels>, cuadro: Bounds<Pixels>) -> Self {
         Self { entre: Some(cuadro), ..Self::a(hasta_el_borde(boton, cuadro)) }
     }
@@ -375,7 +375,7 @@ impl Element for Junto {
         let de_alto = |alto: Pixels| size(cabe.size.width.into(), alto.into());
         let caja = window.with_element_state(id, |antes: Option<Abierto>, window| {
             let desde = antes.map_or_else(Instant::now, |antes| antes.desde);
-            let llega = if cx.reduce_motion() { 1. } else { efectos::frena(desde.elapsed().as_secs_f32() / ENTRA) };
+            let llega = if cx.reduce_motion() { 1. } else { motion::frena(desde.elapsed().as_secs_f32() / ENTRA) };
             if llega < 1. {
                 window.request_animation_frame();
             }

@@ -42,11 +42,20 @@ pub fn folded(path: &str) -> String {
     String::from_utf16_lossy(&units.collect::<Vec<_>>())
 }
 
+/// Where kiri keeps its own in a project, and where it did when it was called Lup. Going back and `/away` leave both
+/// alone: Lup's still has notes, and the studio of a project that started there, with what was paid for.
+const OWN_FOLDERS: [&str; 2] = [".kiri/", ".lup/"];
+
+/// Whether that path is in one of them. `path` and `prefix`, where the project is in its repository, are `folded`.
+pub fn in_own_folder(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix).is_some_and(|inside| OWN_FOLDERS.iter().any(|own| inside.starts_with(&folded(own))))
+}
+
 /// What the line of one refresh says. It is kept with the chat.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Line {
-    /// The number of its checkpoint and of its folder in `.lup/handoff/`.
+    /// The number of its checkpoint and of its folder in `.kiri/handoff/`.
     pub n: u32,
     /// How full it was.
     pub before: u8,
@@ -243,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn one_that_lup_keeps_the_history_of_just_takes_its_session_up_again() {
+    fn one_that_kiri_keeps_the_history_of_just_takes_its_session_up_again() {
         let mut chat = refreshed("Codex", Some("fresh"));
         goes_back(&mut chat, None);
         assert_eq!((chat.sesion.as_deref(), chat.corte, chat.shown_from, chat.antes.len()), (Some("old"), None, None, 1));

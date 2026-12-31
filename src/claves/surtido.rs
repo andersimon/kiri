@@ -71,13 +71,13 @@ pub fn con_los_suyos(ia: Ia, suya: &Suya, modelos: &[Suyo], propias: &Capacidade
     }
 }
 
-/// Los pequeños que hace cada uno para cosas como las del lobo. Un modelo baratísimo de hace dos años no está aquí: escribe
+/// Los pequeños que hace cada uno para cosas como las de kiri. Un modelo baratísimo de hace dos años no está aquí: escribe
 /// peor de lo que ahorra.
 const PEQUENOS: [&str; 7] = ["haiku", "flash", "luna", "mini", "small", "lite", "nano"];
 
-/// Para lo que hace el lobo: unos cuantos pequeños delante, en el orden en que los da el proveedor, que pone antes los
+/// Para lo que hace kiri: unos cuantos pequeños delante, en el orden en que los da el proveedor, que pone antes los
 /// nuevos, y detrás los demás, de barato a caro. Dice cuántos van delante.
-pub fn para_el_lobo(modelos: &[Suyo]) -> (Vec<&Suyo>, usize) {
+pub fn for_the_help(modelos: &[Suyo]) -> (Vec<&Suyo>, usize) {
     const DELANTE: usize = 4;
     let es_pequeno = |uno: &&Suyo| PEQUENOS.iter().any(|parte| uno.id.to_ascii_lowercase().contains(parte)) && !uno.id.contains(':');
     let mut todos: Vec<&Suyo> = modelos.iter().filter(es_pequeno).take(DELANTE).collect();
@@ -163,7 +163,7 @@ mod pruebas {
     }
 
     #[test]
-    fn al_lobo_se_le_ensenan_primero_los_pequenos() {
+    fn a_la_ayuda_se_le_ensenan_primero_los_pequenos() {
         let de = |id: &str, precio| Suyo { precio: Some(precio), ..Suyo::llamado(id) };
         let lista = [
             de("gpt-6.3-astra", (5., 20.)),
@@ -173,10 +173,10 @@ mod pruebas {
             de("gemini-4-flash", (0.2, 0.6)),
             de("gpt-6-luna:free", (0., 0.)),
         ];
-        let (todos, delante) = para_el_lobo(&lista);
+        let (todos, delante) = for_the_help(&lista);
         let ids: Vec<_> = todos.iter().map(|uno| uno.id.as_str()).collect();
         assert_eq!(ids, ["gpt-6-luna", "gemini-4-flash", "gpt-6-luna:free", "viejo", "gpt-6.3-astra", "sin-precio"]);
         assert_eq!(delante, 4);
-        assert_eq!(para_el_lobo(&[]), (vec![], 0));
+        assert_eq!(for_the_help(&[]), (vec![], 0));
     }
 }

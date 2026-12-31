@@ -12,7 +12,7 @@ use rust_i18n::t;
 
 use super::Paleta;
 use crate::dicho::{self, Fuente, Hallazgo, Leido, Rastreo, Trozo, Va};
-use crate::efectos::EN_CALMA;
+use crate::motion::EN_CALMA;
 use crate::flotante::llano;
 use crate::guardado::HiloGuardado;
 use crate::hilo::{Estado, glifo_quieto};
@@ -60,18 +60,18 @@ impl LoDicho {
         let va = self.va?;
         let (t, dice) = (cx.t(), dice(va, self.hallados.is_empty() && !solo)?);
         let parte = if let Va::Por { parte, .. } = va { parte } else { 0. };
-        // Con la lista vacía, el pie sube al hueco que deja, y la hebra es la del cuadro de escribir.
+        // Con la lista vacía, el pie sube al hueco que deja, y la raya es la del cuadro de escribir.
         let esperando = solo && self.hallados.is_empty() && self.sigue_mirando();
-        // La hebra que separa el pie se va encendiendo según lo que lleva leído.
-        let hebra = div().relative().h(px(1.)).w_full().when(!esperando, |hebra| hebra.bg(t.hebra()));
-        let luz = div().absolute().left_0().top_0().h(px(2.)).w(relative(parte)).bg(t.azul());
+        // La raya que separa el pie se va encendiendo según lo que lleva leído.
+        let hebra = div().relative().h(px(1.)).w_full().when(!esperando, |hebra| hebra.bg(t.line()));
+        let luz = div().absolute().left_0().top_0().h(px(2.)).w(relative(parte)).bg(t.accent());
         Some(
             div()
                 .v_flex()
                 .flex_none()
                 .when(esperando, |pie| pie.mt(rems(-0.5)))
                 .child(hebra.when(parte > 0., |hebra| hebra.child(luz)))
-                .child(div().px_3().py_2().text_sm().text_color(t.lana_tenue()).child(dice))
+                .child(div().px_3().py_2().text_sm().text_color(t.ink_muted()).child(dice))
                 .into_any_element(),
         )
     }
@@ -178,8 +178,8 @@ fn renglon(hallado: &Rc<Hallazgo>) -> CommandItem {
         let glifo = glifo_quieto(estado, estado.color(&t));
         let glifo = div().h_flex().justify_center().w(px(22.)).flex_none().child(glifo);
         let hilo = div().flex_1().min_w_0().truncate().child(hallado.fuente.titulo.clone());
-        let cuando = div().flex_none().text_color(t.lana_tenue()).child(ago(hallado.cuando));
-        let dicho = div().flex_1().min_w_0().truncate().text_color(t.lana_media()).child(resaltado(&hallado.trozo, &t));
+        let cuando = div().flex_none().text_color(t.ink_muted()).child(ago(hallado.cuando));
+        let dicho = div().flex_1().min_w_0().truncate().text_color(t.ink_soft()).child(resaltado(&hallado.trozo, &t));
         div()
             .v_flex()
             .w_full()
@@ -191,7 +191,7 @@ fn renglon(hallado: &Rc<Hallazgo>) -> CommandItem {
                     .h_flex()
                     .gap_1p5()
                     .pl(px(34.))
-                    .child(div().flex_none().text_color(t.lana_tenue()).child(format!("{quien}:")))
+                    .child(div().flex_none().text_color(t.ink_muted()).child(format!("{quien}:")))
                     .child(dicho),
             )
     })
@@ -199,7 +199,7 @@ fn renglon(hallado: &Rc<Hallazgo>) -> CommandItem {
 
 fn resaltado(trozo: &Trozo, t: &Tintes) -> StyledText {
     let azul = HighlightStyle {
-        color: Some(t.azul_letra()),
+        color: Some(t.accent_ink()),
         font_weight: Some(FontWeight::SEMIBOLD),
         ..HighlightStyle::default()
     };

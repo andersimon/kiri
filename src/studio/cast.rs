@@ -1,5 +1,5 @@
 //! The cast: pictures of someone or something that has to look the same in every shot. Each one is a file in
-//! `.lup/studio/cast/`, and is called by the file's name: `mira.png` is `@mira` in a prompt.
+//! `.kiri/studio/cast/` (or Lup's folder, see `manifest::folder`), and is called by the file's name: `mira.png` is `@mira` in a prompt.
 //!
 //! Another outfit of theirs is another picture, `mira.damaged.png`, which is `@mira:damaged`; `@mira:base` is `mira.base.png` or,
 //! without it, `mira.png`. What an outfit is, written out, is beside its picture (`mira.damaged.txt`), and goes into what is
@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use super::manifest::{Member, cast_folder, existing};
+use super::manifest::{Member, cast_folder, existing, folder};
 use super::models::{MOST_CAST, Naming};
 
 const KINDS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
@@ -17,7 +17,8 @@ const HEAVIEST_OUTFIT: u64 = 64 << 10;
 /// Those there are, by name. Of two files with the same name, the first.
 pub fn all(project: &Path) -> Vec<Member> {
     let files = std::fs::read_dir(cast_folder(project)).into_iter().flatten().flatten();
-    let mut cast: Vec<Member> = files.filter_map(|file| member(&file.file_name().into_string().ok()?)).collect();
+    let studio = folder(project);
+    let mut cast: Vec<Member> = files.filter_map(|file| member(studio, &file.file_name().into_string().ok()?)).collect();
     cast.sort_by(|a, b| (&a.name, &a.picture).cmp(&(&b.name, &b.picture)));
     cast.dedup_by(|a, b| a.name == b.name);
     for one in &mut cast {
@@ -41,7 +42,7 @@ fn outfit(project: &Path, picture: &str) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-fn member(file: &str) -> Option<Member> {
+fn member(studio: &str, file: &str) -> Option<Member> {
     let (stem, kind) = file.rsplit_once('.')?;
     let part = |part: &str| !part.is_empty() && part.chars().all(in_a_name);
     let name = match stem.split_once('.') {
@@ -49,7 +50,7 @@ fn member(file: &str) -> Option<Member> {
         Some((who, outfit)) => (part(who) && part(outfit)).then(|| format!("{who}:{outfit}")),
     }?;
     let fits = KINDS.contains(&kind.to_lowercase().as_str());
-    fits.then(|| Member { name: name.to_lowercase(), picture: format!(".lup/studio/cast/{file}"), outfit: None })
+    fits.then(|| Member { name: name.to_lowercase(), picture: format!("{studio}/cast/{file}"), outfit: None })
 }
 
 fn in_a_name(letter: char) -> bool {
@@ -67,7 +68,7 @@ pub fn place_for(project: &Path, from: &Path) -> Option<String> {
     let taken = all(project);
     let free = |name: &String| !taken.iter().any(|member| member.name == *name);
     let name = std::iter::once(name.to_string()).chain((2..).map(|n| format!("{name}-{n}"))).find(free)?;
-    Some(format!(".lup/studio/cast/{name}.{kind}"))
+    Some(format!("{}/cast/{name}.{kind}", folder(project)))
 }
 
 /// Every `@name` in a prompt, and where it is.
@@ -199,7 +200,7 @@ mod tests {
     fn the_cast_is_the_pictures_in_its_folder() {
         let project = Project::new("cast");
         for file in ["Mira.png", "red-fox.JPG", "notes.txt", "with space.png", ".png", "niño.webp"] {
-            project.put(&format!(".lup/studio/cast/{file}"), b"x");
+            project.put(&format!(".kiri/studio/cast/{file}"), b"x");
         }
         assert_eq!(names(&all(&project.0)), ["mira", "niño", "red-fox"]);
         assert!(all(&project.0.join("nothing")).is_empty());
@@ -207,7 +208,7 @@ mod tests {
 
     #[test]
     fn a_prompt_names_them_and_the_model_hears_its_own_words() {
-        let cast: Vec<Member> = ["mira.png", "fox.png"].iter().filter_map(|file| member(file)).collect();
+        let cast: Vec<Member> = ["mira.png", "fox.png"].iter().filter_map(|file| member(".kiri/studio", file)).collect();
         let prompt = "@fox runs to @Mira, and @mira laughs. Write to ana@example.com, @nobody.";
         let (known, unknown) = named(prompt, &cast);
         assert_eq!((names(&known), unknown), (vec!["fox", "mira"], vec!["nobody".to_string()]));
@@ -220,7 +221,7 @@ mod tests {
     fn an_outfit_goes_with_its_picture_and_its_words_and_the_plain_name_as_before() {
         let project = Project::new("outfits");
         for (file, inside) in [("hero.png", "x"), ("hero.txt", "a blue coat"), ("hero.damaged.png", "x"), ("hero.damaged.txt", " the coat torn \n")] {
-            project.put(&format!(".lup/studio/cast/{file}"), inside.as_bytes());
+            project.put(&format!(".kiri/studio/cast/{file}"), inside.as_bytes());
         }
         let cast = all(&project.0);
         let (known, unknown) = named("@hero:damaged waits for @hero: and @hero:wet", &cast);
@@ -233,7 +234,7 @@ mod tests {
 
     #[test]
     fn what_does_not_fit_is_named_and_nothing_is_left_out() {
-        let cast: Vec<Member> = (0..11).filter_map(|n| member(&format!("m{n}.png"))).collect();
+        let cast: Vec<Member> = (0..11).filter_map(|n| member(".kiri/studio", &format!("m{n}.png"))).collect();
         let prompt: String = cast.iter().map(|one| format!("@{} ", one.name)).collect();
         let named = named(&prompt, &cast).0;
         assert_eq!(named.len(), 11);
@@ -247,9 +248,9 @@ mod tests {
     fn a_new_one_is_called_after_its_file_and_writes_over_nobody() {
         let project = Project::new("newcast");
         let place = |from: &str| place_for(&project.0, Path::new(from));
-        assert_eq!(place("C:/x/My Dog (1).PNG").as_deref(), Some(".lup/studio/cast/my-dog--1.png"));
-        project.put(".lup/studio/cast/mira.png", b"x");
-        assert_eq!(place("mira.jpg").as_deref(), Some(".lup/studio/cast/mira-2.jpg"));
+        assert_eq!(place("C:/x/My Dog (1).PNG").as_deref(), Some(".kiri/studio/cast/my-dog--1.png"));
+        project.put(".kiri/studio/cast/mira.png", b"x");
+        assert_eq!(place("mira.jpg").as_deref(), Some(".kiri/studio/cast/mira-2.jpg"));
         assert_eq!((place("mira.exe"), place("???.png")), (None, None));
     }
 }

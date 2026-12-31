@@ -1,6 +1,6 @@
 //! The files `/away` keeps before it starts, so that there is a way back from all it does with nobody in front: a
-//! checkpoint of each repository among the folders it is told of, on a shelf of their own, written down in Lup's own
-//! folder so that going back outlives Lup. Going back is `back.rs`'s. Here too, the rule of the wait: while they are
+//! checkpoint of each repository among the folders it is told of, on a shelf of their own, written down in kiri's own
+//! folder so that going back outlives kiri. Going back is `back.rs`'s. Here too, the rule of the wait: while they are
 //! being kept, nothing goes to the AI.
 
 use std::collections::{HashMap, VecDeque};
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::checkpoint::{self, Checkpoint, Folders, MONTH, Shelf, Why};
 use super::git::{self, Git};
-use super::folded;
+use super::{folded, in_own_folder};
 use crate::gasto::fecha;
 use crate::piezas::ahora;
 
@@ -228,10 +228,10 @@ struct Within {
 impl Within {
     /// Takes note of those inside that folder of its repository, given from the top and ending in "/".
     fn of(&mut self, checkpoint: &Checkpoint, prefix: &str) {
-        let (prefix, lups) = (folded(prefix), folded(&format!("{prefix}.lup/")));
+        let prefix = folded(prefix);
         for (path, why) in &checkpoint.left_out {
             let low = folded(path);
-            if !low.starts_with(&prefix) || low.starts_with(&lups) {
+            if !low.starts_with(&prefix) || in_own_folder(&low, &prefix) {
                 continue;
             }
             let there = checkpoint.root.components().chain(Path::new(path).components()).collect();

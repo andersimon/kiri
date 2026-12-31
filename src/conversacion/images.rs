@@ -150,7 +150,7 @@ impl Conversacion {
             }
         }
         let more = paths.len().saturating_sub(SHOWN);
-        let faint = cx.t().lana_tenue();
+        let faint = cx.t().ink_muted();
         let more = (more > 0).then(|| div().text_sm().text_color(faint).child(t!("chat.more_images", count = more).into_owned()));
         Some(div().h_flex().flex_wrap().items_end().gap_2().py_1().children(frames).children(more))
     }

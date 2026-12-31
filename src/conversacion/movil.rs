@@ -12,7 +12,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion, Recado};
-use crate::efectos::Codigo;
+use crate::motion::Codigo;
 use crate::flotante::{Junto, Renglon, hoja};
 use crate::ias::Ia;
 use crate::motor::{Movil, Orden};
@@ -25,7 +25,7 @@ fn nombre_del_movil() -> std::borrow::Cow<'static, str> {
     t!("mobile.name")
 }
 
-/// Cómo va en este chat. No se guarda: cada vez que se abre Lup, está apagado.
+/// Cómo va en este chat. No se guarda: cada vez que se abre kiri, está apagado.
 #[derive(Default)]
 pub(super) struct ConElMovil {
     como: Movil,
@@ -107,7 +107,6 @@ impl Conversacion {
         self.enviado = if imagenes == 0 { Recado { texto, adjuntos: vec![] } } else { Recado::default() };
         self.se_ha_enterado(cx);
         self.lista.update(cx, |lista, cx| lista.scroll_to_end(cx));
-        self.hebra.update(cx, |hebra, cx| hebra.manda(cx));
         self.desde.get_or_insert_with(Instant::now);
         self.tardo = None;
         self.pasa_a(self.en_marcha(), cx);
@@ -121,7 +120,7 @@ impl Conversacion {
         }
         let t = cx.t();
         let (color, dice) = match self.movil.como {
-            Movil::Puesto(_) => (Some(t.azul_letra()), t!("mobile.following")),
+            Movil::Puesto(_) => (Some(t.accent_ink()), t!("mobile.following")),
             Movil::Conecta => (None, t!("mobile.connecting_phone")),
             Movil::Cortado => (None, t!("mobile.cut")),
             Movil::Apagado | Movil::Falla(_) => (None, nombre_del_movil()),
@@ -326,7 +325,7 @@ impl Render for Globo {
             .min_w_0()
             .gap(px(7.))
             .child(div().line_height(rems(1.4)).child(dicho))
-            .children(porque.map(|porque| div().text_sm().line_height(rems(1.3)).text_color(t.grana()).child(porque)))
+            .children(porque.map(|porque| div().text_sm().line_height(rems(1.3)).text_color(t.error()).child(porque)))
             .when(!letra_pequena.is_empty(), |cuenta| {
                 cuenta.child(nota(letra_pequena, cx).text_sm().line_height(rems(1.3)))
             });

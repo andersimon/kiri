@@ -81,7 +81,7 @@ impl Conversacion {
             .small()
             .max_w_full()
             .accessibility_label(t!("chat.changes.see", summary = dicho))
-            .text_color(t.lana_tenue())
+            .text_color(t.ink_muted())
             .icon(Icon::new(IconName::FileDiff))
             .child(div().min_w_0().truncate().child(dicho))
             .child(Icon::new(IconName::ChevronRight).xsmall())

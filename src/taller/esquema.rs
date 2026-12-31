@@ -70,7 +70,7 @@ impl Taller {
         let t = cx.t();
         let uno = |hoja: Hoja, nombre: Cow<'static, str>, icono: IconName, explica: Cow<'static, str>, cx: &mut Context<Self>| {
             let aqui = hoja == esta;
-            let color = if aqui { t.lana() } else { t.lana_tenue() };
+            let color = if aqui { t.ink() } else { t.ink_muted() };
             Button::new((if hoja == Hoja::Chat { "chat" } else { "esquema" }, hueco))
                 .ghost()
                 .xsmall()
@@ -84,7 +84,7 @@ impl Taller {
         };
         let chat = uno(Hoja::Chat, t!("diagram.chat_tab"), IconName::MessageSquare, t!("diagram.see_chat"), cx);
         let esquema = uno(Hoja::Esquema, t!("diagram.tab"), IconName::Workflow, t!("diagram.see_tab"), cx);
-        let caja = div().h_flex().flex_none().p(px(2.)).gap(px(2.)).rounded(px(8.)).border_1().border_color(t.hebra());
+        let caja = div().h_flex().flex_none().p(px(2.)).gap(px(2.)).rounded(px(8.)).border_1().border_color(t.line());
         Some(caja.child(chat).child(esquema).into_any_element())
     }
 

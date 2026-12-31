@@ -27,8 +27,8 @@ type Writing help
 pausa 400
 key enter
 pausa 900
-screenshot 04-el-lobo.png
-click id:"modelo-del-lobo"
+screenshot 04-kiri.png
+click id:"modelo-of-the-help"
 pausa 600
 screenshot 05-elegir.png
 key escape

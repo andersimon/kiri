@@ -100,13 +100,13 @@ impl Cambios {
                 .h_flex()
                 .gap_2()
                 .px_4()
-                .bg(t.pano())
+                .bg(t.base())
                 .border_b_1()
-                .border_color(t.hebra())
+                .border_color(t.line())
                 .cursor_pointer()
                 .text_sm()
                 .child(div().flex_none().max_w(relative(0.7)).truncate().child(nombre.to_string()))
-                .child(div().min_w_0().truncate().text_color(t.lana_tenue()).children(carpeta.map(String::from)))
+                .child(div().min_w_0().truncate().text_color(t.ink_muted()).children(carpeta.map(String::from)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |este, _, _, cx| {
                     let fila = este.filas.iter().position(|fila| *fila == Fila::Archivo(suyo)).unwrap_or_default();
@@ -121,14 +121,14 @@ impl Cambios {
         match self.filas.get(ix) {
             None => div().into_any_element(),
             Some(Fila::Grupo(letrero)) => {
-                div().px_4().pt_4().pb_1().text_xs().text_color(t.lana_tenue()).child(letrero.to_string()).into_any_element()
+                div().px_4().pt_4().pb_1().text_xs().text_color(t.ink_muted()).child(letrero.to_string()).into_any_element()
             }
             Some(Fila::Archivo(archivo)) => self.el_archivo(*archivo, cx).into_any_element(),
             Some(Fila::Dicho(archivo, dicho)) => {
                 self.marcado.pieza(Self::pieza_de(*archivo) + 1);
                 let dicho = self.marcado.llano(dicho.clone(), cx);
-                let caja = div().min_h(px(34.)).px_3().py_2().rounded(px(8.)).bg(t.hondo());
-                sangra(caja.text_sm().text_color(t.lana_tenue()).child(dicho))
+                let caja = div().min_h(px(34.)).px_3().py_2().rounded(px(8.)).bg(t.well());
+                sangra(caja.text_sm().text_color(t.ink_muted()).child(dicho))
             }
             Some(Fila::Trozo(archivo, trozo)) => sangra(self.el_trozo(*archivo, *trozo, cx)),
             Some(Fila::Linea(archivo, trozo, linea)) => {
@@ -174,9 +174,9 @@ impl Cambios {
         let nombre = entera.pinta(carpeta.map_or(0, |carpeta| carpeta.len() + 1), nombre.to_string(), cx).con_mano(true);
         let carpeta = carpeta.map(|carpeta| entera.pinta(0, carpeta.to_string(), cx).con_mano(true));
         let color = match tocado.estado {
-            Estado::Nuevo => t.azul_letra(),
-            Estado::Borrado | Estado::Choca => t.grana(),
-            _ => t.lana_tenue(),
+            Estado::Nuevo => t.moss(),
+            Estado::Borrado | Estado::Choca => t.error(),
+            _ => t.ink_muted(),
         };
         let dice = match tocado.estado {
             _ if visto => Some(t!("changes.viewed")),
@@ -196,18 +196,18 @@ impl Cambios {
             .h(px(34.))
             .px_4()
             .cursor_pointer()
-            .hover(|fila| fila.bg(t.roce()))
+            .hover(|fila| fila.bg(t.raised()))
             .when(visto, |fila| fila.opacity(0.6))
             .children(self.la_casilla(tocado, cx))
             .child(div().min_w_0().max_w(relative(0.7)).truncate().child(nombre))
-            .child(div().flex_1().min_w_0().truncate().text_sm().text_color(t.lana_tenue()).children(carpeta))
+            .child(div().flex_1().min_w_0().truncate().text_sm().text_color(t.ink_muted()).children(carpeta))
             // Si no cabe, se corta él y no el nombre de ahora.
             .children(tocado.antes_en_corto().map(|antes| {
                 let antes = self.marcado.llano(t!("changes.was", name = antes).into_owned(), cx).con_mano(true);
-                div().min_w_0().truncate().text_xs().text_color(t.lana_tenue()).child(antes)
+                div().min_w_0().truncate().text_xs().text_color(t.ink_muted()).child(antes)
             }))
             .children((comentarios > 0).then(|| {
-                let cuenta = div().h_flex().flex_none().gap_0p5().text_xs().text_color(t.lana_media());
+                let cuenta = div().h_flex().flex_none().gap_0p5().text_xs().text_color(t.ink_soft());
                 cuenta.child(Icon::new(IconName::MessageSquare).xsmall()).child(comentarios.to_string())
             }))
             .children(lineas)
@@ -230,7 +230,7 @@ impl Cambios {
             .child(
                 Icon::new(if abierto { IconName::ChevronDown } else { IconName::ChevronRight })
                     .xsmall()
-                    .text_color(t.lana_tenue()),
+                    .text_color(t.ink_muted()),
             )
             .on_click(cx.listener({
                 let tocado = tocado.clone();
@@ -334,13 +334,13 @@ impl Cambios {
             .pl_3()
             .pr_1()
             .rounded_t(px(8.))
-            .bg(if aqui { t.pulsado() } else { t.roce() })
+            .bg(if aqui { t.selected() } else { t.raised() })
             .text_xs()
-            .text_color(if aqui { t.lana() } else { t.lana_tenue() })
+            .text_color(if aqui { t.ink() } else { t.ink_muted() })
             .child(div().flex_none().child(t!("changes.line", number = numero)))
             .child(div().flex_1().min_w_0().truncate().font_family(FIJA).children(donde.map(String::from)))
             .children(estado.map(|estado| {
-                let dicho = div().h_flex().flex_none().gap_1().text_color(t.lana_media());
+                let dicho = div().h_flex().flex_none().gap_1().text_color(t.ink_soft());
                 dicho.child(Icon::new(IconName::Check).xsmall()).child(estado)
             }))
             .children(botones)
@@ -355,8 +355,8 @@ impl Cambios {
         let colores = parche.colores[trozo][linea].iter().filter(|_| signo != Signo::Quita);
         let colores: Vec<Resalte> =
             colores.filter_map(|(cual, nombre)| Some((cual.clone(), tema.style(nombre)?))).collect();
-        let fondo = if signo == Signo::Quita { t.hebra_fuerte() } else { t.azul().opacity(if t.oscuro { 0.55 } else { 0.24 }) };
-        let senala = HighlightStyle { background_color: Some(fondo), color: Some(t.lana()), ..HighlightStyle::default() };
+        let fondo = if signo == Signo::Quita { t.terracotta().opacity(if t.oscuro { 0.4 } else { 0.3 }) } else { t.moss().opacity(if t.oscuro { 0.42 } else { 0.32 }) };
+        let senala = HighlightStyle { background_color: Some(fondo), color: Some(t.ink()), ..HighlightStyle::default() };
         let dentro: Vec<Resalte> = parche.dentro[trozo][linea].iter().map(|cual| (cual.clone(), senala)).collect();
         if dentro.is_empty() { colores } else { funde(&[&colores, &dentro]) }
     }
@@ -387,7 +387,7 @@ impl Cambios {
             .w(NUMEROS)
             .pr_2()
             .text_right()
-            .text_color(t.lana_tenue())
+            .text_color(t.ink_muted())
             .child(suya.numero().to_string())
             .when(comenta, |numeros| {
                 numeros
@@ -400,8 +400,8 @@ impl Cambios {
                             .top(px(2.))
                             .size(px(16.))
                             .rounded(px(4.))
-                            .bg(t.azul())
-                            .text_color(t.sobre_azul())
+                            .bg(t.accent())
+                            .text_color(t.on_accent())
                             .flex()
                             .items_center()
                             .justify_center()
@@ -451,7 +451,7 @@ impl Cambios {
             .text_color(letra)
             .bg(fondo)
             .border_l_2()
-            .border_color(if elegida { t.azul() } else { transparent_black() })
+            .border_color(if elegida { t.accent() } else { transparent_black() })
             .when(ultima, |fila| fila.rounded_b(px(8.)))
             .on_mouse_move(cx.listener(move |este, raton: &MouseMoveEvent, _, cx| {
                 if raton.pressed_button == Some(MouseButton::Left) {
@@ -471,8 +471,8 @@ fn sangra(dentro: impl IntoElement) -> AnyElement {
 /// El signo y su color, el de la letra y el del fondo.
 fn pinta(signo: Signo, t: &Tintes) -> (&'static str, Hsla, Hsla, Hsla) {
     match signo {
-        Signo::Pone => ("+", t.azul_letra(), t.lana(), t.azul().opacity(if t.oscuro { 0.2 } else { 0.09 })),
-        Signo::Quita => ("−", t.lana_tenue(), t.lana_tenue(), t.realce()),
-        Signo::Igual | Signo::Salto => (" ", t.lana_tenue(), t.lana_media(), t.hondo()),
+        Signo::Pone => ("+", t.moss(), t.ink(), t.moss().opacity(if t.oscuro { 0.14 } else { 0.13 })),
+        Signo::Quita => ("−", t.ink_muted(), t.ink_muted(), t.card()),
+        Signo::Igual | Signo::Salto => (" ", t.ink_muted(), t.ink_soft(), t.well()),
     }
 }

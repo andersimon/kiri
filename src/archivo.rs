@@ -344,7 +344,7 @@ impl Archivo {
         este
     }
 
-    /// Ha cambiado de nombre o de carpeta desde Lup: sigue siendo el mismo, también con lo que tenga sin guardar.
+    /// Ha cambiado de nombre o de carpeta desde kiri: sigue siendo el mismo, también con lo que tenga sin guardar.
     pub fn se_muda(&mut self, ruta: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.ruta = ruta;
         if let Dentro::Texto { editor, .. } = &self.dentro {
@@ -370,7 +370,7 @@ impl Archivo {
 
     fn pon(&mut self, contenido: anyhow::Result<Contenido>, window: &mut Window, cx: &mut Context<Self>) {
         let tenia_foco = self.foco.is_focused(window);
-        // La imagen de antes se quedaría en la memoria hasta cerrar Lup.
+        // La imagen de antes se quedaría en la memoria hasta cerrar kiri.
         if let Dentro::Imagen { imagen, .. } = &self.dentro {
             imagen.clone().remove_asset(cx);
         }
@@ -535,10 +535,10 @@ impl Archivo {
             .px_4()
             .py_2()
             .text_sm()
-            .bg(t.realce())
+            .bg(t.card())
             .border_b_1()
-            .border_color(t.hebra())
-            .children(self.fallo.clone().map(|fallo| div().text_color(t.grana()).child(self.marcado.llano(fallo, cx))))
+            .border_color(t.line())
+            .children(self.fallo.clone().map(|fallo| div().text_color(t.error()).child(self.marcado.llano(fallo, cx))))
             .children(self.otro.as_ref().map(|otro| self.aviso(otro, cx)));
         Some(self.marcado.con_menu(franja).into_any_element())
     }
@@ -549,9 +549,9 @@ impl Archivo {
         self.marcado.pieza(1);
         let (porque, ruta) = (porque.clone(), self.ruta.display().to_string());
         let zona = en_medio(self.marcado.zona(Zona::Fija))
-            .child(Icon::new(IconName::FileX).text_color(cx.t().lana_tenue()))
+            .child(Icon::new(IconName::FileX).text_color(cx.t().ink_muted()))
             .child(div().text_center().child(self.marcado.llano(porque, cx)))
-            .child(div().text_xs().text_color(cx.t().lana_tenue()).child(self.marcado.llano(ruta, cx)));
+            .child(div().text_xs().text_color(cx.t().ink_muted()).child(self.marcado.llano(ruta, cx)));
         Some(self.marcado.con_menu(zona).into_any_element())
     }
 

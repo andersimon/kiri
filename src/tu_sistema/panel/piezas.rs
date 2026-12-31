@@ -44,7 +44,7 @@ pub trait SeMira: Sized + 'static {
 
 pub fn tarjeta(cx: &App) -> Div {
     let t = cx.t();
-    div().v_flex().flex_none().gap(px(8.)).p(px(12.)).rounded(px(10.)).border_1().border_color(t.hebra()).bg(t.hondo())
+    div().v_flex().flex_none().gap(px(8.)).p(px(12.)).rounded(px(10.)).border_1().border_color(t.line()).bg(t.well())
 }
 
 /// El nombre de un grupo de filas.
@@ -53,7 +53,7 @@ pub fn grupo(nombre: impl Into<SharedString>) -> Div {
 }
 
 pub fn tenue(texto: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_sm().line_height(rems(1.35)).text_color(cx.t().lana_tenue()).child(texto.into())
+    div().text_sm().line_height(rems(1.35)).text_color(cx.t().ink_muted()).child(texto.into())
 }
 
 /// Algo que no ha salido, con su porqué.
@@ -65,7 +65,7 @@ pub fn fallo(porque: impl Into<SharedString>, cx: &App) -> Div {
         .gap(px(8.))
         .text_sm()
         .line_height(rems(1.35))
-        .text_color(t.grana())
+        .text_color(t.error())
         .child(Icon::new(IconName::CircleAlert).size(px(15.)).flex_none().mt(px(2.)))
         .child(div().min_w_0().child(porque.into()))
 }
@@ -86,15 +86,15 @@ pub fn de_archivo(texto: &str, tope: usize, cx: &App) -> Div {
         .px(px(10.))
         .py(px(7.))
         .rounded(px(7.))
-        .bg(t.pulsado().opacity(0.55))
+        .bg(t.selected().opacity(0.55))
         .font_family(FIJA)
         .text_size(rems(0.78))
         .line_height(rems(1.2))
-        .text_color(t.lana_media())
+        .text_color(t.ink_soft())
         .children(lineas)
         .children((quedan > 0).then(|| {
             let mas = if quedan == 1 { t!("setup.one_more_line") } else { t!("setup.more_lines", count = quedan) };
-            div().text_color(t.lana_tenue()).child(mas)
+            div().text_color(t.ink_muted()).child(mas)
         }))
 }
 

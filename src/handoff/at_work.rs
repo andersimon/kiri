@@ -1,5 +1,5 @@
-//! What was under way when Lup went away, written down as it changes: which chats had a turn on, which had `/away` on and
-//! which waited for the plan's limit, and whether it was the person who closed Lup. What is decided of each as Lup opens
+//! What was under way when kiri went away, written down as it changes: which chats had a turn on, which had `/away` on and
+//! which waited for the plan's limit, and whether it was the person who closed kiri. What is decided of each as kiri opens
 //! again is here too: it goes on by itself only with `/away` on, on a plan, after something that was not the person, and
 //! twice in a row at most. Everything else gets a button. `conversacion/at_work.rs` does it, `taller/at_work.rs` takes it up.
 
@@ -16,7 +16,7 @@ use crate::guardado::{self, Lectura};
 use crate::lock::away::Scope;
 use crate::startup;
 
-/// In Lup's own folder. An older Lup does not know it and leaves it be.
+/// In kiri's own folder. An older kiri does not know it and leaves it be.
 const FILE: &str = "at-work.json";
 /// The times in a row it goes on by itself without a turn that ends well in between.
 pub const IN_A_ROW: u8 = 2;
@@ -69,10 +69,10 @@ pub enum Why {
     NoGoal,
 }
 
-/// What else is looked at to decide, as Lup opens.
+/// What else is looked at to decide, as kiri opens.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Facts {
-    /// The person closed Lup: nothing goes on by itself.
+    /// The person closed kiri: nothing goes on by itself.
     pub closed_by_person: bool,
     /// `after-restart.json` names it: it is told what that says, and nothing else.
     pub named: bool,
@@ -93,7 +93,7 @@ pub enum Next {
     Offer(Offer),
 }
 
-/// Whether Lup may go on by itself with a chat billed like that: only where it knows that nothing is paid for each use.
+/// Whether kiri may go on by itself with a chat billed like that: only where it knows that nothing is paid for each use.
 /// Stricter than what `/away` asks, as with nobody there a doubt is not to cost anyone.
 pub fn may_go_on_alone(billed: Cobro) -> bool {
     matches!(billed, Cobro::Cuenta | Cobro::Gratis | Cobro::EnCasa)
@@ -152,16 +152,16 @@ struct Written {
     chats: BTreeMap<u64, Left>,
 }
 
-/// The record, in memory and on the disk, and with it Lup's line in the start-up list of Windows.
+/// The record, in memory and on the disk, and with it kiri's line in the start-up list of Windows.
 pub struct Book {
     file: PathBuf,
     written: Written,
     /// Chats whose entry waits for them to take it up: nothing writes over it meanwhile.
     waiting: HashSet<u64>,
     list: Box<dyn startup::List>,
-    /// Lup's program. Empty if Windows did not say: then nothing is put in the list.
+    /// kiri's program. Empty if Windows did not say: then nothing is put in the list.
     program: PathBuf,
-    /// Whether Lup's line is in the list, as last left. Nothing, until that is first seen to.
+    /// Whether kiri's line is in the list, as last left. Nothing, until that is first seen to.
     at_sign_in: Option<bool>,
     /// The last writing did not get to the disk.
     unwritten: bool,
@@ -235,7 +235,7 @@ impl Book {
         self.waiting.contains(&chat)
     }
 
-    /// Lup's line is in the start-up list.
+    /// kiri's line is in the start-up list.
     pub fn opens_at_sign_in(&self) -> bool {
         self.at_sign_in == Some(true)
     }
@@ -274,13 +274,13 @@ impl Book {
         self.waiting.remove(&chat).then(|| self.written.chats.get(&chat).cloned()).flatten()
     }
 
-    /// The person has closed Lup.
+    /// The person has closed kiri.
     pub fn closed_by_the_person(&mut self) {
         self.written.closed_by_person = true;
         self.writes();
     }
 
-    /// The first look, as Lup opens. `chat`: when the chat of that number was last used and whether it is paid with a key;
+    /// The first look, as kiri opens. `chat`: when the chat of that number was last used and whether it is paid with a key;
     /// none if there is no such chat. `named`: those `after-restart.json` tells. What is offered with a button is written
     /// down at once. Returns those that go on by themselves: each takes it up once it can.
     pub fn opens(
@@ -300,7 +300,7 @@ impl Book {
         let waiting = &mut self.waiting;
         self.written.chats.retain(|&id, left| {
             let Some((used, paid)) = chat(id) else { return false };
-            // Kept until it has been told: if Lup dies before that, it is still there.
+            // Kept until it has been told: if kiri dies before that, it is still there.
             if named.contains(&id) {
                 waiting.insert(id);
                 return true;

@@ -1,6 +1,6 @@
-//! Las copias que ha hecho Lup, para reconocerlas de una vez para otra.
+//! Las copias que ha hecho kiri, para reconocerlas de una vez para otra.
 //!
-//! Van en un archivo aparte de la memoria: un Lup de antes, que no sabe de copias, no las borra al guardar la suya. Y
+//! Van en un archivo aparte de la memoria: un kiri de antes, que no sabe de copias, no las borra al guardar la suya. Y
 //! solo se quita del disco lo que esté apuntado aquí.
 
 use std::path::{Path, PathBuf};
@@ -118,7 +118,7 @@ mod pruebas {
     #[test]
     fn se_entiende_con_otras_versiones() {
         let sitio = Carpeta::nueva("apuntadas-otras");
-        let escrito = r#"[{"raiz":"C:\\c\\pan\\claude-1","proyecto":"C:\\pan","rama":"lup/claude-1","base":"0f",
+        let escrito = r#"[{"raiz":"C:\\c\\pan\\claude-1","proyecto":"C:\\pan","rama":"kiri/claude-1","base":"0f",
             "encargo":1,"de":"Claude","de_manana":{"algo":[1]}}]"#;
         fs::write(sitio.join("copias.json"), escrito).unwrap();
         let mut copias = Copias::abre(&sitio);
@@ -138,7 +138,7 @@ mod pruebas {
         assert_eq!(copias.aviso(), None, "una sola vez");
     }
 
-    /// Si no se puede apuntar, no se cuenta con ella: después no se sabría que es de Lup.
+    /// Si no se puede apuntar, no se cuenta con ella: después no se sabría que es de kiri.
     #[test]
     fn si_no_se_puede_escribir_no_cambia_nada() {
         let sitio = Carpeta::nueva("apuntadas-cogida");

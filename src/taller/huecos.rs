@@ -16,9 +16,10 @@ use super::pestanas::boton_de_guardar;
 use super::{Puesto, Taller, Vivo};
 use crate::capas;
 use crate::copias::Copias;
-use crate::hilo::glifo;
+use crate::hilo::{Estado, glifo};
 use crate::ias::Ia;
 use crate::mesa::corre_hasta;
+use crate::motion::working;
 use crate::piezas::{boton, nombre_de, ruta_corta};
 use crate::tema::ConTintes as _;
 
@@ -135,7 +136,7 @@ impl Taller {
             .id(("hueco", id))
             .v_flex()
             .size_full()
-            .bg(t.pano())
+            .bg(t.base())
             .capture_any_mouse_down(cx.listener(move |este, _, window, cx| este.activa_hueco(id, window, cx)))
             .on_drag_move(cx.listener(move |este, moved: &DragMoveEvent<Carried>, _, cx| este.carried_over(id, moved, cx)))
             .children(arriba)
@@ -146,7 +147,7 @@ impl Taller {
     fn cabecera(&self, id: u64, puesto: &Puesto, activo: bool, solo: bool, cx: &mut Context<Self>) -> impl IntoElement {
         const RENGLON: Rems = rems(1.5);
         let t = cx.t();
-        let icono = |icono: IconName| Icon::new(icono).small().text_color(t.lana_tenue()).into_any_element();
+        let icono = |icono: IconName| Icon::new(icono).small().text_color(t.ink_muted()).into_any_element();
         // Lo que acompaña al título se quita si no caben los dos. Lo que hay que saber, no.
         let (dibujo, titulo, de_mas, importa) = match puesto {
             Puesto::Lanzador(_) => (icono(IconName::SquarePen), t!("panel.new_thread").into_owned(), None, None),
@@ -161,7 +162,7 @@ impl Taller {
                 let carpeta = corta.rsplit_once(['\\', '/']).map(|(carpeta, _)| carpeta.replace('\\', "/"));
                 // Se llama igual que el de verdad: que no se confundan.
                 let carpeta = copia.map(|copia| t!("panel.in_copy_of", ai = copia.de).into_owned()).or(carpeta);
-                let sin_guardar = archivo.sin_guardar.then(|| (t!("panel.not_saved").into_owned(), t.lana_tenue()));
+                let sin_guardar = archivo.sin_guardar.then(|| (t!("panel.not_saved").into_owned(), t.ink_muted()));
                 let carpeta = carpeta.filter(|_| sin_guardar.is_none());
                 (icono(IconName::FileText), nombre_de(ruta), carpeta, sin_guardar)
             }
@@ -201,7 +202,7 @@ impl Taller {
         let en_copia = suyo.is_some_and(|hilo| Copias::de(&hilo.proyecto, cx).is_some());
         let (de_mas, que_se_vea) = if en_copia && ancha() { (None, de_mas) } else { (de_mas, None) };
         // Una hebra azul recorre el borde del hueco en el que estás.
-        let borde = if activo && !solo { t.azul() } else { t.hebra() };
+        let borde = if activo && !solo { t.accent() } else { t.line() };
         let archivos = if let Puesto::Archivos(pestanas, _) = puesto { Some(pestanas) } else { None };
         let de_paso = archivos.filter(|pestanas| pestanas.todas()[0].de_paso).map(|pestanas| pestanas.activa().clone());
         // Pressing a button of the header does not take hold of the panel.
@@ -287,15 +288,20 @@ impl Taller {
                             .truncate()
                             .when(de_paso.is_some(), |titulo| titulo.italic())
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if activo { t.lana() } else { t.lana_media() })
+                            .text_color(if activo { t.ink() } else { t.ink_soft() })
                             .child(titulo),
                     )
                     .children(de_mas.map(|texto| {
-                        div().max_w_full().truncate().text_sm().text_color(t.lana_tenue()).child(texto)
+                        div().max_w_full().truncate().text_sm().text_color(t.ink_muted()).child(texto)
                     })),
             )
-            .children(que_se_vea.map(|texto| div().flex_none().text_sm().text_color(t.lana_tenue()).child(texto)))
-            .children(importa.map(|(texto, color)| div().flex_none().text_sm().text_color(color).child(texto)))
+            .children(que_se_vea.map(|texto| div().flex_none().text_sm().text_color(t.ink_muted()).child(texto)))
+            .children(importa.map(|(texto, color)| match puesto {
+                Puesto::Hilo(hilo) if self.estado(*hilo, cx) == Estado::Trabaja => {
+                    working::pill(texto, cx).text_color(color)
+                }
+                _ => div().flex_none().text_sm().text_color(color).child(texto),
+            }))
             .child(div().flex_1())
             .child(buttons)
             .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(borde))
@@ -343,8 +349,8 @@ impl Taller {
             .gap_2()
             .px_4()
             .h(px(48.))
-            .bg(t.realce())
-            .child(div().flex_1().text_sm().text_color(t.lana_media()).child(t!("panel.terminal_closed")))
+            .bg(t.card())
+            .child(div().flex_1().text_sm().text_color(t.ink_soft()).child(t!("panel.terminal_closed")))
             .child(Button::new(("fuera", id)).small().ghost().label(t!("panel.remove_it")).on_click(
                 cx.listener(move |este, _, window, cx| este.quita_hilo(id, window, cx)),
             ))

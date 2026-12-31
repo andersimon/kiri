@@ -1,8 +1,8 @@
 # An idle chat's AI is closed, and comes back with the next message: the chat looks the same (01 and 02), takes up the same
 # conversation and the message arrives once. With a command in the background, or a program its AI left running without
-# saying so, it stays. "6,4" in LUP_REST are the seconds idle on the table and off it. Run it with a throwaway folder.
+# saying so, it stays. "6,4" in KIRI_REST are the seconds idle on the table and off it. Run it with a throwaway folder.
 memoria {"mesa":[[1],[2]],"ias":{"1":"Claude"},"nuevos":[1],"piezas":8}
-entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","LUP_REST":"6,4"}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","KIRI_REST":"6,4"}
 cuentas {"puestas":["claude","opencode"],"dentro":["claude","opencode"]}
 claude de mentira
 pausa 3000

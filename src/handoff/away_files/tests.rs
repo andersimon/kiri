@@ -84,7 +84,7 @@ fn kept(folders: &[PathBuf], data: &Path, again: bool) -> Taken {
 }
 
 fn refs(base: &Path) -> usize {
-    git(base, &["for-each-ref", "--format=%(refname)", "refs/lup/away/7"]).lines().count()
+    git(base, &["for-each-ref", "--format=%(refname)", "refs/kiri/away/7"]).lines().count()
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn what_was_not_committed_was_new_or_was_deleted_since_comes_back() {
     assert_eq!((taken.entries.len(), taken.passed_over.len()), (1, 0));
     assert_eq!(theirs(&base), before, "keeping them moved something of the person's");
     spoil(&base);
-    // Lup closed and opened again: what there is to go back to is read from its own folder.
+    // kiri closed and opened again: what there is to go back to is read from its own folder.
     let record = read(&data, THREAD).unwrap();
     go_back(&record, 0, &bin);
     as_before(&base);
@@ -237,8 +237,8 @@ fn if_one_that_has_git_cannot_be_kept_none_is() {
     let data = Carpeta::nueva("away-files-all-data");
     kept(&[base.to_path_buf()], &data, false);
     let first = read(&data, THREAD).unwrap();
-    // A file where the folder of Lup's names has to be: git cannot write them.
-    pon(&other, ".git/refs/lup/away", "in the way\n");
+    // A file where the folder of kiri's names has to be: git cannot write them.
+    pon(&other, ".git/refs/kiri/away", "in the way\n");
     let folders = [base.to_path_buf(), other.to_path_buf()];
     assert!(take(&folders, THREAD, PLENTY, None).is_err());
     // And a git that will not be read is not the same as having none.
@@ -489,5 +489,5 @@ fn a_repository_reached_through_a_link_is_not_taken_for_one_inside() {
     let taken = take(&[base.to_path_buf()], THREAD, PLENTY, None).unwrap();
     // Going back to it would write outside the project.
     assert_eq!((taken.entries.len(), taken.not_held), (1, vec!["way/their/".to_string()]));
-    assert_eq!(git(&theirs, &["for-each-ref", "refs/lup"]), "");
+    assert_eq!(git(&theirs, &["for-each-ref", "refs/kiri"]), "");
 }

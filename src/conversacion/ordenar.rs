@@ -34,7 +34,7 @@ impl Conversacion {
         self.preparador.update(cx, |preparador, cx| preparador.pide(borrador, cx));
     }
 
-    /// Changes to the model the wolf proposes. Returns what there was.
+    /// Changes to the model kiri proposes. Returns what there was.
     fn take_model(&mut self, (model, thinking): &(String, Option<String>), cx: &mut Context<Self>) -> Gusto {
         let before = lo_elegido(&self.hilo);
         let new = self.uso().con_los_dos(model, thinking.as_deref(), &self.sabe(cx));
@@ -81,8 +81,8 @@ impl Conversacion {
         }
     }
 
-    /// Lo que enseñe el lobo, sea lo que ha contado o lo que propone. Devuelve si había algo que quitar.
-    pub(super) fn quita_lo_del_lobo(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Lo que enseñe kiri, sea lo que ha contado o lo que propone. Devuelve si había algo que quitar.
+    pub(super) fn quita_la_ayuda(&mut self, cx: &mut Context<Self>) -> bool {
         self.preparador.update(cx, |preparador, cx| preparador.dismiss(cx)) || self.olvida_lo_contado(cx)
     }
 }

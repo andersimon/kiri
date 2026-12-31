@@ -1,4 +1,4 @@
-# Preparar solo un trozo de un archivo y guardarlo. Los comentarios siguen al cerrar Lup y volver a abrirlo.
+# Preparar solo un trozo de un archivo y guardarlo. Los comentarios siguen al cerrar kiri y volver a abrirlo.
 repositorio {"rama":"carta-de-otono","cambiado":true}
 memoria {"mesa":[[1]],"piezas":4}
 pausa 2500

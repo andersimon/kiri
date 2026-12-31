@@ -16,7 +16,7 @@ use crate::listas::Listas;
 use crate::modelos::Uso;
 use crate::tema::ConTintes as _;
 
-/// Lo que se queda para la próxima vez que se abra Lup: con lo que cobra, lo que había antes de elegirlo.
+/// Lo que se queda para la próxima vez que se abra kiri: con lo que cobra, lo que había antes de elegirlo.
 fn para_guardar(gustos: &[Gusto], antes: &[Gusto]) -> Vec<Gusto> {
     let de_siempre = |gusto: &Gusto| antes.iter().find(|antes| antes.ia == gusto.ia).unwrap_or(gusto).clone();
     gustos.iter().map(de_siempre).collect()
@@ -42,9 +42,9 @@ impl Lanzador {
 
     /// Se quita a esa. Lo que valía para un hilo se acaba aquí: si se la vuelve a elegir, es con lo suyo.
     pub(super) fn deja_de_ir(&mut self, ia: Ia, cx: &mut Context<Self>) {
-        // En este orden: el lobo pudo proponer cuando ya iba con una clave.
-        if self.antes_del_lobo.as_ref().is_some_and(|antes| antes.ia == ia) {
-            self.vuelve_del_lobo(cx);
+        // En este orden: kiri pudo proponer cuando ya iba con una clave.
+        if self.antes_de_la_ayuda.as_ref().is_some_and(|antes| antes.ia == ia) {
+            self.vuelve_de_la_ayuda(cx);
         }
         if let Some(ya) = self.antes_de_la_clave.iter().position(|antes| antes.ia == ia) {
             let antes = self.antes_de_la_clave.remove(ya);
@@ -115,7 +115,7 @@ pub(super) fn en_macizo(dicho: impl Into<SharedString>, cx: &App) -> Div {
         .px(px(5.))
         .rounded(px(5.))
         .border_1()
-        .border_color(cx.t().pano().opacity(0.45))
+        .border_color(cx.t().base().opacity(0.45))
         .text_xs()
         .line_height(rems(1.05))
         .child(dicho.into())

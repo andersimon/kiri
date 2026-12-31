@@ -89,7 +89,7 @@ impl Conversacion {
         self.apuntador.get_or_insert_with(|| Apuntador::nuevo(hilo, cx))
     }
 
-    /// Se le acaba de mandar un mensaje. Las de la lengua común no le ponen número: se lo pone Lup, para poder volver a él.
+    /// Se le acaba de mandar un mensaje. Las de la lengua común no le ponen número: se lo pone kiri, para poder volver a él.
     pub(in crate::conversacion) fn empieza_a_apuntar(&mut self, cx: &App) {
         if matches!(self.hilo.ia.ficha().habla, Habla::Comun(_)) {
             let numero = Suceso::Numero(uuid::Uuid::new_v4().to_string());

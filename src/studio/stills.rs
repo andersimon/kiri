@@ -1,7 +1,7 @@
 //! Still pictures of a project: keyframes, pictures to work from and portraits for the cast, made with image models. This file is what is kept of each one and how it is asked for. Who sends it, and so who pays, is `queue`, as
 //! with every shot.
 //!
-//! They are in `.lup/studio/stills/`, with their list in `stills.json` beside them. That list may come from someone else's
+//! They are in `.kiri/studio/stills/` (or Lup's folder, see `manifest::folder`), with their list in `stills.json` beside them. That list may come from someone else's
 //! project: nothing is written where it says, and a picture is only shown or used under the name its own number gives it.
 
 mod view;
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::clip::{NotSaved, may_be_fetched};
-use super::manifest::{State, existing, place, to_write};
+use super::manifest::{State, existing, folder as studio_folder, place, to_write};
 use super::models::{Aspect, Family, Provider, Resolution, StillModel, StillRoute};
 use crate::claves::direccion::Direccion;
 use crate::claves::red::{self, Fallo, Peticion};
@@ -24,7 +24,10 @@ use crate::guardado::{Lectura, escribe_json, lee_json};
 
 pub use view::{StillsEvent, StillsView};
 
-pub const FOLDER: &str = ".lup/studio/stills";
+/// The folder of the stills of that project, from the project.
+pub fn folder(project: &Path) -> String {
+    format!("{}/stills", studio_folder(project))
+}
 const VERSION: u32 = 1;
 /// Far more than a picture of two thousand pixels a side.
 const HEAVIEST: usize = 64 << 20;
@@ -67,7 +70,7 @@ fn at_fal() -> Provider {
 pub struct Still {
     /// "still-007", which is also how its file is called.
     pub id: String,
-    /// The name Lup gave the job before sending it.
+    /// The name kiri gave the job before sending it.
     pub job: String,
     /// The provider's name for it, once it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,9 +117,9 @@ impl Still {
 
     /// Where its picture is, if what the list says is the name its number gives it. Before it is opened it is still looked
     /// at with `existing`, so that a link leads nowhere else.
-    pub fn picture(&self) -> Option<&str> {
+    pub fn picture(&self, project: &Path) -> Option<&str> {
         let file = self.file.as_deref()?;
-        let kind = file.strip_prefix(FOLDER)?.strip_prefix('/')?.strip_prefix(self.id.as_str())?.strip_prefix('.')?;
+        let kind = file.strip_prefix(&folder(project))?.strip_prefix('/')?.strip_prefix(self.id.as_str())?.strip_prefix('.')?;
         (is_id(&self.id) && matches!(kind, "png" | "jpg" | "webp")).then_some(file)
     }
 }
@@ -132,19 +135,19 @@ struct List {
     stills: Vec<Still>,
 }
 
-fn list() -> String {
-    format!("{FOLDER}/stills.json")
+fn list(project: &Path) -> String {
+    format!("{}/stills.json", folder(project))
 }
 
 /// Those of the project, and where the list was put aside if it could not be understood. An error if the list is there and
 /// must not be written over.
 pub fn read(project: &Path) -> Result<(Vec<Still>, Option<PathBuf>), String> {
     // Asked first, so that looking at a project with none makes no folder in it.
-    if !place(project, &list()).is_some_and(|file| file.exists()) {
+    if !place(project, &list(project)).is_some_and(|file| file.exists()) {
         return Ok((vec![], None));
     }
     // A broken one is put aside by changing its name: through a link that would be somebody else's file.
-    let file = to_write(project, &list()).map_err(|error| error.to_string())?;
+    let file = to_write(project, &list(project)).map_err(|error| error.to_string())?;
     #[derive(Deserialize)]
     struct Head {
         version: u32,
@@ -178,7 +181,7 @@ fn one_of_each(project: &Path, stills: Vec<Still>) -> Vec<Still> {
             }
         }
     }
-    let here = |still: &Still| still.picture().is_some_and(|path| existing(project, path).is_some());
+    let here = |still: &Still| still.picture(project).is_some_and(|path| existing(project, path).is_some());
     let mut owners: HashMap<String, usize> = HashMap::new();
     for (n, still) in all.iter().enumerate() {
         let owner = owners.entry(still.id.clone()).or_insert(n);
@@ -197,10 +200,11 @@ fn one_of_each(project: &Path, stills: Vec<Still>) -> Vec<Still> {
 /// It is whole on the disk when this returns.
 pub fn write(project: &Path, stills: &[Still]) -> Result<(), String> {
     let disk = |error: io::Error| error.to_string();
-    let file = to_write(project, &list()).map_err(disk)?;
+    let file = to_write(project, &list(project)).map_err(disk)?;
     // It is written here first, and then takes the other's name.
-    to_write(project, &format!("{FOLDER}/stills.nuevo")).map_err(disk)?;
-    let ignore = to_write(project, &format!("{FOLDER}/.gitignore")).map_err(disk)?;
+    let folder = folder(project);
+    to_write(project, &format!("{folder}/stills.nuevo")).map_err(disk)?;
+    let ignore = to_write(project, &format!("{folder}/.gitignore")).map_err(disk)?;
     if !ignore.exists() {
         // Pictures weigh too much for git. The list does go in.
         fs::write(ignore, "*.png\n*.jpg\n*.webp\n*.part\n*.nuevo\n*.roto-*\n").map_err(disk)?;
@@ -211,9 +215,10 @@ pub fn write(project: &Path, stills: &[Still]) -> Result<(), String> {
 /// One that no still has nor any file on the disk, so that nothing is written over.
 pub fn next_id(project: &Path, stills: &[Still]) -> String {
     let taken: HashSet<&str> = stills.iter().map(|still| still.id.as_str()).collect();
+    let folder = folder(project);
     let used = |id: &String| {
         taken.contains(id.as_str())
-            || ["png", "jpg", "webp"].iter().any(|kind| place(project, &format!("{FOLDER}/{id}.{kind}")).is_some_and(|file| file.exists()))
+            || ["png", "jpg", "webp"].iter().any(|kind| place(project, &format!("{folder}/{id}.{kind}")).is_some_and(|file| file.exists()))
     };
     (stills.len() + 1..).map(|n| format!("still-{n:03}")).find(|id| !used(id)).expect("endless")
 }
@@ -367,8 +372,9 @@ fn kind_of(bytes: &[u8]) -> Option<&'static str> {
 pub fn keeps(bytes: &[u8], project: &Path, id: &str) -> Result<String, NotSaved> {
     let disk = |error: io::Error| NotSaved::Disk(error.to_string());
     let kind = kind_of(bytes).filter(|_| is_id(id)).ok_or(NotSaved::Lost)?;
-    let path = format!("{FOLDER}/{id}.{kind}");
-    let (part, to) = (to_write(project, &format!("{FOLDER}/{id}.part")).map_err(disk)?, to_write(project, &path).map_err(disk)?);
+    let folder = folder(project);
+    let path = format!("{folder}/{id}.{kind}");
+    let (part, to) = (to_write(project, &format!("{folder}/{id}.part")).map_err(disk)?, to_write(project, &path).map_err(disk)?);
     // What is left of another time, or a link that came with the project: what is taken away is the link.
     fs::remove_file(&part).ok();
     let mut file = File::create_new(&part).map_err(disk)?;
@@ -388,7 +394,8 @@ pub fn save(address: &str, with: Vec<(&'static str, String)>, project: &Path, id
     if !is_id(id) {
         return Err(NotSaved::Lost);
     }
-    let part = to_write(project, &format!("{FOLDER}/{id}.part")).map_err(disk)?;
+    let folder = folder(project);
+    let part = to_write(project, &format!("{folder}/{id}.part")).map_err(disk)?;
     fs::remove_file(&part).ok();
     let mut file = File::create_new(&part).map_err(disk)?;
     // No key goes with it unless the provider's own files ask for it: whoever has the address can open it.
@@ -400,7 +407,7 @@ pub fn save(address: &str, with: Vec<(&'static str, String)>, project: &Path, id
     let saved = match brought {
         Ok((200, _)) => written.and_then(|()| {
             let kind = kind_of(&fs::read(&part).map_err(disk)?).ok_or(NotSaved::Lost)?;
-            let path = format!("{FOLDER}/{id}.{kind}");
+            let path = format!("{folder}/{id}.{kind}");
             let to = to_write(project, &path).map_err(disk)?;
             fs::rename(&part, to).map_err(disk)?;
             Ok(path)
@@ -444,20 +451,21 @@ mod tests {
 
     #[test]
     fn a_path_that_would_leave_the_folder_is_refused() {
-        let inside = ".lup/studio/stills/still-001.png";
-        assert_eq!(still("still-001", Some(inside)).picture(), Some(inside));
+        let inside = ".kiri/studio/stills/still-001.png";
+        let project = Project::new("stillpaths");
+        assert_eq!(still("still-001", Some(inside)).picture(&project.0), Some(inside));
         for bad in [
             "../../secret.png",
             "C:/Windows/x.png",
-            ".lup/studio/stills/../../../x.png",
-            ".lup/studio/stills/still-001.exe",
-            ".lup/studio/stills/still-002.png",
-            ".lup/studio/cast/mira.png",
+            ".kiri/studio/stills/../../../x.png",
+            ".kiri/studio/stills/still-001.exe",
+            ".kiri/studio/stills/still-002.png",
+            ".kiri/studio/cast/mira.png",
         ] {
-            assert_eq!(still("still-001", Some(bad)).picture(), None, "{bad}");
+            assert_eq!(still("still-001", Some(bad)).picture(&project.0), None, "{bad}");
         }
-        let odd = still("still-..", Some(".lup/studio/stills/still-...png"));
-        assert_eq!(odd.picture(), None, "a made up name is nobody's");
+        let odd = still("still-..", Some(".kiri/studio/stills/still-...png"));
+        assert_eq!(odd.picture(&project.0), None, "a made up name is nobody's");
         assert!(save("http://127.0.0.1:9/a.png", vec![], Project::new("stillname").0.as_path(), "../../x").is_err());
     }
 
@@ -465,16 +473,16 @@ mod tests {
     fn the_list_is_kept_beside_the_pictures_and_reading_nothing_makes_nothing() {
         let project = Project::new("stilllist");
         assert_eq!(read(&project.0), Ok((vec![], None)));
-        assert!(!project.0.join(".lup").exists());
+        assert!(!project.0.join(".kiri").exists());
         let all = vec![still("still-001", None)];
         write(&project.0, &all).unwrap();
         assert_eq!(read(&project.0), Ok((all.clone(), None)));
-        assert!(existing(&project.0, ".lup/studio/stills/stills.json").is_some());
+        assert!(existing(&project.0, ".kiri/studio/stills/stills.json").is_some());
         assert_eq!(next_id(&project.0, &all), "still-002");
-        project.put(".lup/studio/stills/still-002.png", b"mine");
+        project.put(".kiri/studio/stills/still-002.png", b"mine");
         assert_eq!(next_id(&project.0, &all), "still-003", "a file that is there is not written over");
-        // One from a newer Lup is left as it is.
-        project.put(".lup/studio/stills/stills.json", br#"{"version":99,"stills":[]}"#);
+        // One from a newer kiri is left as it is.
+        project.put(".kiri/studio/stills/stills.json", br#"{"version":99,"stills":[]}"#);
         assert!(read(&project.0).is_err());
     }
 
@@ -554,9 +562,9 @@ mod tests {
     #[test]
     fn two_with_the_same_number_are_told_apart_and_neither_picture_is_written_over() {
         let project = Project::new("stillsame");
-        let path = ".lup/studio/stills/still-001.png";
+        let path = ".kiri/studio/stills/still-001.png";
         // Two computers each made their first one, and git kept both lines. The picture here is the second's.
-        let theirs = Still { job: "theirs".into(), ..still("still-001", Some(".lup/studio/stills/still-001.jpg")) };
+        let theirs = Still { job: "theirs".into(), ..still("still-001", Some(".kiri/studio/stills/still-001.jpg")) };
         let ours = Still { job: "ours".into(), ..still("still-001", Some(path)) };
         project.put(path, b"ours");
         write(&project.0, &[theirs.clone(), ours.clone(), theirs.clone()]).unwrap();
@@ -566,7 +574,7 @@ mod tests {
         // Where both name the same file the disk cannot say whose it is: one keeps it, and the other never lands on it.
         write(&project.0, &[ours.clone(), Still { file: Some(path.into()), ..theirs }]).unwrap();
         let all = read(&project.0).unwrap().0;
-        assert_eq!((all[0].id.as_str(), all[0].picture()), ("still-001", Some(path)));
+        assert_eq!((all[0].id.as_str(), all[0].picture(&project.0)), ("still-001", Some(path)));
         assert_eq!((all[1].id.as_str(), &all[1].file), ("still-003", &None));
     }
 }

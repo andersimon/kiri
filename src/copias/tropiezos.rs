@@ -154,7 +154,7 @@ fn lo_que_se_queda_a_medio_quitar_se_puede_acabar() {
     guarda_todo(&copia.raiz, "La IA lo guarda");
     let punta = git(&copia.raiz, &["rev-parse", "HEAD"]);
     fs::write(tal_cual(&copia.raiz).join("nul"), "error\n").unwrap();
-    pon(&base, ".git/lup/claude-1/quitando.json", &format!(r#"{{"punta":"{punta}"}}"#));
+    pon(&base, ".git/kiri/claude-1/quitando.json", &format!(r#"{{"punta":"{punta}"}}"#));
     let quita = ["worktree", "remove", "--force", &copia.raiz.to_string_lossy()];
     assert!(Git::en(&base).bruto(&quita, b"").is_err() && copia.raiz.exists());
     // Y otra vez que se probó y se cortó enseguida.
@@ -162,7 +162,7 @@ fn lo_que_se_queda_a_medio_quitar_se_puede_acabar() {
     let visto = que_lleva(&copia).unwrap();
     assert!(visto.ya_no_esta() && visto.a_medio_quitar);
     assert_eq!(quita_de(&sitio, &copia, &visto).unwrap(), None);
-    assert!(!copia.raiz.exists() && !base.join(".git/lup/claude-1").exists());
+    assert!(!copia.raiz.exists() && !base.join(".git/kiri/claude-1").exists());
     assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "main");
     assert_eq!(git(&base, &["worktree", "list"]).lines().count(), 1);
 }
@@ -171,7 +171,7 @@ fn lo_que_se_queda_a_medio_quitar_se_puede_acabar() {
 #[test]
 fn lo_apuntado_de_otra_vez_no_vale_si_la_copia_sigue_entera() {
     let (base, sitio, copia) = sencilla("tropiezo-otra-vez");
-    pon(&base, ".git/lup/claude-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, copia.base));
+    pon(&base, ".git/kiri/claude-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, copia.base));
     pon(&copia.raiz, "pan.txt", "de la IA\n");
     guarda_todo(&copia.raiz, "La IA lo guarda");
     let visto = que_lleva(&copia).unwrap();
@@ -183,7 +183,7 @@ fn lo_apuntado_de_otra_vez_no_vale_si_la_copia_sigue_entera() {
     assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "main");
 }
 
-/// Si Lup se cierra con los cambios ya en su sitio, al volver se sabe qué se hizo y se puede deshacer.
+/// Si kiri se cierra con los cambios ya en su sitio, al volver se sabe qué se hizo y se puede deshacer.
 #[test]
 fn lo_que_no_dio_tiempo_a_apuntar_se_recuerda() {
     let (base, sitio) = (repo_de_usar_y_tirar("tropiezo-sin-apuntar"), otro_sitio("tropiezo-sin-apuntar"));
@@ -193,7 +193,7 @@ fn lo_que_no_dio_tiempo_a_apuntar_se_recuerda() {
     pon(&copia.raiz, "pan.txt", "de la IA\n");
     let hecho = lleva(&copia, None).unwrap();
     // Lo último que se hace es poner en su sitio lo apartado: tampoco dio tiempo.
-    let suyo = base.join(".git/lup/claude-1");
+    let suyo = base.join(".git/kiri/claude-1");
     let apartado = suyo.join(format!("antes-{}", &hecho.llevada.as_ref().unwrap().habia[..12]));
     fs::create_dir_all(suyo.join("en-marcha")).unwrap();
     fs::rename(&apartado, suyo.join("en-marcha/apartado")).unwrap();
@@ -234,7 +234,7 @@ fn al_sacarlos_se_sabe_lo_que_se_queda() {
 fn quitar_la_copia_no_se_lleva_lo_rescatado() {
     let (base, sitio, copia) = sencilla("tropiezo-rescatado");
     pon(&copia.raiz, "pan.txt", "de la IA\n");
-    let en_marcha = base.join(".git/lup/claude-1/en-marcha");
+    let en_marcha = base.join(".git/kiri/claude-1/en-marcha");
     pon(&en_marcha, "apartado/pan.txt", "uno\ndos\ntres\n");
     fs::create_dir_all(en_marcha.join("nuevo")).unwrap();
     pon(&en_marcha, "plan.json", r#"{"salen":["pan.txt"],"entran":["pan.txt"],"carpetas":[]}"#);
@@ -247,7 +247,7 @@ fn quitar_la_copia_no_se_lleva_lo_rescatado() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// De cuando se llamaba Llop
+// De cuando se llamaba Lup
 
 /// Una copia como las hacía entonces: su rama y lo que se apunta dentro de git llevan el nombre de antes.
 fn de_antes(nombre: &str) -> (Carpeta, Carpeta, Copia) {
@@ -255,20 +255,20 @@ fn de_antes(nombre: &str) -> (Carpeta, Carpeta, Copia) {
     pon(&base, "pan.txt", "uno\n");
     guarda_todo(&base, "primero");
     let copia = prepara_en(&sitio, &base, &["Claude"], "Pon un pan nuevo", 1, false).unwrap().remove(0);
-    let copia = Copia { rama: "llop/claude-1".into(), ..copia };
+    let copia = Copia { rama: "lup/claude-1".into(), ..copia };
     haz(std::slice::from_ref(&copia), |_| {}).unwrap();
     (base, sitio, Copia { a_medias: false, ..copia })
 }
 
 /// Quien tuviera copias hechas las sigue llevando, deshaciendo y quitando, y no queda nada suelto de ellas.
 #[test]
-fn las_copias_de_cuando_se_llamaba_llop_siguen_valiendo() {
+fn las_copias_de_cuando_se_llamaba_lup_siguen_valiendo() {
     let (base, sitio, mut copia) = de_antes("tropiezo-de-antes");
     assert_eq!(copia.nombre(), "claude-1");
     pon(&copia.raiz, "pan.txt", "de la IA\n");
     let hecho = lleva(&copia, None).unwrap();
     assert_eq!(lee(&base, "pan.txt"), "de la IA\n");
-    assert_eq!(git(&base, &["for-each-ref", "--format=%(refname)", "refs/llop", "refs/lup"]), "refs/llop/claude-1");
+    assert_eq!(git(&base, &["for-each-ref", "--format=%(refname)", "refs/lup", "refs/kiri"]), "refs/lup/claude-1");
     // Lo que no dio tiempo a apuntar se encuentra igual, y se olvida en cuanto se apunta.
     assert_eq!(recupera(&base).unwrap().sin_apuntar, [hecho.clone()]);
     ya_apuntado(&base, &hecho).unwrap();
@@ -278,7 +278,7 @@ fn las_copias_de_cuando_se_llamaba_llop_siguen_valiendo() {
     assert_eq!(lee(&base, "pan.txt"), "uno\n");
     copia.llevada = None;
     assert_eq!(quita_de(&sitio, &copia, &que_lleva(&copia).unwrap()).unwrap(), None);
-    assert!(!copia.raiz.exists() && !base.join(".git/llop/claude-1").exists());
+    assert!(!copia.raiz.exists() && !base.join(".git/lup/claude-1").exists());
     assert_eq!(git(&base, &["for-each-ref", "--format=%(refname:short)"]), "main");
 }
 
@@ -287,7 +287,7 @@ fn las_copias_de_cuando_se_llamaba_llop_siguen_valiendo() {
 fn una_copia_nueva_no_se_llama_como_una_de_antes() {
     let (base, _sitio, _copia) = de_antes("tropiezo-dos-nombres");
     let nueva = copias(&otro_sitio("tropiezo-dos-nombres-ahora"), &base, &["Claude"]).remove(0);
-    assert_eq!(nueva.rama, "lup/claude-2");
+    assert_eq!(nueva.rama, "kiri/claude-2");
 }
 
 /// Una se puede poner en vez de la otra, aunque sea de cada época.
@@ -308,11 +308,11 @@ fn una_nueva_se_pone_en_vez_de_una_de_antes() {
 
 #[test]
 fn cada_copia_se_busca_donde_se_hizo() {
-    let (ahora, antes) = (de_mentira("Claude", 1), Copia { rama: "llop/claude-1".into(), ..de_mentira("Claude", 1) });
+    let (ahora, antes) = (de_mentira("Claude", 1), Copia { rama: "lup/claude-1".into(), ..de_mentira("Claude", 1) });
     let base = Path::new(r"C:\local");
-    assert_eq!(sitio_en(base, ahora.marca().unwrap()), Path::new(r"C:\local\Lup\copias"));
-    assert_eq!(sitio_en(base, antes.marca().unwrap()), Path::new(r"C:\local\Llop\copias"));
-    // Lo que no lleva ninguno de los dos nombres no es de Lup.
+    assert_eq!(sitio_en(base, ahora.marca().unwrap()), Path::new(r"C:\local\kiri\copias"));
+    assert_eq!(sitio_en(base, antes.marca().unwrap()), Path::new(r"C:\local\Lup\copias"));
+    // Lo que no lleva ninguno de los dos nombres no es de kiri.
     assert_eq!(Copia { rama: "main".into(), ..ahora }.marca(), None);
 }
 
@@ -343,7 +343,7 @@ fn se_quita_con_accesos_dentro_y_no_se_toca_lo_de_fuera() {
     let (base, sitio, fuera, dos) = con_accesos("tropiezo-accesos");
     // La segunda ya se probó a quitar: git la ha olvidado y ha dejado los accesos.
     // Made so by hand, taking away git's own notes on it: a newer git, asked to remove it, follows the links.
-    pon(&base, ".git/lup/pi-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, dos[1].base));
+    pon(&base, ".git/kiri/pi-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, dos[1].base));
     let pointer = fs::read_to_string(dos[1].raiz.join(".git")).unwrap();
     fs::remove_dir_all(pointer.trim().strip_prefix("gitdir: ").unwrap()).unwrap();
     fs::remove_file(dos[1].raiz.join(".git")).unwrap();
@@ -551,7 +551,7 @@ fn a_copy_whose_folder_has_become_a_link_loses_only_the_link() {
     fs::remove_dir_all(&copy.raiz).unwrap();
     let _links = Links(vec![copy.raiz.clone()]);
     enlaza(&copy.raiz, &base);
-    // Removing it says it is not Lup's: it leads out of where copies are.
+    // Removing it says it is not kiri's: it leads out of where copies are.
     assert!(quita_de(&sitio, &copy, &seen).is_err());
     untouched(&base, &outside);
     assert!(copy.raiz.symlink_metadata().is_ok());
@@ -565,7 +565,7 @@ fn a_copy_whose_folder_has_become_a_link_loses_only_the_link() {
 fn a_link_where_the_leftovers_are_put_together_is_only_taken_away() {
     let (base, sitio, outside, copy) = with_a_way_out("leftovers-link");
     // Git no longer knows the copy and what was being removed is noted: the path that builds it again beside itself.
-    pon(&base, ".git/lup/claude-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, copy.base));
+    pon(&base, ".git/kiri/claude-1/quitando.json", &format!(r#"{{"punta":"{}"}}"#, copy.base));
     let pointer = fs::read_to_string(copy.raiz.join(".git")).unwrap();
     fs::remove_dir_all(pointer.trim().strip_prefix("gitdir: ").unwrap()).unwrap();
     fs::remove_file(copy.raiz.join(".git")).unwrap();

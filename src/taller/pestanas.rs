@@ -266,7 +266,7 @@ impl Taller {
             .pr_2()
             .gap_2()
             // La línea va debajo, y la pestaña que se ve la tapa con la suya.
-            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(t.hebra()))
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(t.line()))
             .child(
                 div()
                     .id("tira")
@@ -336,17 +336,17 @@ impl Taller {
             .gap(px(6.))
             .text_size(rems(0.94))
             .cursor_pointer()
-            .when(!se_ve, |caja| caja.hover(|caja| caja.bg(t.roce())))
+            .when(!se_ve, |caja| caja.hover(|caja| caja.bg(t.raised())))
             .child(
                 div()
                     .min_w_0()
                     .truncate()
                     .when(pestana.de_paso, |letrero| letrero.italic())
-                    .text_color(if se_ve { t.lana() } else { t.lana_media() })
+                    .text_color(if se_ve { t.ink() } else { t.ink_soft() })
                     .child(nombre.clone()),
             )
             .children(en_copia.or(carpeta).map(|carpeta| {
-                div().min_w_0().truncate().text_xs().text_color(t.lana_tenue()).child(carpeta)
+                div().min_w_0().truncate().text_xs().text_color(t.ink_muted()).child(carpeta)
             }))
             .child(
                 div()
@@ -355,7 +355,7 @@ impl Taller {
                     .size(px(20.))
                     .when(sin_guardar, |sitio| {
                         // El punto deja su sitio a la cruz.
-                        let punto = div().size(px(7.)).rounded_full().bg(t.lana_media());
+                        let punto = div().size(px(7.)).rounded_full().bg(t.ink_soft());
                         let punto = div().absolute().inset_0().flex().items_center().justify_center().child(punto);
                         sitio.child(punto.group_hover(grupo.clone(), |punto| punto.invisible()))
                     })
@@ -374,7 +374,7 @@ impl Taller {
                     ),
             )
             .when(se_ve, |caja| {
-                let color = if senala { t.azul() } else { t.lana_tenue() };
+                let color = if senala { t.accent() } else { t.ink_muted() };
                 caja.child(div().absolute().left_0().right_0().bottom_0().h(px(2.)).bg(color))
             })
             .tooltip(move |window, cx| Tooltip::new(dicho.clone()).build(window, cx))

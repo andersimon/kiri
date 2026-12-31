@@ -3,10 +3,10 @@ pausa 3500
 type /
 pausa 900
 screenshot 01-barra.png
-# Arriba da la vuelta: al final están las de Lup.
+# Arriba da la vuelta: al final están las de kiri.
 key up
 pausa 400
-screenshot 02-las-de-lup.png
+screenshot 02-las-de-kiri.png
 type com
 pausa 500
 screenshot 03-barra-com.png

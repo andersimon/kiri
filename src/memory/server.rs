@@ -1,5 +1,5 @@
-//! The two tools an AI has over the memory, as a program it talks to: `Lup.exe --memory …`, one line of JSON for each
-//! message on its input and its output (MCP over stdio). Lup hands it to each AI when it opens it, so there is nothing
+//! The two tools an AI has over the memory, as a program it talks to: `kiri.exe --memory …`, one line of JSON for each
+//! message on its input and its output (MCP over stdio). kiri hands it to each AI when it opens it, so there is nothing
 //! to set up. It opens no window, and ends when nobody is listening.
 //!
 //! What it says of its tools is the same in every chat, word for word: it goes at the start of everything the AI reads,
@@ -15,7 +15,7 @@ use super::{Ask, Entry, Kind, NAME, Place, Store, one};
 use crate::guardado;
 use crate::motor::texto;
 
-/// What Lup is opened with to be this instead of a window.
+/// What kiri is opened with to be this instead of a window.
 const FLAG: &str = "--memory";
 /// The version of the protocol it answers with when it is asked for one it does not know.
 const PROTOCOL: &str = "2025-06-18";
@@ -34,10 +34,10 @@ pub struct Tools {
 }
 
 impl Tools {
-    /// For a chat that works in that folder. Nothing, if it is not known where Lup is.
+    /// For a chat that works in that folder. Nothing, if it is not known where kiri is.
     pub fn new(folder: &Path, ai: &str, chat: u64) -> Option<Self> {
         let program = std::env::current_exe().ok()?.to_str()?.to_string();
-        // Its place goes too: what opens it may not pass on where Lup keeps its things.
+        // Its place goes too: what opens it may not pass on where kiri keeps its things.
         let (data, chat) = (std::path::absolute(guardado::sitio()).ok()?, chat.to_string());
         let args = [FLAG, folder.to_str()?, data.to_str()?, ai, &chat];
         Some(Self { program, args: args.map(String::from).to_vec() })
@@ -86,8 +86,8 @@ impl Desk {
                 Ok(json!({
                     "protocolVersion": if KNOWN.contains(&asked) { asked } else { PROTOCOL },
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": NAME, "title": "Lup's memory", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "The memory of this project. Every AI that works on it in Lup shares it, also from an \
+                    "serverInfo": {"name": NAME, "title": "kiri's memory", "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": "The memory of this project. Every AI that works on it in kiri shares it, also from an \
                         isolated copy and at the same time as you. Keeping it up is part of your work: the person never \
                         has to ask for it. If you also have a memory of your own, what is about the project goes in this \
                         one, as the other AIs cannot read yours.",
@@ -105,7 +105,7 @@ impl Desk {
                 let (said, wrong) = said.map_or_else(|error| (format!("{error:#}"), true), |said| (said, false));
                 Ok(json!({"content": [{"type": "text", "text": said}], "isError": wrong}))
             }
-            _ => Err(json!({"code": -32601, "message": "Lup's memory does not do this"})),
+            _ => Err(json!({"code": -32601, "message": "kiri's memory does not do this"})),
         };
         Some(match result {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
@@ -193,7 +193,7 @@ fn tools() -> Value {
     ])
 }
 
-/// If Lup has been opened to be this, it is until there is nobody at the other end. `false`: it is to open its window.
+/// If kiri has been opened to be this, it is until there is nobody at the other end. `false`: it is to open its window.
 pub fn runs() -> bool {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_none_or(|first| first != FLAG) {

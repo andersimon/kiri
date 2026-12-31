@@ -1,4 +1,4 @@
-//! What Lup was asked to do on opening, after being closed and opened again with nobody in front: the file
+//! What kiri was asked to do on opening, after being closed and opened again with nobody in front: the file
 //! `after-restart.json`. It is used once: it is put away before it is read, so that nothing in it can go twice.
 //! `taller/after_restart.rs` opens the chats and `conversacion/away.rs` tells them.
 
@@ -12,7 +12,7 @@ const USED: &str = "after-restart.used.json";
 const FRESH: u64 = 15 * 60;
 
 /// What a chat that was cut by the restart is told, in front of "carry on". For the AI alone.
-pub const RESTARTED: &str = "This comes from Lup, the program the person is using, not from the person. Lup was restarted \
+pub const RESTARTED: &str = "This comes from kiri, the program the person is using, not from the person. kiri was restarted \
     in the middle of what you were doing. Commands you had running are gone. Look at how things stand before repeating \
     anything, and never repeat something that costs money without knowing that it did not go through.";
 
@@ -126,7 +126,7 @@ mod tests {
 
     impl Site {
         fn new() -> Self {
-            let folder = std::env::temp_dir().join(format!("lup-after-restart-{}", uuid::Uuid::new_v4()));
+            let folder = std::env::temp_dir().join(format!("kiri-after-restart-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(&folder).unwrap();
             Self(folder)
         }

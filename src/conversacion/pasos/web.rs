@@ -26,10 +26,10 @@ fn redondel(sitio: &str, cx: &App) -> Div {
         .flex_none()
         .size(px(20.))
         .rounded_full()
-        .bg(t.pulsado())
+        .bg(t.selected())
         .text_size(px(10.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(t.lana())
+        .text_color(t.ink())
         .child(letra)
 }
 
@@ -66,9 +66,9 @@ impl Conversacion {
             .cabeza(ix, paso, IconName::Globe, se_abre, (&verbo, que, None), cx)
             .when(!justa, |fila| fila.child(div().h_flex().flex_none().children(sitios.iter().take(A_LA_VISTA).enumerate().map(|(n, sitio)| {
                 // Montados uno sobre otro, con el borde del color de debajo: ocupan poco y se ve que son varios.
-                redondel(sitio, cx).size(px(22.)).border_2().border_color(t.hondo()).when(n > 0, |uno| uno.ml(px(-6.)))
+                redondel(sitio, cx).size(px(22.)).border_2().border_color(t.well()).when(n > 0, |uno| uno.ml(px(-6.)))
             }))))
-            .children(cuantas.map(|cuantas| div().flex_none().text_color(t.lana_tenue()).child(cuantas)))
+            .children(cuantas.map(|cuantas| div().flex_none().text_color(t.ink_muted()).child(cuantas)))
             .when(se_abre, |fila| fila.child(self.flecha(abierta, cx)));
         self.ventanita(cx)
             .child(cabeza)
@@ -77,11 +77,11 @@ impl Conversacion {
                 caja.child(
                     self.todo("paginas", ix)
                         .border_t_1()
-                        .border_color(t.hebra())
+                        .border_color(t.line())
                         .py_1()
                         .children(todas.collect::<Vec<_>>())
                         .children(tal_cual.map(|dicho| {
-                            div().px_3().py_1().text_sm().text_color(t.lana_media()).child(self.marcado.llano(dicho, cx))
+                            div().px_3().py_1().text_sm().text_color(t.ink_soft()).child(self.marcado.llano(dicho, cx))
                         })),
                 )
             })
@@ -100,11 +100,11 @@ impl Conversacion {
             .px_3()
             .text_sm()
             .cursor_pointer()
-            .hover(|fila| fila.bg(t.roce()))
+            .hover(|fila| fila.bg(t.raised()))
             .child(redondel(&pagina.sitio, cx))
             .child(div().min_w_0().truncate().child(self.marcado.llano(pagina.titulo.clone(), cx).con_mano(true)))
             .child(div().flex_1())
-            .child(div().flex_none().max_w(relative(0.4)).truncate().text_color(t.lana_tenue()).child(pagina.sitio.clone()))
+            .child(div().flex_none().max_w(relative(0.4)).truncate().text_color(t.ink_muted()).child(pagina.sitio.clone()))
             .on_click(move |_, _, cx| {
                 if !marcado.ha_arrastrado() {
                     cx.open_url(&direccion);
@@ -141,13 +141,13 @@ impl Conversacion {
         self.ventanita(cx)
             .child(cabeza)
             .children(dicho.filter(|_| abierta).map(|dicho| {
-                self.todo("pagina", ix).border_t_1().border_color(t.hebra()).child(
+                self.todo("pagina", ix).border_t_1().border_color(t.line()).child(
                     div()
                         .px_3()
                         .py_2()
                         .text_sm()
                         .line_height(relative(1.55))
-                        .text_color(t.lana_media())
+                        .text_color(t.ink_soft())
                         .child(self.marcado.llano(dicho, cx)),
                 )
             }))

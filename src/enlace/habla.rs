@@ -1,5 +1,5 @@
-//! Lo que se dicen el móvil y Lup, ya sin cifrar. El móvil no manda nunca el estado de nada: dice qué mira y qué quiere, y
-//! Lup le cuenta cómo está todo.
+//! Lo que se dicen el móvil y kiri, ya sin cifrar. El móvil no manda nunca el estado de nada: dice qué mira y qué quiere, y
+//! kiri le cuenta cómo está todo.
 
 use std::sync::Arc;
 
@@ -97,7 +97,7 @@ pub fn nombre_limpio(dicho: &str) -> String {
     if corto.trim().is_empty() { t!("phone.default_name").into_owned() } else { corto.trim().into() }
 }
 
-/// Lo que dice Lup.
+/// Lo que dice kiri.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "que", rename_all = "snake_case")]
 pub enum Cuenta {
@@ -116,7 +116,7 @@ pub enum Cuenta {
     NoEsta { hilo: String },
     Detalle(Detalle),
     Acuse(Acuse),
-    /// Lup corta, y por qué.
+    /// kiri corta, y por qué.
     Adios { porque: Porque },
 }
 

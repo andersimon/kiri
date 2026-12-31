@@ -1,4 +1,4 @@
-# What an AI writes on its own after its turn, when a command it left running ends, is still there when Lup is closed and
+# What an AI writes on its own after its turn, when a command it left running ends, is still there when kiri is closed and
 # opened again. Photo 01: closed at once, it is saved on closing. Photo 03: closed a while later, with nothing left to save on
 # closing, so what it shows was saved by itself. "It has ended" has to be there once in 01 and twice in 02 and 03.
 repositorio {"sin_guardar":true}

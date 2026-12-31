@@ -153,7 +153,7 @@ impl Conversacion {
             .px_4()
             .py_3()
             .rounded(px(11.))
-            .bg(t.realce())
+            .bg(t.card())
             .when(!visible.is_empty(), |caja| {
                 caja.child(div().font_weight(FontWeight::MEDIUM).child(trozo.pinta_en_crudo(0, visible.clone(), &named::standing_out(&visible, &t), cx)))
             })
@@ -163,9 +163,9 @@ impl Conversacion {
                     div()
                         .id(("plegar", ix))
                         .text_sm()
-                        .text_color(t.lana_tenue())
+                        .text_color(t.ink_muted())
                         .cursor_pointer()
-                        .hover(|s| s.text_color(t.lana()))
+                        .hover(|s| s.text_color(t.ink()))
                         .child(texto)
                         .on_click(cx.listener(move |este, _, _, cx| este.cambia_abierta(ix, cx))),
                 )
@@ -178,7 +178,7 @@ impl Conversacion {
                         .h_flex()
                         .gap_1p5()
                         .text_sm()
-                        .text_color(t.lana_tenue())
+                        .text_color(t.ink_muted())
                         .child(Icon::new(Self::icono_de_adjunto()).small())
                         .child(texto),
                 )
@@ -243,7 +243,7 @@ impl Conversacion {
                         self.marcado
                             .boton(format!("copia-{ix}"), t!("chat.copy.answer"), texto)
                             .xsmall()
-                            .text_color(cx.t().lana_tenue()),
+                            .text_color(cx.t().ink_muted()),
                     ),
                 )
             })
@@ -266,7 +266,7 @@ impl Conversacion {
             .child(dibujo)
             .when(se_abre, |fila| {
                 fila.cursor_pointer()
-                    .hover(|s| s.bg(t.roce()))
+                    .hover(|s| s.bg(t.raised()))
                     .aria_expanded(abierto)
                     .on_click(cx.listener(move |este, _, _, cx| {
                         if este.marcado.ha_arrastrado() {
@@ -293,7 +293,7 @@ impl Conversacion {
         let icono = div().h_flex().justify_center().w(px(22.)).flex_none().child(Icon::new(IconName::Brain).small());
         let renglon = self
             .renglon(ix, icono.into_any_element(), hay, cx)
-            .text_color(t.lana_tenue())
+            .text_color(t.ink_muted())
             .child(self.marcado.llano(dicho, cx).con_mano(hay));
         div()
             .v_flex()
@@ -304,7 +304,7 @@ impl Conversacion {
                         .ml_6()
                         .py_1()
                         .text_sm()
-                        .text_color(t.lana_media())
+                        .text_color(t.ink_soft())
                         .child(self.marcado.llano(texto.trim().to_string(), cx)),
                 )
             })
@@ -320,13 +320,13 @@ impl Conversacion {
             .py_3()
             .rounded(px(11.))
             .border_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .text_sm()
             .children(cosas.iter().map(|(cosa, hecho)| {
                 let (icono, color, letra) = match hecho {
-                    Hecho::Hecho => (IconName::Check, t.lana_tenue(), t.lana_tenue()),
-                    Hecho::EnMarcha => (IconName::ArrowRight, t.lana(), t.lana()),
-                    Hecho::Pendiente => (IconName::Circle, t.lana_tenue(), t.lana_media()),
+                    Hecho::Hecho => (IconName::Check, t.ink_muted(), t.ink_muted()),
+                    Hecho::EnMarcha => (IconName::ArrowRight, t.ink(), t.ink()),
+                    Hecho::Pendiente => (IconName::Circle, t.ink_muted(), t.ink_soft()),
                 };
                 div()
                     .flex()
@@ -344,7 +344,7 @@ impl Conversacion {
             .flex()
             .gap_2()
             .text_sm()
-            .text_color(t.lana_tenue())
+            .text_color(t.ink_muted())
             .child(div().pt(px(3.)).child(Icon::new(IconName::Info).small()))
             .child(div().min_w_0().child(self.marcado.llano(aviso, cx)))
             .into_any_element()
@@ -365,12 +365,12 @@ impl Conversacion {
             .py_3()
             .rounded(px(11.))
             .border_1()
-            .border_color(t.grana().opacity(0.45))
+            .border_color(t.error().opacity(0.45))
             .child(
                 div()
                     .flex()
                     .gap_2()
-                    .child(div().pt(px(3.)).child(Icon::new(IconName::CircleAlert).small().text_color(t.grana())))
+                    .child(div().pt(px(3.)).child(Icon::new(IconName::CircleAlert).small().text_color(t.error())))
                     .child(div().min_w_0().child(self.marcado.llano(que, cx))),
             )
             .when(arregla.is_some() || se_repite, |caja| {

@@ -207,7 +207,7 @@ pub mod pruebas {
 
     impl Casa {
         pub fn nueva(nombre: &str) -> Self {
-            let sitio = std::env::temp_dir().join(format!("lup-volver-{nombre}-{}", std::process::id()));
+            let sitio = std::env::temp_dir().join(format!("kiri-volver-{nombre}-{}", std::process::id()));
             std::fs::create_dir_all(&sitio).unwrap();
             Self(sitio)
         }

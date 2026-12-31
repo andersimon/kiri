@@ -1,4 +1,4 @@
-//! What is typed with `/` and Lup does itself, with any AI. None of it is ever sent to one.
+//! What is typed with `/` and kiri does itself, with any AI. None of it is ever sent to one.
 //!
 //! What each one does in a chat is in `conversacion/own.rs`, and their entries in the `/` list are in `sugerencias/busca.rs`.
 

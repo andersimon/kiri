@@ -95,7 +95,7 @@ fn pon_al_dia(de: &Path, a: &Path) -> io::Result<()> {
     }
     if !a.exists() {
         std::fs::create_dir_all(a.parent().unwrap_or(a))?;
-        let a_medias = a.with_extension("lup");
+        let a_medias = a.with_extension("kiri");
         std::fs::copy(de, &a_medias)?;
         return std::fs::rename(&a_medias, a);
     }
@@ -235,7 +235,7 @@ pub fn abierta_en(id: &str) -> Option<Cow<'static, str>> {
         .filter_map(|ruta| std::fs::read_to_string(ruta).ok())
         .find_map(|ficha| {
             let (proceso, arranco, programa) = quien_la_tiene(&ficha, id)?;
-            // One of Lup's own, as an AI just closed that has not quite gone yet, is not another program.
+            // One of kiri's own, as an AI just closed that has not quite gone yet, is not another program.
             if sistema::is_ours(proceso) {
                 return None;
             }
@@ -568,7 +568,7 @@ esto no es json"#;
 
     #[test]
     fn de_una_larguisima_se_leen_el_principio_y_el_final() {
-        let ruta = std::env::temp_dir().join(format!("lup-lo-dicho-{}.jsonl", std::process::id()));
+        let ruta = std::env::temp_dir().join(format!("kiri-lo-dicho-{}.jsonl", std::process::id()));
         let lineas: Vec<String> =
             (0..100).map(|n| json!({"type":"user","message":{"role":"user","content":format!("mensaje {n}")}}).to_string()).collect();
         std::fs::write(&ruta, lineas.join("\n") + "\n").unwrap();
@@ -595,7 +595,7 @@ esto no es json"#;
         let con_foto = json!([{"type": "image", "source": {}}, {"type": "text", "text": "así"}]);
         let con_foto = en_cola(con_foto, "prompt", "human");
         assert_eq!(lee(&con_foto.to_string()), [persona("así", 1)]);
-        // Nor has anyone written what Lup asks it in the middle of a turn.
+        // Nor has anyone written what kiri asks it in the middle of a turn.
         let asked = en_cola(json!("<system-reminder>\nReach a good place to stop.\n</system-reminder>"), "prompt", "human");
         assert_eq!((lee(&asked.to_string()), dichos(&asked)), (vec![], vec![]));
         // Lo que avisa un ayudante llega por el mismo sitio, y no lo ha escrito nadie.
@@ -633,7 +633,7 @@ esto no es json"#;
 
     #[test]
     fn alrededor_de_un_mensaje_esta_lo_de_antes_y_lo_de_despues() {
-        let ruta = std::env::temp_dir().join(format!("lup-alrededor-{}.jsonl", std::process::id()));
+        let ruta = std::env::temp_dir().join(format!("kiri-alrededor-{}.jsonl", std::process::id()));
         let dice = |texto: &str| format!("{}\n", json!({"type": "user", "message": {"content": texto}}));
         let (uno, dos, tres) = (dice("uno"), dice("dos"), dice("tres"));
         std::fs::write(&ruta, format!("{uno}{dos}{tres}")).unwrap();
@@ -745,7 +745,7 @@ esto no es json"#;
 
     #[test]
     fn al_mudarse_la_conversacion_va_entera_y_no_pisa_otra() {
-        let sitio = std::env::temp_dir().join(format!("lup-muda-{}", std::process::id()));
+        let sitio = std::env::temp_dir().join(format!("kiri-muda-{}", std::process::id()));
         std::fs::create_dir_all(&sitio).unwrap();
         let (de, a) = (sitio.join("una.jsonl"), sitio.join("otra carpeta").join("una.jsonl"));
         let lee = |ruta: &Path| std::fs::read_to_string(ruta).unwrap();
@@ -769,7 +769,7 @@ esto no es json"#;
 
     #[test]
     fn de_un_archivo_enorme_solo_lee_el_final() {
-        let ruta = std::env::temp_dir().join(format!("lup-cola-{}.jsonl", std::process::id()));
+        let ruta = std::env::temp_dir().join(format!("kiri-cola-{}.jsonl", std::process::id()));
         let fila = format!("{{\"type\":\"x\",\"relleno\":\"{}\"}}\n", "ñ".repeat(500));
         std::fs::write(&ruta, format!("{}{CHARLA}", fila.repeat(200))).unwrap();
         let final_ = cola(&ruta, 3000).unwrap();

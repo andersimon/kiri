@@ -313,9 +313,9 @@ mod tests {
     use super::*;
     use crate::repo;
 
-    /// A project with a commit, made without Lup looking at it, and a file git has to look at again.
+    /// A project with a commit, made without kiri looking at it, and a file git has to look at again.
     fn project(name: &str) -> PathBuf {
-        let base = std::env::temp_dir().join(format!("lup-trust-{}-{name}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("kiri-trust-{}-{name}", std::process::id()));
         fs::remove_dir_all(&base).ok();
         fs::create_dir_all(&base).unwrap();
         commit(&base);
@@ -376,7 +376,7 @@ mod tests {
         assert!(repo::mira(&base).is_err());
         assert!(!ran.exists());
         // The folder it was unzipped in has no git of its own.
-        let outer = std::env::temp_dir().join(format!("lup-trust-{}-outer", std::process::id()));
+        let outer = std::env::temp_dir().join(format!("kiri-trust-{}-outer", std::process::id()));
         fs::remove_dir_all(&outer).ok();
         fs::create_dir_all(outer.join("zip")).unwrap();
         commit(&outer.join("zip"));

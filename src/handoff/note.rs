@@ -1,5 +1,5 @@
-//! The note the fresh session gets before the person's next message: made by Lup from what it already has, without
-//! asking any AI. It is for an AI, so it is in English for every language. Beside it, in `.lup/handoff/` in the project,
+//! The note the fresh session gets before the person's next message: made by kiri from what it already has, without
+//! asking any AI. It is for an AI, so it is in English for every language. Beside it, in `.kiri/handoff/` in the project,
 //! go the note whole and everything the person has written.
 
 use std::fs;
@@ -64,7 +64,7 @@ pub fn back_note(folder: &Path, kept: Option<&[String]>, more: usize) -> String 
 
 /// Where the files of one refresh go, from the project.
 pub fn folder(thread: u64, n: u32) -> String {
-    format!(".lup/handoff/{thread}/{n}")
+    format!(".kiri/handoff/{thread}/{n}")
 }
 
 pub fn note(facts: &Facts, folder: &str) -> Note {
@@ -230,14 +230,17 @@ fn shortened(paragraph: &str, room: usize, from_the_end: bool) -> String {
     }
 }
 
-/// The folder of one thread's refreshes.
-fn thread_folder(project: &Path, thread: u64) -> PathBuf {
-    project.join(".lup").join("handoff").join(thread.to_string())
+/// The note of one refresh, if it is still there: kiri's, or the one of when the program was called Lup.
+pub fn kept(project: &Path, thread: u64, n: u32) -> Option<PathBuf> {
+    let folder = folder(thread, n);
+    let of_lup = folder.replacen(".kiri/", ".lup/", 1);
+    [folder, of_lup].into_iter().map(|folder| project.join(folder).join("note.md")).find(|path| path.is_file())
 }
 
-/// The highest number already used for that thread there.
+/// The highest number already used for that thread there, also by the program when it was called Lup.
 pub fn last_number(project: &Path, thread: u64) -> u32 {
-    let entries = fs::read_dir(thread_folder(project, thread)).into_iter().flatten().flatten();
+    let folders = [".kiri", ".lup"].map(|own| project.join(own).join("handoff").join(thread.to_string()));
+    let entries = folders.into_iter().flat_map(fs::read_dir).flatten().flatten();
     entries.filter_map(|entry| entry.file_name().to_str()?.parse().ok()).max().unwrap_or(0)
 }
 
@@ -247,13 +250,13 @@ pub fn write(project: &Path, thread: u64, n: u32, whole: &str, said: &[String]) 
     // Through a link it would be writing somewhere else.
     let above = here.ancestors().take_while(|above| *above != project);
     if above.into_iter().any(|above| fs::symlink_metadata(above).is_ok_and(|about| about.is_symlink())) {
-        return Err(io::Error::other("a folder of .lup leads elsewhere"));
+        return Err(io::Error::other("a folder of .kiri leads elsewhere"));
     }
-    let ignore = project.join(".lup").join("handoff").join(".gitignore");
+    let ignore = project.join(".kiri").join("handoff").join(".gitignore");
     // Nor to one of its files.
     for file in [&ignore, &here.join("note.md"), &here.join("said.md")] {
         if fs::symlink_metadata(file).is_ok_and(|about| about.is_symlink()) {
-            return Err(io::Error::other("a file of .lup leads elsewhere"));
+            return Err(io::Error::other("a file of .kiri leads elsewhere"));
         }
     }
     fs::create_dir_all(&here)?;

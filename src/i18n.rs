@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use rust_i18n::t;
 
-/// What Lup speaks for now, whatever Windows' language is.
+/// What kiri speaks for now, whatever Windows' language is.
 pub const DEFAULT: &str = "en";
 
 /// The other language there is a file for. Outside the tests, only the "/" list asks for it, to find a mode by its
@@ -285,14 +285,13 @@ mod tests {
         // Two errors the chat tells apart by their words, saved in chats with them: translated when shown.
         "Falta entrar con tu cuenta.",
         "Esta conversación ya no está en el ordenador. Lo que mandes ahora empieza otra, sin lo de antes.",
-        // What an AI is told when permission is refused, and what older Lups told it, which saved chats carry.
+        // What an AI is told when permission is refused, and what older Kiris told it, which saved chats carry.
         "The person said no.",
         "La persona ha dicho que no.",
-        // Answers to a request of an AI's program that Lup doesn't serve: they go to the program.
-        "Lup does not do this",
-        "Lup does not know how to do \"{otro}\"",
-        // The name and version Lup gives those programs.
-        "Lup",
+        // Answers to a request of an AI's program that kiri doesn't serve: they go to the program.
+        "kiri does not do this",
+        "kiri does not know how to do \"{otro}\"",
+        // The version kiri gives those programs.
         "CARGO_PKG_VERSION",
         // The words for an unnamed answer of an AI, translated when shown.
         "always allow",
@@ -366,7 +365,7 @@ mod tests {
         "CLAUDE_CODE_ENABLE_TODO_TOOLS",
         "CLAUDE_CODE_ATTRIBUTION_HEADER",
         "CLAUDE_PID",
-        // Said only if Lup itself breaks while starting a program.
+        // Said only if kiri itself breaks while starting a program.
         "entrada pedida",
         "salida pedida",
         "errores pedidos",
@@ -377,14 +376,14 @@ mod tests {
         "Marcable",
         // Saved in chats and told apart by its words, like the two errors above.
         "No está instalado en este ordenador.",
-        // How older Lups started the notice of a new way of paying, and named a thread that follows another: recognised.
+        // How older Kiris started the notice of a new way of paying, and named a thread that follows another: recognised.
         "Desde tu próximo mensaje, ",
         "Otra vía: ",
         // What an AI is told, in English for every language: a note in front of a message.
         "<system-reminder>n{nota} {THEIR_LANGUAGE}n</system-reminder>",
-        "(Note from Lup: {nota} {THEIR_LANGUAGE})",
+        "(Note from kiri: {nota} {THEIR_LANGUAGE})",
         "Keep answering in the language the person writes in.",
-        "You are working in a copy of the project that Lup made for you: {}, on branch {}. The real folder is {}, \
+        "You are working in a copy of the project that kiri made for you: {}, on branch {}. The real folder is {}, \
          and do not change anything there: the person decides later whether to take your changes. Do not use \
          \"git stash\": it is shared by all the copies and the real folder, and one's work would get mixed with another's. \
          If you have to set something aside, save it in your branch.",
@@ -461,18 +460,18 @@ mod tests {
         // chat as the reason, the message of their commits and a variable of git's.
         "git took too long",
         "git did not name every file",
-        "Lup: the files as they were before a context refresh",
-        "Lup: the files as they were before going back",
-        "Lup: the files as they were before /away",
-        "Lup: the files around a turn",
+        "kiri: the files as they were before a context refresh",
+        "kiri: the files as they were before going back",
+        "kiri: the files as they were before /away",
+        "kiri: the files around a turn",
         "GIT_{other}",
         "--format=%(refname) %(committerdate:unix)",
         // Variables of the environment, names in git and the folder of older copies.
-        "LUP_DATOS",
-        "LUP_SLOW_COPY",
-        "LUP_SLOW_TAKE_UP",
+        "KIRI_DATOS",
+        "KIRI_SLOW_COPY",
+        "KIRI_SLOW_TAKE_UP",
         "LOCALAPPDATA",
-        "Llop",
+        "Lup",
         "DIR",
         "WORK_TREE",
         "COMMON_DIR",
@@ -487,12 +486,12 @@ mod tests {
         "HEAD^{commit}",
         // What git says, which is matched.
         "not a git repository",
-        // Messages of the save points Lup keeps in git: arguments of git, which Lup never shows.
+        // Messages of the save points kiri keeps in git: arguments of git, which kiri never shows.
         "The folder as it was when the copy was made",
         "The copy as it was",
         "The folder as it was",
         "The folder as it ends up",
-        "Lup: the folder as it was when a message was sent to an AI",
+        "kiri: the folder as it was when a message was sent to an AI",
         // What Claude Code and OpenCode say, which is matched.
         "Created file",
         "Wrote file",
@@ -518,9 +517,8 @@ mod tests {
         "código",
         "módulo",
         "añade",
-        // Where Windows keeps what opens at sign-in, and the name of Lup's line there.
+        // Where Windows keeps what opens at sign-in.
         "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-        "LupAway",
         // Where Windows notes how its Recycle Bin works, and the names it keeps for itself.
         "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{cual}",
         "NukeOnDelete",
@@ -622,7 +620,7 @@ mod tests {
         "COLORTERM",
         "TERM_PROGRAM",
         // The variables a copy of the project finds its port in.
-        "LUP_PORT",
+        "KIRI_PORT",
         "PORT",
         "PATH",
         // Names of a syntax, of where the keyboard is and of the comment mark of batch files.
@@ -653,11 +651,11 @@ mod tests {
         "ListaDeArchivos",
         "Comparar",
         "Ctrl S",
-        "LUP_DELANTE",
-        "LUP_REST",
-        "LUP_VENTANA",
-        "LUP_TRAY_ICON",
-        "LUP_TOASTS",
+        "KIRI_DELANTE",
+        "KIRI_REST",
+        "KIRI_VENTANA",
+        "KIRI_TRAY_ICON",
+        "KIRI_TOASTS",
         // What Explorer calls the message it sends when it starts again.
         "TaskbarCreated",
         // Names of providers, brands, AIs and programs: the same in every language.
@@ -706,11 +704,11 @@ mod tests {
         "LM Studio",
         // The name of a provider as it is saved: `shown_name` says it in the language in use.
         "Ollama, en tu ordenador",
-        // Where a key is kept in Windows, what stands for it when printed, and what only breaks if Lup itself is wrong.
+        // Where a key is kept in Windows, what stands for it when printed, and what only breaks if kiri itself is wrong.
         "Lup/clave/{id}",
         "«clave tapada»",
-        "la de Lup vale",
-        "las de Lup valen",
+        "la de kiri vale",
+        "las de kiri valen",
         "BTreeMap::is_empty",
         // Variables of the environment, and the parts of their names that tell a key apart.
         "KEY",
@@ -745,17 +743,17 @@ mod tests {
         "SONNET",
         "FABLE",
         "HAIKU",
-        "LUP_CLAVE",
-        "LUP_CLAVE_{}",
+        "KIRI_CLAVE",
+        "KIRI_CLAVE_{}",
         "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
         "OPENCODE_CONFIG_CONTENT",
         "OPENCODE_SESSION_ID",
         "XDG_CACHE_HOME",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
-        "LUP_INTERNET",
-        "LUP_WINGET",
-        "LUP_SITIOS",
+        "KIRI_INTERNET",
+        "KIRI_WINGET",
+        "KIRI_SITIOS",
         "APPDATA",
         "USERPROFILE",
         "ProgramFiles",
@@ -842,13 +840,13 @@ mod tests {
         "Zed::Window",
         // For the code: the theme's name inside the toolkit, what is said to Discord, an error nobody reads and the size
         // of a drawing.
-        "Negro",
-        "Blanco",
+        "Tetsu",
+        "Washi",
         "SET_ACTIVITY",
         "ERROR",
         "too long",
         "String::is_empty",
-        "<svg width=\"{doble}\" height=\"{doble}\" ",
+        "<svg width=\"{}\" height=\"{}\" ",
         // How begins what Claude Code writes in the person's place in its files.
         "Another Claude session sent",
         "This session is being continued",
@@ -860,9 +858,9 @@ mod tests {
         "Remove-Item *",
         // The words that derive the keys of a paired phone: changing one letter unpairs every phone.
         "hacia el móvil",
-        "hacia Lup",
-        "Lup en el móvil {VERSION} · {quien} · {hacia}",
-        // Said only if Windows or Lup itself breaks while encrypting.
+        "hacia kiri",
+        "kiri en el móvil {VERSION} · {quien} · {hacia}",
+        // Said only if Windows or kiri itself breaks while encrypting.
         "Windows gives no random numbers",
         "Windows does not do the sum",
         "nobody asks for that many keys",
@@ -890,7 +888,7 @@ mod tests {
         "no mask",
         "frame out of place",
         // Variables of the environment.
-        "LUP_RED",
+        "KIRI_RED",
         "COMPUTERNAME",
         // How the name of a variable or a block tells that it holds a key.
         "PASS",

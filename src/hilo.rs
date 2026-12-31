@@ -1,7 +1,7 @@
-//! La firma de Lup: cada sesión es una hebra, y su forma dice en qué está.
+//! The sign of each thread: a small drawing that says how it is going. It goes along its track while it works, a full
+//! square waits for the person, its outline has finished and nobody has seen it, and a cut track has failed.
 //!
-//! Trabajando ondula, si te espera se hace un nudo, al acabar queda el cabo cortado. Siempre va
-//! con su palabra al lado: la forma sola no basta para nadie que no la conozca.
+//! Its word always goes beside it: the shape alone is not enough for someone who does not know it.
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use crate::efectos::{self, SeMueve};
+use crate::motion::{self, SeMueve};
 use crate::tema::Tintes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,148 +45,126 @@ impl Estado {
 
     pub fn color(self, t: &Tintes) -> Hsla {
         match self {
-            Estado::Espera => t.azul_letra(),
-            Estado::Fallo => t.grana(),
-            Estado::Trabaja | Estado::Lista => t.lana(),
-            Estado::Quieta => t.lana_tenue(),
-            Estado::Duerme => t.lana_tenue().opacity(0.6),
+            Estado::Espera => t.accent_ink(),
+            Estado::Fallo => t.error(),
+            Estado::Trabaja | Estado::Lista => t.ink(),
+            Estado::Quieta => t.ink_muted(),
+            Estado::Duerme => t.ink_muted().opacity(0.6),
         }
     }
 }
 
-/// El compás de las que trabajan: ondulan todas a la vez. Lleva cuánto va de una onda, de 0 a 1.
+/// How far the segment of the ones that work is along its track, from 0 to 1. One for all: they go together.
 #[derive(Default)]
-struct Compas(f32);
+struct Slide(f32);
 
-/// Lo que tarda una onda, en segundos.
-const ONDA: f32 = 1.1;
+/// How long it takes to go along once, in seconds.
+const PASS: f32 = 1.4;
 
-impl SeMueve for Compas {
-    fn pasa(&mut self, segundos: f32) -> Duration {
-        self.0 = (self.0 + segundos / ONDA).fract();
+impl SeMueve for Slide {
+    fn pasa(&mut self, seconds: f32) -> Duration {
+        self.0 = (self.0 + seconds / PASS).fract();
         Duration::from_millis(90)
     }
 }
 
 #[derive(Default)]
-struct ElCompas(Option<Entity<Compas>>);
+struct TheSlide(Option<Entity<Slide>>);
 
-impl Global for ElCompas {}
+impl Global for TheSlide {}
 
-fn el_compas(cx: &mut App) -> Entity<Compas> {
-    if let Some(compas) = &cx.default_global::<ElCompas>().0 {
-        return compas.clone();
+fn the_slide(cx: &mut App) -> Entity<Slide> {
+    if let Some(slide) = &cx.default_global::<TheSlide>().0 {
+        return slide.clone();
     }
-    let compas = cx.new(|_| Compas::default());
-    cx.set_global(ElCompas(Some(compas.clone())));
-    compas
+    let slide = cx.new(|_| Slide::default());
+    cx.set_global(TheSlide(Some(slide.clone())));
+    slide
 }
 
-/// La hebra de un hilo, en pequeño. Si trabaja ondula, y sale encima de lo quieto.
+const SIZE: (f32, f32) = (22., 14.);
+
+/// The sign of a thread. If it works it moves, and is painted over what is still.
 pub fn glifo(estado: Estado, color: Hsla, cx: &App) -> impl IntoElement + use<> {
-    let ondula = estado == Estado::Trabaja && !cx.reduce_motion();
-    let deja_sitio = move |zona, window: &mut Window, cx: &mut App| {
-        if ondula {
-            let compas = el_compas(cx);
-            efectos::pon(&compas, move |compas, window, _| pinta(estado, color, compas.0, zona, window), window, cx);
+    let moves = estado == Estado::Trabaja && !cx.reduce_motion();
+    let moving = move |zone, window: &mut Window, cx: &mut App| {
+        if moves {
+            let slide = the_slide(cx);
+            motion::pon(&slide, move |slide, window, _| paint(estado, color, slide.0, zone, window), window, cx);
         }
     };
-    let quieto = move |zona, _, window: &mut Window, _: &mut App| {
-        if !ondula {
-            pinta(estado, color, 0., zona, window);
+    let still = move |zone, _, window: &mut Window, _: &mut App| {
+        if !moves {
+            paint(estado, color, 0.5, zone, window);
         }
     };
-    canvas(deja_sitio, quieto).w(px(22.)).h(px(14.)).flex_none()
+    canvas(moving, still).w(px(SIZE.0)).h(px(SIZE.1)).flex_none()
 }
 
-/// La misma sin moverse, para lo que se pinta por delante de todo.
+/// The same without moving, for what is painted in front of everything.
 pub fn glifo_quieto(estado: Estado, color: Hsla) -> impl IntoElement {
-    canvas(|_, _, _| {}, move |zona, _, window, _| pinta(estado, color, 0., zona, window))
-        .w(px(22.))
-        .h(px(14.))
+    canvas(|_, _, _| {}, move |zone, _, window, _| paint(estado, color, 0.5, zone, window))
+        .w(px(SIZE.0))
+        .h(px(SIZE.1))
         .flex_none()
 }
 
-const PASOS: u32 = 40;
+/// A rectangle of the drawing: left, top, width and height, on a grid of 22 by 14.
+type Piece = [f32; 4];
 
-/// Por dónde pasa la que ondula cuando lleva esa parte de una onda. Los cabos están quietos: está atada por los
-/// dos lados.
-fn onda(paso: u32, parte: f32) -> (f32, f32) {
-    use std::f32::consts::{PI, TAU};
-    let x = 1. + paso as f32 * 20. / PASOS as f32;
-    let fuerza = (paso as f32 / PASOS as f32 * PI).sin().max(0.).sqrt();
-    (x, 7. + 3.9 * fuerza * (x * 0.85 - parte * TAU).sin())
+/// The track of the ones that work, and how long the segment that goes along it is.
+const TRACK: Piece = [2., 6., 18., 2.];
+const SEGMENT: f32 = 7.;
+
+/// Where the segment is. It comes in from one end and leaves by the other, and is never seen off its track.
+fn segment(part: f32) -> Piece {
+    let [left, top, wide, high] = TRACK;
+    let from = left - SEGMENT + part.clamp(0., 1.) * (wide + SEGMENT);
+    let (start, end) = (from.max(left), (from + SEGMENT).min(left + wide));
+    [start, top, (end - start).max(0.), high]
 }
 
-fn pinta(estado: Estado, color: Hsla, parte: f32, zona: Bounds<Pixels>, window: &mut Window) {
-    let ancho = f32::from(zona.size.width);
-    let alto = f32::from(zona.size.height);
-    // En una rejilla de 22 × 14, para dibujar con números enteros.
-    let en = |x: f32, y: f32| {
-        zona.origin + point(px(x * ancho / 22.), px(y * alto / 14.))
-    };
-    let mut traza = |dibuja: &dyn Fn(&mut PathBuilder)| {
-        let mut camino = PathBuilder::stroke(px(1.7 * alto / 14.));
-        dibuja(&mut camino);
-        if let Ok(camino) = camino.build() {
-            window.paint_path(camino, color);
-        }
+fn paint(estado: Estado, color: Hsla, part: f32, zone: Bounds<Pixels>, window: &mut Window) {
+    let (across, down) = (f32::from(zone.size.width) / SIZE.0, f32::from(zone.size.height) / SIZE.1);
+    let mut solid = |[left, top, wide, high]: Piece, color: Hsla| {
+        let corner = zone.origin + point(px(left * across), px(top * down));
+        window.paint_quad(fill(Bounds::new(corner, size(px(wide * across), px(high * down))), color));
     };
     match estado {
-        Estado::Trabaja => traza(&|c| {
-            for paso in 0..=PASOS {
-                let (x, y) = onda(paso, parte);
-                if paso == 0 { c.move_to(en(x, y)) } else { c.line_to(en(x, y)) }
-            }
-        }),
-        Estado::Espera => traza(&|c| {
-            c.move_to(en(1., 10.));
-            c.cubic_bezier_to(en(14.6, 5.2), en(8., 10.), en(14.6, 9.6));
-            c.cubic_bezier_to(en(11., 2.), en(14.6, 3.2), en(13., 2.));
-            c.cubic_bezier_to(en(7.4, 5.2), en(9., 2.), en(7.4, 3.2));
-            c.cubic_bezier_to(en(21., 10.), en(7.4, 9.6), en(14., 10.));
-        }),
+        Estado::Trabaja => {
+            solid(TRACK, color.opacity(0.28));
+            solid(segment(part), color);
+        }
+        // A full square: the one that points.
+        Estado::Espera => solid([7., 3., 8., 8.], color),
+        // Its outline: there is something to look at in it.
         Estado::Lista => {
-            traza(&|c| {
-                c.move_to(en(1., 7.));
-                c.line_to(en(14., 7.));
-            });
-            // El cabo, abierto como una hebra recién cortada.
-            for (fin, dobla) in [(3., 6.2), (7., 7.), (11., 7.8)] {
-                traza(&|c| {
-                    c.move_to(en(13.6, 7.));
-                    c.curve_to(en(19.6, fin), en(17., dobla));
-                });
+            for side in [[7., 3., 8., 1.5], [7., 9.5, 8., 1.5], [7., 4.5, 1.5, 5.], [13.5, 4.5, 1.5, 5.]] {
+                solid(side, color);
             }
         }
+        // The track, cut in the middle.
         Estado::Fallo => {
-            traza(&|c| {
-                c.move_to(en(1., 7.));
-                c.curve_to(en(8.6, 3.6), en(6., 7.));
-            });
-            traza(&|c| {
-                c.move_to(en(13.4, 10.4));
-                c.curve_to(en(21., 7.), en(16., 7.));
-            });
+            solid([2., 6., 6., 2.], color);
+            solid([14., 6., 6., 2.], color);
+            solid([10., 2.5, 2., 9.], color);
         }
-        Estado::Quieta | Estado::Duerme => traza(&|c| {
-            c.move_to(en(1., 6.));
-            c.curve_to(en(21., 6.), en(11., 10.5));
-        }),
+        Estado::Quieta | Estado::Duerme => solid([7., 6., 8., 2.], color),
     }
 }
 
 #[cfg(test)]
-mod pruebas {
-    use super::{PASOS, onda};
+mod tests {
+    use super::{TRACK, segment};
 
     #[test]
-    fn la_hebra_no_se_sale_ni_se_rompe() {
-        for parte in (0..24).map(|n| n as f32 / 24.) {
-            for paso in 0..=PASOS {
-                let (x, y) = onda(paso, parte);
-                assert!((1. ..=21.).contains(&x) && (3. ..=11.).contains(&y), "{paso} {parte}: {x} {y}");
-            }
+    fn the_segment_goes_from_end_to_end_and_never_off_its_track() {
+        let [left, _, wide, _] = TRACK;
+        for part in (0..=24).map(|n| n as f32 / 24.) {
+            let [from, _, long, _] = segment(part);
+            assert!(from >= left && from + long <= left + wide + 0.001, "{part}: {from} {long}");
         }
+        assert_eq!((segment(0.)[2], segment(1.)[2]), (0., 0.));
+        assert!(segment(0.5)[2] > 6.9);
     }
 }

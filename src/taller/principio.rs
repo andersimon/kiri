@@ -1,4 +1,4 @@
-//! La pantalla del principio, a la que se vuelve con el lobo: un piso encima de la mesa. Debajo sigue todo como
+//! La pantalla del principio, a la que se vuelve con kiri: un piso encima de la mesa. Debajo sigue todo como
 //! estaba, y a lo que no se ve no le puede llegar ni una tecla.
 
 use gpui_kit::assets::IconName;
@@ -12,7 +12,7 @@ use crate::lanzador::Lanzador;
 use crate::tema::ConTintes as _;
 
 impl Taller {
-    /// Con el lobo, con Alt+Inicio o desde el buscador. Si en la mesa solo está el lanzador, ya se está en él.
+    /// Con kiri, con Alt+Inicio o desde el buscador. Si en la mesa solo está el lanzador, ya se está en él.
     pub(super) fn al_principio(&mut self, _: &AlPrincipio, window: &mut Window, cx: &mut Context<Self>) {
         self.paleta = None;
         let comparaba = self.comparando.take().is_some();
@@ -59,7 +59,7 @@ impl Taller {
         div()
             .relative()
             .size_full()
-            .bg(t.pano())
+            .bg(t.base())
             .child(lanzador)
             .child(
                 Button::new("vuelve")
@@ -74,9 +74,9 @@ impl Taller {
                         div()
                             .h_flex()
                             .gap_3()
-                            .text_color(t.lana_media())
+                            .text_color(t.ink_soft())
                             .child(t!("start.back").into_owned())
-                            .child(div().text_xs().text_color(t.lana_tenue()).child("Esc")),
+                            .child(div().text_xs().text_color(t.ink_muted()).child("Esc")),
                     )
                     .on_click(cx.listener(|este, _, window, cx| este.deja_el_principio(window, cx))),
             )

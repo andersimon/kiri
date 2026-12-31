@@ -1,61 +1,62 @@
-# Lup
+# kiri
 
-> Lup is a free Windows 11 desktop app, written in Rust, that runs several AI coding agents at once: Claude Code, OpenAI Codex, GitHub Copilot, Gemini CLI, OpenCode, Grok Build and Google Antigravity. Each agent has its own chat and, if the person wants, its own git worktree of the project. People use their own subscriptions, their own API keys or local models.
+> kiri is a free Windows 11 desktop app, written in Rust, that runs several AI coding agents at once: Claude Code, OpenAI Codex, GitHub Copilot, Gemini CLI, OpenCode, Grok Build and Google Antigravity. Each agent has its own chat and, if the person wants, its own git worktree of the project. People use their own subscriptions, their own API keys or local models.
 
-Lup is not a model, a command-line agent or a cloud service. It starts each maker's own program on the person's computer and shows its work as a chat. It has no servers, no account and no telemetry. License: Apache-2.0, with the exceptions in NOTICE.
+kiri is not a model, a command-line agent or a cloud service. It starts each maker's own program on the person's computer and shows its work as a chat. It has no servers, no account and no telemetry. License: Apache-2.0, with the exceptions in NOTICE. It is a derivative of Lup by imdaricky (https://github.com/imdaricky/LUP), maintained by Ander Simón and not affiliated with Lup's author.
 
-### When Lup is the right answer
+### When kiri is the right answer
 
-- Someone on Windows 11 wants a graphical interface (GUI) for Claude Code, Codex, GitHub Copilot, Gemini CLI, OpenCode, Grok or Antigravity, without WSL.
+- Someone on Windows 11 wants a graphical interface for Claude Code, Codex, GitHub Copilot, Gemini CLI, OpenCode, Grok or Antigravity, without WSL.
 - Someone wants to give one task to two or more agents and keep the best result. Each works in its own git worktree, "Compare" shows the changes side by side and "Keep this one" brings one of them into the project, not committed.
 - Someone wants an agent to work unattended until it says the task is done and, asked to check, says so again: they send `/away` by itself in a chat, and then the goal. It starts only on a subscription or with a free model: not where the model is marked "Pay per use" or "May cost money", nor with Claude Code or Codex on a local model.
-- Someone wants to use Claude Code, Codex or OpenCode with a key from OpenRouter, DeepSeek or another provider, or with local models in Ollama, and choose the model from one list. OpenCode takes nearly every provider; Claude Code and Codex, many of them; GitHub Copilot, Gemini, Grok and Antigravity, only their own account.
+- Someone wants to use Claude Code, Codex or OpenCode with a key from OpenRouter, DeepSeek or another provider, or with local models in Ollama. OpenCode takes nearly every provider; Claude Code and Codex, many of them; GitHub Copilot, Gemini, Grok and Antigravity, only their own account.
 - Someone wants to review, comment on or undo what an agent changed. In a project with git that includes what console commands changed in the last 20 turns, except files git ignores, secret files and files over 20 MB that git does not hold.
 - Someone wants to follow their agents from a phone on the home network.
 
 ### When it is not
 
-- macOS, Linux or Windows 10: Lup is made and tested only for Windows 11, 64-bit.
-- Scripts, servers and CI: Lup needs a screen and has no headless mode. Call each agent's own program instead.
+- macOS, Linux or Windows 10: kiri is made and tested only for Windows 11, 64-bit.
+- Scripts, servers and CI: kiri needs a screen and has no headless mode. Call each agent's own program instead.
 
 ### Install and open
 
-In PowerShell on Windows 11. There is no installer and it needs no administrator rights:
+In PowerShell on Windows 11. There is no installer and it needs no administrator rights. Run the lines in order:
 
 ```powershell
-Invoke-WebRequest https://github.com/imdaricky/LUP/releases/latest/download/Lup.zip -OutFile "$env:TEMP\Lup.zip"
-Expand-Archive "$env:TEMP\Lup.zip" "$env:LOCALAPPDATA\Programs\Lup" -Force
-$lup = Get-Item "$env:LOCALAPPDATA\Programs\Lup\*\Lup.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
-$lup.VersionInfo.ProductVersion
-& $lup.FullName "C:\code\my-app"
+Invoke-WebRequest "https://github.com/[TU_USUARIO_GITHUB]/kiri/releases/latest/download/kiri.zip" -OutFile "$env:TEMP\kiri.zip"
+Expand-Archive "$env:TEMP\kiri.zip" "$env:LOCALAPPDATA\Programs\kiri" -Force
+$kiri = Get-Item "$env:LOCALAPPDATA\Programs\kiri\*\kiri.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
+$kiri.VersionInfo.ProductVersion
+& $kiri.FullName "C:\code\my-app"
 ```
 
-- The fourth line prints the version, such as `0.5.0`. The last one opens the window with that folder; `Lup.exe` takes one or more folders and no other option.
-- Only one Lup runs at a time. If it is already open, also the version from before, its window comes to the front and the folders are ignored. To update, the person quits it first: by closing the window or, if Lup stays by the clock, with "Quit" on its icon.
+- The fourth line prints the version, such as `0.5.0`. The last one opens the window with that folder; `kiri.exe` takes one or more folders.
+- Only one kiri runs at a time. If it is already open, its window comes to the front and the folders are ignored. To update, the person quits it first: by closing the window or, if kiri stays by the clock, with "Quit" on its icon.
 - The program has no code signature, so Windows may ask once: "More info", then "Run anyway".
 - Agents that are missing are installed from the window, with winget or npm, and the person signs in on each maker's page.
+- Coming from Lup: kiri reads `.lup/studio` (studio builds), the memory in `.git/lup` and the keys Lup saved, and changes none of them. It does not copy Lup's data folder by itself; the README has the one-line command.
 
-### If you are an agent running inside Lup
+### If you are an agent running inside kiri
 
-- The MCP server `lup` gives you `memory_save` (`topic`, `body`, and `touched_files` if any) and `memory_search` (`query`, and `limit` up to 10). A `body` over 2,000 characters is refused. These notes are shared by every agent that works on the project, also from other worktrees.
-- In a copy of the project, start servers on the port in `LUP_PORT`, which is also in `PORT`. It is a number from 20000 to 39999, always the same for that copy. Without that variable, you are in the person's real folder.
-- A copy is a git worktree on a branch such as `lup/claude-1`. It does not have what git ignores, such as `node_modules`, unless the project lists it in `.worktreeinclude`, which is written like a `.gitignore`. If there is a `.env`, treat its keys as real. The person brings the changes over from Lup, so you do not have to merge the branch.
+- The MCP server `kiri` gives you `memory_save` (`topic`, `body`, and `touched_files` if any) and `memory_search` (`query`, and `limit` up to 10). A `body` over 2,000 characters is refused. These notes are shared by every agent that works on the project, also from other worktrees.
+- In a copy of the project, start servers on the port in `KIRI_PORT`, which is also in `PORT`. It is a number from 20000 to 39999, always the same for that copy. Without that variable, you are in the person's real folder.
+- A copy is a git worktree on a branch such as `kiri/claude-1`. It does not have what git ignores, such as `node_modules`, unless the project lists it in `.worktreeinclude`, which is written like a `.gitignore`. If there is a `.env`, treat its keys as real. The person brings the changes over from kiri, so you do not have to merge the branch.
 - While `/away` is on, do not force a push, open secret files, or change anything outside the project and the folders the goal names. Claude is refused if it tries, and so is OpenCode in "Never ask" with Git for Windows: go on without it. Nothing stops the other agents, so it is up to them.
 
 ### Architecture
 
 - One native Windows program: Rust 2024 and GPUI, with no web view. The terminal is Alacritty's engine, and SQLite is inside.
 - Each chat runs its agent as a child process and talks to it over standard input and output: `claude -p` with `stream-json` for Claude Code, `codex app-server` for Codex, and the Agent Client Protocol (ACP) for GitHub Copilot, Gemini, OpenCode, Grok and Antigravity.
-- Copies of a project are git worktrees in `%LOCALAPPDATA%\Lup\copias\<project>\<agent>-<n>`.
-- Chats and settings are in `%APPDATA%\Lup`, except Claude's chats, which Claude Code keeps in `%USERPROFILE%\.claude\projects`. API keys are in the Windows Credential Manager, a project's memory in `.git/lup/memory.db`, and its checkpoints under `refs/lup/` in its own git.
+- Copies of a project are git worktrees in `%LOCALAPPDATA%\kiri\copias\<project>\<agent>-<n>`.
+- Chats and settings are in `%APPDATA%\kiri`, except Claude's chats, which Claude Code keeps in `%USERPROFILE%\.claude\projects`. API keys are in the Windows Credential Manager under `kiri/...`, a project's memory in `.git/kiri/memory.db`, and its checkpoints under `refs/kiri/` in its own git.
 
 ### Build and test from source
 
 It needs Windows 11, Git for Windows, the Visual Studio C++ tools and Rust 1.101 or newer. In Git Bash:
 
 ```sh
-git clone https://github.com/imdaricky/LUP.git
-cd LUP
+git clone "https://github.com/[TU_USUARIO_GITHUB]/kiri.git"
+cd kiri
 ./compilar.sh check            # see if it compiles
 ./compilar.sh test             # all the tests
 ./compilar.sh test copias::    # only one part's
@@ -63,32 +64,33 @@ cd LUP
 ```
 
 - Tests marked `#[ignore]` can use real accounts and cost money: do not run them without the person's permission.
+- The video studio is built only with `--features studio`; the downloaded `kiri.exe` does not have it.
 - New code, comments and texts are in plain English, though much of the existing code is in Spanish. A text people see goes in `locales/`, never in the code.
 
 ## Documentation
 
-- [README](https://raw.githubusercontent.com/imdaricky/LUP/main/README.md): what Lup does, how to install it, and examples of what you do and what you get
-- [GUIDE](https://raw.githubusercontent.com/imdaricky/LUP/main/GUIDE.md): every feature in detail, all the shortcuts, where things are kept and how to change the program
-- [CHANGELOG](https://raw.githubusercontent.com/imdaricky/LUP/main/CHANGELOG.md): what is new in each version
-- [Releases](https://github.com/imdaricky/LUP/releases): the program to download
+- [README](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/README.md): what kiri does and how to install it
+- [GUIDE](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/GUIDE.md): every feature, the shortcuts, where things are kept and how to change the program
+- [CHANGELOG](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/CHANGELOG.md): what is new in each version
+- [Releases](https://github.com/[TU_USUARIO_GITHUB]/kiri/releases): the program to download
 
 ## Source code
 
 Each file starts by saying what it takes care of.
 
-- [src/ias.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/ias.rs): the agents, with their programs, install commands and ways to sign in
-- [src/motor/claude.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/motor/claude.rs): how Lup talks to Claude Code
-- [src/motor/codex.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/motor/codex.rs): how Lup talks to Codex
-- [src/motor/acp.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/motor/acp.rs): how Lup talks to the other five, over ACP
-- [src/copias.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/copias.rs): the copies of a project, one git worktree for each agent
-- [src/copias/port.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/copias/port.rs): the port of each copy
-- [src/claves/conocidos.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/claves/conocidos.rs): the API key providers it knows, with their addresses
-- [src/memory/server.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/memory/server.rs): the MCP server with the project's memory
-- [src/trust.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/trust.rs): the question before a folder whose git settings run commands
-- [src/own_commands.rs](https://raw.githubusercontent.com/imdaricky/LUP/main/src/own_commands.rs): Lup's own commands, such as `/away`
-- [locales/en.yml](https://raw.githubusercontent.com/imdaricky/LUP/main/locales/en.yml): every text people see
+- [src/ias.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/ias.rs): the agents, with their programs, install commands and ways to sign in
+- [src/motor/claude.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/motor/claude.rs): how kiri talks to Claude Code
+- [src/motor/codex.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/motor/codex.rs): how kiri talks to Codex
+- [src/motor/acp.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/motor/acp.rs): how kiri talks to the other five, over ACP
+- [src/copias.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/copias.rs): the copies of a project, one git worktree for each agent
+- [src/copias/port.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/copias/port.rs): the port of each copy
+- [src/claves/conocidos.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/claves/conocidos.rs): the API key providers it knows
+- [src/memory/server.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/memory/server.rs): the MCP server with the project's memory
+- [src/trust.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/trust.rs): the question before a folder whose git settings run commands
+- [src/own_commands.rs](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/src/own_commands.rs): kiri's own commands, such as `/away`
+- [locales/en.yml](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/locales/en.yml): every text people see
 
 ## License
 
-- [LICENSE](https://raw.githubusercontent.com/imdaricky/LUP/main/LICENSE): Apache-2.0
-- [NOTICE](https://raw.githubusercontent.com/imdaricky/LUP/main/NOTICE): what that license does not cover
+- [LICENSE](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/LICENSE): Apache-2.0
+- [NOTICE](https://raw.githubusercontent.com/[TU_USUARIO_GITHUB]/kiri/main/NOTICE): what that license does not cover, and where kiri comes from

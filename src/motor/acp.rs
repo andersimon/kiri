@@ -76,9 +76,9 @@ pub struct Acp {
     refused: HashMap<String, AwayNo>,
     /// Why, of what has been refused and it has not been told of yet.
     to_tell: Vec<AwayNo>,
-    /// It was opened to ask Lup about everything (`hold_opencode`): what runs without Lup's yes cannot be held.
+    /// It was opened to ask kiri about everything (`hold_opencode`): what runs without kiri's yes cannot be held.
     asks_all: bool,
-    /// The calls Lup has let run.
+    /// The calls kiri has let run.
     let_through: HashSet<String>,
     /// The commands seen under way once.
     started: HashSet<String>,
@@ -92,7 +92,7 @@ pub struct Acp {
     of_this_turn: HashSet<String>,
 }
 
-/// A command left running. OpenCode says which process it is, and says nothing to Lup when it ends: it only goes on by
+/// A command left running. OpenCode says which process it is, and says nothing to kiri when it ends: it only goes on by
 /// itself. So the process is looked at.
 struct Behind {
     what: String,
@@ -132,8 +132,8 @@ struct Elegibles {
 }
 
 impl Elegibles {
-    /// Cómo llama ella a un modo de Lup: «acceptEdits» puede ser «accept-edits». Cuando no tiene que preguntar nada le
-    /// contesta Lup, así que ella se queda preguntando. Claude's "Ask only if risky" is asking first too: an `auto` of
+    /// Cómo llama ella a un modo de kiri: «acceptEdits» puede ser «accept-edits». Cuando no tiene que preguntar nada le
+    /// contesta kiri, así que ella se queda preguntando. Claude's "Ask only if risky" is asking first too: an `auto` of
     /// theirs may ask nothing.
     fn a_su_manera(&self, modo: &str) -> String {
         let modo = if [SIN_PREGUNTAR, ONLY_IF_RISKY].contains(&modo) { "default" } else { modo };
@@ -141,7 +141,7 @@ impl Elegibles {
     }
 }
 
-/// Los modos que Lup sabe nombrar.
+/// Los modos que kiri sabe nombrar.
 const NUESTROS: [&str; 3] = ["default", "acceptEdits", "plan"];
 
 fn mismo_modo(uno: &str, otro: &str) -> bool {
@@ -149,7 +149,7 @@ fn mismo_modo(uno: &str, otro: &str) -> bool {
     letras(uno) == letras(otro)
 }
 
-/// Un modo suyo, con el nombre de Lup si es de los que conoce.
+/// Un modo suyo, con el nombre de kiri si es de los que conoce.
 fn a_nuestra_manera(suyo: &str) -> String {
     NUESTROS.into_iter().find(|modo| mismo_modo(modo, suyo)).unwrap_or(suyo).into()
 }
@@ -195,7 +195,7 @@ impl Acp {
             Some(OF_A_HELPER) => (self.helper(&linea["params"]), vec![]),
             Some(_) if linea.get("id").is_some() => {
                 let no = json!({"jsonrpc": "2.0", "id": linea["id"],
-                    "error": {"code": -32601, "message": "Lup does not do this"}});
+                    "error": {"code": -32601, "message": "kiri does not do this"}});
                 (vec![], vec![no])
             }
             Some(_) => (vec![], vec![]),
@@ -344,7 +344,7 @@ impl Acp {
         self.holds_a_helper() || self.away.as_ref().is_some_and(away::Shared::is_set)
     }
 
-    /// Opened to ask about everything, a tool that runs without Lup's yes cannot be held: said once, with what it ran.
+    /// Opened to ask about everything, a tool that runs without kiri's yes cannot be held: said once, with what it ran.
     fn ran_unasked(&mut self, update: &Value) -> Option<Suceso> {
         let watched = self.asks_all && !self.sounded && self.away.as_ref().is_some_and(away::Shared::is_set);
         let id = texto(update, "toolCallId");
@@ -755,7 +755,7 @@ impl Lengua for Acp {
             "protocolVersion": 1,
             // Leer y escribir lo hace ella por su cuenta: aquí no se promete lo que no se hace.
             "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
-            "clientInfo": {"name": "lup", "title": "Lup", "version": env!("CARGO_PKG_VERSION")},
+            "clientInfo": {"name": "kiri", "title": "kiri", "version": env!("CARGO_PKG_VERSION")},
         });
         // Only OpenCode is given limits, and only so does it say how its helpers stand, which go on after a turn.
         if self.away.is_some() {
@@ -1163,7 +1163,7 @@ mod pruebas {
 
     fn held_in_away() -> (Acp, crate::lock::away::Shared) {
         let limits = crate::lock::away::Shared::default();
-        let folder = std::env::temp_dir().join(format!("lup-acp-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("kiri-acp-{}", uuid::Uuid::new_v4()));
         let mut acp = Acp::nueva(&folder.to_string_lossy(), None).held_to(limits.clone(), true);
         acp.saludo();
         acp.oye(&json!({"id":1,"result":{"protocolVersion":1}}));
@@ -1241,7 +1241,7 @@ mod pruebas {
     }
 
     #[test]
-    fn a_tool_that_runs_without_lups_yes_is_said_once() {
+    fn a_tool_that_runs_without_kiris_yes_is_said_once() {
         let (mut acp, _limits) = held_in_away();
         let start = [announced("c1", "shell", json!({"command":"git status\n# more"})), goes("c1", "in_progress")];
         assert_eq!(sounded(&all_heard(&mut acp, &start)), [""; 0], "it has not run yet: the request comes after this");
@@ -1519,7 +1519,7 @@ mod pruebas {
 
     #[test]
     fn a_session_is_opened_with_the_tools_of_the_memory_also_when_it_is_taken_up_again() {
-        let tools = Tools { program: "Lup.exe".into(), args: vec!["--memory".into()] };
+        let tools = Tools { program: "kiri.exe".into(), args: vec!["--memory".into()] };
         let hello = json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}});
         for (resumes, method) in [(None, "session/new"), (Some("s1".to_string()), "session/load")] {
             for (memory, servers) in [(Some(tools.clone()), tools.for_the_rest()), (None, json!([]))] {
@@ -1625,12 +1625,12 @@ mod pruebas {
         let (mut acp, sucesos, _) = con_modos(vec![]);
         assert!(sucesos.contains(&Suceso::Modo("default".into())));
         assert_eq!(en_corto(&acp.dice(Orden::Modo("acceptEdits".into()))), ["mode accept-edits"]);
-        // Contesta sin decir cómo ha quedado: es lo que se le ha pedido, con el nombre de Lup.
+        // Contesta sin decir cómo ha quedado: es lo que se le ha pedido, con el nombre de kiri.
         assert_eq!(acp.oye(&json!({"id":3,"result":{}})).0, [Suceso::Modo("acceptEdits".into())]);
         let sola = json!({"method":"session/update","params":{"update":{
             "sessionUpdate":"current_mode_update","currentModeId":"accept-edits"}}});
         assert_eq!(acp.oye(&sola).0, [Suceso::Modo("acceptEdits".into())]);
-        // Cuando no tiene que preguntar nada, a los permisos contesta Lup: ella sigue preguntando.
+        // Cuando no tiene que preguntar nada, a los permisos contesta kiri: ella sigue preguntando.
         assert_eq!(en_corto(&acp.dice(Orden::Modo("bypassPermissions".into()))), ["mode default"]);
     }
 

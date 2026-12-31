@@ -41,13 +41,13 @@ impl Lanzador {
         self.preparador.update(cx, |preparador, cx| preparador.pide(borrador, cx));
     }
 
-    /// Changes to the model the wolf proposes, for one thread. Returns what there was.
+    /// Changes to the model kiri proposes, for one thread. Returns what there was.
     fn take_model(&mut self, (model, thinking): &(String, Option<String>), cx: &mut Context<Self>) -> Option<Gusto> {
         let ia = self.con_una_sola(cx)?;
         let before = Gusto::de(ia, &self.gustos);
         let new = self.uso(ia).con_los_dos(model, thinking.as_deref(), &self.sabe(ia, cx));
         self.pon_gusto(&new, cx);
-        self.antes_del_lobo.get_or_insert_with(|| before.clone());
+        self.antes_de_la_ayuda.get_or_insert_with(|| before.clone());
         Some(before)
     }
 
@@ -93,9 +93,9 @@ impl Lanzador {
         }
     }
 
-    /// El hilo ya ha empezado con el modelo del lobo: el siguiente, con el que tenía la persona.
-    pub(super) fn vuelve_del_lobo(&mut self, cx: &mut Context<Self>) {
-        if let Some(gusto) = self.antes_del_lobo.take() {
+    /// El hilo ya ha empezado con el modelo de kiri: el siguiente, con el que tenía la persona.
+    pub(super) fn vuelve_de_la_ayuda(&mut self, cx: &mut Context<Self>) {
+        if let Some(gusto) = self.antes_de_la_ayuda.take() {
             self.pon_gusto(&gusto, cx);
         }
     }

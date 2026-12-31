@@ -58,7 +58,7 @@ pub struct Red {
 /// La red en la que está. Nada, si no hay ninguna de casa. Tarda: nunca desde la ventana.
 pub fn busca() -> Option<Red> {
     if cfg!(any(test, feature = "manejo")) {
-        return de_mentira(std::env::var("LUP_RED").ok().as_deref());
+        return de_mentira(std::env::var("KIRI_RED").ok().as_deref());
     }
     let (casa, tarjeta) = la_mejor(tarjetas())?;
     let (clase, nombre, cual) = lo_que_dice_windows(&tarjeta).unwrap_or((Clase::NoSeSabe, String::new(), String::new()));

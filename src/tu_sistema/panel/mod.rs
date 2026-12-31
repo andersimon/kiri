@@ -103,7 +103,7 @@ pub struct Contexto {
 }
 
 impl Contexto {
-    /// Cierra la ventana y abre el archivo en el editor de Lup.
+    /// Cierra la ventana y abre el archivo en el editor de kiri.
     pub fn abre(&self, ruta: PathBuf, cx: &mut App) {
         self.panel.update(cx, |_, cx| cx.emit(AvisoSistema::Abre(ruta))).ok();
     }
@@ -252,7 +252,7 @@ impl PanelSistema {
         div().v_flex().flex_none().w(px(190.)).gap(px(2.)).px(px(10.)).pb(px(12.)).children(
             Parte::TODAS.into_iter().enumerate().map(|(n, parte)| {
                 let aqui = parte == self.parte;
-                let tinta = if aqui { t.lana() } else { t.lana_media() };
+                let tinta = if aqui { t.ink() } else { t.ink_soft() };
                 Button::new(("parte", n))
                     .ghost()
                     .selected(aqui)
@@ -305,8 +305,8 @@ impl Render for PanelSistema {
                     .max_h(px(720.))
                     .rounded(px(14.))
                     .border_1()
-                    .border_color(t.hebra_fuerte())
-                    .bg(t.realce())
+                    .border_color(t.line_strong())
+                    .bg(t.card())
                     .shadow_lg()
                     .key_context(CONTEXTO)
                     // Dentro de un cuadro de escribir, Esc es suyo; fuera, llega como una tecla cualquiera.

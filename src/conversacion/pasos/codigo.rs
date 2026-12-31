@@ -37,10 +37,11 @@ impl<'a> Renglon<'a> {
 
 fn color(tono: Tono, t: &Tintes) -> HighlightStyle {
     let (color, peso, inclinada) = match tono {
-        Tono::Palabra | Tono::Numero => (t.azul_letra(), None, None),
-        Tono::Texto => (t.lana_media(), None, None),
-        Tono::Comentario => (t.lana_tenue(), None, Some(FontStyle::Italic)),
-        Tono::Titulo => (t.lana(), Some(FontWeight::SEMIBOLD), None),
+        Tono::Palabra => (t.accent_ink(), None, None),
+        Tono::Numero => (t.brass(), None, None),
+        Tono::Texto => (t.ink_soft(), None, None),
+        Tono::Comentario => (t.ink_muted(), None, Some(FontStyle::Italic)),
+        Tono::Titulo => (t.ink(), Some(FontWeight::SEMIBOLD), None),
     };
     HighlightStyle { color: Some(color), font_weight: peso, font_style: inclinada, ..HighlightStyle::default() }
 }
@@ -70,11 +71,11 @@ pub(super) fn renglones(lineas: &[Renglon], lengua: Option<&Lengua>, marcado: &M
             let suyos = if linea.signo == Signo::Quita { vec![] } else { suyos };
             let suyos = suyos.into_iter().map(|(donde, tono)| (donde, color(tono, &t))).collect();
             let (marca, de_la_marca, letra) = match linea.signo {
-                Signo::Pone => ("+", t.azul_letra(), t.lana()),
-                Signo::Quita => ("−", t.lana_tenue(), t.lana_tenue()),
-                Signo::Salto => ("⋯", t.lana_tenue(), t.lana_tenue()),
-                Signo::Igual if con_signos => (" ", t.lana_tenue(), t.lana_tenue()),
-                Signo::Igual => (" ", t.lana_tenue(), t.lana()),
+                Signo::Pone => ("+", t.moss(), t.ink()),
+                Signo::Quita => ("−", t.ink_muted(), t.ink_muted()),
+                Signo::Salto => ("⋯", t.ink_muted(), t.ink_muted()),
+                Signo::Igual if con_signos => (" ", t.ink_muted(), t.ink_muted()),
+                Signo::Igual => (" ", t.ink_muted(), t.ink()),
             };
             div()
                 .flex()
@@ -89,12 +90,12 @@ pub(super) fn renglones(lineas: &[Renglon], lengua: Option<&Lengua>, marcado: &M
                         .w(rems(0.5 * cifras as f32))
                         .mr(rems(0.9))
                         .text_right()
-                        .text_color(t.lana_tenue().opacity(0.7))
+                        .text_color(t.ink_muted().opacity(0.7))
                         .child(numero)
                 }))
                 .when(con_signos, |fila| fila.child(div().w(px(16.)).flex_none().text_color(de_la_marca).child(marca)))
-                .when(linea.signo == Signo::Pone, |fila| fila.bg(t.azul().opacity(if t.oscuro { 0.26 } else { 0.11 })))
-                .when(linea.signo == Signo::Quita, |fila| fila.bg(t.realce()))
+                .when(linea.signo == Signo::Pone, |fila| fila.bg(t.moss().opacity(if t.oscuro { 0.15 } else { 0.14 })))
+                .when(linea.signo == Signo::Quita, |fila| fila.bg(t.card()))
                 .when(cifras.is_some() || con_signos || lengua.is_some(), |fila| fila.text_color(letra))
                 .child(div().whitespace_nowrap().child(trozo.pinta_con(desde, linea.texto.to_string(), suyos, cx)))
         }))
@@ -136,7 +137,7 @@ impl Conversacion {
         let caja = self.ventanita(cx).child(cabeza);
         if mal || lineas.is_empty() {
             let porque = (mal && !dicho.trim().is_empty() && !paso.resultado.as_ref().is_some_and(|fin| fin.es_un_no()))
-                .then(|| fijo(self.marcado.llano(dicho.trim().to_string(), cx), t.lana_media()));
+                .then(|| fijo(self.marcado.llano(dicho.trim().to_string(), cx), t.ink_soft()));
             return caja.children(porque).into_any_element();
         }
         let a_la_vista = if abierta { TOPE_LINEAS } else { DE_LO_LEIDO };
@@ -172,7 +173,7 @@ impl Conversacion {
         })
         .when(abierta && sobran > 0, |caja| {
             let dicho = t!("step.more_to_go", lines = cuantas_lineas(sobran));
-            caja.child(div().px_3().py_1().text_xs().text_color(t.lana_tenue()).child(dicho))
+            caja.child(div().px_3().py_1().text_xs().text_color(t.ink_muted()).child(dicho))
         })
         .when(falta, |caja| caja.child(self.ver_mas(ix, ver, cx)))
         .into_any_element()
@@ -210,14 +211,14 @@ impl Conversacion {
         let caja = self
             .ventanita(cx)
             .child(cabeza)
-            .children(porque.map(|porque| fijo(self.marcado.llano(porque, cx), t.grana())))
+            .children(porque.map(|porque| fijo(self.marcado.llano(porque, cx), t.error())))
             .children(mini.map(|mini| self.marco_de(&paso.id, &que.objeto, &mini, cx)));
         let todas = cambios.iter().map(|cambio| cambio.lineas.len()).sum();
         if abierta {
             let trozos: Vec<Div> = cambios
                 .iter()
                 .map(|cambio| {
-                    let como = cambio.como.dicho().map(|dicho| div().text_color(t.lana_tenue()).child(dicho));
+                    let como = cambio.como.dicho().map(|dicho| div().text_color(t.ink_muted()).child(dicho));
                     let titulo = varios.then(|| {
                         div()
                             .h_flex()
@@ -225,7 +226,7 @@ impl Conversacion {
                             .px_3()
                             .py_1()
                             .text_sm()
-                            .bg(t.realce())
+                            .bg(t.card())
                             .child(self.marcado.llano(ruta_corta(&cambio.ruta, &self.hilo.proyecto), cx))
                             .children(como)
                             .child(cuenta(cambio, cx))

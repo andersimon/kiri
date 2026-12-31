@@ -85,7 +85,7 @@ pub fn segmentos(
         .gap(px(2.))
         .rounded(px(9.))
         .border_1()
-        .border_color(t.hebra())
+        .border_color(t.line())
         .children(cuales.into_iter().enumerate().map(|(n, (nombre, aqui))| {
             let al_elegir = al_elegir.clone();
             Button::new((id, n))
@@ -94,7 +94,7 @@ pub fn segmentos(
                 .selected(aqui)
                 .label(nombre)
                 .rounded(px(7.))
-                .text_color(if aqui { t.lana() } else { t.lana_tenue() })
+                .text_color(if aqui { t.ink() } else { t.ink_muted() })
                 .on_click(move |_, window, cx| al_elegir(n, window, cx))
         }))
 }
@@ -116,7 +116,7 @@ pub fn de_azul(boton: Button) -> Button {
 
 /// Un texto pequeño y tenue.
 pub fn nota(texto: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_xs().text_color(cx.t().lana_tenue()).child(texto.into())
+    div().text_xs().text_color(cx.t().ink_muted()).child(texto.into())
 }
 
 const TOPE_LINEAS: usize = 400;
@@ -124,10 +124,10 @@ const TOPE_LINEAS: usize = 400;
 /// Una línea de un cambio, con su signo delante.
 pub fn linea_de_cambio(signo: Signo, linea: impl IntoElement, t: &Tintes) -> Div {
     let (marca, color_marca, letra) = match signo {
-        Signo::Pone => ("+", t.azul_letra(), t.lana()),
-        Signo::Quita => ("−", t.lana_tenue(), t.lana_tenue()),
-        Signo::Igual => (" ", t.lana_tenue(), t.lana_tenue()),
-        Signo::Salto => ("⋯", t.lana_tenue(), t.lana_tenue()),
+        Signo::Pone => ("+", t.moss(), t.ink()),
+        Signo::Quita => ("−", t.ink_muted(), t.ink_muted()),
+        Signo::Igual => (" ", t.ink_muted(), t.ink_muted()),
+        Signo::Salto => ("⋯", t.ink_muted(), t.ink_muted()),
     };
     let fila = div()
         .flex()
@@ -138,8 +138,8 @@ pub fn linea_de_cambio(signo: Signo, linea: impl IntoElement, t: &Tintes) -> Div
         .child(div().w(px(16.)).flex_none().text_color(color_marca).child(marca))
         .child(div().whitespace_nowrap().child(linea));
     match signo {
-        Signo::Pone => fila.bg(t.azul().opacity(if t.oscuro { 0.26 } else { 0.11 })),
-        Signo::Quita => fila.bg(t.realce()),
+        Signo::Pone => fila.bg(t.moss().opacity(if t.oscuro { 0.15 } else { 0.14 })),
+        Signo::Quita => fila.bg(t.card()),
         _ => fila,
     }
 }
@@ -165,7 +165,7 @@ pub fn lineas(cambio: &Cambio, marcado: &Marcado, cx: &App) -> Div {
         }))
         .children((sobran > 0).then(|| {
             let more = if sobran == 1 { t!("lines.more_one") } else { t!("lines.more", count = sobran) };
-            div().px_3().py_1().text_color(t.lana_tenue()).child(more)
+            div().px_3().py_1().text_color(t.ink_muted()).child(more)
         }))
 }
 
@@ -181,8 +181,8 @@ pub fn cuantas((pone, quita): (usize, usize), cx: &App) -> Div {
         .flex_none()
         .gap_1()
         .text_xs()
-        .children((pone > 0).then(|| div().text_color(t.azul_letra()).child(format!("+{pone}"))))
-        .children((quita > 0).then(|| div().text_color(t.lana_tenue()).child(format!("−{quita}"))))
+        .children((pone > 0).then(|| div().text_color(t.moss()).child(format!("+{pone}"))))
+        .children((quita > 0).then(|| div().text_color(t.ink_muted()).child(format!("−{quita}"))))
 }
 
 /// Una ruta corta: dentro del proyecto, sin lo de fuera.

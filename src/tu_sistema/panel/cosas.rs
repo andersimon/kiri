@@ -193,7 +193,7 @@ impl Vista {
             .gap(px(12.))
             .px(px(8.))
             .border_b_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(
                 div()
                     .v_flex()
@@ -302,7 +302,7 @@ fn marks(n: usize, one: &Cosa, cx: &App) -> Option<Stateful<Div>> {
     };
     let chips = said.into_iter().flatten().map(|said| {
         let t = cx.t();
-        tenue(said.into_owned(), cx).text_xs().max_w(px(180.)).truncate().px(px(6.)).rounded(px(5.)).border_1().border_color(t.hebra())
+        tenue(said.into_owned(), cx).text_xs().max_w(px(180.)).truncate().px(px(6.)).rounded(px(5.)).border_1().border_color(t.line())
     });
     let row = div().id(("marks", n)).h_flex().flex_none().gap(px(4.)).children(chips);
     Some(match plain {

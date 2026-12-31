@@ -1,10 +1,11 @@
-//! "Tidy up": the button with the little wolf, or Ctrl E, rewrites what is in the box right there. Under the box stays
+//! "Tidy up": the button, or Ctrl E, rewrites what is in the box right there. Under the box stays
 //! one line to go back. It works the same in a chat and when starting one. Nothing is ever sent from here.
 
 use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, StyledExt as _};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
@@ -14,7 +15,6 @@ use super::{Ayuda, prepara, tarjeta};
 use crate::guardado::Gusto;
 use crate::historial::Dicho;
 use crate::ias::Ia;
-use crate::marca::{self, Cara};
 use crate::motor::Capacidades;
 use crate::tema::ConTintes as _;
 
@@ -243,7 +243,7 @@ impl Preparador {
         cx.notify();
     }
 
-    /// The button with the wolf and its words. `letters` is how many are written.
+    /// The button and its words. `letters` is how many are written.
     pub fn boton(este: &Entity<Self>, letters: usize, cx: &App) -> Option<Button> {
         let working = este.read(cx).is_working();
         let ayuda = Ayuda::puesta(cx);
@@ -258,12 +258,12 @@ impl Preparador {
             .relative()
             .child(div().invisible().child(longer))
             .child(div().absolute().top_0().left_0().child(said.clone()));
-        let face = if working { Cara::Atenta } else { Cara::Tranquila };
         let tip = SharedString::from(t!("tidy.tip", who = ayuda.de_quien(&crate::i18n::current())));
         let button = Button::new("tidy-up")
             .ghost()
             .small()
-            .child(div().h_flex().gap(px(5.)).child(marca::lobo(18., face, cx)).child(words))
+            .icon(Icon::new(IconName::PenLine))
+            .child(words)
             .tooltip(tip)
             .accessibility_label(said);
         Some(button)
@@ -359,7 +359,7 @@ fn lo_que_propone(propuesta: &Propuesta, otro: Option<&str>, cx: &App) -> Div {
             div().min_h(rems(0.7)).child(linea.to_string())
         })))
         .children(falta.map(|dicho| div().font_weight(FontWeight::MEDIUM).child(dicho)))
-        .children(porque.map(|dicho| div().text_color(t.lana_tenue()).child(dicho)))
+        .children(porque.map(|dicho| div().text_color(t.ink_muted()).child(dicho)))
 }
 
 fn los_botones(este: &Entity<Preparador>, propuesta: &Propuesta, otro: Option<String>) -> Div {
@@ -376,7 +376,7 @@ fn los_botones(este: &Entity<Preparador>, propuesta: &Propuesta, otro: Option<St
         .h_flex()
         .flex_wrap()
         .gap_2()
-        .child(usa(Button::new("usa-la-del-lobo").primary().label(entera), con_otro))
+        .child(usa(Button::new("usa-la-of-the-help").primary().label(entera), con_otro))
         .when(con_otro, |fila| fila.child(usa(Button::new("solo-el-texto").ghost().label(t!("tidy.text_only")), false)))
 }
 

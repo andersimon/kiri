@@ -411,7 +411,7 @@ impl Conversacion {
             .child(Icon::new(IconName::Undo2).small())
             .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(heading))
             .child(close);
-        let line = |text: Cow<'static, str>| div().text_color(t.lana_media()).child(text);
+        let line = |text: Cow<'static, str>| div().text_color(t.ink_soft()).child(text);
         // The name, and at its side, or below if it does not fit, what happens to it.
         let row = |path: &str, what: Cow<'static, str>| {
             div()
@@ -420,7 +420,7 @@ impl Conversacion {
                 .justify_between()
                 .gap_x(px(12.))
                 .child(div().min_w_0().child(path.to_string()))
-                .child(div().text_color(t.lana_tenue()).child(what))
+                .child(div().text_color(t.ink_muted()).child(what))
         };
         let more = |count: usize| {
             (count > ROWS).then(|| line(t!("handoff.back.more", count = count - ROWS)))

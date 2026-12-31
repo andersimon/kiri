@@ -40,7 +40,7 @@ pausa 300
 click 197 245
 pausa 600
 screenshot 06-debajo-no-queda-nada.png
-# Ya solo está el lanzador: ni el lobo ni Esc tienen nada que hacer.
+# Ya solo está el lanzador: ni kiri ni Esc tienen nada que hacer.
 key escape
 pausa 1400
 click label:"Back to the start (Alt+Home)"

@@ -1,6 +1,6 @@
-//! What stands where the studio is (`studio/`) in a build without the `studio` feature, so that the rest of Lup reads the
+//! What stands where the studio is (`studio/`) in a build without the `studio` feature, so that the rest of kiri reads the
 //! same in both. Nothing here can be seen or done: no key is bound to these actions, no pane can be made and nothing is
-//! watched, read or sent. What a build with the studio left behind (`.lup/studio` in a project, the note of a rented
+//! watched, read or sent. What a build with the studio left behind (`.kiri/studio` in a project, the note of a rented
 //! machine) is not looked at, so it stays as it was.
 
 use gpui_kit::*;

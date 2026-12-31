@@ -32,7 +32,7 @@ use windows_sys::Win32::System::Threading::{
     QueryFullProcessImageNameW, ResumeThread, TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetSystemMetrics, IDRETRY, IsIconic, MB_ICONINFORMATION, MB_RETRYCANCEL, MB_SETFOREGROUND, MessageBoxW, SM_SHUTTINGDOWN, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    FindWindowW, GetSystemMetrics, IsIconic, SM_SHUTTINGDOWN, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
 };
 
@@ -68,9 +68,9 @@ pub fn de_aqui(segundos: u64) -> u64 {
     (nuestro / POR_SEGUNDO).saturating_sub(DE_1601_A_1970)
 }
 
-/// Trae delante el Lup que ya está abierto.
+/// Trae delante el kiri que ya está abierto.
 pub fn trae_el_abierto(titulo: &str) -> bool {
-    // Con el tipo de ventana además del título: el Explorador abierto en una carpeta «Lup» se llama igual.
+    // Con el tipo de ventana además del título: el Explorador abierto en una carpeta «kiri» se llama igual.
     let [tipo, titulo] = ["Zed::Window", titulo].map(|t| t.encode_utf16().chain([0]).collect::<Vec<u16>>());
     // SAFETY: los dos textos acaban en cero y viven toda la llamada; una ventana que ya no está se ignora.
     unsafe {
@@ -83,21 +83,6 @@ pub fn trae_el_abierto(titulo: &str) -> bool {
         }
         SetForegroundWindow(ventana) != 0
     }
-}
-
-/// Un aviso de Windows, para cuando aún no hay ventana donde decirlo. Si se quiere volver a probar.
-pub fn avisa_y_reintenta(titulo: &str, dice: &str) -> bool {
-    let [titulo, dice] = [titulo, dice].map(|t| t.encode_utf16().chain([0]).collect::<Vec<u16>>());
-    // SAFETY: los dos textos acaban en cero y viven toda la llamada, que no vuelve hasta que se contesta.
-    let dicho = unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            dice.as_ptr(),
-            titulo.as_ptr(),
-            MB_RETRYCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND,
-        )
-    };
-    dicho == IDRETRY
 }
 
 /// Con lo que Windows llama a una ventana. Cero, si no tiene.
@@ -140,7 +125,7 @@ impl Drop for Atadura {
 }
 
 impl Atadura {
-    /// `hasta_soltarla` es que se cierran solos en cuanto se suelta, aunque sea porque Lup se ha cerrado de golpe.
+    /// `hasta_soltarla` es que se cierran solos en cuanto se suelta, aunque sea porque kiri se ha cerrado de golpe.
     fn nueva(hasta_soltarla: bool) -> Self {
         Self::con(hasta_soltarla, JOB_OBJECT_LIMIT_BREAKAWAY_OK)
     }
@@ -227,16 +212,16 @@ impl Atadura {
     }
 }
 
-/// Abre un programa atado a este: al cerrarse Lup, aunque sea de golpe, se cierran él y lo que haya abierto. Con la
+/// Abre un programa atado a este: al cerrarse kiri, aunque sea de golpe, se cierran él y lo que haya abierto. Con la
 /// atadura que devuelve se pueden cerrar antes.
 pub fn abre_atado(orden: &mut Command) -> std::io::Result<(Child, Atadura)> {
     TODOS.get_or_init(|| Atadura::nueva(true)).abre(orden, Atadura::nueva(false))
 }
 
-/// What closes with Lup.
+/// What closes with kiri.
 static TODOS: OnceLock<Atadura> = OnceLock::new();
 
-/// Whether Lup opened that process to close with itself, or something it opened did. What one of those still holds is not
+/// Whether kiri opened that process to close with itself, or something it opened did. What one of those still holds is not
 /// held by another program, also when it is on its way out.
 pub fn is_ours(pid: u32) -> bool {
     let Some(ours) = TODOS.get() else { return false };
@@ -253,7 +238,7 @@ pub fn is_ours(pid: u32) -> bool {
     }
 }
 
-/// Lo mismo, pero lo que abra él no se cierra con Lup ni con él: al entrar con una cuenta es el navegador de la
+/// Lo mismo, pero lo que abra él no se cierra con kiri ni con él: al entrar con una cuenta es el navegador de la
 /// persona, con todas sus pestañas.
 pub fn abre_solo(orden: &mut Command) -> std::io::Result<(Child, Atadura)> {
     static SOLOS: OnceLock<Atadura> = OnceLock::new();
@@ -604,8 +589,8 @@ mod pruebas {
 
     #[test]
     fn it_says_the_folder_a_process_works_in() {
-        // Another letter case and another alphabet: it is compared with what Lup opened.
-        let folder = std::env::temp_dir().join(format!("lup-works-in-{} Año 木", std::process::id()));
+        // Another letter case and another alphabet: it is compared with what kiri opened.
+        let folder = std::env::temp_dir().join(format!("kiri-works-in-{} Año 木", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut order = crate::motor::orden_sin_ventana("cmd".as_ref());
         order.args(["/c", "pause"]).current_dir(&folder).stdin(Stdio::piped()).stdout(Stdio::null());
@@ -624,13 +609,13 @@ mod pruebas {
         let windows = std::env::var("SystemRoot").unwrap();
         let opens = |cmd: &str| {
             let mut order = crate::motor::orden_sin_ventana(cmd.as_ref());
-            order.args(["/c", "pause"]).env("LUP_TEST_MARK", "Año=木").current_dir(std::env::temp_dir());
+            order.args(["/c", "pause"]).env("KIRI_TEST_MARK", "Año=木").current_dir(std::env::temp_dir());
             order.stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap()
         };
         let mut child = opens("cmd");
         hasta_que(|| works_in(child.id()).is_some());
-        let said = variable_of(child.id(), "lup_test_mark");
-        let without = variable_of(child.id(), "LUP_TEST_NOTHING");
+        let said = variable_of(child.id(), "kiri_test_mark");
+        let without = variable_of(child.id(), "KIRI_TEST_NOTHING");
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(said, Some(Some("Año=木".into())));
@@ -638,7 +623,7 @@ mod pruebas {
         // A 32-bit one would answer with the folder of Windows: it is not known, so that it is left alone.
         let mut child = opens(&format!(r"{windows}\SysWOW64\cmd.exe"));
         std::thread::sleep(Duration::from_millis(500));
-        let (folder, mark) = (works_in(child.id()), variable_of(child.id(), "LUP_TEST_MARK"));
+        let (folder, mark) = (works_in(child.id()), variable_of(child.id(), "KIRI_TEST_MARK"));
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!((folder, mark), (None, None));
@@ -712,7 +697,7 @@ mod pruebas {
     }
 
     #[test]
-    fn al_entrar_con_una_cuenta_el_navegador_que_se_abre_no_se_cierra_con_lup() {
+    fn al_entrar_con_una_cuenta_el_navegador_que_se_abre_no_se_cierra_con_kiri() {
         let mut orden = crate::motor::orden_sin_ventana("cmd".as_ref());
         orden.args(["/c", "ping", "-n", "60", "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null());
         let solos = Atadura::solo_a_el(true);
@@ -766,7 +751,7 @@ mod pruebas {
     }
 
     #[test]
-    fn what_lup_opens_is_its_own_and_lup_itself_is_not() {
+    fn what_kiri_opens_is_its_own_and_kiri_itself_is_not() {
         let mut order = crate::motor::orden_sin_ventana("cmd".as_ref());
         order.args(["/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null());
         let (mut child, knot) = abre_atado(&mut order).unwrap();

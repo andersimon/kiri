@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use super::{Facts, LIMIT, folder, last_number, note, write};
+use super::{Facts, LIMIT, folder, kept, last_number, note, write};
 use crate::charla::Hecho;
 use crate::repo::pruebas::{Carpeta, pendiente, repo_de_usar_y_tirar};
 
@@ -29,7 +29,7 @@ fn it_says_all_of_it_in_order_and_word_for_word() {
     let order = [
         "same chat", "fresh session", "Make the autumn menu", "autumn", "a1b2c3d", " menu.md | 2 +-", "1. Read the menu",
         "[x] Read", "[>] Change", "[ ] Tell", "older question", "older answer", "which colour?", "1. red\n2. blue",
-        ".lup/handoff/7/2/", "said.md", "before going against",
+        ".kiri/handoff/7/2/", "said.md", "before going against",
     ];
     let places: Vec<usize> = order.iter().map(|what| at(&made.short, what)).collect();
     assert!(places.is_sorted(), "{places:?}\n{}", made.short);
@@ -112,7 +112,7 @@ fn the_files_go_in_a_folder_git_does_not_see() {
     assert_eq!(fs::read_to_string(here.join("note.md")).unwrap(), "the whole note");
     let written = fs::read_to_string(here.join("said.md")).unwrap();
     assert!(at(&written, "## 1\n\nfirst") < at(&written, "## 2\n\nsecond\nwith two lines"), "{written}");
-    assert_eq!(fs::read_to_string(base.join(".lup/handoff/.gitignore")).unwrap(), "*\n");
+    assert_eq!(fs::read_to_string(base.join(".kiri/handoff/.gitignore")).unwrap(), "*\n");
     assert_eq!(pendiente(&base), Vec::<String>::new());
     assert_eq!((last_number(&base, 7), last_number(&base, 8)), (12, 0));
 }
@@ -121,7 +121,7 @@ fn the_files_go_in_a_folder_git_does_not_see() {
 fn a_folder_that_leads_elsewhere_is_not_written_into() {
     let base = Carpeta::nueva("handoff-note-link");
     let elsewhere = Carpeta::nueva("handoff-note-elsewhere");
-    let link = base.join(".lup");
+    let link = base.join(".kiri");
     // A junction: it needs no permission from Windows.
     let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&*elsewhere).output().unwrap();
     assert!(made.status.success(), "{made:?}");
@@ -142,7 +142,7 @@ fn going_back_names_what_stayed_and_counts_the_rest() {
 #[test]
 fn the_folder_of_the_notes_ignores_itself_again_and_is_never_reached_through_a_link() {
     let project = crate::repo::pruebas::Carpeta::nueva("handoff-ignore");
-    let ignore = project.join(".lup").join("handoff").join(".gitignore");
+    let ignore = project.join(".kiri").join("handoff").join(".gitignore");
     let write = || super::write(&project, 1, 1, "note", &[]);
     write().unwrap();
     for spoilt in ["", "!said.md\n", "nothing\n"] {
@@ -153,7 +153,7 @@ fn the_folder_of_the_notes_ignores_itself_again_and_is_never_reached_through_a_l
     let outside = crate::repo::pruebas::Carpeta::nueva("handoff-ignore-out");
     let theirs = outside.join("theirs");
     // A second name of a file of theirs: what is written takes its place, and theirs stays as it was.
-    for name in [ignore.clone(), project.join(".lup/handoff/1/1/said.md")] {
+    for name in [ignore.clone(), project.join(".kiri/handoff/1/1/said.md")] {
         std::fs::write(&theirs, "their own\n").unwrap();
         std::fs::remove_file(&name).unwrap();
         std::fs::hard_link(&theirs, &name).unwrap();
@@ -168,7 +168,7 @@ fn the_folder_of_the_notes_ignores_itself_again_and_is_never_reached_through_a_l
     std::fs::remove_dir(&ignore).unwrap();
     assert!(refused);
     write().unwrap();
-    for name in [ignore.clone(), project.join(".lup/handoff/1/1/said.md")] {
+    for name in [ignore.clone(), project.join(".kiri/handoff/1/1/said.md")] {
         std::fs::write(&theirs, "their own\n").unwrap();
         std::fs::remove_file(&name).unwrap();
         // Making one needs Windows' developer mode: without it there is nothing to try here.
@@ -181,4 +181,17 @@ fn the_folder_of_the_notes_ignores_itself_again_and_is_never_reached_through_a_l
         std::fs::remove_file(&name).unwrap();
         write().unwrap();
     }
+}
+
+#[test]
+fn a_note_of_when_it_was_called_lup_still_opens_and_kiris_goes_first() {
+    let project = std::env::temp_dir().join(format!("kiri-note-kept-{}", uuid::Uuid::new_v4()));
+    assert_eq!(kept(&project, 7, 2), None);
+    for own in [".lup", ".kiri"] {
+        let there = project.join(own).join("handoff/7/2");
+        fs::create_dir_all(&there).unwrap();
+        fs::write(there.join("note.md"), own).unwrap();
+        assert_eq!(fs::read_to_string(kept(&project, 7, 2).unwrap()).unwrap(), own);
+    }
+    fs::remove_dir_all(project).ok();
 }

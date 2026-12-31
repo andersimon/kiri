@@ -1,8 +1,8 @@
 //! What being in the notification area asks of Windows. The icon and its menu live on a thread of their own, with a
-//! window that is never seen: that way a menu held open stops nothing else. While Lup's window is out of sight that
-//! small one counts as visible, at no size, so that whatever closes Lup from outside (`CloseMainWindow`, as the script
+//! window that is never seen: that way a menu held open stops nothing else. While kiri's window is out of sight that
+//! small one counts as visible, at no size, so that whatever closes kiri from outside (`CloseMainWindow`, as the script
 //! that installs a new one does) still has a window to ask. Here too: the main window taken out of sight and brought
-//! back, the second start of Lup that asks the first to show itself, and ending what a terminal has running.
+//! back, the second start of kiri that asks the first to show itself, and ending what a terminal has running.
 //!
 //! A driven run (`manejo`) puts no icon nor notification on the screen, and never takes the keyboard: it writes down in
 //! `tray.log`, in its memory, what it would have shown, unless its script asks to see it.
@@ -52,9 +52,9 @@ unsafe extern "system" {
     fn GetSystemMetricsForDpi(metric: i32, dpi: u32) -> i32;
 }
 
-const CLASS: &str = "lup.tray";
-/// The first argument of a Lup opened only to say which of some processes have their console on screen. A process has one
-/// console at a time: one opened for this has none to lose, and Lup itself stays out of other programs' consoles.
+const CLASS: &str = "kiri.tray";
+/// The first argument of a kiri opened only to say which of some processes have their console on screen. A process has one
+/// console at a time: one opened for this has none to lose, and kiri itself stays out of other programs' consoles.
 const LOOKS_AT_CONSOLES: &str = "--consoles-on-screen";
 /// What Explorer says of the icon.
 const ON_ICON: u32 = WM_APP + 1;
@@ -65,7 +65,7 @@ const CHANGED: u32 = WM_APP + 2;
 const CLICKED: u32 = WM_APP + 3;
 const OPEN: usize = 1;
 const QUIT: usize = 2;
-/// The number of Lup's one icon.
+/// The number of kiri's one icon.
 const ICON: u32 = 1;
 /// The icon chosen with the keyboard.
 const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
@@ -75,7 +75,7 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 pub enum Event {
     Open,
     Quit,
-    /// Something outside asks the hidden Lup to close.
+    /// Something outside asks the hidden kiri to close.
     CloseAsked,
     /// The notification with that tag has been clicked, in a driven run.
     #[cfg(any(test, feature = "manejo"))]
@@ -86,7 +86,7 @@ pub enum Event {
 struct Wanted {
     /// The window is out of sight: that is what the icon's tooltip says meanwhile.
     hidden: Option<String>,
-    /// Lup is going: no icon comes back.
+    /// kiri is going: no icon comes back.
     leaving: bool,
     open: String,
     quit: String,
@@ -104,9 +104,9 @@ struct There {
     menu_open: Cell<bool>,
 }
 
-/// Lup's `Desk`: Windows.
+/// kiri's `Desk`: Windows.
 pub struct WindowsDesk {
-    /// The small window. 0 if it could not be made: then Lup is never hidden, as nothing would bring it back.
+    /// The small window. 0 if it could not be made: then kiri is never hidden, as nothing would bring it back.
     helper: isize,
     shared: Arc<Shared>,
     events: smol::channel::Receiver<Event>,
@@ -123,14 +123,14 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-/// What the small window of the Lup with that memory is called: two with different ones do not answer for each other.
+/// What the small window of the kiri with that memory is called: two with different ones do not answer for each other.
 fn name_of(data: &Path) -> String {
     // FNV-1a: the same in every build, which a second start of another version needs.
     let folder = data.to_string_lossy().to_lowercase();
     let mark = folder.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |mark, byte| {
         (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    format!("lup-{mark:016x}")
+    format!("kiri-{mark:016x}")
 }
 
 fn registered(name: &'static str, id: &'static OnceLock<u32>) -> u32 {
@@ -144,13 +144,13 @@ fn taskbar_created() -> u32 {
     registered("TaskbarCreated", &ID)
 }
 
-/// What a second start of Lup tells the first.
+/// What a second start of kiri tells the first.
 fn shows_yourself() -> u32 {
     static ID: OnceLock<u32> = OnceLock::new();
-    registered("lup.show-yourself", &ID)
+    registered("kiri.show-yourself", &ID)
 }
 
-/// Asks the Lup that is open with that memory to show itself. Whether there was one to ask.
+/// Asks the kiri that is open with that memory to show itself. Whether there was one to ask.
 pub fn asks_to_open(data: &Path) -> bool {
     let (class, name) = (wide(CLASS), wide(&name_of(data)));
     // SAFETY: both texts end in zero; a window that has gone by then takes nothing.
@@ -168,14 +168,14 @@ pub fn asks_to_open(data: &Path) -> bool {
 }
 
 impl WindowsDesk {
-    /// Makes the small window, with no icon yet, for the Lup whose memory is there.
+    /// Makes the small window, with no icon yet, for the kiri whose memory is there.
     pub fn opens(data: &Path) -> Self {
         let driven = cfg!(any(test, feature = "manejo"));
         let asked = |name: &str| driven && std::env::var_os(name).is_some();
         let (events, hears) = smol::channel::unbounded();
         let (open, quit) = (t!("tray.open").into_owned(), t!("tray.quit").into_owned());
         let wanted = Wanted { hidden: None, leaving: false, open, quit };
-        let with_icon = !driven || asked("LUP_TRAY_ICON");
+        let with_icon = !driven || asked("KIRI_TRAY_ICON");
         let shared = Arc::new(Shared { wanted: Mutex::new(wanted), events, with_icon });
         let (name, for_thread) = (wide(&name_of(data)), shared.clone());
         let (tells, told) = mpsc::channel();
@@ -186,8 +186,8 @@ impl WindowsDesk {
             shared,
             events: hears,
             log: driven.then(|| data.join("tray.log")),
-            quiet: asked("LUP_VENTANA"),
-            toasts: !driven || asked("LUP_TOASTS"),
+            quiet: asked("KIRI_VENTANA"),
+            toasts: !driven || asked("KIRI_TOASTS"),
         }
     }
 
@@ -214,7 +214,7 @@ impl WindowsDesk {
         self.writes(&format!("notice: {title} | {body}"));
     }
 
-    /// The icon goes now, and not when its thread gets to it: Lup is leaving.
+    /// The icon goes now, and not when its thread gets to it: kiri is leaving.
     pub fn gone(&self) {
         {
             let mut wanted = self.shared.wanted.lock().unwrap();
@@ -298,7 +298,7 @@ impl Desk for WindowsDesk {
     }
 }
 
-/// The thread of the icon: its window, and what it is told, until Lup ends.
+/// The thread of the icon: its window, and what it is told, until kiri ends.
 fn runs(name: Vec<u16>, shared: Arc<Shared>, tells: mpsc::Sender<isize>) {
     let class = wide(CLASS);
     // SAFETY: the texts end in zero and live as long as the thread; the window's own data is never freed, so it is there
@@ -332,7 +332,7 @@ fn runs(name: Vec<u16>, shared: Arc<Shared>, tells: mpsc::Sender<isize>) {
         }
         let there = Box::leak(Box::new(There { shared, menu_open: Cell::new(false) }));
         SetWindowLongPtrW(window, GWLP_USERDATA, std::ptr::from_ref(there) as isize);
-        // A Lup run as administrator would not hear Explorer, nor a second start without those rights.
+        // A kiri run as administrator would not hear Explorer, nor a second start without those rights.
         for message in [taskbar_created(), shows_yourself()] {
             ChangeWindowMessageFilterEx(window, message, MSGFLT_ALLOW, std::ptr::null_mut());
         }
@@ -412,7 +412,7 @@ fn shows(window: HWND, there: &There) -> bool {
         }
         // Explorer keeps a copy of its own.
         DestroyIcon(icon.hIcon);
-        // Refused, this window does not stand for Lup's, which stays in the taskbar.
+        // Refused, this window does not stand for kiri's, which stays in the taskbar.
         if !there_is {
             ShowWindow(window, SW_HIDE);
         }
@@ -420,9 +420,9 @@ fn shows(window: HWND, there: &There) -> bool {
     }
 }
 
-/// Lup's icon at the size the taskbar draws them on that screen, to be destroyed once given.
+/// kiri's icon at the size the taskbar draws them on that screen, to be destroyed once given.
 fn picture(window: HWND) -> HICON {
-    // SAFETY: the program's own icon, number 1 in `recursos/lup.rc`, or one Windows has.
+    // SAFETY: the program's own icon, number 1 in `recursos/kiri.rc`, or one Windows has.
     unsafe {
         let dpi = GetDpiForWindow(window);
         let (wide, high) = (GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi));
@@ -433,7 +433,7 @@ fn picture(window: HWND) -> HICON {
     }
 }
 
-/// "Open Lup" and "Quit". What is chosen comes back as `WM_COMMAND`.
+/// "Open kiri" and "Quit". What is chosen comes back as `WM_COMMAND`.
 fn menu(window: HWND, there: &There, x: i32, y: i32) {
     if there.menu_open.replace(true) {
         return;
@@ -481,7 +481,7 @@ fn with_a_window() -> HashSet<u32> {
     all
 }
 
-/// Whether this Lup was opened only to look at consoles. It writes the numbers of those processes that have theirs on
+/// Whether this kiri was opened only to look at consoles. It writes the numbers of those processes that have theirs on
 /// screen, and is over.
 pub fn answers_about_consoles() -> bool {
     let mut args = std::env::args().skip(1);
@@ -510,11 +510,11 @@ fn console_on_screen(process: u32) -> bool {
     }
 }
 
-/// Those of them that have their console on screen, asked of a Lup of their own. None, if it cannot be asked or does not
+/// Those of them that have their console on screen, asked of a kiri of their own. None, if it cannot be asked or does not
 /// answer in a moment.
 fn with_a_console_on_screen(processes: impl Iterator<Item = u32>) -> HashSet<u32> {
-    let Ok(lup) = std::env::current_exe() else { return HashSet::new() };
-    let mut look = Command::new(lup);
+    let Ok(kiri) = std::env::current_exe() else { return HashSet::new() };
+    let mut look = Command::new(kiri);
     look.arg(LOOKS_AT_CONSOLES).args(processes.map(|one| one.to_string())).creation_flags(DETACHED_PROCESS);
     let Ok(mut looking) = look.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
         return HashSet::new();
@@ -566,7 +566,7 @@ mod tests {
     /// The window of the icon, with no icon: tests put nothing on the screen.
     #[test]
     fn what_reaches_the_window_of_the_icon_is_heard() {
-        let folder = std::env::temp_dir().join(format!("lup-tray-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kiri-tray-test-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let desk = WindowsDesk::opens(&folder);
         assert!(desk.can_hide() && !seen(&desk));
@@ -575,7 +575,7 @@ mod tests {
             // SAFETY: the window is this test's own.
             unsafe { PostMessageW(desk.helper as HWND, message, wparam, lparam) };
         };
-        // A second start of Lup, for this memory and for no other.
+        // A second start of kiri, for this memory and for no other.
         assert!(!asks_to_open(&folder.join("another")));
         assert!(asks_to_open(&folder));
         assert_eq!(next(&events), Some(Event::Open));
@@ -591,17 +591,17 @@ mod tests {
         assert_eq!(next(&events), Some(Event::Quit));
         post(CLICKED, 4, 0);
         assert_eq!(next(&events), Some(Event::Clicked("4".into())));
-        // Out of sight, this window counts as visible, for whatever asks Lup to close from outside.
-        desk.icon(Some("Lup: 1 working"));
+        // Out of sight, this window counts as visible, for whatever asks kiri to close from outside.
+        desk.icon(Some("kiri: 1 working"));
         assert!(waits_until(|| seen(&desk)));
         post(WM_CLOSE, 0, 0);
         assert_eq!(next(&events), Some(Event::CloseAsked));
-        // Asked to close, it is still there: Lup says whether it goes.
+        // Asked to close, it is still there: kiri says whether it goes.
         assert!(seen(&desk));
         desk.gone();
         assert!(!seen(&desk));
         // And it does not come back: what is still on its way changes nothing.
-        desk.icon(Some("Lup: 1 working"));
+        desk.icon(Some("kiri: 1 working"));
         std::thread::sleep(Duration::from_millis(300));
         assert!(!seen(&desk));
         std::fs::remove_dir_all(&folder).ok();

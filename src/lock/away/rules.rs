@@ -272,17 +272,21 @@ fn only_reads(command: &str, args: &[Word]) -> bool {
     }
 }
 
-/// Whether a command of git changes or deletes Lup's own refs.
-fn touches_lup(judging: &Judging, command: &str, args: &[Word]) -> bool {
-    let ours = |word: &Word| word.text.contains("refs/lup");
+/// Where kiri's own refs are, and those from when it was called Lup.
+const OUR_REFS: [&str; 2] = ["refs/kiri", "refs/lup"];
+
+/// Whether a command of git changes or deletes kiri's own refs.
+fn touches_kiri(judging: &Judging, command: &str, args: &[Word]) -> bool {
+    let names = |text: &str| OUR_REFS.iter().any(|refs| text.contains(refs));
+    let ours = |word: &Word| names(&word.text);
     match command {
         // What it is given may come from elsewhere in the command, as through `xargs`.
         "update-ref" | "symbolic-ref" => {
-            judging.command.contains("refs/lup")
+            names(judging.command)
                 && (operands(args, &["-m"]).len() > 1 || long(args, &["delete", "stdin"]) || has(args, &["-d"]))
         }
         "fetch" | "push" | "send-pack" => args.iter().any(|word| {
-            let into = word.text.split_once(':').is_some_and(|(_, to)| to.contains("refs/lup"));
+            let into = word.text.split_once(':').is_some_and(|(_, to)| names(to));
             ours(word) && (into || word.text.starts_with('+'))
         }),
         "branch" | "tag" => args.iter().any(ours) && letters(args, "dDf", ""),
@@ -344,7 +348,7 @@ fn git_may(judging: &Judging, git: &GitCall, run: &Run) -> bool {
         Some(path) => judging.allows(&path, cwd),
         None => judging.no(AwayNo::Untold),
     };
-    if touches_lup(judging, command, args) {
+    if touches_kiri(judging, command, args) {
         return judging.no(AwayNo::NoWayBack);
     }
     if matches!(command, "push" | "send-pack") {

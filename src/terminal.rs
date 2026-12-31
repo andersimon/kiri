@@ -452,7 +452,7 @@ fn opciones(carpeta: PathBuf) -> tty::Options {
         env: HashMap::from([
             ("TERM".into(), "xterm-256color".into()),
             ("COLORTERM".into(), "truecolor".into()),
-            ("TERM_PROGRAM".into(), "Lup".into()),
+            ("TERM_PROGRAM".into(), "kiri".into()),
         ])
         .into_iter()
         .chain(port)
@@ -512,7 +512,7 @@ fn en_marcha_en(pid: u32) -> Option<String> {
     Some(nombre)
 }
 
-/// El que está leyendo lo que se escribe: el PowerShell que abre Lup o uno abierto dentro.
+/// El que está leyendo lo que se escribe: el PowerShell que abre kiri o uno abierto dentro.
 fn interprete_abierto(mut pid: u32) -> Interprete {
     let mut interprete = Interprete::PowerShell;
     while let Some((nombre, dentro)) = lo_ultimo_de(pid)
@@ -658,18 +658,18 @@ fn traduce(tecla: &Keystroke, modo: TermMode) -> Option<Vec<u8>> {
 fn color_con_nombre(nombre: NamedColor, t: &Tintes) -> u32 {
     use NamedColor::*;
     match nombre {
-        Black | DimBlack => if t.oscuro { t.hondo } else { t.lana },
-        Red | BrightRed | DimRed => t.grana,
+        Black | DimBlack => if t.oscuro { t.well } else { t.ink },
+        Red | BrightRed | DimRed => t.error,
         Green | BrightGreen | DimGreen => t.de_terminal[0],
         Yellow | BrightYellow | DimYellow => t.de_terminal[1],
-        Blue | BrightBlue | DimBlue => t.azul_letra,
+        Blue | BrightBlue | DimBlue => t.accent_ink,
         Magenta | BrightMagenta | DimMagenta => t.de_terminal[2],
         Cyan | BrightCyan | DimCyan => t.de_terminal[3],
-        White | DimWhite => t.lana_media,
-        BrightBlack => t.lana_tenue,
-        BrightWhite | Foreground | BrightForeground | Cursor => t.lana,
-        DimForeground => t.lana_tenue,
-        Background => t.pano,
+        White | DimWhite => t.ink_soft,
+        BrightBlack => t.ink_muted,
+        BrightWhite | Foreground | BrightForeground | Cursor => t.ink,
+        DimForeground => t.ink_muted,
+        Background => t.base,
     }
 }
 
@@ -690,8 +690,8 @@ fn color_de_la_lista(ix: usize, t: &Tintes) -> u32 {
             canal(n / 36) << 16 | canal(n / 6 % 6) << 8 | canal(n % 6)
         }
         232..=255 => (8 + (ix as u32 - 232) * 10) * 0x010101,
-        257 => t.pano,
-        _ => t.lana,
+        257 => t.base,
+        _ => t.ink,
     }
 }
 
@@ -724,10 +724,10 @@ fn legible(letra: u32, fondo: u32, t: &Tintes) -> u32 {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     };
     // Del mismo color que un fondo puesto a propósito: es algo que el programa quiere esconder.
-    if (letra == fondo && fondo != t.pano) || contraste(letra) >= 3. {
+    if (letra == fondo && fondo != t.base) || contraste(letra) >= 3. {
         return letra;
     }
-    let destino = if luz(fondo) > 0.35 { 0x000000 } else if t.oscuro { t.lana } else { 0xFFFFFF };
+    let destino = if luz(fondo) > 0.35 { 0x000000 } else if t.oscuro { t.ink } else { 0xFFFFFF };
     let mezcla = |parte: u32| {
         [16, 8, 0].iter().fold(0, |suma, donde| {
             let (a, b) = (letra >> donde & 0xFF, destino >> donde & 0xFF);
@@ -770,7 +770,7 @@ fn trocea(term: &Term<Oreja>, t: &Tintes) -> (Vec<Tramo>, Vec<(usize, Range<usiz
     let contenido = term.renderable_content();
     let mut tramos: Vec<Tramo> = Vec::new();
     let mut fondos: Vec<(usize, Range<usize>, Hsla)> = Vec::new();
-    let elegido: Hsla = t.azul_letra().opacity(0.33);
+    let elegido: Hsla = t.accent_ink().opacity(0.33);
     for casilla in contenido.display_iter {
         let fila = (casilla.point.line.0 + contenido.display_offset as i32) as usize;
         let columna = casilla.point.column.0;
@@ -788,7 +788,7 @@ fn trocea(term: &Term<Oreja>, t: &Tintes) -> (Vec<Tramo>, Vec<(usize, Range<usiz
             }
             _ => fondos.push((fila, columna..columna + 1, con)),
         };
-        if fondo != t.pano {
+        if fondo != t.base {
             pinta_fondo(rgb(fondo).into());
         }
         if contenido.selection.is_some_and(|s| s.contains(casilla.point)) {
@@ -887,7 +887,7 @@ fn prepara(este: &Entity<Terminal>, zona: Bounds<Pixels>, letra: Pixels, window:
         let figura = if enfocado { contenido.cursor.shape } else { CursorShape::HollowBlock };
         let letra_debajo = (figura == CursorShape::Block && bajo.c != ' ').then(|| {
             let estilo = Estilo {
-                letra: t.pano, tenue: false, gruesa: false, cursiva: false, subrayada: false, tachada: false,
+                letra: t.base, tenue: false, gruesa: false, cursiva: false, subrayada: false, tachada: false,
             };
             forma(bajo.c.to_string(), &estilo, 1)
         });
@@ -911,7 +911,7 @@ fn dibuja(zona: Bounds<Pixels>, lamina: Lamina, window: &mut Window, cx: &mut Ap
             linea.paint(origen, alto, TextAlign::Left, None, window, cx).ok();
         }
         if let Some((caja, figura, letra)) = lamina.cursor {
-            let color = t.lana();
+            let color = t.ink();
             match figura {
                 CursorShape::Block => window.paint_quad(fill(caja, color)),
                 CursorShape::Beam => {
@@ -1050,7 +1050,7 @@ mod pruebas {
         interprete_abierto, legible, pegado, raton, traduce,
     };
     use crate::sistema::hijos;
-    use crate::tema::{BLANCO, NEGRO};
+    use crate::tema::{WASHI, TETSU};
     use alacritty_terminal::event::VoidListener;
     use alacritty_terminal::index::{Column, Point as Sitio};
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
@@ -1099,10 +1099,10 @@ mod pruebas {
 
     #[test]
     fn la_letra_blanca_se_lee_tambien_de_dia() {
-        assert_ne!(legible(0xFFFFFF, BLANCO.pano, &BLANCO), 0xFFFFFF);
-        assert_ne!(legible(0x101010, NEGRO.pano, &NEGRO), 0x101010);
-        assert_eq!(legible(0xFFFFFF, NEGRO.pano, &NEGRO), 0xFFFFFF);
-        assert_eq!(legible(0xB3202F, 0xB3202F, &BLANCO), 0xB3202F);
+        assert_ne!(legible(0xFFFFFF, WASHI.base, &WASHI), 0xFFFFFF);
+        assert_ne!(legible(0x101010, TETSU.base, &TETSU), 0x101010);
+        assert_eq!(legible(0xFFFFFF, TETSU.base, &TETSU), 0xFFFFFF);
+        assert_eq!(legible(0xB3202F, 0xB3202F, &WASHI), 0xB3202F);
     }
 
     #[test]

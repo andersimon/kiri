@@ -13,7 +13,7 @@
     {
       "id": "magi-2-sn-qtip-ldlq-258",
       "name": "MAGI-2 SN-QTIP-LDLQ-258",
-      "line": "A compressed MAGI-2 that makes picture and sound together, from text or a first picture. It needs several NVIDIA cards, and Lup rents one.",
+      "line": "A compressed MAGI-2 that makes picture and sound together, from text or a first picture. It needs several NVIDIA cards, and kiri rents one.",
       "license": "Non-commercial only (MAGI Model Community License): business use, also of what it makes, needs a written licence from Sand AI. It is not the MAGI-2-preview above, which is Apache-2.0.",
       "size_or_price": "144.8 GiB of files. By its page it fits whole in 2 RTX PRO 6000 or 4 L40S (192 GiB), which nobody here has tried.",
       "link": "https://huggingface.co/mesmertech/MAGI-2-SN-QTIP-LDLQ-258"

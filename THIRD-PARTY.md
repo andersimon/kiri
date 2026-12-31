@@ -1,6 +1,6 @@
-# Licenses of what is inside Lup
+# Licenses of what is inside kiri
 
-Taken from `cargo metadata` on 2026-12-26, except the effects, which were read by hand. None of them requires publishing Lup's code. If it is ever distributed to other people, the texts of these licenses have to be included.
+Taken from `cargo metadata` on 2026-12-26. None of them requires publishing kiri's code. The texts of these licenses go with the program: `repartir/hacer.mjs` puts them in the zip, beside `LICENSE` and `NOTICE`.
 
 ## The main ones
 | What | Version | License |
@@ -19,34 +19,13 @@ Taken from `cargo metadata` on 2026-12-26, except the effects, which were read b
 | Cascadia Mono font | in `recursos/letras/` | SIL OFL 1.1 |
 | Logos of who makes each model and who serves it, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (© 2023 LobeHub; copy of 2026-12-27, and those added on 2026-12-28, from the package `@lobehub/icons-static-svg` 1.107.0) | in `recursos/logos/`, with its license | MIT |
 
-**The logos are trademarks of their owners** (Anthropic, OpenAI, Google, GitHub, xAI, OpenCode, Alibaba, DeepSeek, Moonshot AI, Z.ai, Mistral AI, Meta, MiniMax, Xiaomi, NVIDIA, Microsoft, Cohere, Perplexity, Amazon, ByteDance, Tencent, Baidu, StepFun, Nous Research, OpenRouter, Ollama, Groq, Cerebras, Hugging Face, Together AI, Fireworks AI, Vercel and LM Studio). Lup uses them only to name who each model is from and who serves it, in a single ink (the brand's color, more muted, or that of the text beside it for the black and white ones) and without changing their shape; it does not mean those companies make or support Lup. The MIT license covers the drawing, not the trademark. `otra.svg`, the one for the unknown, is Lup's own.
+**The logos are trademarks of their owners** (Anthropic, OpenAI, Google, GitHub, xAI, OpenCode, Alibaba, DeepSeek, Moonshot AI, Z.ai, Mistral AI, Meta, MiniMax, Xiaomi, NVIDIA, Microsoft, Cohere, Perplexity, Amazon, ByteDance, Tencent, Baidu, StepFun, Nous Research, OpenRouter, Ollama, Groq, Cerebras, Hugging Face, Together AI, Fireworks AI, Vercel and LM Studio). kiri uses them only to name who each model is from and who serves it, in a single ink (the brand's color, more muted, or that of the text beside it for the black and white ones) and without changing their shape; it does not mean those companies make or support kiri. The MIT license covers the drawing, not the trademark. `otra.svg`, the one for the unknown, is kiri's own.
 
-The icon and the brand are Lup's own. **The wolf** is Lup's own vector drawing, traced from an image that was chosen and that came from `openai/gpt-image-2` through fal.ai on 2026-12-27. The model's page says "Commercial use", but fal's terms do not guarantee that the output is original (read that day). Nothing more is needed to use it here; if Lup is ever sold or the brand registered, similar wolves have to be searched for in the registries first.
+## Lup
+kiri is a derivative work of [Lup](https://github.com/imdaricky/LUP), Copyright 2026 imdaricky, licensed under Apache-2.0. Its notice is in `NOTICE` and the license in `LICENSE`; both go with the program.
 
-## The effects
-The ones in `src/efectos/` are built from [React Bits](https://github.com/DavidHDev/react-bits), by David Haz (copy of 2026-12-26, `43b795261859066fc528b547e0104a1e00524eb3`). Those are pieces for web pages, so here they are written again in Rust: no file has been copied.
-
-| Here | Where the idea comes from |
-|---|---|
-| `hebras.rs`, `haz.rs` and `viva.rs`: the strands of the start box and of each chat | Threads |
-| `letras.rs`: letters that light up | SplitText |
-| `borde.rs`: light on the edge next to the mouse and going around it | BorderGlow and StarBorder |
-| `mantener.rs`: the button you have to hold down | HoldButton |
-| `../esfuerzo.rs`: the slider for how much it thinks, which gives at the ends | ElasticSlider (copy of 2026-12-27, `7b3b7c299dcb84a213443be19245cbdf9df617a4`) |
-
-**They can be used inside Lup, also if it is sold one day. The effects cannot be sold or distributed on their own, and neither can this Rust version.** This is their notice, which has to go with the program:
-
-> MIT + Commons Clause License Condition v1.0
->
-> Copyright (c) 2026 David Haz
->
-> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, and distribute the Software **as part of an application, website, or product**, subject to the following conditions:
->
-> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
->
-> **Commons Clause Restriction.** You may use this Software, including for any commercial purpose, **so long as you do not sell, sublicense, or redistribute the components themselves-whether alone, in a bundle, or as a ported version.**
->
-> **No Warranty.** THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+## The brand
+The name "kiri" and its mark (`assets/brand/`, `docs/brand/`) are kiri's own and are not licensed under Apache-2.0 beyond what its section 6 allows. The movement in the window (`src/motion/`) was written for kiri.
 
 ## To compile it
 Rust 1.101.0 (MIT or Apache-2.0) and Visual Studio Build Tools 2026 18.13.2 (from Microsoft, with its own license). They do not go inside the program.

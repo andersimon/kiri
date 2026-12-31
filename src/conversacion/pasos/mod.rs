@@ -126,18 +126,18 @@ impl Conversacion {
             .rounded(px(7.))
             .text_sm()
             .cursor_pointer()
-            .hover(|fila| fila.bg(t.roce()))
+            .hover(|fila| fila.bg(t.raised()))
             .child(self.dibujo(icono, ahora, cx))
             .child(
                 div()
                     .flex_none()
-                    .text_color(if ahora { t.lana() } else { t.lana_media() })
+                    .text_color(if ahora { t.ink() } else { t.ink_soft() })
                     .child(self.marcado.llano(dicho, cx).con_mano(true)),
             )
-            .child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(self.marcado.llano(nombres, cx).con_mano(true)))
+            .child(div().min_w_0().truncate().text_color(t.ink_muted()).child(self.marcado.llano(nombres, cx).con_mano(true)))
             .when(mal > 0, |fila| {
                 let dicho = if mal == 1 { t!("step.one_failed") } else { t!("step.some_failed", count = mal) };
-                fila.child(div().flex_none().text_color(t.grana()).child(dicho))
+                fila.child(div().flex_none().text_color(t.error()).child(dicho))
             })
             .child(self.flecha(abierta, cx))
             .on_click(cx.listener(move |este, _, _, cx| {
@@ -203,19 +203,19 @@ impl Conversacion {
             .justify_center()
             .w(px(22.))
             .flex_none()
-            .child(Icon::new(icono).small().text_color(t.lana_tenue()))
+            .child(Icon::new(icono).small().text_color(t.ink_muted()))
             .into_any_element()
     }
 
     fn flecha(&self, abierta: bool, cx: &App) -> Icon {
         let icono = if abierta { IconName::ChevronDown } else { IconName::ChevronRight };
-        Icon::new(icono).xsmall().text_color(cx.t().lana_tenue())
+        Icon::new(icono).xsmall().text_color(cx.t().ink_muted())
     }
 
     /// La ventanita de un paso: su línea de arriba y, debajo, lo que se le ponga.
     fn ventanita(&self, cx: &App) -> Div {
         let t = cx.t();
-        div().v_flex().rounded(px(9.)).border_1().border_color(t.hebra()).bg(t.hondo()).overflow_hidden()
+        div().v_flex().rounded(px(9.)).border_1().border_color(t.line()).bg(t.well()).overflow_hidden()
     }
 
     /// La línea de arriba: qué hace y con qué. Al pulsarla se abre o se pliega lo de debajo.
@@ -249,7 +249,7 @@ impl Conversacion {
                 fila.pulsable(format!("{} {verbo} {objeto}", if abierta { t!("step.fold") } else { t!("step.see") }))
                     .aria_expanded(abierta)
                     .cursor_pointer()
-                    .hover(|fila| fila.bg(t.roce()))
+                    .hover(|fila| fila.bg(t.raised()))
                     .on_click(cx.listener(move |este, _, _, cx| {
                         if !este.marcado.ha_arrastrado() {
                             este.cambia_abierta(ix, cx);
@@ -257,11 +257,11 @@ impl Conversacion {
                     }))
             })
             .child(self.dibujo(icono, ahora, cx))
-            .child(div().flex_none().text_color(t.lana_tenue()).child(verbo_pintado))
-            .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(t.lana()).child(nombre))
-            .children(detras.map(|detras| div().min_w_0().flex_shrink(4.).truncate().text_color(t.lana_tenue()).child(detras)))
+            .child(div().flex_none().text_color(t.ink_muted()).child(verbo_pintado))
+            .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(t.ink()).child(nombre))
+            .children(detras.map(|detras| div().min_w_0().flex_shrink(4.).truncate().text_color(t.ink_muted()).child(detras)))
             .child(div().flex_1())
-            .children(self.step_time(paso).map(|time| div().flex_none().text_color(t.lana_tenue()).child(time)))
+            .children(self.step_time(paso).map(|time| div().flex_none().text_color(t.ink_muted()).child(time)))
             .children(self.como_ha_ido(paso, cx))
     }
 
@@ -270,11 +270,11 @@ impl Conversacion {
         let t = cx.t();
         let (dicho, color) = match paso.resultado.as_ref()? {
             fin if fin.outside_lock().is_some() => {
-                (t!("step.outside_lock", folder = fin.outside_lock().unwrap_or_default()), t.lana_tenue())
+                (t!("step.outside_lock", folder = fin.outside_lock().unwrap_or_default()), t.ink_muted())
             }
-            fin if fin.not_in_away() => (t!("step.not_in_away"), t.lana_tenue()),
-            fin if fin.es_un_no() => (t!("step.you_said_no"), t.lana_tenue()),
-            fin if fin.error => (t!("status.failed"), t.grana()),
+            fin if fin.not_in_away() => (t!("step.not_in_away"), t.ink_muted()),
+            fin if fin.es_un_no() => (t!("step.you_said_no"), t.ink_muted()),
+            fin if fin.error => (t!("status.failed"), t.error()),
             _ => return None,
         };
         Some(div().flex_none().text_color(color).child(self.marcado.llano(dicho, cx).con_mano(true)))
@@ -291,9 +291,9 @@ impl Conversacion {
             .h(px(28.))
             .px_3()
             .text_xs()
-            .text_color(t.lana_tenue())
+            .text_color(t.ink_muted())
             .cursor_pointer()
-            .hover(|fila| fila.text_color(t.lana()).bg(t.roce()))
+            .hover(|fila| fila.text_color(t.ink()).bg(t.raised()))
             .child(dicho)
             .on_click(cx.listener(move |este, _, _, cx| este.cambia_abierta(ix, cx)))
     }
@@ -372,7 +372,7 @@ impl Conversacion {
 
     /// The small frame, with what the real one measures. A click, `Enter` or the space bar open it large.
     fn marco_de(&self, key: &str, name: &str, mini: &imagen::Miniatura, cx: &mut Context<Self>) -> Div {
-        let tenue = cx.t().lana_tenue();
+        let tenue = cx.t().ink_muted();
         let frame = self.frame(key, name, mini, cx);
         div()
             .h_flex()
@@ -421,15 +421,15 @@ impl Conversacion {
         let verbo = hace.pinta(0, que.verbo, cx).con_mano(hay_detalle);
         let renglon = self
             .renglon(ix, self.dibujo(icono, ahora, cx), hay_detalle, cx)
-            .child(div().flex_none().text_color(t.lana_media()).child(verbo))
+            .child(div().flex_none().text_color(t.ink_soft()).child(verbo))
             .child(
-                div().min_w_0().truncate().text_color(if fin.is_some() { t.lana_tenue() } else { t.lana() }).child(objeto),
+                div().min_w_0().truncate().text_color(if fin.is_some() { t.ink_muted() } else { t.ink() }).child(objeto),
             )
             .children(self.como_ha_ido(paso, cx))
             // An agent has its own clock, where what it does is seen.
-            .children(self.step_time(paso).filter(|_| !lleva_a).map(|time| div().flex_none().text_color(t.lana_tenue()).child(time)))
+            .children(self.step_time(paso).filter(|_| !lleva_a).map(|time| div().flex_none().text_color(t.ink_muted()).child(time)))
             .when_some(paso.ayudante.last().filter(|_| fin.is_none() && !lleva_a), |fila, ultimo| {
-                fila.child(div().min_w_0().truncate().text_color(t.lana_tenue()).child(ultimo.clone()))
+                fila.child(div().min_w_0().truncate().text_color(t.ink_muted()).child(ultimo.clone()))
             })
             .when(lleva_a, |fila| fila.child(self.flecha(false, cx)));
         div()
@@ -442,10 +442,10 @@ impl Conversacion {
                         .mb_2()
                         .when(!paso.ayudante.is_empty(), |marco| {
                             let hecho = self.marcado.llano(paso.ayudante.join("\n"), cx);
-                            marco.child(self.todo("ayudante", ix).child(fijo(hecho, t.lana_media())))
+                            marco.child(self.todo("ayudante", ix).child(fijo(hecho, t.ink_soft())))
                         })
                         .when_some(salida, |marco, salida| {
-                            let color = if ha_fallado(paso) { t.grana() } else { t.lana_media() };
+                            let color = if ha_fallado(paso) { t.error() } else { t.ink_soft() };
                             marco.child(self.todo("salida", ix).child(fijo(self.marcado.llano(salida.to_string(), cx), color)))
                         }),
                 )

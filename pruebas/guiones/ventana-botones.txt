@@ -4,7 +4,7 @@ toca 51 20 9
 toca 85 20 8
 toca 17 20 20
 toca 700 20 2
-# Con las hebras en marcha: el ratón viene de encima de ellas
+# Con el ratón viniendo de abajo, de lo que está en el principio
 move 600 870
 toca 51 20 9
 move 600 870

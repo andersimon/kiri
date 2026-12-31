@@ -1,9 +1,10 @@
-//! Los colores y las letras de Lup.
+//! The colors and the letters of kiri: the only place with colors. The brand book, `docs/brand/`, explains them.
 //!
-//! Negro, blanco y un azul. Lo que importa se dice con luz y con peso; el azul señala: la hebra que
-//! te espera, el cursor, lo que se ha añadido. El azul macizo solo rellena un botón cuando te toca
-//! a ti. El rojo, solo si algo ha fallado. La única excepción son los logos de las marcas, que llevan
-//! el color de la suya, apagado: no señalan nada, solo dicen de quién es cada cosa.
+//! Pigments of Japanese craft: blue iron (Tetsu) to work on, smoked lacquer (Urushi) for what is above it, cypress and
+//! moss (Hinoki) for hairlines and what is chosen, rice paper for the letters. Burnt persimmon points: what waits for
+//! you, the cursor. Solid persimmon only fills a button when it is your turn. Aged brass measures. Rose is only for what
+//! has failed. The one exception is the logos of the brands, which keep their own color, muted: they only say whose
+//! each thing is.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -22,81 +23,99 @@ pub const FIJA: &str = "Cascadia Mono";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tintes {
     pub oscuro: bool,
-    /// El fondo de trabajo.
-    pub pano: u32,
-    /// La barra lateral y la de arriba.
-    pub orillo: u32,
-    /// Lo que está por encima: tarjetas, menús.
-    pub realce: u32,
-    /// Donde se escribe.
-    pub hondo: u32,
-    pub roce: u32,
-    pub pulsado: u32,
-    pub hebra: u32,
-    pub hebra_fuerte: u32,
-    pub lana: u32,
-    /// Lo que va relleno de lana, con el ratón encima.
-    pub lana_roce: u32,
-    pub lana_media: u32,
-    pub lana_tenue: u32,
-    /// «Te toca a ti»: lo que rellena un botón y su letra.
-    pub azul: u32,
-    pub azul_vivo: u32,
-    pub sobre_azul: u32,
-    /// El mismo azul, escrito.
-    pub azul_letra: u32,
-    pub grana: u32,
-    /// Only for the cache readout when it is low. Nothing else is amber.
-    pub amber: u32,
-    /// Los que piden los programas dentro de un terminal, y nadie más: verde, amarillo, malva y
-    /// turquesa.
+    /// The work surface. Tetsu, blue iron.
+    pub base: u32,
+    /// The side bar and the title bar.
+    pub chrome: u32,
+    /// What is above: cards, menus. Urushi, smoked lacquer.
+    pub card: u32,
+    /// Where one writes.
+    pub well: u32,
+    /// Under the mouse, and dialogs.
+    pub raised: u32,
+    /// What is chosen: a wash of moss.
+    pub selected: u32,
+    /// The hairline that holds the structure. Hinoki.
+    pub line: u32,
+    pub line_strong: u32,
+    /// Warm rice paper.
+    pub ink: u32,
+    /// What is filled with ink, under the mouse.
+    pub ink_hover: u32,
+    pub ink_soft: u32,
+    /// Metadata that has to be read.
+    pub ink_muted: u32,
+    /// Only for what is not read, such as a scroll bar: as text it would not be legible.
+    pub faint: u32,
+    /// Burnt persimmon: "it is your turn". What fills a button, and its lettering.
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub on_accent: u32,
+    /// The same accent, written.
+    pub accent_ink: u32,
+    /// Only if something has failed. Rose, so that it is not taken for the accent.
+    pub error: u32,
+    /// Aged brass, the second accent: how full, how fast, the cache.
+    pub brass: u32,
+    /// What a change adds and what it takes away.
+    pub moss: u32,
+    pub terracotta: u32,
+    /// The ones programs ask for inside a terminal, and nobody else: green, yellow, mauve and turquoise.
     pub de_terminal: [u32; 4],
 }
 
-pub const NEGRO: Tintes = Tintes {
+/// The dark theme, and the one it opens with. `docs/brand/TOKENS.json` says the same: a test compares them.
+pub const TETSU: Tintes = Tintes {
     oscuro: true,
-    pano: 0x000000,
-    orillo: 0x000000,
-    realce: 0x131313,
-    hondo: 0x0B0B0B,
-    roce: 0x171717,
-    pulsado: 0x222222,
-    hebra: 0x222222,
-    hebra_fuerte: 0x3D3D3D,
-    lana: 0xF7F7F7,
-    lana_roce: 0xDEDEDE,
-    lana_media: 0xBDBDBD,
-    lana_tenue: 0x8E8E8E,
-    azul: 0x2B66FF,
-    azul_vivo: 0x1F56E6,
-    sobre_azul: 0xFFFFFF,
-    azul_letra: 0x7FA8FF,
-    grana: 0xF47C86,
-    amber: 0xE8A93A,
-    de_terminal: [0x7FC99A, 0xE0C27A, 0xC0A5EE, 0x7CC4D8],
+    base: 0x12161A,
+    chrome: 0x0D1013,
+    card: 0x1A1719,
+    well: 0x0D1013,
+    raised: 0x221E21,
+    selected: 0x1E2824,
+    line: 0x272E2B,
+    line_strong: 0x46514C,
+    ink: 0xEDE7DC,
+    ink_hover: 0xD6CFC2,
+    ink_soft: 0xA39E93,
+    ink_muted: 0x918C82,
+    faint: 0x66625B,
+    accent: 0xE05D3A,
+    accent_hover: 0xEA7352,
+    on_accent: 0x0D1013,
+    accent_ink: 0xE05D3A,
+    error: 0xE27D88,
+    brass: 0xD6A14E,
+    moss: 0x8FAE7A,
+    terracotta: 0xCF8468,
+    de_terminal: [0x8FAE7A, 0xD6A14E, 0xB79CC4, 0x7FB3AE],
 };
 
-pub const BLANCO: Tintes = Tintes {
+/// The light theme: washi paper.
+pub const WASHI: Tintes = Tintes {
     oscuro: false,
-    pano: 0xFFFFFF,
-    orillo: 0xFFFFFF,
-    realce: 0xF6F6F6,
-    hondo: 0xFFFFFF,
-    roce: 0xF2F2F2,
-    pulsado: 0xE8E8E8,
-    hebra: 0xE4E4E4,
-    hebra_fuerte: 0xB4B4B4,
-    lana: 0x000000,
-    lana_roce: 0x2B2B2B,
-    lana_media: 0x444444,
-    lana_tenue: 0x626262,
-    azul: 0x2B66FF,
-    azul_vivo: 0x1F56E6,
-    sobre_azul: 0xFFFFFF,
-    azul_letra: 0x1A4FD6,
-    grana: 0xB3202F,
-    amber: 0x8A5300,
-    de_terminal: [0x1F6B3B, 0x7A5700, 0x6C49AE, 0x1B6A80],
+    base: 0xEAE3D5,
+    chrome: 0xE2DACA,
+    card: 0xF1EBDF,
+    well: 0xF4EFE4,
+    raised: 0xDED5C3,
+    selected: 0xD5D9C6,
+    line: 0xCDC4B1,
+    line_strong: 0xA09680,
+    ink: 0x1C1A17,
+    ink_hover: 0x332F29,
+    ink_soft: 0x48433B,
+    ink_muted: 0x595349,
+    faint: 0x8F8775,
+    accent: 0xB8431F,
+    accent_hover: 0xA2391A,
+    on_accent: 0xF7F1E6,
+    accent_ink: 0x9A3517,
+    error: 0x9C1F33,
+    brass: 0x734C0D,
+    moss: 0x3D5C2B,
+    terracotta: 0x8A3C24,
+    de_terminal: [0x3D5C2B, 0x734C0D, 0x67467F, 0x1F5C64],
 };
 
 /// Lo más vivo que se pinta un logo (la saturación, de 0 a 1).
@@ -185,17 +204,11 @@ impl Global for Tintes {}
 impl Tintes {
     pub fn de(tema: Tema, sistema_oscuro: bool) -> Self {
         match tema {
-            Tema::Negro => NEGRO,
-            Tema::Blanco => BLANCO,
-            Tema::Sistema if sistema_oscuro => NEGRO,
-            Tema::Sistema => BLANCO,
+            Tema::Negro => TETSU,
+            Tema::Blanco => WASHI,
+            Tema::Sistema if sistema_oscuro => TETSU,
+            Tema::Sistema => WASHI,
         }
-    }
-
-    /// The ink of the wolf in the files of `recursos/marca`: pure white or black, not `lana`, so that what the program
-    /// paints of it joins the drawing without a seam.
-    pub fn wolf_ink(&self) -> Hsla {
-        if self.oscuro { white() } else { black() }
     }
 
     /// El color del logo de una marca. Las que son negras o blancas van con `neutro`, el del texto de al lado.
@@ -210,18 +223,18 @@ impl Tintes {
 
     /// Todo lo que puede tener detrás un logo.
     fn fondos(&self) -> [u32; 6] {
-        [self.pano, self.orillo, self.realce, self.hondo, self.roce, self.pulsado]
+        [self.base, self.chrome, self.card, self.well, self.raised, self.selected]
     }
 
     /// Lo mismo en un botón macizo: quieto, con el ratón encima y apretado.
     fn macizos(&self) -> [u32; 3] {
-        [self.lana, self.lana_roce, self.lana_media]
+        [self.ink, self.ink_hover, self.ink_soft]
     }
 }
 
 macro_rules! tintes {
     ($($nombre:ident),*) => {
-        /// Atajo para pintar: `cx.t().lana()`.
+        /// Atajo para pintar: `cx.t().ink()`.
         #[allow(dead_code)]
         impl Tintes {
             $(pub fn $nombre(&self) -> Hsla {
@@ -231,23 +244,22 @@ macro_rules! tintes {
     };
 }
 tintes!(
-    pano, orillo, realce, hondo, roce, pulsado, hebra, hebra_fuerte, lana, lana_media, lana_tenue,
-    azul, azul_vivo, sobre_azul, azul_letra, grana,
-    amber
+    base, chrome, card, well, raised, selected, line, line_strong, ink, ink_soft, ink_muted, faint, accent, accent_hover,
+    on_accent, accent_ink, error, brass, moss, terracotta
 );
 
 /// The image viewer's: dark in both themes, with light words on it.
 impl Tintes {
     pub fn veil(&self) -> Hsla {
-        black().opacity(0.93)
+        Hsla::from(rgb(TETSU.chrome)).opacity(0.95)
     }
 
     pub fn on_veil(&self) -> Hsla {
-        rgb(0xF2F2F2).into()
+        rgb(TETSU.ink).into()
     }
 
     pub fn on_veil_faint(&self) -> Hsla {
-        rgb(0xA6A6A6).into()
+        rgb(TETSU.ink_soft).into()
     }
 }
 
@@ -314,7 +326,7 @@ fn velo(color: u32, opacidad: u8) -> String {
 fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
     let codigo = |color: u32| json!({"color": hex(color)});
     json!({
-        "name": if t.oscuro { "Negro" } else { "Blanco" },
+        "name": if t.oscuro { "Tetsu" } else { "Washi" },
         "mode": if t.oscuro { "dark" } else { "light" },
         "font.size": letra,
         "font.family": LETRA,
@@ -324,104 +336,104 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
         "radius.lg": 11,
         "shadow": false,
         "colors": {
-            "background": hex(t.pano),
-            "foreground": hex(t.lana),
-            "border": hex(t.hebra),
-            "input.border": hex(t.hebra),
-            "ring": hex(t.lana_media),
-            "caret": hex(t.azul_letra),
-            "selection.background": velo(t.azul_letra, 0x55),
-            "accent.background": hex(t.pulsado),
-            "accent.foreground": hex(t.lana),
-            "muted.background": hex(t.realce),
-            "muted.foreground": hex(t.lana_tenue),
-            "primary.background": hex(t.lana),
-            "primary.hover.background": hex(t.lana_roce),
-            "primary.active.background": hex(t.lana_media),
-            "primary.foreground": hex(t.pano),
-            "secondary.background": hex(t.realce),
-            "secondary.hover.background": hex(t.roce),
-            "secondary.active.background": hex(t.pulsado),
-            "secondary.foreground": hex(t.lana),
-            "popover.background": hex(t.realce),
-            "popover.foreground": hex(t.lana),
-            "sidebar.background": hex(t.orillo),
-            "sidebar.foreground": hex(t.lana),
-            "sidebar.border": hex(t.hebra),
-            "sidebar.accent.background": hex(t.roce),
-            "sidebar.accent.foreground": hex(t.lana),
-            "title_bar.background": hex(t.orillo),
-            "title_bar.border": hex(t.orillo),
-            "list.background": hex(t.pano),
-            "list.hover.background": hex(t.roce),
-            "list.active.background": hex(t.pulsado),
-            "list.active.border": hex(t.pulsado),
-            "link": hex(t.azul_letra),
-            "link.hover": hex(t.azul_letra),
-            "link.active": hex(t.azul_letra),
-            "danger.background": hex(t.grana),
-            "danger.hover.background": hex(t.grana),
-            "danger.active.background": hex(t.grana),
-            "danger.foreground": hex(t.orillo),
-            "success.background": hex(t.lana),
-            "success.foreground": hex(t.orillo),
-            "warning.background": hex(t.lana),
-            "warning.foreground": hex(t.pano),
-            "info.background": hex(t.azul_letra),
-            "info.foreground": hex(t.pano),
-            "button.info.background": hex(t.azul),
-            "button.info.hover.background": hex(t.azul_vivo),
-            "button.info.active.background": hex(t.azul_vivo),
-            "button.info.foreground": hex(t.sobre_azul),
-            "scrollbar.background": velo(t.pano, 0),
-            "scrollbar.thumb.background": velo(t.lana_tenue, 0x55),
-            "scrollbar.thumb.hover.background": velo(t.lana_tenue, 0x99),
-            "skeleton.background": hex(t.roce),
-            "drag.border": hex(t.lana_media),
-            "drop_target.background": velo(t.lana, 0x18),
-            "overlay": velo(0x0B100E, if t.oscuro { 0x99 } else { 0x55 }),
-            "tab_bar.background": hex(t.orillo),
-            "window.border": hex(t.hebra),
-            "base.red": hex(t.grana),
+            "background": hex(t.base),
+            "foreground": hex(t.ink),
+            "border": hex(t.line),
+            "input.border": hex(t.line),
+            "ring": hex(t.ink_soft),
+            "caret": hex(t.accent_ink),
+            "selection.background": velo(t.accent_ink, 0x55),
+            "accent.background": hex(t.selected),
+            "accent.foreground": hex(t.ink),
+            "muted.background": hex(t.card),
+            "muted.foreground": hex(t.ink_muted),
+            "primary.background": hex(t.ink),
+            "primary.hover.background": hex(t.ink_hover),
+            "primary.active.background": hex(t.ink_soft),
+            "primary.foreground": hex(t.base),
+            "secondary.background": hex(t.card),
+            "secondary.hover.background": hex(t.raised),
+            "secondary.active.background": hex(t.selected),
+            "secondary.foreground": hex(t.ink),
+            "popover.background": hex(t.card),
+            "popover.foreground": hex(t.ink),
+            "sidebar.background": hex(t.chrome),
+            "sidebar.foreground": hex(t.ink),
+            "sidebar.border": hex(t.line),
+            "sidebar.accent.background": hex(t.raised),
+            "sidebar.accent.foreground": hex(t.ink),
+            "title_bar.background": hex(t.chrome),
+            "title_bar.border": hex(t.chrome),
+            "list.background": hex(t.base),
+            "list.hover.background": hex(t.raised),
+            "list.active.background": hex(t.selected),
+            "list.active.border": hex(t.selected),
+            "link": hex(t.accent_ink),
+            "link.hover": hex(t.accent_ink),
+            "link.active": hex(t.accent_ink),
+            "danger.background": hex(t.error),
+            "danger.hover.background": hex(t.error),
+            "danger.active.background": hex(t.error),
+            "danger.foreground": hex(t.chrome),
+            "success.background": hex(t.ink),
+            "success.foreground": hex(t.chrome),
+            "warning.background": hex(t.ink),
+            "warning.foreground": hex(t.base),
+            "info.background": hex(t.accent_ink),
+            "info.foreground": hex(t.base),
+            "button.info.background": hex(t.accent),
+            "button.info.hover.background": hex(t.accent_hover),
+            "button.info.active.background": hex(t.accent_hover),
+            "button.info.foreground": hex(t.on_accent),
+            "scrollbar.background": velo(t.base, 0),
+            "scrollbar.thumb.background": velo(t.faint, 0x88),
+            "scrollbar.thumb.hover.background": hex(t.faint),
+            "skeleton.background": hex(t.raised),
+            "drag.border": hex(t.ink_soft),
+            "drop_target.background": velo(t.ink, 0x18),
+            "overlay": velo(TETSU.chrome, if t.oscuro { 0x99 } else { 0x55 }),
+            "tab_bar.background": hex(t.chrome),
+            "window.border": hex(t.line),
+            "base.red": hex(t.error),
             "base.green": hex(t.de_terminal[0]),
-            "base.blue": hex(t.azul_letra),
+            "base.blue": hex(t.accent_ink),
             "base.yellow": hex(t.de_terminal[1]),
             "base.magenta": hex(t.de_terminal[2]),
             "base.cyan": hex(t.de_terminal[3]),
         },
         "highlight": {
-            "editor.background": hex(t.pano),
-            "editor.foreground": hex(t.lana),
+            "editor.background": hex(t.base),
+            "editor.foreground": hex(t.ink),
             // Como `roce`, pero deja ver lo de debajo: la línea del cursor puede estar encendida.
-            "editor.active_line.background": velo(t.lana, if t.oscuro { 0x18 } else { 0x0D }),
-            "editor.line_number": hex(t.lana_tenue),
-            "editor.active_line_number": hex(t.lana),
-            "editor.invisible": velo(t.lana_tenue, 0x55),
-            "error": hex(t.grana), "warning": hex(t.lana_media), "info": hex(t.azul_letra),
-            "hint": hex(t.azul_letra), "success": hex(t.lana), "created": hex(t.azul_letra),
-            "deleted": hex(t.grana), "modified": hex(t.lana_media),
+            "editor.active_line.background": velo(t.ink, if t.oscuro { 0x18 } else { 0x0D }),
+            "editor.line_number": hex(t.ink_muted),
+            "editor.active_line_number": hex(t.ink),
+            "editor.invisible": hex(t.faint),
+            "error": hex(t.error), "warning": hex(t.ink_soft), "info": hex(t.accent_ink),
+            "hint": hex(t.accent_ink), "success": hex(t.ink), "created": hex(t.moss),
+            "deleted": hex(t.terracotta), "modified": hex(t.brass),
             "syntax": {
-                "attribute": codigo(t.lana_media),
-                "boolean": codigo(t.azul_letra),
-                "comment": {"color": hex(t.lana_tenue), "font_style": "italic"},
-                "comment.doc": {"color": hex(t.lana_tenue), "font_style": "italic"},
-                "constant": codigo(t.azul_letra),
-                "constructor": codigo(t.lana),
-                "function": {"color": hex(t.lana), "font_weight": 600},
-                "keyword": codigo(t.azul_letra),
-                "link_text": codigo(t.azul_letra),
-                "link_uri": codigo(t.azul_letra),
-                "number": codigo(t.azul_letra),
-                "property": codigo(t.lana),
-                "string": codigo(t.lana_media),
-                "string.escape": codigo(t.azul_letra),
-                "string.regex": codigo(t.azul_letra),
-                "string.special": codigo(t.azul_letra),
-                "tag": codigo(t.azul_letra),
-                "text.literal": codigo(t.lana_media),
-                "title": {"color": hex(t.lana), "font_weight": 600},
-                "type": codigo(t.lana),
-                "variable.special": codigo(t.azul_letra),
+                "attribute": codigo(t.ink_soft),
+                "boolean": codigo(t.brass),
+                "comment": {"color": hex(t.ink_muted), "font_style": "italic"},
+                "comment.doc": {"color": hex(t.ink_muted), "font_style": "italic"},
+                "constant": codigo(t.brass),
+                "constructor": codigo(t.ink),
+                "function": {"color": hex(t.ink), "font_weight": 600},
+                "keyword": codigo(t.accent_ink),
+                "link_text": codigo(t.accent_ink),
+                "link_uri": codigo(t.accent_ink),
+                "number": codigo(t.brass),
+                "property": codigo(t.ink),
+                "string": codigo(t.moss),
+                "string.escape": codigo(t.brass),
+                "string.regex": codigo(t.brass),
+                "string.special": codigo(t.brass),
+                "tag": codigo(t.accent_ink),
+                "text.literal": codigo(t.moss),
+                "title": {"color": hex(t.ink), "font_weight": 600},
+                "type": codigo(t.ink),
+                "variable.special": codigo(t.accent_ink),
             },
         },
     })
@@ -431,19 +443,20 @@ fn configuracion(t: &Tintes, letra: f32) -> serde_json::Value {
 mod pruebas {
     use gpui_kit::{Hsla, rgb};
 
-    use super::{BLANCO, NEGRO, SATURACION, ThemeConfig, apagado, configuracion, contraste, de_la_marca};
+    use super::{WASHI, TETSU, SATURACION, ThemeConfig, apagado, configuracion, contraste, de_la_marca};
     use crate::logos::{Casa, TODAS};
 
     #[test]
     fn todo_lo_que_se_lee_se_lee_bien() {
-        for (tema, t) in [("Negro", NEGRO), ("Blanco", BLANCO)] {
+        for (tema, t) in [("Tetsu", TETSU), ("Washi", WASHI)] {
             let fondos = [
-                ("paño", t.pano), ("orillo", t.orillo), ("realce", t.realce), ("hondo", t.hondo),
-                ("roce", t.roce),
+                ("paño", t.base), ("orillo", t.chrome), ("realce", t.card), ("hondo", t.well),
+                ("roce", t.raised),
             ];
             let mut letras = vec![
-                ("lana", t.lana), ("media", t.lana_media), ("tenue", t.lana_tenue),
-                ("azul", t.azul_letra), ("grana", t.grana), ("amber", t.amber),
+                ("lana", t.ink), ("media", t.ink_soft), ("tenue", t.ink_muted),
+                ("accent", t.accent_ink), ("error", t.error), ("brass", t.brass),
+                ("moss", t.moss), ("terracotta", t.terracotta),
             ];
             letras.extend(t.de_terminal.iter().map(|h| ("de terminal", *h)));
             for (fondo, f) in fondos {
@@ -452,19 +465,19 @@ mod pruebas {
                     assert!(c >= 4.5, "{tema}: {letra} {l:06X} sobre {fondo}: {c:.2}");
                 }
             }
-            for (letra, l) in [("lana", t.lana), ("media", t.lana_media)] {
-                let c = contraste(l, t.pulsado);
+            for (letra, l) in [("lana", t.ink), ("media", t.ink_soft)] {
+                let c = contraste(l, t.selected);
                 assert!(c >= 4.5, "{tema}: {letra} sobre lo elegido: {c:.2}");
             }
-            for boton in [t.azul, t.azul_vivo] {
-                assert!(contraste(t.sobre_azul, boton) >= 4.5, "{tema}: la letra del botón");
+            for boton in [t.accent, t.accent_hover] {
+                assert!(contraste(t.on_accent, boton) >= 4.5, "{tema}: la letra del botón");
             }
         }
     }
 
     #[test]
     fn los_logos_de_las_marcas_se_ven_y_no_chillan() {
-        for (tema, t) in [("Negro", NEGRO), ("Blanco", BLANCO)] {
+        for (tema, t) in [("Tetsu", TETSU), ("Washi", WASHI)] {
             for (casa, marca) in TODAS.into_iter().filter_map(|casa| Some((casa, de_la_marca(casa)?))) {
                 for fondos in [&t.fondos()[..], &t.macizos()[..]] {
                     let pintado = apagado(marca, fondos);
@@ -486,9 +499,9 @@ mod pruebas {
             Casa::OpenAi, Casa::Xai, Casa::Moonshot, Casa::Zai, Casa::Xiaomi, Casa::StepFun, Casa::Nous, Casa::GitHub,
             Casa::OpenCode, Casa::Ollama, Casa::Together, Casa::Vercel, Casa::Otra,
         ];
-        for t in [NEGRO, BLANCO] {
+        for t in [TETSU, WASHI] {
             for casa in TODAS {
-                let neutro = t.lana_media();
+                let neutro = t.ink_soft();
                 let (suelto, en_macizo) = (t.de_marca(casa, neutro), t.de_marca_en_macizo(casa, neutro));
                 assert_eq!((suelto == neutro, en_macizo == neutro), (neutras.contains(&casa), neutras.contains(&casa)), "{casa:?}");
             }
@@ -497,8 +510,29 @@ mod pruebas {
 
     #[test]
     fn el_kit_entiende_los_dos_temas() {
-        for t in [NEGRO, BLANCO] {
+        for t in [TETSU, WASHI] {
             serde_json::from_value::<ThemeConfig>(configuracion(&t, 15.)).unwrap();
+        }
+    }
+
+    /// The brand book is made from `docs/brand/TOKENS.json`: a color changed here and not there would be a lie.
+    #[test]
+    fn the_brand_book_says_the_same_colors() {
+        let book: serde_json::Value = serde_json::from_str(include_str!("../docs/brand/TOKENS.json")).unwrap();
+        for (theme, t) in [("tetsu", TETSU), ("washi", WASHI)] {
+            let ours = [
+                ("base", t.base), ("chrome", t.chrome), ("card", t.card), ("well", t.well), ("raised", t.raised),
+                ("selected", t.selected), ("line", t.line), ("line_strong", t.line_strong), ("ink", t.ink),
+                ("ink_hover", t.ink_hover), ("ink_soft", t.ink_soft), ("ink_muted", t.ink_muted), ("faint", t.faint),
+                ("accent", t.accent), ("accent_hover", t.accent_hover), ("on_accent", t.on_accent),
+                ("accent_ink", t.accent_ink), ("error", t.error), ("brass", t.brass), ("moss", t.moss),
+                ("terracotta", t.terracotta),
+            ];
+            let theirs = book["color"][theme].as_object().unwrap();
+            assert_eq!(theirs.len(), ours.len(), "{theme}");
+            for (name, color) in ours {
+                assert_eq!(theirs[name]["$value"], format!("#{color:06X}"), "{theme}: {name}");
+            }
         }
     }
 }

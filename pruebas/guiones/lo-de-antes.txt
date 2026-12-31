@@ -1,4 +1,4 @@
-# Lo hablado antes de un resumen y de empezar de nuevo se sigue viendo, también al volver a abrir Lup, y se nota lo que ya no
+# Lo hablado antes de un resumen y de empezar de nuevo se sigue viendo, también al volver a abrir kiri, y se nota lo que ya no
 # recuerda. Y desde ahí también se puede volver, solo en lo hablado.
 cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira

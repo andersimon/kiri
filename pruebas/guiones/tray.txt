@@ -1,5 +1,5 @@
-# Closing the window without stopping the AIs. No icon and no notification reach the screen: a driven Lup writes down in
-# tray.log what it would show, and `sigue tray.mjs` does what Explorer and a second start would, to this Lup alone.
+# Closing the window without stopping the AIs. No icon and no notification reach the screen: a driven kiri writes down in
+# tray.log what it would show, and `sigue tray.mjs` does what Explorer and a second start would, to this kiri alone.
 # Run it with TAM=3200x2000 where the Windows screen is at 200%.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1],[2]],"ias":{"1":"Claude","2":"Claude"},"nuevos":[1,2],"english":true}
@@ -20,20 +20,20 @@ sigue tray.mjs cpu 3000
 # X with two turns on: out of sight, and they go on.
 cierra
 sigue tray.mjs hidden
-sigue tray.mjs log icon: Lup: 2 working
-sigue tray.mjs log notice: Lup | Lup goes on working
+sigue tray.mjs log icon: kiri: 2 working
+sigue tray.mjs log notice: kiri | kiri goes on working
 sigue tray.mjs cpu 3000
 sigue tray.mjs log | Finished 2
-sigue tray.mjs log icon: Lup: nothing working
+sigue tray.mjs log icon: kiri: nothing working
 ha oído
 sigue tray.mjs show-log
-# Lup started a second time: the first one shows, with the same threads and both answers.
+# kiri started a second time: the first one shows, with the same threads and both answers.
 sigue tray.mjs second
 sigue tray.mjs visible
 sigue tray.mjs same-place
 pausa 1500
 screenshot 02-back-with-both-answers.png
-# A thread asks while Lup is hidden. It is not on the table any more, and its notification opens the window on it.
+# A thread asks while kiri is hidden. It is not on the table any more, and its notification opens the window on it.
 key secondary-1
 type pregunta 3
 key enter
@@ -42,7 +42,7 @@ key secondary-w
 pausa 500
 cierra
 sigue tray.mjs hidden
-sigue tray.mjs log icon: Lup: 1 waiting for you
+sigue tray.mjs log icon: kiri: 1 waiting for you
 sigue tray.mjs log | Waiting for you
 sigue tray.mjs click 1
 sigue tray.mjs visible
@@ -58,7 +58,7 @@ pausa 4000
 screenshot 04-a-terminal-too.png
 cierra
 sigue tray.mjs hidden
-sigue tray.mjs log icon: Lup: 1 working, 1 waiting for you
+sigue tray.mjs log icon: kiri: 1 working, 1 waiting for you
 sigue tray.mjs quit
 sigue tray.mjs visible
 pausa 1000

@@ -1,7 +1,7 @@
 //! The hourly budget of a rented machine, apart from the shots' (`budget`), and the one machine there may be.
 //!
 //! What keeps money from being lost: it is written on the disk before the machine is asked for; the machine carries the time
-//! at which RunPod stops it, which is moved a little ahead while Lup is open and never past the limit; and until RunPod says
+//! at which RunPod stops it, which is moved a little ahead while kiri is open and never past the limit; and until RunPod says
 //! that it is gone, it counts as running. Time always comes in as an argument. All of this takes a while where RunPod is
 //! asked: never on the window's thread.
 
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::super::provider::Trouble;
 use super::catalog::Sum;
-use super::runpod::{Client, Created, Found, Look, STOPS_WITHIN, Typed, is_pod_id};
+use super::runpod::{Client, Created, Found, Look, OUR_NAMES, STOPS_WITHIN, Typed, is_pod_id};
 use crate::guardado::{self, escribe_json, insiste};
 
 /// How far ahead the machine's stop time is put.
@@ -132,7 +132,7 @@ pub struct Lease {
     /// It is to be turned off: never renewed again, and deleted at every look until RunPod says that it is gone.
     #[serde(default)]
     pub off: bool,
-    /// Lup had not written it down: it was found in RunPod's list. It is shown, never renewed, and its limit is not known.
+    /// kiri had not written it down: it was found in RunPod's list. It is shown, never renewed, and its limit is not known.
     #[serde(default)]
     pub found: bool,
     /// What RunPod calls a found one. Empty for one that was rented here.
@@ -149,6 +149,11 @@ impl Lease {
     }
 
     fn own_name(&self) -> String {
+        format!("kiri-{}", self.ticket)
+    }
+
+    /// What it was called when the program was Lup.
+    fn lups_name(&self) -> String {
         format!("lup-{}", self.ticket)
     }
 
@@ -157,9 +162,9 @@ impl Lease {
         shown_name(&self.name())
     }
 
-    /// Whether its name is one that Lup gives. Another is never deleted from here.
-    pub fn is_lups(&self) -> bool {
-        self.name() == self.own_name()
+    /// Whether its name is one that kiri gives, or gave when it was Lup. Another is never deleted from here.
+    pub fn is_kiris(&self) -> bool {
+        self.name() == self.own_name() || self.name() == self.lups_name()
     }
 
     /// Whether it may be spending.
@@ -240,9 +245,9 @@ impl Lease {
             && self.machine.as_deref().is_none_or(is_pod_id)
     }
 
-    /// The rental of a machine of Lup's that is on and was not written down.
+    /// The rental of a machine of kiri's that is on and was not written down.
     fn of_found(client: &Client, machine: &Found, now: u64) -> Self {
-        let own = machine.name.strip_prefix("lup-").filter(|ticket| uuid::Uuid::parse_str(ticket).is_ok());
+        let own = OUR_NAMES.iter().find_map(|start| machine.name.strip_prefix(start)).filter(|ticket| uuid::Uuid::parse_str(ticket).is_ok());
         // With another name it gets a ticket that is not in it, so it is shown and never deleted.
         let ticket = own.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_string);
         let card_per_hour_micro = machine.per_hour_micro.unwrap_or(0);
@@ -294,7 +299,7 @@ pub enum NotRented {
     OffLater,
     /// A machine that was not written down is on at RunPod. Its name.
     Found(String),
-    /// That one was not made by Lup, so it is not deleted from here. Its name.
+    /// That one was not made by kiri, so it is not deleted from here. Its name.
     NotOurs(String),
 }
 
@@ -328,7 +333,7 @@ pub struct Keeper {
 }
 
 impl Keeper {
-    pub fn of_lup() -> Self {
+    pub fn of_kiri() -> Self {
         Self::at(guardado::sitio().join("studio").join("rented.json"))
     }
 
@@ -368,7 +373,7 @@ impl Keeper {
         self.file.with_extension("off")
     }
 
-    /// Held while something is done with the rental, by this Lup or by another.
+    /// Held while something is done with the rental, by this kiri or by another.
     fn holds(&self) -> Result<fs::File, NotRented> {
         if let Some(folder) = self.file.parent() {
             fs::create_dir_all(folder).map_err(|error| NotRented::Disk(error.to_string()))?;
@@ -417,7 +422,7 @@ impl Keeper {
             return Err(NotRented::TooLittle);
         }
         lease.until = lease.next_stop(now);
-        // The file is not all there is: whatever it says, a machine of Lup's that is on stops another.
+        // The file is not all there is: whatever it says, a machine of kiri's that is on stops another.
         if let Some(found) = self.takes_in_what_is_on(client, now)? {
             return Err(NotRented::Found(found.shown_name()));
         }
@@ -444,7 +449,7 @@ impl Keeper {
         }
         lease.off = wrong.is_some() || self.off_wish().exists();
         if lease.off {
-            // Written before going to delete it: if that fails, or Lup is closed, it is still to be deleted.
+            // Written before going to delete it: if that fails, or kiri is closed, it is still to be deleted.
             self.write(&lease).ok();
             if let Some(id) = lease.machine.clone() {
                 if matches!(client.looks(&id, &lease.name()), Look::On { .. } | Look::Stopped) && client.deletes(&id) {
@@ -462,12 +467,12 @@ impl Keeper {
         }
     }
 
-    /// Writes down a machine of Lup's that is on at RunPod and is in no file. Refused if RunPod cannot be asked.
+    /// Writes down a machine of kiri's that is on at RunPod and is in no file. Refused if RunPod cannot be asked.
     fn takes_in_what_is_on(&self, client: &Client, now: u64) -> Result<Option<Lease>, NotRented> {
         let list = client.lists().map_err(NotRented::Refused)?;
         let on = || list.iter().filter(|one| matches!(one.look, Look::On { .. } | Look::Unknown));
-        // One with a name of Lup's making first: that one can be turned off from here.
-        let found = on().map(|one| Lease::of_found(client, one, now)).min_by_key(|lease| !lease.is_lups());
+        // One with a name of kiri's making first: that one can be turned off from here.
+        let found = on().map(|one| Lease::of_found(client, one, now)).min_by_key(|lease| !lease.is_kiris());
         let Some(lease) = found else { return Ok(None) };
         // A wish left from before was not about this one.
         fs::remove_file(self.off_wish()).ok();
@@ -475,7 +480,7 @@ impl Keeper {
         Ok(Some(lease))
     }
 
-    /// When Lup opens with a key: a machine of Lup's that is on is shown, also without its file. It never rents.
+    /// When kiri opens with a key: a machine of kiri's that is on is shown, also without its file. It never rents.
     pub fn opens(&self, client: &Client, now: u64) -> Result<Option<Lease>, NotRented> {
         let _held = self.holds()?;
         self.sets_aside_half();
@@ -485,7 +490,7 @@ impl Keeper {
         }
     }
 
-    /// Looks at the machine and does what is due: takes it up again, moves its stop time, or turns it off. When Lup opens
+    /// Looks at the machine and does what is due: takes it up again, moves its stop time, or turns it off. When kiri opens
     /// and then every little while, while there is one running. It never rents.
     pub fn tend(&self, client: &Client, now: u64) -> Result<Option<Lease>, NotRented> {
         let _held = self.holds()?;
@@ -507,7 +512,7 @@ impl Keeper {
     fn looks_at_it(&self, client: &Client, now: u64, off: bool) -> Result<Option<Lease>, NotRented> {
         let Some(mut lease) = self.lease()?.filter(Lease::is_running) else { return self.lease() };
         let wished = off || self.off_wish().exists();
-        if wished && !lease.is_lups() {
+        if wished && !lease.is_kiris() {
             fs::remove_file(self.off_wish()).ok();
             return Err(NotRented::NotOurs(lease.shown_name()));
         }
@@ -607,7 +612,7 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            Self(std::env::temp_dir().join(format!("lup-rig-{name}-{}", uuid::Uuid::new_v4())))
+            Self(std::env::temp_dir().join(format!("kiri-rig-{name}-{}", uuid::Uuid::new_v4())))
         }
 
         fn keeper(&self) -> Keeper {
@@ -769,14 +774,38 @@ mod tests {
     fn a_machine_in_a_later_page_is_found_written_down_and_left_on() {
         let folder = Folder::new("pages");
         let first = r#"{"pods":[{"id":"other123","name":"mine","status":"RUNNING"}],"pagination":{"hasNextPage":true,"nextCursor":"a b&c"}}"#;
-        let then = r#"{"pods":[{"id":"pod123abc","name":"lup-3f2b8c1a-1111-4222-8333-444455556666","status":"RUNNING","cost":0.89,"disk":60}],"pagination":{"hasNextPage":false}}"#;
-        let fake = fake(vec![(200, first), (200, then), (200, r#"{"id":"pod123abc","name":"lup-3f2b8c1a-1111-4222-8333-444455556666","status":"RUNNING","cost":0.89}"#)]);
+        let then = r#"{"pods":[{"id":"pod123abc","name":"kiri-3f2b8c1a-1111-4222-8333-444455556666","status":"RUNNING","cost":0.89,"disk":60}],"pagination":{"hasNextPage":false}}"#;
+        let fake = fake(vec![(200, first), (200, then), (200, r#"{"id":"pod123abc","name":"kiri-3f2b8c1a-1111-4222-8333-444455556666","status":"RUNNING","cost":0.89}"#)]);
         let lease = folder.keeper().opens(&fake.client, START).unwrap().unwrap();
         assert!(lease.found && lease.is_running() && folder.keeper().lease().unwrap() == Some(lease));
         assert!(folder.keeper().tend(&fake.client, START + 3600).unwrap().unwrap().is_running(), "it is the person who turns it off");
         let asked = fake.asked();
         assert!(asked[1].starts_with("GET /v2/pods?cursor=a%20b%26c "), "{}", asked[1]);
         assert!(asked.iter().all(|one| one.starts_with("GET ")), "{asked:?}");
+    }
+
+    /// One rented by the program when it was called Lup costs by the hour all the same: it is seen, it stops another from
+    /// being rented, and the person can turn it off.
+    #[test]
+    fn a_machine_rented_in_lup_is_found_and_can_be_turned_off() {
+        let folder = Folder::new("of-lup");
+        let name = "lup-3f2b8c1a-1111-4222-8333-444455556666";
+        let fake = super::super::runpod::tests::fake_with(move |request| {
+            let one = format!(r#"{{"id":"pod123abc","name":"{name}","status":"RUNNING","cost":0.89,"disk":60}}"#);
+            Some(match request.split(' ').next().unwrap() {
+                "DELETE" => (204, String::new()),
+                _ if request.starts_with("GET /v2/pods ") => (200, format!(r#"{{"pods":[{one}]}}"#)),
+                _ => (200, one),
+            })
+        });
+        let lease = folder.keeper().opens(&fake.client, START).unwrap().expect("it is seen");
+        assert!(lease.found && lease.is_running() && lease.is_kiris(), "{lease:?}");
+        let plan = plan();
+        assert!(matches!(folder.keeper().rent(&fake.client, &plan, typed(&plan), START), Err(NotRented::AlreadyOne)));
+        assert!(folder.keeper().tend(&fake.client, START + 3600).unwrap().unwrap().is_running(), "only the person turns it off");
+        assert!(fake.asked().iter().all(|one| one.starts_with("GET ")), "{:?}", fake.asked());
+        assert!(!folder.keeper().turn_off(&fake.client, START + 3600).unwrap().unwrap().is_running());
+        assert!(fake.asked().last().is_some_and(|one| one.starts_with("DELETE ")), "{:?}", fake.asked());
     }
 
     #[test]

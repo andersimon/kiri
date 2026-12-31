@@ -81,7 +81,7 @@ impl Element for Gris {
         }
         let t = cx.t();
         let key = self.key.clone().map(|key| {
-            let chip = div().flex_none().px(px(5.)).rounded(px(5.)).border_1().border_color(t.hebra());
+            let chip = div().flex_none().px(px(5.)).rounded(px(5.)).border_1().border_color(t.line());
             chip.text_xs().line_height(rems(1.1)).child(key)
         });
         let mut texto = div()
@@ -90,7 +90,7 @@ impl Element for Gris {
             .gap(px(8.))
             .text_size(LETRA_DEL_CUADRO)
             .line_height(alto)
-            .text_color(t.lana_tenue())
+            .text_color(t.ink_muted())
             .child(div().min_w_0().truncate().child(self.texto.clone()))
             .children(key)
             .into_any_element();

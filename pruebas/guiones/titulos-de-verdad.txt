@@ -1,4 +1,4 @@
-# Con el Claude de verdad (gasta un poco, con Haiku): el título que pone el lobo y la lista de pasos encima del cuadro.
+# Con el Claude de verdad (gasta un poco, con Haiku): el título que pone kiri y la lista de pasos encima del cuadro.
 pausa 2500
 key secondary-k
 pausa 400

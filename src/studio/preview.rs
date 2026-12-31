@@ -1,4 +1,4 @@
-//! A shot's picture, that is looked through by moving the mouse over it. Lup has no video player inside: to see the clip moving
+//! A shot's picture, that is looked through by moving the mouse over it. kiri has no video player inside: to see the clip moving
 //! and hear it, it opens in the one the person has.
 
 use std::cell::Cell;
@@ -58,10 +58,10 @@ impl Render for Preview {
             .justify_center()
             .overflow_hidden()
             .rounded(px(8.))
-            .bg(t.hondo())
+            .bg(t.well())
             .child(canvas(move |place, _, _| measures.set(place), |_, _, _, _| {}).absolute().inset_0())
             .children(shown.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain)))
-            .children((self.at > 0).then(|| div().absolute().left_0().bottom_0().h(px(2.)).w(relative(along)).bg(t.lana_media())))
+            .children((self.at > 0).then(|| div().absolute().left_0().bottom_0().h(px(2.)).w(relative(along)).bg(t.ink_soft())))
             .on_mouse_move(cx.listener(|this, mouse: &MouseMoveEvent, _, cx| {
                 let at = under(mouse.position.x, this.place.get(), this.frames.len());
                 if at != this.at {

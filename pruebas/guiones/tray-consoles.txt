@@ -1,4 +1,4 @@
-# "Quit" and the consoles a Lup terminal has opened: what the person has on screen stays, what runs unseen ends. A console
+# "Quit" and the consoles a kiri terminal has opened: what the person has on screen stays, what runs unseen ends. A console
 # window shows on the screen of whoever runs this for some seconds, and is ended by the script: it has to be a normal one,
 # as only those does Windows hand to Windows Terminal.
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}

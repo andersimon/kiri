@@ -57,7 +57,7 @@ impl Cambios {
             .px_6()
             .text_center()
             .child(div().font_weight(FontWeight::SEMIBOLD).child(titulo))
-            .child(div().max_w(px(420.)).text_sm().text_color(cx.t().lana_tenue()).child(detalle));
+            .child(div().max_w(px(420.)).text_sm().text_color(cx.t().ink_muted()).child(detalle));
         Some(self.marcado.con_menu(centro).into_any_element())
     }
 
@@ -114,7 +114,7 @@ impl Cambios {
                 .small()
                 .selected(aqui)
                 .accessibility_label(nombre.clone())
-                .text_color(if aqui { t.lana() } else { t.lana_tenue() })
+                .text_color(if aqui { t.ink() } else { t.ink_muted() })
                 .child(div().min_w_0().truncate().child(nombre))
         };
         let sin_mandar = self.sin_mandar().len();
@@ -142,7 +142,7 @@ impl Cambios {
                     .p(px(2.))
                     .rounded(px(9.))
                     .border_1()
-                    .border_color(t.hebra())
+                    .border_color(t.line())
                     .child(una("mira-todo", t!("changes.all").into_owned(), todo).flex_none().on_click(cx.listener(|este, _, _, cx| {
                         este.pasa_a_mirar(Mira::Todo, cx);
                     })))
@@ -156,7 +156,7 @@ impl Cambios {
                     ))),
             )
             .children(self.otros_chats(cx))
-            .child(div().flex_1().min_w_0().truncate().text_right().text_xs().text_color(t.lana_tenue()).children(vistos))
+            .child(div().flex_1().min_w_0().truncate().text_right().text_xs().text_color(t.ink_muted()).children(vistos))
             .children((sin_mandar > 0).then(|| {
                 Button::new("manda-los-comentarios")
                     .primary()
@@ -202,7 +202,7 @@ impl Cambios {
         }
         let zona = self.marcado.zona(Zona::Fija).v_flex().flex_none().gap_0p5().px_4().pt_1().pb_2();
         let frases = frases.into_iter().map(|frase| div().child(self.marcado.llano(frase, cx)));
-        Some(self.marcado.con_menu(zona.text_xs().text_color(cx.t().lana_tenue()).children(frases)).into_any_element())
+        Some(self.marcado.con_menu(zona.text_xs().text_color(cx.t().ink_muted()).children(frases)).into_any_element())
     }
 
     fn lo_que_no_se_ve(&self, cx: &App) -> Vec<String> {

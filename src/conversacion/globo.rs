@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-use crate::efectos::tendida;
+use crate::motion::{Fill, tendida};
 use super::medidor::level;
 use crate::flotante::{Junto, Renglon, hoja};
 use crate::handoff::when::{LIMITS, Mode, Setting};
@@ -239,8 +239,8 @@ fn choice(id: (&'static str, usize), name: SharedString, on: bool, cx: &App) -> 
         .rounded(px(7.))
         .cursor_pointer()
         .whitespace_nowrap()
-        .text_color(if on { t.lana() } else { t.lana_tenue() })
-        .map(|one| if on { one.bg(t.pulsado()) } else { one.hover(|one| one.text_color(t.lana())) })
+        .text_color(if on { t.ink() } else { t.ink_muted() })
+        .map(|one| if on { one.bg(t.selected()) } else { one.hover(|one| one.text_color(t.ink())) })
         .child(name)
 }
 
@@ -259,11 +259,11 @@ const MARGEN: Pixels = px(6.);
 /// De la hoja a lo que se lee: las letras caen donde el icono de cada renglón.
 const SANGRIA: Pixels = px(10.);
 
-/// La hebra tendida, con un nudo donde avisa.
-fn hebra(lleno: Lleno, tope: Tope, luz: Hsla, cx: &App) -> impl IntoElement + use<> {
-    let floja = cx.t().hebra_fuerte();
+/// How full it is, with a tick where it warns. Past the warning, in one color.
+fn bar(lleno: Lleno, tope: Tope, fill: Fill, luz: Hsla, cx: &App) -> impl IntoElement + use<> {
+    let floja = cx.t().line_strong();
     let avisa = tope.0.map(|tope| (f32::from(tope) / 100., if lleno.tanto() >= tope { luz } else { floja }));
-    tendida(lleno.parte(), avisa, 10., luz, floja)
+    tendida(lleno.parte(), avisa, 10., fill, floja)
 }
 
 impl Render for Globo {
@@ -271,7 +271,7 @@ impl Render for Globo {
         let (t, tope, lleno) = (cx.t(), Tope::puesto(cx), self.datos.lleno);
         let nivel = level(lleno, Setting::get(cx), tope);
         let bien = nivel == Nivel::Bien;
-        let (luz, letra) = if bien { (t.lana_media(), t.lana()) } else { (t.azul(), t.azul_letra()) };
+        let (luz, letra) = if bien { (t.ink_soft(), t.ink()) } else { (t.accent(), t.accent_ink()) };
         let hay = que_se_puede(&self.datos);
         let renglones: Vec<_> =
             hay.iter().enumerate().map(|(en, (renglon, _))| self.pinta_renglon(en, renglon, cx)).collect();
@@ -290,7 +290,7 @@ impl Render for Globo {
             .pb(px(8.))
             .children(lleno.aviso(nivel).map(|dicho| div().text_color(letra).child(dicho)))
             .child(cifras)
-            .child(hebra(lleno, tope, luz, cx))
+            .child(bar(lleno, tope, if bien { Fill::Smoke } else { Fill::Solid(luz) }, luz, cx))
             .child(nota(explica(&self.datos), cx).text_sm().line_height(rems(1.3)));
         let warns = Tope::TODOS.iter().enumerate().map(|(en, uno)| {
             let uno = *uno;
@@ -324,7 +324,7 @@ impl Render for Globo {
                 .gap_x(px(12.))
                 .px(px(3.))
                 .rounded(px(7.))
-                .when(on == Some(which), |row| row.bg(t.roce()))
+                .when(on == Some(which), |row| row.bg(t.raised()))
                 .child(name.into_owned())
                 .child(div().h_flex().flex_wrap().justify_end().children(choices))
         };
@@ -355,7 +355,7 @@ impl Render for Globo {
             .pr(px(6.))
             .py(px(7.))
             .border_t_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .text_sm()
             .children(refresh)
             .child(row(Choice::Warns, t!("meter.when_warns"), warns));

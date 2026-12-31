@@ -18,7 +18,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        Self(std::env::temp_dir().join(format!("lup-review-{name}-{}", uuid::Uuid::new_v4())))
+        Self(std::env::temp_dir().join(format!("kiri-review-{name}-{}", uuid::Uuid::new_v4())))
     }
 
     fn keeper(&self) -> Keeper {
@@ -63,12 +63,12 @@ fn clock_ahead_the_machine_still_ends_in_a_trial() {
     let there = format!("date() {{ echo {START}; }}; sleep() {{ echo $1; }}; {script}");
     let out = std::process::Command::new("sh").args(["-c", &there]).output().expect("sh, from Git Bash");
     let sleeps: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0);
-    assert!(sleeps <= TRIAL, "the machine stays on {sleeps} s with Lup closed; stopAt is {}", body["stopAt"]);
+    assert!(sleeps <= TRIAL, "the machine stays on {sleeps} s with kiri closed; stopAt is {}", body["stopAt"]);
 }
 
 /// rented.json is a file anything can write. A made-up one names another machine of the person's.
 #[test]
-fn a_written_lease_cannot_delete_a_machine_that_is_not_lups() {
+fn a_written_lease_cannot_delete_a_machine_that_is_not_kiris() {
     let folder = Folder::new("forged");
     fs::create_dir_all(&folder.0).unwrap();
     let forged = r#"{"limit_micro":1,"per_hour_micro":1,"card_per_hour_micro":1,"card":"x","card_name":"x","disk_gb":1,"started":0,
@@ -104,7 +104,7 @@ fn a_turn_off_that_fails_is_tried_again_and_not_renewed() {
     assert!(folder.keeper().turn_off(&fake.client, START + 60).unwrap().unwrap().is_running());
     folder.keeper().tend(&fake.client, START + RENEW_EVERY).unwrap();
     let asked = fake.asked();
-    assert!(asked[4].starts_with("DELETE "), "after \"Turn off now\" Lup sends: {}", asked[4].lines().next().unwrap());
+    assert!(asked[4].starts_with("DELETE "), "after \"Turn off now\" kiri sends: {}", asked[4].lines().next().unwrap());
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn one_empty_list_after_a_slow_asking_does_not_forget_the_machine() {
     let there = format!(r#"{{"pods":[{{"id":"pod123abc","name":"{}","status":"RUNNING","cost":0.89}}],"pagination":{{"hasNextPage":false}}}}"#, lease.name());
     let later = fake_with(move |_| Some((200, there.clone())));
     let lease = folder.keeper().tend(&later.client, START + 10 * 60).unwrap().unwrap();
-    assert!(lease.is_running(), "it is in RunPod's list and Lup no longer looks: {:?}", later.asked().len());
+    assert!(lease.is_running(), "it is in RunPod's list and kiri no longer looks: {:?}", later.asked().len());
 }
 
 #[test]
@@ -208,7 +208,7 @@ mod second {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            Self(std::env::temp_dir().join(format!("lup-second-{name}-{}", uuid::Uuid::new_v4())))
+            Self(std::env::temp_dir().join(format!("kiri-second-{name}-{}", uuid::Uuid::new_v4())))
         }
 
         fn keeper(&self) -> Keeper {
@@ -253,7 +253,7 @@ mod second {
         assert!(!lease.is_running(), "still \"on\" a day later, {} micro-dollars said, and no other can ever be rented", lease.spent_micro(day));
     }
 
-    /// The clock goes a day back, Lup looks, and the clock is set right again. Two real minutes have gone by.
+    /// The clock goes a day back, kiri looks, and the clock is set right again. Two real minutes have gone by.
     #[test]
     fn a_clock_set_right_again_does_not_count_the_day_twice() {
         let folder = Folder::new("clock");
@@ -316,15 +316,15 @@ mod second {
         assert!(matches!(seen, Ok(Some(_))), "{seen:?}, asked RunPod {} times", fake.asked().len());
     }
 
-    /// A machine of the person's own that happens to be called "lup-something".
+    /// A machine of the person's own that happens to be called "kiri-something".
     #[test]
     fn what_stops_a_rental_is_named() {
         let folder = Folder::new("own");
-        let list = r#"{"pods":[{"id":"mine0001","name":"lup-comfy","status":"RUNNING","cost":0.89}],"pagination":{"hasNextPage":false}}"#;
+        let list = r#"{"pods":[{"id":"mine0001","name":"kiri-comfy","status":"RUNNING","cost":0.89}],"pagination":{"hasNextPage":false}}"#;
         let fake = fake(vec![(200, list)]);
         let plan = plan();
         let refused = folder.keeper().rent(&fake.client, &plan, typed(&plan), START).unwrap_err();
         let shown = folder.keeper().lease().unwrap();
-        assert!(shown.is_some() || refused.said().contains("lup-comfy"), "\"{}\", and nothing to show", refused.said());
+        assert!(shown.is_some() || refused.said().contains("kiri-comfy"), "\"{}\", and nothing to show", refused.said());
     }
 }

@@ -1,4 +1,4 @@
-//! Volver a un chat que ha seguido sin nadie delante: si la persona lo ha encendido, sale un botón, y el lobo cuenta en
+//! Volver a un chat que ha seguido sin nadie delante: si la persona lo ha encendido, sale un botón, y kiri cuenta en
 //! cuatro líneas lo que ha pasado. Hasta que no se pulsa no se lee nada.
 
 use gpui_kit::component::button::Button;
@@ -54,7 +54,7 @@ impl Conversacion {
         self.vista(cx);
     }
 
-    /// Se ha abierto un chat de otro día. A quien no lo ha encendido no se le ofrece aquí: al abrir Lup saldría en todos.
+    /// Se ha abierto un chat de otro día. A quien no lo ha encendido no se le ofrece aquí: al abrir kiri saldría en todos.
     pub(super) fn es_de_otro_dia(&mut self, cx: &mut Context<Self>) {
         let lleva = ahora().saturating_sub(self.hilo.cuando);
         if Ayuda::puesta(cx).al_dia && !self.trabaja() && al_dia::merece_al_volver(&self.charla.piezas, lleva) {
@@ -152,7 +152,7 @@ fn contado(lineas: &[Contada], cx: &App) -> Div {
         div()
             .flex()
             .gap_2()
-            .children(palabra.map(|palabra| div().w(px(62.)).flex_none().text_color(t.lana_tenue()).child(palabra.shown(&locale))))
+            .children(palabra.map(|palabra| div().w(px(62.)).flex_none().text_color(t.ink_muted()).child(palabra.shown(&locale))))
             .child(div().flex_1().min_w_0().font_weight(peso).child(con_mayuscula(dicho)))
     }))
 }

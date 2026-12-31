@@ -1,4 +1,4 @@
-//! The images Lup keeps: those the person sent and those a tool answered with. Each one is a file of its own in
+//! The images kiri keeps: those the person sent and those a tool answered with. Each one is a file of its own in
 //! `images/`, named by the sum of what it holds, so the saved chat only carries the name and the same image is kept once.
 //! All together they have a limit: past it, the ones used longest ago go. It only ever removes files with such a name.
 
@@ -137,7 +137,7 @@ mod tests {
     }
 
     fn throwaway() -> PathBuf {
-        std::env::temp_dir().join(format!("lup-kept-{}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("kiri-kept-{}", uuid::Uuid::new_v4()))
     }
 
     #[test]

@@ -16,14 +16,14 @@ use super::{Catalogo, Claves, Como, Contenido, Enter, Fila, MoveDown, MoveUp, Pr
 use crate::piezas::Pulsable as _;
 use crate::tema::{ConTintes as _, FIJA};
 
-/// "Works with OpenCode, Claude Code and what the wolf does."
+/// "Works with OpenCode, Claude Code and what kiri does by itself."
 fn para_que_vale(uno: &Proveedor) -> String {
     let conocido = uno.conocido();
     let claude = conocido.is_some_and(|uno| uno.claude.is_some()).then_some("Claude Code");
     let codex = conocido.is_some_and(|uno| uno.codex.is_some()).then_some("Codex");
-    let lobo = uno.direccion().map(|_| t!("keys.what_the_wolf_does").into_owned());
+    let itself = uno.direccion().map(|_| t!("keys.what_kiri_does_itself").into_owned());
     let programs = [Some("OpenCode"), claude, codex].into_iter().flatten().map(String::from);
-    let valen: Vec<String> = programs.chain(lobo).collect();
+    let valen: Vec<String> = programs.chain(itself).collect();
     t!("keys.works_with", list = crate::i18n::and(&valen, &crate::i18n::current())).into_owned()
 }
 
@@ -33,7 +33,7 @@ fn servidor(pagina: &str) -> String {
 }
 
 fn pequeno(cx: &App) -> Div {
-    div().max_w(px(470.)).text_sm().line_height(rems(1.35)).text_color(cx.t().lana_tenue())
+    div().max_w(px(470.)).text_sm().line_height(rems(1.35)).text_color(cx.t().ink_muted())
 }
 
 impl Contenido {
@@ -53,7 +53,7 @@ impl Contenido {
             .v_flex()
             .flex_none()
             .rounded(px(10.))
-            .when(abierta, |caja| caja.bg(t.hondo()).border_1().border_color(t.hebra()))
+            .when(abierta, |caja| caja.bg(t.well()).border_1().border_color(t.line()))
             .child(
                 div()
                     .id(("proveedor", n))
@@ -65,15 +65,15 @@ impl Contenido {
                     .px(px(12.))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .when(elegida && !abierta, |fila| fila.bg(t.roce()))
-                    .hover(|fila| fila.bg(t.roce()))
+                    .when(elegida && !abierta, |fila| fila.bg(t.raised()))
+                    .hover(|fila| fila.bg(t.raised()))
                     .child(
                         div()
                             .v_flex()
                             .flex_1()
                             .min_w_0()
                             .child(div().truncate().font_weight(FontWeight::SEMIBOLD).line_height(rems(1.3)).child(nombre))
-                            .child(div().truncate().text_xs().line_height(rems(1.1)).text_color(t.lana_tenue()).child(detalle)),
+                            .child(div().truncate().text_xs().line_height(rems(1.1)).text_color(t.ink_muted()).child(detalle)),
                     )
                     .children(lado)
                     .on_click(cx.listener(move |este, _, window, cx| este.elige(n, window, cx))),
@@ -95,9 +95,9 @@ impl Contenido {
                         .pulsable(t!("keys.where_said"))
                         .cursor_pointer()
                         .text_xs()
-                        .text_color(t.lana_tenue())
+                        .text_color(t.ink_muted())
                         .underline()
-                        .hover(|enlace| enlace.text_color(t.lana()))
+                        .hover(|enlace| enlace.text_color(t.ink()))
                         .child(t!("keys.stated_by", site = servidor(donde), when = t!(datos.cuando)))
                         .on_click(move |_, _, cx| cx.open_url(donde)),
                 ),
@@ -119,9 +119,9 @@ impl Contenido {
         };
         Some(match &self.como {
             Como::Nada => return None,
-            Como::Probando => linea(IconName::CircleDot, t.azul_letra(), t!("keys.asking").into_owned()),
-            Como::Bien(dicho) => linea(IconName::Check, t.lana(), dicho.clone()),
-            Como::Mal(dicho) => linea(IconName::CircleAlert, t.grana(), dicho.clone()),
+            Como::Probando => linea(IconName::CircleDot, t.accent_ink(), t!("keys.asking").into_owned()),
+            Como::Bien(dicho) => linea(IconName::Check, t.ink(), dicho.clone()),
+            Como::Mal(dicho) => linea(IconName::CircleAlert, t.error(), dicho.clone()),
         })
     }
 
@@ -229,9 +229,9 @@ impl Contenido {
                 };
                 let lado = div().flex_none().text_sm();
                 let lado = match &puesto.tapada {
-                    Some(tapada) => lado.font_family(FIJA).text_color(t.lana_tenue()).child(tapada.clone()),
-                    None if puesto.listo() => lado.text_color(t.lana_tenue()).child(t!("payment.no_key")),
-                    None => lado.text_color(t.azul_letra()).child(t!("keys.missing")),
+                    Some(tapada) => lado.font_family(FIJA).text_color(t.ink_muted()).child(tapada.clone()),
+                    None if puesto.listo() => lado.text_color(t.ink_muted()).child(t!("payment.no_key")),
+                    None => lado.text_color(t.accent_ink()).child(t!("keys.missing")),
                 };
                 let abierto = self.abierto.as_ref().is_some_and(|abierto| abierto.id == uno.id);
                 let dentro = abierto.then(|| self.detalle_de_uno_puesto(puesto, cx));
@@ -239,7 +239,7 @@ impl Contenido {
             })
             .collect();
         // At the right, where the others say how they are: every name starts at the same place.
-        let mas = Icon::new(IconName::Plus).size(px(16.)).flex_none().text_color(cx.t().lana_media());
+        let mas = Icon::new(IconName::Plus).size(px(16.)).flex_none().text_color(cx.t().ink_soft());
         let (more, which) = (t!("keys.add_another").into_owned(), t!("keys.add_another_hint").into_owned());
         filas.push(self.fila(puestos.len(), more, which, Some(mas.into_any_element()), None, cx));
         filas
@@ -302,7 +302,7 @@ impl Contenido {
             div()
                 .v_flex()
                 .gap(px(5.))
-                .child(div().text_sm().text_color(t.lana_media()).child(nombre))
+                .child(div().text_sm().text_color(t.ink_soft()).child(nombre))
                 .child(Input::new(cuadro))
         };
         div()
@@ -318,7 +318,7 @@ impl Contenido {
                 div()
                     .v_flex()
                     .gap(px(5.))
-                    .child(div().text_sm().text_color(t.lana_media()).child(t!("keys.key_if_asked")))
+                    .child(div().text_sm().text_color(t.ink_soft()).child(t!("keys.key_if_asked")))
                     .child(self.pon_la_clave(None, cx)),
             )
     }
@@ -372,7 +372,7 @@ impl Render for Contenido {
                 let vuelta = hay_puestos.then(|| self.vuelta(t!("keys.yours"), cx));
                 caja.children(vuelta)
                     .child(div().flex_none().px(px(20.)).pb(px(10.)).child(Input::new(&self.busca).prefix(
-                        Icon::new(IconName::Search).size(px(15.)).text_color(cx.t().lana_tenue()),
+                        Icon::new(IconName::Search).size(px(15.)).text_color(cx.t().ink_muted()),
                     )))
                     .children(dicho)
                     .child(lista(filas))

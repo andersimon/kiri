@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="%{lang}">
+<head>
+<meta charset="utf-8">
+<title>kiri</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#12161A" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#EAE3D5" media="(prefers-color-scheme: light)">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="/mark-day.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/kiri.css">
+<script type="module" src="/kiri.js"></script>
+</head>
+<body>
+<div id="todo">
+  <p id="corte" role="status" hidden></p>
+
+  <section id="entrada" class="sala">
+    <div class="centro">
+      <picture><source srcset="/mark-night.svg" media="(prefers-color-scheme: dark)"><img src="/mark-day.svg" alt="" width="72" height="72"></picture>
+      <h1 id="entrada-titulo">%{phone_page.entering}</h1>
+      <p id="entrada-dicho"></p>
+      <button id="entrada-otra" class="lleno" hidden>%{mobile.retry}</button>
+      <form id="entrada-pega" hidden>
+        <label for="entrada-enlace">%{phone_page.paste_link}</label>
+        <input id="entrada-enlace" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200">
+        <button class="hueco">%{phone_page.get_in}</button>
+      </form>
+      <noscript>%{phone_page.needs_script}</noscript>
+    </div>
+  </section>
+
+  <main id="lista" class="sala" hidden>
+    <header class="arriba">
+      <picture><source srcset="/mark-night.svg" media="(prefers-color-scheme: dark)"><img src="/mark-day.svg" alt="" width="32" height="32"></picture>
+      <h1>kiri <small id="ordenador"></small></h1>
+      <button id="nuevo" class="solo" aria-label="%{panel.new_thread}"></button>
+    </header>
+    <div id="hilos" class="corre"></div>
+  </main>
+
+  <main id="chat" class="sala" hidden>
+    <header class="arriba">
+      <button id="atras" class="solo" aria-label="%{phone_page.back_to_list}"></button>
+      <div class="cual"><h1 id="chat-titulo"></h1><p id="chat-dicho"></p></div>
+    </header>
+    <div id="hablado" class="corre" tabindex="-1">
+      <button id="mas" class="hueco" hidden>%{chat.earlier.see}</button>
+      <div id="piezas" role="log" aria-label="%{phone_page.conversation}"></div>
+    </div>
+    <div class="abajo">
+      <button id="al-final" hidden>%{chat.to_the_end}</button>
+      <div id="tarjeta" role="region" aria-label="%{status.waiting}" hidden></div>
+      <div id="cola"></div>
+      <p id="no-pregunta" hidden>%{phone_page.never_asks}</p>
+      <p id="no-se-puede" hidden></p>
+      <form id="escribe">
+        <textarea id="texto" rows="1" maxlength="20000" enterkeyhint="enter" aria-label="%{phone_page.message}"></textarea>
+        <button type="button" id="para" class="solo" aria-label="%{chat.agents.stop}" hidden></button>
+        <button id="manda" class="solo" aria-label="%{comments.send}" disabled></button>
+      </form>
+      <button type="button" id="ya" hidden>%{phone_page.drop_and_answer}</button>
+    </div>
+  </main>
+
+  <main id="empieza" class="sala" hidden>
+    <header class="arriba">
+      <button id="empieza-atras" class="solo" aria-label="%{phone_page.back_to_list}"></button>
+      <div class="cual"><h1>%{panel.new_thread}</h1></div>
+    </header>
+    <form id="empieza-con" class="corre">
+      <fieldset id="carpetas"><legend>%{phone_page.where}</legend></fieldset>
+      <fieldset id="ias"><legend>%{phone_page.who_with}</legend></fieldset>
+      <label for="empieza-texto">%{phone_page.what_to_do}</label>
+      <textarea id="empieza-texto" rows="4" maxlength="20000"></textarea>
+      <p class="pista">%{phone_page.add_on_computer}</p>
+      <button id="empieza-ya" class="lleno" disabled>%{start.begin}</button>
+    </form>
+  </main>
+
+  <div id="dice" role="status" hidden></div>
+</div>
+</body>
+</html>

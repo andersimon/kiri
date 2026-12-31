@@ -219,12 +219,12 @@ fn renglon(cosa: &Cosa) -> CommandItem {
             .w_full()
             .gap_3()
             .child(div().h_flex().justify_center().w(px(22.)).flex_none().map(|hueco| match &cosa.dibujo {
-                Dibujo::Icono(icono) => hueco.child(Icon::new(icono.clone()).small().text_color(t.lana_tenue())),
+                Dibujo::Icono(icono) => hueco.child(Icon::new(icono.clone()).small().text_color(t.ink_muted())),
                 Dibujo::Hebra(estado) => hueco.child(glifo_quieto(*estado, estado.color(&t))),
             }))
             .child(div().flex_none().max_w(relative(0.7)).truncate().child(cosa.nombre.clone()))
-            .child(div().flex_1().min_w_0().truncate().text_sm().text_color(t.lana_media()).child(cosa.detalle.clone()))
-            .child(div().flex_none().text_sm().text_color(t.lana_media()).child(SharedString::from(cosa.tecla.clone())))
+            .child(div().flex_1().min_w_0().truncate().text_sm().text_color(t.ink_soft()).child(cosa.detalle.clone()))
+            .child(div().flex_none().text_sm().text_color(t.ink_soft()).child(SharedString::from(cosa.tecla.clone())))
     })
 }
 
@@ -261,8 +261,8 @@ impl Render for Paleta {
                     .max_w(relative(0.94))
                     .rounded(px(11.))
                     .border_1()
-                    .border_color(t.hebra_fuerte())
-                    .bg(t.realce())
+                    .border_color(t.line_strong())
+                    .bg(t.card())
                     .overflow_hidden()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
@@ -274,7 +274,7 @@ impl Render for Paleta {
                             .placeholder(que)
                             .max_h(px(440.))
                             .empty(move |_, _, cx| {
-                                let hueco = div().px_4().text_center().text_color(cx.t().lana_tenue());
+                                let hueco = div().px_4().text_center().text_color(cx.t().ink_muted());
                                 hueco.when(!nada.is_empty(), |hueco| hueco.py_6().child(SharedString::from(nada.clone())))
                             })
                             .on_query(move |pide, _, cx| {

@@ -1,6 +1,6 @@
 //! Lo que va a pasar al volver y, si la persona dice que sí, hacerlo: primero una copia de cómo está todo, luego vuelven
 //! los archivos y al final se mira en el disco que de verdad han vuelto. Los de Claude los devuelve él. Los de las demás,
-//! Lup, con lo que ha ido apuntando (`diario.rs`).
+//! kiri, con lo que ha ido apuntando (`diario.rs`).
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ const CABE: usize = 3 << 20;
 #[derive(Debug, Clone)]
 pub enum Quien {
     Claude(AQuien),
-    Lup,
+    Kiri,
 }
 
 /// Un archivo que volvería.
@@ -98,9 +98,9 @@ pub fn que_volveria(a_quien: &AQuien, tocados: &[Tocado], copias: &Path) -> Resu
     Ok((files, linked))
 }
 
-/// Lo mismo, con las copias de Lup: los que no están ya como entonces. Aparte, todos los que no se sabe cómo estaban, con
+/// Lo mismo, con las copias de kiri: los que no están ya como entonces. Aparte, todos los que no se sabe cómo estaban, con
 /// los que ya venían en `sin_saber` and those behind a link in `project`.
-pub fn los_de_lup(tocados: &[Tocado], sin_saber: &[PathBuf], copias: &Path, project: &Path) -> (Vec<Archivo>, Vec<PathBuf>) {
+pub fn los_de_kiri(tocados: &[Tocado], sin_saber: &[PathBuf], copias: &Path, project: &Path) -> (Vec<Archivo>, Vec<PathBuf>) {
     let (mut vuelven, mut no, mut marcados) = (vec![], sin_saber.to_vec(), vec![]);
     for tocado in tocados {
         // What is behind a link is not even read. Being in `no`, its other ends stay too.
@@ -251,7 +251,7 @@ pub fn vuelve(quien: &Quien, vistos: &[Archivo], se_quedan: &[PathBuf], copias: 
         Quien::Claude(a_quien) => {
             a_quien.que_volveria().map_err(en_claro)?.into_iter().partition(|ruta| behind_a_link(ruta, &a_quien.proyecto))
         }
-        Quien::Lup => (vec![], vistos.iter().map(|visto| visto.ruta.clone()).collect()),
+        Quien::Kiri => (vec![], vistos.iter().map(|visto| visto.ruta.clone()).collect()),
     };
     let los_mismos = ahora.len() == vistos.len() && ahora.iter().all(|ruta| vistos.iter().any(|visto| visto.ruta == *ruta));
     // A link first: what is behind it is not read to compare.
@@ -345,8 +345,8 @@ mod pruebas {
     }
 
     #[test]
-    fn con_las_copias_de_lup_vuelven_los_suyos_y_lo_del_otro_ni_se_toca() {
-        let casa = Casa::nueva("de-lup");
+    fn con_las_copias_de_kiri_vuelven_los_suyos_y_lo_del_otro_ni_se_toca() {
+        let casa = Casa::nueva("de-kiri");
         let ruta = |nombre: &str| casa.sitio().join(nombre);
         let del_otro = b"\xff\xfe del otro\r\nsin tocar\n";
         for (nombre, dice) in [("a@v1", &b"uno\r\n"[..]), ("a.md", b"dos\r\n"), ("nuevo.md", b"x"), ("igual.md", b"uno\r\n"), ("otro.md", del_otro), ("a mano.md", b"tres")] {
@@ -361,22 +361,22 @@ mod pruebas {
             // Lo borró ella, y así sigue: nadie más lo ha tocado.
             Tocado { borro: true, ..tocado(&ruta("borrado.md"), Some("a@v1"), None) },
         ];
-        let (vuelven, no) = los_de_lup(&tocados, &[], casa.sitio(), casa.sitio());
+        let (vuelven, no) = los_de_kiri(&tocados, &[], casa.sitio(), casa.sitio());
         let vistos: Vec<_> = vuelven.iter().map(|uno| (uno.ruta.clone(), uno.otra_mano)).collect();
         assert_eq!(vistos, [
             (ruta("a.md"), false), (ruta("nuevo.md"), false), (ruta("a mano.md"), true), (ruta("borrado.md"), false),
         ]);
         assert_eq!(no, [ruta("sin copia.md")]);
-        let vuelto = vuelve(&Quien::Lup, &vuelven, &[ruta("a mano.md")], ruta("copia")).unwrap();
+        let vuelto = vuelve(&Quien::Kiri, &vuelven, &[ruta("a mano.md")], ruta("copia")).unwrap();
         assert_eq!((vuelto.archivos.len(), vuelto.no.len()), (3, 0));
         let hay = |nombre: &str| copia::lee(&ruta(nombre)).unwrap();
         assert_eq!([hay("a.md"), hay("borrado.md"), hay("nuevo.md")], [Some(b"uno\r\n".to_vec()), Some(b"uno\r\n".to_vec()), None]);
         assert_eq!([hay("otro.md"), hay("a mano.md")], [Some(del_otro.to_vec()), Some(b"tres".to_vec())]);
         // Si algo cambia entre que se enseña y se dice que sí, no se toca nada.
         std::fs::write(ruta("a.md"), "dos\r\n").unwrap();
-        let (vuelven, _) = los_de_lup(&tocados[..1], &[], casa.sitio(), casa.sitio());
+        let (vuelven, _) = los_de_kiri(&tocados[..1], &[], casa.sitio(), casa.sitio());
         std::fs::write(ruta("a.md"), "recién escrito").unwrap();
-        assert!(vuelve(&Quien::Lup, &vuelven, &[], ruta("copia 2")).unwrap_err().contains("Nothing was touched"));
+        assert!(vuelve(&Quien::Kiri, &vuelven, &[], ruta("copia 2")).unwrap_err().contains("Nothing was touched"));
         assert_eq!(hay("a.md"), Some(b"reci\xc3\xa9n escrito".to_vec()));
     }
 
@@ -467,11 +467,11 @@ mod links {
         }
 
         fn look(&self, touched: &[Tocado]) -> (Vec<Archivo>, Vec<PathBuf>) {
-            los_de_lup(touched, &[], &self.base, &self.project)
+            los_de_kiri(touched, &[], &self.base, &self.project)
         }
 
         fn go_back(&self, files: &[Archivo]) -> Result<Vuelto, String> {
-            vuelve(&Quien::Lup, files, &[], self.base.join("copies"))
+            vuelve(&Quien::Kiri, files, &[], self.base.join("copies"))
         }
     }
 

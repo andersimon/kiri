@@ -1,4 +1,4 @@
-//! «Lup en el móvil»: encenderlo, el código que se enfoca, los móviles que hay dentro y apagarlo.
+//! «kiri en el móvil»: encenderlo, el código que se enfoca, los móviles que hay dentro y apagarlo.
 
 use std::mem::{Discriminant, discriminant};
 use std::time::Duration;
@@ -12,8 +12,8 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::Apunte;
-use crate::efectos::Codigo;
-use crate::marca::{self, Cara};
+use crate::motion::Codigo;
+use crate::brand;
 use crate::piezas::{Rato, boton, rato};
 use crate::tema::ConTintes as _;
 
@@ -104,7 +104,7 @@ impl PanelMovil {
             .pr(px(12.))
             .pt(px(16.))
             .pb(px(14.))
-            .child(marca::lobo(40., if puesto { Cara::Atenta } else { Cara::Tranquila }, cx).flex_none())
+            .child(brand::mark(40., cx))
             .child(
                 div()
                     .v_flex()
@@ -112,7 +112,7 @@ impl PanelMovil {
                     .min_w_0()
                     .gap(px(2.))
                     .child(div().text_size(rems(1.25)).line_height(rems(1.6)).font_weight(FontWeight::SEMIBOLD).child(t!("sidebar.phone")))
-                    .child(div().text_sm().line_height(rems(1.3)).text_color(t.lana_tenue()).child(dicho)),
+                    .child(div().text_sm().line_height(rems(1.3)).text_color(t.ink_muted()).child(dicho)),
             )
             .child(
                 boton("cierra-movil", IconName::X, t!("changes.close"))
@@ -127,17 +127,17 @@ impl PanelMovil {
                 .flex()
                 .items_start()
                 .gap(px(10.))
-                .child(Icon::new(icono).small().flex_none().mt(px(2.)).text_color(t.lana_tenue()))
-                .child(div().flex_1().min_w_0().line_height(rems(1.4)).text_color(t.lana_media()).child(dicho))
+                .child(Icon::new(icono).small().flex_none().mt(px(2.)).text_color(t.ink_muted()))
+                .child(div().flex_1().min_w_0().line_height(rems(1.4)).text_color(t.ink_soft()).child(dicho))
         };
         let mut enciende = |nombre| Self::pide("enciende-movil", nombre, Pide::Enciende { aunque_sea_publica: false }, cx).primary();
         let abajo = match &self.va {
-            Va::Buscando => div().text_color(t.lana_tenue()).child(t!("phone.looking_network")),
+            Va::Buscando => div().text_color(t.ink_muted()).child(t!("phone.looking_network")),
             Va::NoPuede(porque) => div()
                 .v_flex()
                 .items_start()
                 .gap(px(12.))
-                .child(div().line_height(rems(1.4)).text_color(t.grana()).child(porque.clone()))
+                .child(div().line_height(rems(1.4)).text_color(t.error()).child(porque.clone()))
                 .child(enciende(t!("mobile.retry"))),
             _ => div().h_flex().child(enciende(t!("phone.turn_on"))),
         };
@@ -159,7 +159,7 @@ impl PanelMovil {
             .v_flex()
             .gap(px(12.))
             .child(div().font_weight(FontWeight::SEMIBOLD).child(titulo))
-            .child(div().max_w(px(500.)).line_height(rems(1.45)).text_color(t.lana_media()).child(t!("phone.public_explain")))
+            .child(div().max_w(px(500.)).line_height(rems(1.45)).text_color(t.ink_soft()).child(t!("phone.public_explain")))
             .child(
                 div()
                     .h_flex()
@@ -182,7 +182,7 @@ impl PanelMovil {
             div()
                 .flex()
                 .gap(px(10.))
-                .child(div().flex_none().w(px(12.)).text_color(t.lana_tenue()).child(n))
+                .child(div().flex_none().w(px(12.)).text_color(t.ink_muted()).child(n))
                 .child(div().flex_1().min_w_0().line_height(rems(1.4)).child(dicho))
         };
         div()
@@ -201,12 +201,12 @@ impl PanelMovil {
                     .child(paso("1", t!("phone.step_wifi")))
                     .child(paso("2", t!("phone.step_camera")))
                     .child(paso("3", t!("phone.step_link")))
-                    .child(div().pt(px(6.)).text_sm().line_height(rems(1.4)).text_color(t.lana_tenue()).child(queda))
+                    .child(div().pt(px(6.)).text_sm().line_height(rems(1.4)).text_color(t.ink_muted()).child(queda))
                     .child(
                         div()
                             .text_sm()
                             .line_height(rems(1.4))
-                            .text_color(t.lana_tenue())
+                            .text_color(t.ink_muted())
                             .child(t!("phone.code_is_key")),
                     ),
             )
@@ -230,10 +230,10 @@ impl PanelMovil {
                 .gap(px(10.))
                 .py(px(7.))
                 .border_t_1()
-                .border_color(t.hebra())
-                .child(Icon::new(IconName::Smartphone).small().text_color(if uno.dentro { t.azul_letra() } else { t.lana_tenue() }))
+                .border_color(t.line())
+                .child(Icon::new(IconName::Smartphone).small().text_color(if uno.dentro { t.accent_ink() } else { t.ink_muted() }))
                 .child(div().flex_1().min_w_0().truncate().child(uno.nombre.clone()))
-                .child(div().flex_none().text_sm().text_color(t.lana_tenue()).child(cuando))
+                .child(div().flex_none().text_sm().text_color(t.ink_muted()).child(cuando))
                 .child(
                     Button::new(("quita-movil", n))
                         .ghost()
@@ -244,7 +244,7 @@ impl PanelMovil {
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(AvisoPanel::Quita(id.clone())))),
                 )
         });
-        Some(div().v_flex().child(div().pb(px(6.)).text_sm().text_color(t.lana_tenue()).child(t!("phone.can_get_in"))).children(filas))
+        Some(div().v_flex().child(div().pb(px(6.)).text_sm().text_color(t.ink_muted()).child(t!("phone.can_get_in"))).children(filas))
     }
 
     fn encendido(sitio: &str, codigo: Option<&Enfoca>, moviles: &[Apunte], cx: &mut Context<Self>) -> Div {
@@ -260,7 +260,7 @@ impl PanelMovil {
             .children(codigo.map(|codigo| Self::el_codigo(codigo, cx)))
             .children(Self::los_moviles(moviles, cx))
             .when(!moviles.is_empty() && codigo.is_none(), |caja| {
-                caja.child(div().text_sm().line_height(rems(1.4)).text_color(t.lana_tenue()).child(vuelve))
+                caja.child(div().text_sm().line_height(rems(1.4)).text_color(t.ink_muted()).child(vuelve))
             })
             .child(
                 div()
@@ -293,7 +293,7 @@ impl Render for PanelMovil {
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(AvisoPanel::Pide(Pide::Cierra))))
             .child(
                 div()
-                    .id("lup-en-el-movil")
+                    .id("kiri-en-el-movil")
                     .v_flex()
                     .mx_auto()
                     .mt(px(64.))
@@ -302,8 +302,8 @@ impl Render for PanelMovil {
                     .max_h(relative(0.86))
                     .rounded(px(14.))
                     .border_1()
-                    .border_color(t.hebra_fuerte())
-                    .bg(t.realce())
+                    .border_color(t.line_strong())
+                    .bg(t.card())
                     .shadow_lg()
                     .track_focus(&self.foco)
                     .key_context("Input")

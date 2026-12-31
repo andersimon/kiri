@@ -16,7 +16,7 @@ use crate::listas::Listas;
 use crate::motor::{Capacidades, FALTA_ENTRAR, Suceso};
 use crate::tema::ConTintes as _;
 
-/// How the notice that older Lups saved starts.
+/// How the notice that older Kiris saved starts.
 const DESDE_AHORA: &str = "Desde tu próximo mensaje, ";
 
 /// Si es lo que se dice al cambiarlo. Si se cambia otra vez sin haber escrito, se corrige en su sitio.
@@ -185,7 +185,7 @@ impl Conversacion {
                 .flex_wrap()
                 .gap(px(10.))
                 .text_sm()
-                .child(div().flex_1().min_w(px(240.)).text_color(cx.t().lana_media()).child(dicho))
+                .child(div().flex_1().min_w(px(240.)).text_color(cx.t().ink_soft()).child(dicho))
                 .child(usa),
         )
     }
@@ -224,7 +224,7 @@ mod pruebas {
     }
 
     #[test]
-    fn the_notice_of_how_it_is_paid_is_recognised_also_when_an_older_lup_wrote_it() {
+    fn the_notice_of_how_it_is_paid_is_recognised_also_when_an_older_kiri_wrote_it() {
         assert!(es_el_cambio("From your next message, with your Claude account."));
         assert!(es_el_cambio("Desde tu próximo mensaje, con tu cuenta de Claude."));
         assert!(!es_el_cambio("The new mode applies from your next message."));

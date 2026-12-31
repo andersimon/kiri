@@ -1,4 +1,4 @@
-//! The video models Lup offers, and what each one allows at each provider. Checked on December 29, 2026 against Runware's
+//! The video models kiri offers, and what each one allows at each provider. Checked on December 29, 2026 against Runware's
 //! published schemas, and on December 31, 2026 against fal's own page of each model
 //! (https://fal.ai/models/<endpoint>/llms.txt): if something changes there, it is changed here with its date.
 //!
@@ -73,7 +73,7 @@ impl Provider {
         self != Self::Kie
     }
 
-    /// In seconds, how long it keeps what it has made. Lup brings it as soon as it is there: this is for when Lup is closed.
+    /// In seconds, how long it keeps what it has made. kiri brings it as soon as it is there: this is for when kiri is closed.
     /// Of Pika it is not known, and it is taken for a day.
     pub fn keeps(self) -> u64 {
         const DAY: u64 = 24 * 60 * 60;
@@ -644,7 +644,7 @@ impl Model {
         }
     }
 
-    /// None for one that a newer Lup wrote down.
+    /// None for one that a newer kiri wrote down.
     pub fn of(id: &str) -> Option<&'static Self> {
         MODELS.iter().find(|model| model.id == id)
     }
@@ -940,7 +940,7 @@ impl StillModel {
         }
     }
 
-    /// None for one that a newer Lup wrote down.
+    /// None for one that a newer kiri wrote down.
     pub fn of(id: &str) -> Option<&'static Self> {
         STILL_MODELS.iter().find(|model| model.id == id)
     }

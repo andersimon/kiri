@@ -72,7 +72,7 @@ impl Taller {
                         .gap_2()
                         .p_6()
                         .max_w(px(480.))
-                        .child(div().mb_1().text_color(t.lana()).child(t!("panel.what_goes_here").into_owned()))
+                        .child(div().mb_1().text_color(t.ink()).child(t!("panel.what_goes_here").into_owned()))
                         .child(new)
                         .children(rows),
                 ),
@@ -91,7 +91,7 @@ fn row(id: impl Into<ElementId>, name: String, who: Option<String>, cx: &App) ->
             .w_full()
             .gap_2()
             .px_1()
-            .child(div().min_w_0().truncate().text_color(t.lana()).child(name))
-            .children(who.map(|who| div().flex_none().text_xs().text_color(t.lana_tenue()).child(who))),
+            .child(div().min_w_0().truncate().text_color(t.ink()).child(name))
+            .children(who.map(|who| div().flex_none().text_xs().text_color(t.ink_muted()).child(who))),
     )
 }

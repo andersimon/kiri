@@ -1,4 +1,4 @@
-# What a window script asks Windows about the Lup it opened (`tray.mjs`): its windows and processes, what Explorer would
+# What a window script asks Windows about the kiri it opened (`tray.mjs`): its windows and processes, what Explorer would
 # tell it about the icon, and ending the session. It reads and writes only to the process it is given.
 param(
     [Parameter(Mandatory)][int]$id,
@@ -70,24 +70,24 @@ function Find-Window($kind) {
 function Get-Which {
     $which = New-Object Win+Which
     $which.size = [System.Runtime.InteropServices.Marshal]::SizeOf($which)
-    $which.window = Find-Window 'lup.tray'
+    $which.window = Find-Window 'kiri.tray'
     $which.id = 1
     return $which
 }
 function Remove-Icon {
     $data = New-Object Win+Data
     $data.size = [System.Runtime.InteropServices.Marshal]::SizeOf($data)
-    $data.window = Find-Window 'lup.tray'
+    $data.window = Find-Window 'kiri.tray'
     $data.id = 1
     return [Win]::Shell_NotifyIconW(2, [ref]$data)
 }
 
 switch ($do) {
-    # The window Lup is seen in, the small one of the icon, and the one `CloseMainWindow` would ask.
+    # The window kiri is seen in, the small one of the icon, and the one `CloseMainWindow` would ask.
     'windows' {
         $all = [Win]::Of($id)
         $main = $all | Where-Object { $_.Kind -eq 'Zed::Window' } | Select-Object -First 1
-        $tray = $all | Where-Object { $_.Kind -eq 'lup.tray' } | Select-Object -First 1
+        $tray = $all | Where-Object { $_.Kind -eq 'kiri.tray' } | Select-Object -First 1
         $asked = (Get-Process -Id $id).MainWindowHandle
         "main=$([bool]$main.Visible) tray=$([bool]$tray.Visible) asked=$(if ($asked -eq $tray.Window) { 'tray' } elseif ($asked -eq $main.Window) { 'main' } else { 'none' })"
     }
@@ -97,7 +97,7 @@ switch ($do) {
         [void][Win]::GetWindowRect($window, [ref]$at)
         "place=$($at.left),$($at.top),$($at.right),$($at.bottom) maximised=$([Win]::IsZoomed($window))"
     }
-    'post' { [void][Win]::PostMessage((Find-Window 'lup.tray'), [uint32]$message, [IntPtr]$w, [IntPtr]$l) }
+    'post' { [void][Win]::PostMessage((Find-Window 'kiri.tray'), [uint32]$message, [IntPtr]$w, [IntPtr]$l) }
     'icon' {
         $which = Get-Which
         $place = New-Object Win+Rect
@@ -109,13 +109,13 @@ switch ($do) {
         $which = Get-Which
         $place = New-Object Win+Rect
         "then icon=$([Win]::Shell_NotifyIconGetRect([ref]$which, [ref]$place) -eq 0)"
-        [void][Win]::PostMessage((Find-Window 'lup.tray'), [Win]::RegisterWindowMessage('TaskbarCreated'), [IntPtr]::Zero, [IntPtr]::Zero)
+        [void][Win]::PostMessage((Find-Window 'kiri.tray'), [Win]::RegisterWindowMessage('TaskbarCreated'), [IntPtr]::Zero, [IntPtr]::Zero)
         Start-Sleep -Milliseconds 700
         "and back icon=$([Win]::Shell_NotifyIconGetRect([ref]$which, [ref]$place) -eq 0)"
     }
     # Opens the icon's menu as a right click would, reads it and closes it. It is on screen for a moment.
     'menu' {
-        $tray = Find-Window 'lup.tray'
+        $tray = Find-Window 'kiri.tray'
         # WM_APP + 1 with WM_CONTEXTMENU, near the corner of the screen.
         [void][Win]::PostMessage($tray, 0x8001, [IntPtr](200 * 65536 + 200), [IntPtr]0x7b)
         $menu = [IntPtr]::Zero
@@ -125,7 +125,7 @@ switch ($do) {
             # MN_GETHMENU
             if ($shown) { $menu = [Win]::SendMessage($shown.Window, 0x1e1, [IntPtr]::Zero, [IntPtr]::Zero) }
         }
-        # Held open for as long as said, over several of the times Lup brings its icon up to date.
+        # Held open for as long as said, over several of the times kiri brings its icon up to date.
         Start-Sleep -Milliseconds $w
         if ($menu -ne [IntPtr]::Zero) {
             $items = for ($n = 0; $n -lt [Win]::GetMenuItemCount($menu); $n++) {
@@ -191,7 +191,7 @@ switch ($do) {
         Start-Sleep -Milliseconds $w
         "cpu=$([int]((Get-Process -Id $id).TotalProcessorTime.TotalMilliseconds - $before))"
     }
-    # Windows ending the session, told to this Lup alone.
+    # Windows ending the session, told to this kiri alone.
     'shutdown' {
         $platform = Find-Window 'Zed::PlatformWindow'
         # WM_QUERYENDSESSION, then WM_ENDSESSION.

@@ -36,5 +36,5 @@ key ctrl-shift-f
 pausa 300
 type batch
 pausa 3800
-screenshot lup-editor.png
+screenshot kiri-editor.png
 cierra

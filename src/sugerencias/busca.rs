@@ -97,7 +97,7 @@ pub enum Elegido {
     /// Se va a elegir en su propia lista, la misma de su botón, con esto ya buscado.
     Ias(String),
     Modelos(String),
-    /// A command of Lup's own, done at once.
+    /// A command of kiri's own, done at once.
     Own(Own),
 }
 
@@ -118,7 +118,7 @@ pub enum Clase {
     DelProyecto,
     Tuyas,
     De(Ia),
-    DeLup,
+    DeKiri,
     Agentes,
     Carpetas,
     Archivos,
@@ -131,7 +131,7 @@ impl Clase {
             Self::DelProyecto => t!("suggest.this_project"),
             Self::Tuyas => t!("suggest.yours"),
             Self::De(ia) => t!("suggest.from", name = ia.nombre()),
-            Self::DeLup => t!("suggest.from", name = "Lup"),
+            Self::DeKiri => t!("suggest.from", name = "kiri"),
             Self::Agentes => t!("suggest.agents"),
             Self::Carpetas => t!("palette.folders"),
             Self::Archivos => t!("palette.files"),
@@ -157,15 +157,15 @@ impl Clase {
             Self::Agentes => t!("suggest.see_agents", count = cuantas),
             Self::Carpetas => t!("suggest.see_folders", count = cuantas),
             Self::Archivos => t!("suggest.see_files", count = cuantas),
-            Self::Ias | Self::DeLup => t!("suggest.see_all", count = cuantas),
+            Self::Ias | Self::DeKiri => t!("suggest.see_all", count = cuantas),
         }
         .into_owned()
     }
 }
 
-/// Las órdenes de Lup: tres dan a elegir y las demás hacen algo.
+/// Las órdenes de kiri: tres dan a elegir y las demás hacen algo.
 #[derive(Clone, Copy)]
-enum DeLup {
+enum DeKiri {
     Ia,
     Modelo,
     Modo,
@@ -192,7 +192,7 @@ struct Ficha {
     tecla: Cow<'static, str>,
 }
 
-impl DeLup {
+impl DeKiri {
     const TODAS: [Self; 11] = [
         Self::Ia,
         Self::Modelo,
@@ -207,7 +207,7 @@ impl DeLup {
         Self::Away,
     ];
 
-    /// One Lup does itself with any AI (`own_commands`): nobody else's command by that name can be sent.
+    /// One kiri does itself with any AI (`own_commands`): nobody else's command by that name can be sent.
     fn takes_the_place(self) -> bool {
         matches!(self, Self::Focus | Self::Freeze | Self::Unfreeze | Self::Away)
     }
@@ -228,11 +228,11 @@ impl DeLup {
         let (icono, nombre, otros, detalle, tecla): (_, _, &[&str], _, Cow<'static, str>) = match self {
             Self::Ia => {
                 let otros = &["ia", "agent", "agents", "agente", "agentes"];
-                (IconName::MessageCircle, "ai", otros, t!("suggest.lup.ai"), "".into())
+                (IconName::MessageCircle, "ai", otros, t!("suggest.kiri.ai"), "".into())
             }
             Self::Modelo => {
                 let otros = &["modelo", "effort", "esfuerzo"];
-                (IconName::Cpu, "model", otros, t!("suggest.lup.model"), "".into())
+                (IconName::Cpu, "model", otros, t!("suggest.kiri.model"), "".into())
             }
             Self::Modo => {
                 let otros = &["modo", "permisos", "permissions"];
@@ -240,24 +240,24 @@ impl DeLup {
             }
             Self::Manda(Mando::Hilo) => {
                 let otros = &["hilo", "new", "nuevo"];
-                (IconName::SquarePen, "thread", otros, t!("suggest.lup.thread"), "Ctrl N".into())
+                (IconName::SquarePen, "thread", otros, t!("suggest.kiri.thread"), "Ctrl N".into())
             }
             Self::Manda(Mando::Terminal) => {
                 let otros = &["consola", "console", "powershell"];
-                (IconName::SquareTerminal, "terminal", otros, t!("suggest.lup.terminal"), shift("T"))
+                (IconName::SquareTerminal, "terminal", otros, t!("suggest.kiri.terminal"), shift("T"))
             }
             Self::Manda(Mando::Cambios) => {
                 let otros = &["cambios", "diff", "git"];
-                (IconName::GitCompareArrows, "changes", otros, t!("suggest.lup.changes"), shift("G"))
+                (IconName::GitCompareArrows, "changes", otros, t!("suggest.kiri.changes"), shift("G"))
             }
             Self::Manda(Mando::Video) => {
                 let otros = &["shot", "clip", "studio", "plano"];
-                (IconName::Clapperboard, "video", otros, t!("suggest.lup.video"), "".into())
+                (IconName::Clapperboard, "video", otros, t!("suggest.kiri.video"), "".into())
             }
-            Self::Focus => (IconName::Eye, "focus", &[], t!("suggest.lup.focus"), "".into()),
-            Self::Freeze => (IconName::Lock, "freeze", &[], t!("suggest.lup.freeze"), "".into()),
-            Self::Unfreeze => (IconName::LockOpen, "unfreeze", &[], t!("suggest.lup.unfreeze"), "".into()),
-            Self::Away => (IconName::Moon, "away", &[], t!("suggest.lup.away"), "".into()),
+            Self::Focus => (IconName::Eye, "focus", &[], t!("suggest.kiri.focus"), "".into()),
+            Self::Freeze => (IconName::Lock, "freeze", &[], t!("suggest.kiri.freeze"), "".into()),
+            Self::Unfreeze => (IconName::LockOpen, "unfreeze", &[], t!("suggest.kiri.unfreeze"), "".into()),
+            Self::Away => (IconName::Moon, "away", &[], t!("suggest.kiri.away"), "".into()),
         };
         Ficha { icono, nombre, otros, detalle, tecla }
     }
@@ -278,7 +278,7 @@ enum Candidata<'a> {
     Modelo(&'a Modelo),
     Modo(&'static Modo),
     Orden(&'a OrdenDeIa),
-    DeLup(DeLup),
+    DeKiri(DeKiri),
     Agente(&'a Agente),
     /// Un archivo o, si acaba en «/», una carpeta. Y cuánto de su ruta es la carpeta en la que ya se está.
     Ruta(&'a str, usize),
@@ -313,8 +313,8 @@ pub fn de_entrada(grupos: &[Grupo]) -> usize {
 /// Lo que pide una orden que se acaba de poner, mientras no se le escriba nada detrás.
 pub fn lo_que_pide(que: &Que, ordenes: &[OrdenDeIa]) -> Option<String> {
     let Que::Detras { orden, pide } = que else { return None };
-    // What the AI's one of that name asks for is not what Lup's does.
-    if DeLup::hides(orden) {
+    // What the AI's one of that name asks for is not what kiri's does.
+    if DeKiri::hides(orden) {
         return None;
     }
     let suya = ordenes.iter().find(|una| pide.is_empty() && una.nombre == *orden)?;
@@ -333,45 +333,45 @@ impl<'a> Hay<'a> {
         self.ordenes.map_or(&[], |(_, ordenes)| ordenes)
     }
 
-    /// Those listed: where Lup has one of its own by the same name, in a chat, its own takes the place.
+    /// Those listed: where kiri has one of its own by the same name, in a chat, its own takes the place.
     fn listed_orders(&self) -> impl Iterator<Item = &'a OrdenDeIa> {
         let in_a_chat = self.contexto.otras.is_some();
-        self.ordenes().iter().filter(move |una| !(in_a_chat && DeLup::hides(&una.nombre)))
+        self.ordenes().iter().filter(move |una| !(in_a_chat && DeKiri::hides(&una.nombre)))
     }
 
     fn ordenes_de(&self, quien: DeQuien) -> impl Iterator<Item = &'a OrdenDeIa> {
         self.listed_orders().filter(move |una| una.de == quien)
     }
 
-    /// Las de Lup que aquí sirven de algo. Si la IA tiene una que se llama igual, manda la suya.
-    fn de_lup(&self) -> impl Iterator<Item = DeLup> {
+    /// Las de kiri que aquí sirven de algo. Si la IA tiene una que se llama igual, manda la suya.
+    fn de_kiri(&self) -> impl Iterator<Item = DeKiri> {
         let Contexto { modelo, modos, otras, .. } = self.contexto;
-        DeLup::TODAS
+        DeKiri::TODAS
             .into_iter()
             .filter(move |una| match una {
                 // En una conversación hace falta que haya otra con la que seguir.
-                DeLup::Ia => otras.as_ref().is_none_or(|otras| !otras.is_empty()),
-                DeLup::Modelo => modelo.is_some(),
-                DeLup::Modo => !modos.is_empty(),
+                DeKiri::Ia => otras.as_ref().is_none_or(|otras| !otras.is_empty()),
+                DeKiri::Modelo => modelo.is_some(),
+                DeKiri::Modo => !modos.is_empty(),
                 // Al empezar ya se está en un hilo nuevo.
-                DeLup::Manda(Mando::Hilo) => otras.is_some(),
-                DeLup::Manda(Mando::Video) => cfg!(feature = "studio"),
-                DeLup::Manda(_) => true,
+                DeKiri::Manda(Mando::Hilo) => otras.is_some(),
+                DeKiri::Manda(Mando::Video) => cfg!(feature = "studio"),
+                DeKiri::Manda(_) => true,
                 // Only in a chat: there is nothing for them to act on before one.
-                DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze | DeLup::Away => otras.is_some() && una.listed(),
+                DeKiri::Focus | DeKiri::Freeze | DeKiri::Unfreeze | DeKiri::Away => otras.is_some() && una.listed(),
             })
             .filter(|una| {
                 una.takes_the_place() || !self.ordenes().iter().any(|suya| suya.nombre == una.ficha().nombre)
             })
     }
 
-    /// Delante, las de Lup: son las que hacen falta en cualquier proyecto. Las de cada persona suelen ser muchas y
+    /// Delante, las de kiri: son las que hacen falta en cualquier proyecto. Las de cada persona suelen ser muchas y
     /// se buscan por su nombre.
     fn ordenes_por_grupos(&self) -> Vec<(Clase, Vec<Candidata<'a>>)> {
         let de = |quien: DeQuien| self.ordenes_de(quien).map(Candidata::Orden).collect();
         let suyas = self.ordenes.map(|(ia, _)| (Clase::De(ia), de(DeQuien::Ia)));
         [
-            (Clase::DeLup, self.de_lup().map(Candidata::DeLup).collect()),
+            (Clase::DeKiri, self.de_kiri().map(Candidata::DeKiri).collect()),
             (Clase::DelProyecto, de(DeQuien::Proyecto)),
         ]
         .into_iter()
@@ -383,9 +383,9 @@ impl<'a> Hay<'a> {
     /// Todo lo que se encuentra con «/», con su nombre y los otros que tenga. A igualdad, gana lo de delante.
     fn de_la_barra(&self) -> Vec<(Candidata<'a>, Cow<'a, str>, Vec<Cow<'a, str>>)> {
         let Contexto { ias, otras, modos, modelo, .. } = self.contexto;
-        let de_lup = self.de_lup().map(|una| {
+        let de_kiri = self.de_kiri().map(|una| {
             let ficha = una.ficha();
-            (Candidata::DeLup(una), ficha.nombre.into(), ficha.otros.iter().map(|otro| Cow::from(*otro)).collect())
+            (Candidata::DeKiri(una), ficha.nombre.into(), ficha.otros.iter().map(|otro| Cow::from(*otro)).collect())
         });
         // A mode is also found by its Spanish name.
         let modos = modos.iter().map(|modo| (Candidata::Modo(modo), t!(modo.1), vec![spanish_name(modo)]));
@@ -402,7 +402,7 @@ impl<'a> Hay<'a> {
             let otros = una.otros.iter().map(|otro| Cow::from(otro.as_str())).collect();
             (Candidata::Orden(una), Cow::from(una.nombre.as_str()), otros)
         });
-        de_lup.chain(modos).chain(modelos).chain(ias).chain(ordenes).collect()
+        de_kiri.chain(modos).chain(modelos).chain(ias).chain(ordenes).collect()
     }
 
     fn nombres_por_grupos(&self, al_principio: bool) -> Vec<(Clase, Vec<Candidata<'a>>)> {
@@ -428,8 +428,8 @@ impl<'a> Hay<'a> {
             .map(|(clase, todas)| {
                 let cuantas = todas.len();
                 let salen = match abierto {
-                    // Las de Lup se ven siempre todas.
-                    None if cuantas > POCAS && clase != Clase::DeLup => POCAS - 1,
+                    // Las de kiri se ven siempre todas.
+                    None if cuantas > POCAS && clase != Clase::DeKiri => POCAS - 1,
                     _ => TODAS,
                 };
                 let mut cosas: Vec<Cosa> =
@@ -451,9 +451,9 @@ impl<'a> Hay<'a> {
         let todas = self.de_la_barra();
         let por_su_nombre = todas.iter().filter_map(|(una, nombre, otros)| {
             let (encaje, mote) = se_llama(pide, nombre, otros)?;
-            // Twice the points leaves room in between: one of the other names of Lup's, typed whole, comes right after
+            // Twice the points leaves room in between: one of the other names of kiri's, typed whole, comes right after
             // whatever is really called that, and before anything that only starts like it.
-            let whole = matches!(una, Candidata::DeLup(_)) && otros.iter().any(|otro| *otro == llano(pide));
+            let whole = matches!(una, Candidata::DeKiri(_)) && otros.iter().any(|otro| *otro == llano(pide));
             let puntos = if whole { 2 * encaja(pide, pide)?.puntos - 1 } else { 2 * encaje.puntos };
             Some((puntos, self.buscada(una, encaje, mote)))
         });
@@ -483,21 +483,21 @@ impl<'a> Hay<'a> {
         cosa
     }
 
-    /// Lo que dan a elegir las de Lup que dan a elegir.
+    /// Lo que dan a elegir las de kiri que dan a elegir.
     fn detras_de(&self, orden: &str, pide: &str) -> Vec<Grupo> {
         let pide = pide.trim();
         // If the AI or the person has a command by the name typed, what goes behind it is for that one.
         if self.listed_orders().any(|suya| suya.nombre == orden || suya.otros.iter().any(|otro| otro == orden)) {
             return vec![];
         }
-        let Some(suya) = self.de_lup().find(|una| una.answers_to(orden)) else { return vec![] };
+        let Some(suya) = self.de_kiri().find(|una| una.answers_to(orden)) else { return vec![] };
         let (search, abre): (_, fn(String) -> Elegido) = match suya {
-            DeLup::Ia => ("suggest.search_ais", Elegido::Ias),
-            DeLup::Modelo => ("suggest.search_models", Elegido::Modelos),
-            DeLup::Modo => return self.modos(pide),
-            DeLup::Manda(_) | DeLup::Focus | DeLup::Freeze | DeLup::Unfreeze | DeLup::Away => return vec![],
+            DeKiri::Ia => ("suggest.search_ais", Elegido::Ias),
+            DeKiri::Modelo => ("suggest.search_models", Elegido::Modelos),
+            DeKiri::Modo => return self.modos(pide),
+            DeKiri::Manda(_) | DeKiri::Focus | DeKiri::Freeze | DeKiri::Unfreeze | DeKiri::Away => return vec![],
         };
-        let mut cosa = self.cosa(&Candidata::DeLup(suya), Encaje::default());
+        let mut cosa = self.cosa(&Candidata::DeKiri(suya), Encaje::default());
         if !pide.is_empty() {
             cosa.ve.detalle = t!(search, text = pide).into_owned().into();
             cosa.hace = Hace::Elige(abre(pide.into()));
@@ -605,21 +605,21 @@ impl<'a> Hay<'a> {
             Candidata::Orden(orden) => {
                 (renglon(IconName::SquareSlash, &orden.nombre, &orden.detalle), escribe(format!("/{}", orden.nombre)))
             }
-            Candidata::DeLup(cual) => {
+            Candidata::DeKiri(cual) => {
                 let Ficha { icono, nombre, detalle, tecla, .. } = cual.ficha();
                 // De las que dan a elegir se ve lo que hay puesto.
                 let (valor, hace) = match cual {
-                    DeLup::Ia => (self.con_quien(), Hace::Elige(Elegido::Ias(String::new()))),
-                    DeLup::Modelo => (self.modelo_puesto(), Hace::Elige(Elegido::Modelos(String::new()))),
-                    DeLup::Modo => {
+                    DeKiri::Ia => (self.con_quien(), Hace::Elige(Elegido::Ias(String::new()))),
+                    DeKiri::Modelo => (self.modelo_puesto(), Hace::Elige(Elegido::Modelos(String::new()))),
+                    DeKiri::Modo => {
                         (self.modo_puesto(), Hace::Escribe { texto: format!("/{nombre} "), acabado: false })
                     }
-                    DeLup::Manda(mando) => (tecla.into_owned(), Hace::Manda(mando)),
-                    DeLup::Focus => (String::new(), Hace::Elige(Elegido::Own(Own::Focus))),
+                    DeKiri::Manda(mando) => (tecla.into_owned(), Hace::Manda(mando)),
+                    DeKiri::Focus => (String::new(), Hace::Elige(Elegido::Own(Own::Focus))),
                     // Written and not done: what to lock goes behind it.
-                    DeLup::Freeze => (String::new(), escribe(format!("/{nombre}"))),
-                    DeLup::Unfreeze => (String::new(), Hace::Elige(Elegido::Own(Own::Unfreeze))),
-                    DeLup::Away => (String::new(), Hace::Elige(Elegido::Own(Own::Away(String::new())))),
+                    DeKiri::Freeze => (String::new(), escribe(format!("/{nombre}"))),
+                    DeKiri::Unfreeze => (String::new(), Hace::Elige(Elegido::Own(Own::Unfreeze))),
+                    DeKiri::Away => (String::new(), Hace::Elige(Elegido::Own(Own::Away(String::new())))),
                 };
                 (Renglon { valor: valor.into(), ..renglon(icono, nombre, &detalle) }, hace)
             }
@@ -862,13 +862,13 @@ mod pruebas {
     }
 
     #[test]
-    fn con_solo_la_barra_salen_delante_las_de_lup_y_despues_las_demas_en_grupos() {
-        let hilo = ["From Lup:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away",
+    fn con_solo_la_barra_salen_delante_las_de_kiri_y_despues_las_demas_en_grupos() {
+        let hilo = ["From kiri:", "ai", "model", "mode", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away",
             "This project:", "hornea",
             "From Claude:", "compact", "clear", "code-review", "Yours:", "docx"];
         assert_eq!(Todo::en_un_hilo().nombres("/"), listed_here(&hilo));
         // Al empezar ya se está en un hilo nuevo.
-        let before = listed_here(&["From Lup:", "ai", "model", "mode", "terminal", "changes", "video"]);
+        let before = listed_here(&["From kiri:", "ai", "model", "mode", "terminal", "changes", "video"]);
         assert_eq!(Todo::al_empezar().nombres("/")[..before.len()], before);
     }
 
@@ -877,7 +877,7 @@ mod pruebas {
         let mut todo = Todo::en_un_hilo();
         (todo.ordenes, todo.contexto.modelo, todo.contexto.modos) = (vec![], None, &[]);
         todo.contexto.otras = Some(vec![]);
-        assert_eq!(todo.nombres("/"), listed_here(&["From Lup:", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away"]));
+        assert_eq!(todo.nombres("/"), listed_here(&["From kiri:", "thread", "terminal", "changes", "video", "focus", "freeze", "unfreeze", "away"]));
     }
 
     #[test]
@@ -962,7 +962,7 @@ mod pruebas {
     }
 
     #[test]
-    fn las_de_lup_dicen_su_tecla_o_lo_que_hay_puesto() {
+    fn las_de_kiri_dicen_su_tecla_o_lo_que_hay_puesto() {
         let mut todo = Todo::en_un_hilo();
         let valores = |todo: &Todo| ["/hilo", "/ia", "/modelo", "/modo"].map(|dicho| todo.primera(dicho).ve.valor);
         assert_eq!(valores(&todo), ["Ctrl N", "Claude", "Sonnet 5.6", "Plan only"]);
@@ -1028,7 +1028,7 @@ mod pruebas {
     }
 
     #[test]
-    fn lups_own_takes_the_place_of_the_ais_command_of_the_same_name_and_only_in_a_chat() {
+    fn kiris_own_takes_the_place_of_the_ais_command_of_the_same_name_and_only_in_a_chat() {
         let mut todo = Todo::en_un_hilo();
         todo.ordenes.push(orden("focus", "The AI's own, only in its terminal", &[], DeQuien::Ia));
         let found: Vec<Cosa> = todo.sale("/focus", None).into_iter().flat_map(|group| group.cosas).collect();
@@ -1063,7 +1063,7 @@ mod pruebas {
         assert_eq!(pide("/clear "), None);
     }
 
-    /// Each command of Lup's, with the other names it answers to.
+    /// Each command of kiri's, with the other names it answers to.
     const OTHER_NAMES: [(&str, &[&str]); 7] = [
         ("ai", &["ia", "agent", "agents", "agente", "agentes"]),
         ("model", &["modelo", "effort", "esfuerzo"]),
@@ -1083,8 +1083,8 @@ mod pruebas {
         names.iter().copied().filter(|name| cfg!(feature = "studio") || *name != "video").collect()
     }
 
-    /// The names in the group of Lup's when only "/" is typed.
-    fn lups(todo: &Todo) -> Vec<String> {
+    /// The names in the group of kiri's when only "/" is typed.
+    fn kiris(todo: &Todo) -> Vec<String> {
         todo.sale("/", None).swap_remove(0).cosas.iter().map(visto).collect()
     }
 
@@ -1138,16 +1138,16 @@ mod pruebas {
     }
 
     #[test]
-    fn a_command_of_the_ai_or_the_person_wins_over_the_one_of_lup_with_that_name() {
+    fn a_command_of_the_ai_or_the_person_wins_over_the_one_of_kiri_with_that_name() {
         for (name, others) in other_names() {
             for whose in [DeQuien::Ia, DeQuien::Proyecto, DeQuien::Tuya] {
                 let mut todo = Todo::en_un_hilo();
                 todo.ordenes.push(orden(name, "theirs", &[], whose));
-                assert!(!lups(&todo).contains(&name.to_string()), "{name}");
+                assert!(!kiris(&todo).contains(&name.to_string()), "{name}");
                 let typed = format!("/{name}");
                 let first = todo.primera(&typed);
                 assert_eq!((first.ve.detalle.as_ref(), &first.hace), ("theirs", &escribe(typed.clone())));
-                // What goes behind is for theirs, also with the names that Lup's answered to.
+                // What goes behind is for theirs, also with the names that kiri's answered to.
                 for said in std::iter::once(&name).chain(others) {
                     assert!(todo.nombres(&format!("/{said} plan")).is_empty(), "/{said}");
                 }
@@ -1156,14 +1156,14 @@ mod pruebas {
     }
 
     #[test]
-    fn a_command_of_theirs_with_another_name_of_lups_does_not_hide_it() {
+    fn a_command_of_theirs_with_another_name_of_kiris_does_not_hide_it() {
         for (name, others) in other_names() {
             for other in others {
                 for whose in [DeQuien::Ia, DeQuien::Tuya] {
                     let mut todo = Todo::en_un_hilo();
                     todo.ordenes.retain(|one| !one.otros.iter().any(|alias| alias == other));
                     todo.ordenes.push(orden(other, "theirs", &[], whose));
-                    assert!(lups(&todo).contains(&name.to_string()), "{other}");
+                    assert!(kiris(&todo).contains(&name.to_string()), "{other}");
                     let typed = format!("/{other}");
                     let first = todo.primera(&typed);
                     assert_eq!((first.ve.detalle.as_ref(), &first.hace), ("theirs", &escribe(typed.clone())));

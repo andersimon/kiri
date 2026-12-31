@@ -2,7 +2,7 @@
 //! (https://docs.kie.ai), read on December 31, 2026.
 //!
 //! It answers 200 to everything, and what happened is in the `code` inside. It charges nothing for a task that fails, and
-//! deletes what it has made after 14 days: Lup brings it as soon as it is there.
+//! deletes what it has made after 14 days: kiri brings it as soon as it is there.
 
 use serde_json::{Value, json};
 
@@ -87,7 +87,7 @@ pub fn send(at: &Direccion, request: &Request, key: &Clave) -> Sent {
     submit(at, &model, &input, key)
 }
 
-/// The only way anything is asked of it that costs money, once. `model` comes from Lup's own table.
+/// The only way anything is asked of it that costs money, once. `model` comes from kiri's own table.
 pub fn submit(at: &Direccion, model: &str, input: &Value, key: &Clave) -> Sent {
     match pays(at.con("/api/v1/jobs/createTask"), headers(key), &json!({"model": model, "input": input})) {
         Ok(answer) => read_sent(&answer, key),

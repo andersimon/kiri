@@ -29,7 +29,7 @@ use windows_sys::core::{GUID, HRESULT};
 
 use crate::disco::{Clase, porque};
 
-/// `ocupa` es lo que mide; `ventana`, la de Lup, por si Windows tiene algo que preguntar. Si no ha podido ser, por qué:
+/// `ocupa` es lo que mide; `ventana`, la de kiri, por si Windows tiene algo que preguntar. Si no ha podido ser, por qué:
 /// entonces no se ha borrado nada.
 pub fn manda(ruta: &Path, ocupa: u64, ventana: isize) -> Result<(), String> {
     if cfg!(feature = "manejo") {
@@ -362,8 +362,8 @@ mod pruebas {
     #[ignore = "deja un archivo en la papelera de verdad"]
     fn va_a_la_papelera() {
         let base = Carpeta::nueva("papelera");
-        pon(&base, "prueba de Lup (se puede vaciar).txt", "Una prueba de Lup.");
-        let ruta = base.join("prueba de Lup (se puede vaciar).txt");
+        pon(&base, "prueba de kiri (se puede vaciar).txt", "Una prueba de kiri.");
+        let ruta = base.join("prueba de kiri (se puede vaciar).txt");
         assert_eq!(manda(&ruta, 19, 0), Ok(()));
         assert!(!ruta.exists());
     }
@@ -393,9 +393,9 @@ mod pruebas {
     fn a_folder_with_links_inside_takes_nothing_behind_them_to_the_bin() {
         let base = Carpeta::nueva("papelera-links");
         pon(&base, "theirs/deep/a.txt", "theirs");
-        pon(&base, "Lup link test (safe to empty)/sub/mine.txt", "A test of Lup.");
+        pon(&base, "kiri link test (safe to empty)/sub/mine.txt", "A test of kiri.");
         std::fs::create_dir_all(base.join("theirs/empty")).unwrap();
-        let going = base.join("Lup link test (safe to empty)");
+        let going = base.join("kiri link test (safe to empty)");
         junction(&going.join("shortcut"), &base.join("theirs"));
         junction(&going.join("sub").join("deeper"), &base.join("theirs"));
         // And one that leads back up.

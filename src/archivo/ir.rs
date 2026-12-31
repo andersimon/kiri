@@ -15,7 +15,7 @@ use rust_i18n::t;
 use super::comentario::fila;
 use super::punto::{Punto, bytes_de, suelto};
 use super::{Archivo, Dentro};
-use crate::efectos;
+use crate::motion;
 use crate::piezas::con_miles;
 use crate::tema::ConTintes as _;
 
@@ -42,8 +42,8 @@ impl LineDecorationProvider for Luz {
     fn line_decorations(&self, a_la_vista: Range<usize>, cx: &App) -> Vec<LineDecoration> {
         let Some((desde, hasta, cuando)) = self.0.get() else { return vec![] };
         let pasado = cuando.elapsed().as_secs_f32() / SE_NOTA;
-        let queda = if cx.reduce_motion() { 1. } else { 1. - efectos::suave((pasado - 0.55) / 0.45) };
-        let color = cx.t().azul().opacity(0.22 * queda);
+        let queda = if cx.reduce_motion() { 1. } else { 1. - motion::suave((pasado - 0.55) / 0.45) };
+        let color = cx.t().accent().opacity(0.22 * queda);
         (desde.max(a_la_vista.start)..(hasta + 1).min(a_la_vista.end))
             .map(|fila| LineDecoration::new(fila).with_background(color))
             .collect()
@@ -140,8 +140,8 @@ impl Archivo {
             .p_1()
             .rounded(px(9.))
             .border_1()
-            .border_color(t.hebra_fuerte())
-            .bg(t.realce())
+            .border_color(t.line_strong())
+            .bg(t.card())
             .shadow_md()
             .occlude()
             .capture_action(cx.listener(|este, _: &Escape, window, cx| este.cierra_el_cuadro(window, cx)))

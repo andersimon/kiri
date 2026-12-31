@@ -1,4 +1,4 @@
-//! Lo que Lup apunta de cada mensaje a una IA que no guarda cómo estaban los archivos: cómo estaba cada uno antes de que
+//! Lo que kiri apunta de cada mensaje a una IA que no guarda cómo estaban los archivos: cómo estaba cada uno antes de que
 //! ella lo tocara y cómo lo dejó. De aquí sale lo que vuelve al volver atrás.
 //!
 //! Lo cuenta ella con cada cambio, y se comprueba con el disco (`diario/cuenta.rs`). Si un cambio no empieza donde acabó
@@ -40,7 +40,7 @@ const UN_MES: Duration = Duration::from_secs(30 * 86_400);
 const DE_CASA: [&str; 7] = ["todowrite", "todoread", "skill", "question", "plan_exit", "lsp", "external_directory"];
 
 /// Lo que ha pasado desde que se le mandó un mensaje. Al volver atrás también se apunta uno, sin número: así lo que
-/// cambia Lup no parece de otro.
+/// cambia kiri no parece de otro.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Turno {
@@ -586,7 +586,7 @@ impl Diario {
     }
 
     fn apunta(&mut self) {
-        // Si no se deja escribir, al volver a abrir Lup no constará: `Plan` lo compara con lo hablado.
+        // Si no se deja escribir, al volver a abrir kiri no constará: `Plan` lo compara con lo hablado.
         if escribe_json(&self.carpeta.join(INDICE), &self.turnos).is_ok() {
             self.limpia();
         }
@@ -607,7 +607,7 @@ impl Diario {
     // -----------------------------------------------------------------------------------------
     // Volver
 
-    /// Lup ha devuelto estos archivos: cómo estaban y cómo han quedado.
+    /// kiri ha devuelto estos archivos: cómo estaban y cómo han quedado.
     pub fn han_vuelto(&mut self, archivos: Vec<Cambiado>) {
         let estado = |bytes: Option<Vec<u8>>| bytes.map_or(Estado::NoEsta, Estado::Asi);
         let apuntes = archivos.into_iter().map(|(ruta, habia, dejo)| {

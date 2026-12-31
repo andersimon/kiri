@@ -1,4 +1,4 @@
-# Lo que propone el lobo es para la IA que iba a ir. Si se elige otra antes de usarlo, se queda el texto y no el modelo. Y si
+# Lo que propone kiri es para la IA que iba a ir. Si se elige otra antes de usarlo, se queda el texto y no el modelo. Y si
 # ya se había usado, a la que se quita no se le queda puesto.
 cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
 claude de mentira
@@ -19,7 +19,7 @@ key enter
 hasta label:"deepseek-flash"
 pausa 800
 screenshot 02-con-otra-solo-el-texto.png
-click id:"usa-la-del-lobo"
+click id:"usa-la-of-the-help"
 pausa 700
 hasta label:"deepseek-flash"
 click label:"deepseek-flash"

@@ -1,5 +1,5 @@
-// La página de Lup en un navegador que hace de móvil, contra el Lup de verdad y las IA de mentira. La llama el guion
-// `enlace.txt`. Deja sus fotos junto a las de Lup y se para en lo primero que no sea como tiene que ser.
+// La página de kiri en un navegador que hace de móvil, contra el kiri de verdad y las IA de mentira. La llama el guion
+// `enlace.txt`. Deja sus fotos junto a las de kiri y se para en lo primero que no sea como tiene que ser.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,11 +9,11 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebK
 const ANDROID = 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
 
 export default async function haz({ manda, pausa, sitio, datos }) {
-  const donde = process.env.LUP_PLAYWRIGHT
-  if (!donde) throw new Error('Falta LUP_PLAYWRIGHT: la carpeta de Playwright.')
+  const donde = process.env.KIRI_PLAYWRIGHT
+  if (!donde) throw new Error('Falta KIRI_PLAYWRIGHT: la carpeta de Playwright.')
   const { default: { chromium, webkit } } = await import(pathToFileURL(join(donde, 'index.mjs')))
-  // Con LUP_WEBKIT, el programa del navegador en el que está hecho el del iPhone. No es Safari, pero es lo más parecido que hay aquí.
-  const suyo = process.env.LUP_WEBKIT
+  // Con KIRI_WEBKIT, el programa del navegador en el que está hecho el del iPhone. No es Safari, pero es lo más parecido que hay aquí.
+  const suyo = process.env.KIRI_WEBKIT
   const navegador = await (suyo ? webkit.launch({ executablePath: suyo }) : chromium.launch({ channel: 'msedge' }))
   const quejas = []
   try {
@@ -31,9 +31,9 @@ export default async function haz({ manda, pausa, sitio, datos }) {
 
 async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   const foto = (hoja, nombre) => hoja.screenshot({ path: join(sitio, `${nombre}.png`) })
-  const enLup = async (orden) => {
+  const enKiri = async (orden) => {
     const dice = await manda(orden)
-    if (dice.includes('"ok":false') || dice === 'sin respuesta') throw new Error(`Lup: ${orden} → ${dice.slice(0, 600)}`)
+    if (dice.includes('"ok":false') || dice === 'sin respuesta') throw new Error(`kiri: ${orden} → ${dice.slice(0, 600)}`)
     return dice
   }
   const lee = (nombre) => existsSync(join(datos, nombre)) ? readFileSync(join(datos, nombre), 'utf8') : ''
@@ -52,27 +52,27 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
     const casa = await navegador.newContext({ ...MOVIL, colorScheme, userAgent })
     const hoja = await casa.newPage()
     // En WebKit, Playwright mete un estilo suyo en cada foto y la página, como debe, no se lo deja.
-    const no_es_nuestra = (dicho) => process.env.LUP_WEBKIT && /^Refused to apply a stylesheet|interactive-widget/.test(dicho)
+    const no_es_nuestra = (dicho) => process.env.KIRI_WEBKIT && /^Refused to apply a stylesheet|interactive-widget/.test(dicho)
     hoja.on('console', (dicho) => ['error', 'warning'].includes(dicho.type()) && !no_es_nuestra(dicho.text()) && quejas.push(dicho.text()))
     hoja.on('pageerror', (error) => quejas.push(String(error)))
     const corta = { abiertas: [], sordo: false, sin_red: false, llegan: 0 }
     await hoja.routeWebSocket(/\/canal$/, (suya) => {
       if (corta.sin_red) return suya.close()
-      const lup = suya.connectToServer()
+      const kiri = suya.connectToServer()
       corta.abiertas.push(suya)
-      // Sordo: lo que manda el móvil llega, y lo que contesta Lup se pierde.
-      lup.onMessage((dicho) => {
+      // Sordo: lo que manda el móvil llega, y lo que contesta kiri se pierde.
+      kiri.onMessage((dicho) => {
         corta.llegan += 1
         if (!corta.sordo) suya.send(dicho)
       })
     })
-    // Para probar un cambio en la página sin volver a compilar: LUP_PAGINA=recursos/movil. El HTML no: el navegador se fía
+    // Para probar un cambio en la página sin volver a compilar: KIRI_PAGINA=recursos/movil. El HTML no: el navegador se fía
     // de por dónde le llega para dejarle hablar con una dirección de casa.
-    if (process.env.LUP_PAGINA) await hoja.route(/\.(css|js)$/, async (pide) => {
+    if (process.env.KIRI_PAGINA) await hoja.route(/\.(css|js)$/, async (pide) => {
       const cual = new URL(pide.request().url()).pathname
-      // This one gets its texts written in by Lup: the file on disk has none.
+      // This one gets its texts written in by kiri: the file on disk has none.
       if (cual === '/texts.js') return pide.continue()
-      await pide.fulfill({ response: await pide.fetch(), body: readFileSync(join(process.env.LUP_PAGINA, cual)) })
+      await pide.fulfill({ response: await pide.fetch(), body: readFileSync(join(process.env.KIRI_PAGINA, cual)) })
     })
     return { hoja, corta, corte: () => Promise.all(corta.abiertas.splice(0).map((una) => una.close())) }
   }
@@ -110,7 +110,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await pausa(400)
   await foto(hoja, 'm01-lista-claro')
   await se_puede_usar('la lista')
-  await enLup('screenshot 04-ya-hay-uno.png')
+  await enKiri('screenshot 04-ya-hay-uno.png')
 
   // -------------------------------------------------------------------------------------------
   // Un chat
@@ -165,7 +165,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await pide('permiso')
   await foto(hoja, 'm08-permiso')
   await se_puede_usar('un permiso')
-  await enLup('screenshot 05-el-permiso-aqui.png')
+  await enKiri('screenshot 05-el-permiso-aqui.png')
   const si = hoja.locator('.mantener')
   await si.tap()
   await manten(si, 250)
@@ -276,9 +276,9 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   // -------------------------------------------------------------------------------------------
   // Otro móvil, en oscuro
 
-  await enLup('click label:"Add another phone"')
+  await enKiri('click label:"Add another phone"')
   await pausa(600)
-  await enLup('screenshot 06-otro-codigo.png')
+  await enKiri('screenshot 06-otro-codigo.png')
   const segundo = await otro('dark', ANDROID)
   const dos = segundo.hoja
   await dos.goto(enlace())
@@ -310,7 +310,7 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   await dos.locator('#hablado').evaluate((caja) => (caja.scrollTop = 0))
   await pausa(300)
   await foto(dos, 'm21-de-todo-arriba')
-  await enLup('screenshot 07-dos-moviles.png')
+  await enKiri('screenshot 07-dos-moviles.png')
   const otra_vez = await otro('dark', ANDROID)
   await otra_vez.hoja.goto(enlace())
   await otra_vez.hoja.locator('#entrada-pega').waitFor()
@@ -320,19 +320,19 @@ async function recorre({ navegador, manda, pausa, sitio, datos, quejas }) {
   // -------------------------------------------------------------------------------------------
   // Quitar uno y apagar
 
-  await enLup('click label:"Remove Android"')
+  await enKiri('click label:"Remove Android"')
   await dos.locator('#entrada').waitFor()
   await pausa(200)
   await foto(dos, 'm23-quitado')
   es('al quitarlo, sale', await dos.locator('#entrada-titulo').innerText() === "This phone can't get in anymore")
-  await enLup('click label:"Turn off"')
+  await enKiri('click label:"Turn off"')
   await hoja.locator('#entrada').waitFor()
   await pausa(300)
   await foto(hoja, 'm24-apagado')
-  await enLup('screenshot 08-apagado.png')
-  await enLup('click label:"Turn on"')
+  await enKiri('screenshot 08-apagado.png')
+  await enKiri('click label:"Turn on"')
   await pausa(1_500)
-  await enLup('screenshot 09-encendido-otra-vez.png')
+  await enKiri('screenshot 09-encendido-otra-vez.png')
   await hoja.click('#entrada-otra')
   await hoja.locator('.persona').first().waitFor()
   es('al encenderlo otra vez, entra sin código y sigue donde estaba', true)

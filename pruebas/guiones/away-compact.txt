@@ -2,7 +2,7 @@
 # It clicks by place: with the screen of Windows at 200%, run it with TAM=3200x2000.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"nuevos":[1],"english":true,"refresh":{"mode":"Never"}}
-entorno {"USERPROFILE":"{datos}/home","LUP_SLOW_COPY":"9000"}
+entorno {"USERPROFILE":"{datos}/home","KIRI_SLOW_COPY":"9000"}
 pausa 3000
 type llena 45
 key enter

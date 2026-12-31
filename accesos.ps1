@@ -1,78 +1,79 @@
-# Pone el lobo en el escritorio y en el menu Inicio. Se puede repetir: deja los dos como nuevos.
-# Llevan el mismo nombre interno que la ventana ("Lup"), para que Windows sepa que son lo mismo
-# al anclarlo en la barra de tareas. Sin acentos en el codigo: PowerShell 5.1 los rompe.
+# Puts kiri on the desktop and in the Start menu: kiri-studio.exe if there is one here, kiri.exe if not. It can be run
+# again: both shortcuts are left as new. They carry the same internal name as the window ("kiri"), so that Windows knows
+# they are the same when pinned to the taskbar. No accents in this file: PowerShell 5.1 breaks them.
 $ErrorActionPreference = 'Stop'
-$programa = Join-Path $PSScriptRoot 'Lup.exe'
-if (-not (Test-Path $programa)) { throw "Falta $programa. Antes, ./poner-al-dia.sh" }
+$program = Join-Path $PSScriptRoot 'kiri-studio.exe'
+if (-not (Test-Path $program)) { $program = Join-Path $PSScriptRoot 'kiri.exe' }
+if (-not (Test-Path $program)) { throw "$program is missing. First, ./poner-al-dia.sh" }
 
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 
-public static class Acceso
+public static class Shortcut
 {
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    struct Clave { public Guid Familia; public uint Numero; }
+    struct Key { public Guid Family; public uint Id; }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct Valor { public ushort Tipo; public ushort A, B, C; public IntPtr Texto; public IntPtr Sobra; }
+    struct Value { public ushort Type; public ushort A, B, C; public IntPtr Text; public IntPtr Rest; }
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
     interface IPropertyStore
     {
-        void GetCount(out uint cuantas);
-        void GetAt(uint cual, out Clave clave);
-        void GetValue(ref Clave clave, out Valor valor);
-        void SetValue(ref Clave clave, ref Valor valor);
+        void GetCount(out uint count);
+        void GetAt(uint at, out Key key);
+        void GetValue(ref Key key, out Value value);
+        void SetValue(ref Key key, ref Value value);
         void Commit();
     }
 
-    static Clave Identidad()
+    static Key Identity()
     {
-        return new Clave { Familia = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Numero = 5 };
+        return new Key { Family = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
     }
 
-    static object Abre(string archivo, int modo)
+    static object Open(string file, int mode)
     {
-        object enlace = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
-        ((IPersistFile)enlace).Load(archivo, modo);
-        return enlace;
+        object link = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+        ((IPersistFile)link).Load(file, mode);
+        return link;
     }
 
-    public static void Pon(string archivo, string identidad)
+    public static void Set(string file, string identity)
     {
-        object enlace = Abre(archivo, 2);
-        Clave clave = Identidad();
-        Valor valor = new Valor { Tipo = 31, Texto = Marshal.StringToCoTaskMemUni(identidad) };
+        object link = Open(file, 2);
+        Key key = Identity();
+        Value value = new Value { Type = 31, Text = Marshal.StringToCoTaskMemUni(identity) };
         try
         {
-            ((IPropertyStore)enlace).SetValue(ref clave, ref valor);
-            ((IPropertyStore)enlace).Commit();
-            ((IPersistFile)enlace).Save(archivo, true);
+            ((IPropertyStore)link).SetValue(ref key, ref value);
+            ((IPropertyStore)link).Commit();
+            ((IPersistFile)link).Save(file, true);
         }
-        finally { Marshal.FreeCoTaskMem(valor.Texto); }
+        finally { Marshal.FreeCoTaskMem(value.Text); }
     }
 
-    public static string Lee(string archivo)
+    public static string Get(string file)
     {
-        Clave clave = Identidad();
-        Valor valor;
-        ((IPropertyStore)Abre(archivo, 0)).GetValue(ref clave, out valor);
-        return valor.Tipo == 31 ? Marshal.PtrToStringUni(valor.Texto) : "";
+        Key key = Identity();
+        Value value;
+        ((IPropertyStore)Open(file, 0)).GetValue(ref key, out value);
+        return value.Type == 31 ? Marshal.PtrToStringUni(value.Text) : "";
     }
 }
 '@
 
-$concha = New-Object -ComObject WScript.Shell
-foreach ($sitio in 'Desktop', 'Programs') {
-    $archivo = Join-Path ([Environment]::GetFolderPath($sitio)) 'Lup.lnk'
-    $acceso = $concha.CreateShortcut($archivo)
-    $acceso.TargetPath = $programa
-    $acceso.WorkingDirectory = $PSScriptRoot
-    $acceso.IconLocation = "$programa,0"
-    $acceso.Description = 'Trabajar con muchas IA a la vez'
-    $acceso.Save()
-    [Acceso]::Pon($archivo, 'Lup')
-    "$archivo -> $($concha.CreateShortcut($archivo).TargetPath) [$([Acceso]::Lee($archivo))]"
+$shell = New-Object -ComObject WScript.Shell
+foreach ($place in 'Desktop', 'Programs') {
+    $file = Join-Path ([Environment]::GetFolderPath($place)) 'kiri.lnk'
+    $link = $shell.CreateShortcut($file)
+    $link.TargetPath = $program
+    $link.WorkingDirectory = $PSScriptRoot
+    $link.IconLocation = "$program,0"
+    $link.Description = 'Work with many AIs at once'
+    $link.Save()
+    [Shortcut]::Set($file, 'kiri')
+    "$file -> $($shell.CreateShortcut($file).TargetPath) [$([Shortcut]::Get($file))]"
 }

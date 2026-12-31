@@ -411,7 +411,7 @@ impl Lengua for Codex {
 
     fn saludo(&mut self) -> Vec<Value> {
         let datos = json!({
-            "clientInfo": {"name": "lup", "title": "Lup", "version": env!("CARGO_PKG_VERSION")},
+            "clientInfo": {"name": "kiri", "title": "kiri", "version": env!("CARGO_PKG_VERSION")},
             "capabilities": null,
         });
         vec![self.pide("initialize", datos, Espera::Saludo)]
@@ -425,7 +425,7 @@ impl Lengua for Codex {
                 Some(permiso) => vec![Suceso::Permiso(permiso)],
                 None => {
                     let no = json!({"id": linea["id"],
-                        "error": {"code": -32601, "message": "Lup does not do this"}});
+                        "error": {"code": -32601, "message": "kiri does not do this"}});
                     // Lo que era para la persona no se niega a escondidas.
                     let era_para_ti = matches!(
                         texto(linea, "method"),
@@ -666,7 +666,7 @@ mod pruebas {
     fn lista(modo: &str) -> Codex {
         let mut c = Codex::nueva("C:\\x", None, None, modo);
         c.saludo();
-        let (_, salen) = c.oye(&json!({"id":1,"result":{"userAgent":"lup/0.180.0"}}));
+        let (_, salen) = c.oye(&json!({"id":1,"result":{"userAgent":"kiri/0.180.0"}}));
         assert_eq!((salen[0]["method"].as_str(), salen[1]["method"].as_str()), (Some("initialized"), Some("account/read")));
         let (_, salen) = c.oye(&json!({"id":2,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}));
         assert_eq!(salen[2]["method"], "thread/start");
@@ -684,7 +684,7 @@ mod pruebas {
 
     #[test]
     fn a_conversation_is_opened_with_the_tools_of_the_memory_also_when_it_is_taken_up_again() {
-        let tools = || Tools { program: "Lup.exe".into(), args: vec!["--memory".into()] };
+        let tools = || Tools { program: "kiri.exe".into(), args: vec!["--memory".into()] };
         let opens = |resumes: Option<Retoma>, memory: Option<Tools>| {
             let mut c = Codex::nueva("C:\\x", resumes, None, "default").with_memory(memory);
             let mut line = c.abre_hilo();
@@ -885,8 +885,8 @@ mod pruebas {
         let (s, _) = c.oye(&json!({"id":3,"method":"item/tool/requestUserInput","params":{"questions":[
             {"id":"q1","question":"¿Color?","options":[{"label":"Azul","description":""}]},{"id":"q2","question":"¿Nombre?"}]}}));
         let [Suceso::Permiso(p)] = &s[..] else { panic!() };
-        let r = c.dice(Orden::Responder { permiso: p.clone(), respuesta: Respuesta::Respuestas(vec!["Azul".into(), "Lup".into()]) });
-        assert_eq!(r[0]["result"]["answers"], json!({"q1":{"answers":["Azul"]},"q2":{"answers":["Lup"]}}));
+        let r = c.dice(Orden::Responder { permiso: p.clone(), respuesta: Respuesta::Respuestas(vec!["Azul".into(), "kiri".into()]) });
+        assert_eq!(r[0]["result"]["answers"], json!({"q1":{"answers":["Azul"]},"q2":{"answers":["kiri"]}}));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# What closes a hidden Lup from outside, as the script that installs a new one does with `CloseMainWindow`, and Windows
+# What closes a hidden kiri from outside, as the script that installs a new one does with `CloseMainWindow`, and Windows
 # shutting down while it is hidden; and the choice in Settings of what the close button does. Like tray.txt, nothing
 # reaches the screen. Run it with TAM=3200x2000 where the Windows screen is at 200%.
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true}
@@ -20,7 +20,7 @@ pausa 700
 cierra
 sigue tray.mjs hidden
 sigue tray.mjs log | Finished
-sigue tray.mjs log icon: Lup: nothing working
+sigue tray.mjs log icon: kiri: nothing working
 # All done and still out of sight: asked again, it closes for real.
 sigue tray.mjs tree
 cierra

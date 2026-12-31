@@ -42,7 +42,7 @@ pub struct Escribe {
     cuadro: Entity<TextareaState>,
     /// Lo que decía, si ya estaba: para dejarlo como estaba.
     antes: Option<String>,
-    /// Se apunta solo al parar de escribir, y así no se pierde si Lup se cierra.
+    /// Se apunta solo al parar de escribir, y así no se pierde si kiri se cierra.
     apunta_luego: Task<()>,
     _oye: Subscription,
 }
@@ -216,8 +216,8 @@ impl Cambios {
                 div()
                     .rounded(px(8.))
                     .border_1()
-                    .border_color(t.hebra())
-                    .bg(t.pano())
+                    .border_color(t.line())
+                    .bg(t.base())
                     .px_1()
                     .py_0p5()
                     .child(Textarea::new(&escribe.cuadro).appearance(false)),
@@ -267,7 +267,7 @@ impl Cambios {
                 div()
                     .flex()
                     .gap_2()
-                    .child(div().pt(px(3.)).child(Icon::new(IconName::MessageSquare).xsmall().text_color(t.lana_tenue())))
+                    .child(div().pt(px(3.)).child(Icon::new(IconName::MessageSquare).xsmall().text_color(t.ink_muted())))
                     .child(
                         div()
                             .id(id("cambia"))
@@ -284,15 +284,15 @@ impl Cambios {
                                         .v_flex()
                                         .pl_2()
                                         .border_l_2()
-                                        .border_color(t.hebra_fuerte())
+                                        .border_color(t.line_strong())
                                         .font_family(FIJA)
                                         .text_xs()
-                                        .text_color(t.lana_tenue())
+                                        .text_color(t.ink_muted())
                                         .children(trozo),
                                 )
                             })
-                            .child(div().text_color(if uno.mandado.is_some() { t.lana_media() } else { t.lana() }).child(uno.texto.clone()))
-                            .children(estado.map(|estado| div().text_xs().text_color(t.lana_tenue()).child(estado)))
+                            .child(div().text_color(if uno.mandado.is_some() { t.ink_soft() } else { t.ink() }).child(uno.texto.clone()))
+                            .children(estado.map(|estado| div().text_xs().text_color(t.ink_muted()).child(estado)))
                             .on_click(cx.listener(move |este, _, window, cx| este.cambia_el_comentario(numero, window, cx))),
                     )
                     .child(
@@ -325,7 +325,7 @@ fn caja(viva: bool, cx: &App) -> Div {
         .p_2()
         .rounded(px(10.))
         .border_1()
-        .border_color(if viva { t.hebra_fuerte() } else { t.hebra() })
-        .bg(t.realce())
+        .border_color(if viva { t.line_strong() } else { t.line() })
+        .bg(t.card())
         .text_sm()
 }

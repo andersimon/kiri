@@ -205,7 +205,7 @@ mod tests {
     use crate::volver::Corte;
     use crate::volver::antes::pruebas::Casa;
     use crate::volver::punto::Tocado;
-    use crate::volver::vuelve::los_de_lup;
+    use crate::volver::vuelve::los_de_kiri;
 
     fn chat(ai: &str, session: Option<&str>) -> HiloGuardado {
         let chat = json!({"id": 7, "ia": ai, "proyecto": "C:\\shop", "titulo": "", "modo": "", "cuando": 0, "sesion": session});
@@ -380,7 +380,7 @@ mod tests {
             parecidos: vec![],
         };
         let touched = [touched("a.md"), touched("b.md")];
-        let look = || los_de_lup(&touched, &[], house.sitio(), house.sitio()).0;
+        let look = || los_de_kiri(&touched, &[], house.sitio(), house.sitio()).0;
         let shown = look();
         assert_eq!(shown.len(), 2);
         assert!(same_files(&shown, &look()));

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::cifrado::{CLAVE, Cerradura, azar, deriva};
 
-/// Si cambia lo que se dicen la página y Lup, sube: una página vieja no puede hablar con un Lup nuevo a medias.
+/// Si cambia lo que se dicen la página y kiri, sube: una página vieja no puede hablar con un kiri nuevo a medias.
 pub const VERSION: u32 = 1;
 
 pub type Clave = [u8; CLAVE];
@@ -33,7 +33,7 @@ pub struct Saludo {
     azar: String,
 }
 
-/// Lo que contesta Lup, a la vista también.
+/// Lo que contesta kiri, a la vista también.
 #[derive(Debug, Serialize)]
 pub struct Vuelta {
     azar: String,
@@ -52,16 +52,16 @@ impl Saludo {
         let nuestro = azar();
         let claves = Claves {
             manda: Cerradura::con(&una_clave(secreto, &suyo, &nuestro, self.movil.as_deref(), "hacia el móvil")),
-            recibe: Cerradura::con(&una_clave(secreto, &suyo, &nuestro, self.movil.as_deref(), "hacia Lup")),
+            recibe: Cerradura::con(&una_clave(secreto, &suyo, &nuestro, self.movil.as_deref(), "hacia kiri")),
         };
         Some((Vuelta { azar: en_letras(&nuestro) }, claves))
     }
 }
 
 /// Lleva dentro quién es y hacia dónde va, para que un mensaje no se pueda devolver a quien lo mandó ni valga en otro sitio.
-fn una_clave(secreto: &Clave, del_movil: &Clave, de_lup: &Clave, movil: Option<&str>, hacia: &str) -> Clave {
+fn una_clave(secreto: &Clave, del_movil: &Clave, de_kiri: &Clave, movil: Option<&str>, hacia: &str) -> Clave {
     let quien = movil.unwrap_or("nuevo");
-    deriva(secreto, &[&del_movil[..], &de_lup[..]].concat(), format!("Lup en el móvil {VERSION} · {quien} · {hacia}").as_bytes())
+    deriva(secreto, &[&del_movil[..], &de_kiri[..]].concat(), format!("kiri en el móvil {VERSION} · {quien} · {hacia}").as_bytes())
 }
 
 /// El móvil, para las pruebas: hace lo mismo que `recursos/movil/cifrado.js`.
@@ -90,9 +90,9 @@ pub mod de_mentira {
 
         pub fn oye(&self, vuelta: &str) -> Option<Claves> {
             let vuelta: serde_json::Value = serde_json::from_str(vuelta).unwrap();
-            let de_lup = de_letras(vuelta["azar"].as_str()?)?;
-            let clave = |hacia| Cerradura::con(&una_clave(&self.secreto, &self.azar, &de_lup, self.movil.as_deref(), hacia));
-            Some(Claves { manda: clave("hacia Lup"), recibe: clave("hacia el móvil") })
+            let de_kiri = de_letras(vuelta["azar"].as_str()?)?;
+            let clave = |hacia| Cerradura::con(&una_clave(&self.secreto, &self.azar, &de_kiri, self.movil.as_deref(), hacia));
+            Some(Claves { manda: clave("hacia kiri"), recibe: clave("hacia el móvil") })
         }
     }
 }
@@ -104,25 +104,25 @@ mod pruebas {
 
     fn saludan(movil: &Movil, secreto: &Clave) -> (Claves, Claves) {
         let saludo: Saludo = serde_json::from_str(&movil.saluda()).unwrap();
-        let (vuelta, lup) = saludo.responde(secreto).unwrap();
-        (movil.oye(&serde_json::to_string(&vuelta).unwrap()).unwrap(), lup)
+        let (vuelta, kiri) = saludo.responde(secreto).unwrap();
+        (movil.oye(&serde_json::to_string(&vuelta).unwrap()).unwrap(), kiri)
     }
 
     #[test]
     fn con_el_mismo_secreto_se_entienden() {
         let secreto = azar();
-        let (mut movil, mut lup) = saludan(&Movil::nuevo(secreto), &secreto);
+        let (mut movil, mut kiri) = saludan(&Movil::nuevo(secreto), &secreto);
         let va = movil.manda.cierra(b"hola");
-        assert_eq!(lup.recibe.abre(&va).unwrap(), b"hola");
-        let vuelve = lup.manda.cierra(b"hola, movil");
+        assert_eq!(kiri.recibe.abre(&va).unwrap(), b"hola");
+        let vuelve = kiri.manda.cierra(b"hola, movil");
         assert_eq!(movil.recibe.abre(&vuelve).unwrap(), b"hola, movil");
     }
 
     #[test]
     fn sin_el_secreto_no_se_abre_nada() {
-        let (mut movil, mut lup) = saludan(&Movil::nuevo(azar()), &azar());
-        assert!(lup.recibe.abre(&movil.manda.cierra(b"hola")).is_none());
-        assert!(movil.recibe.abre(&lup.manda.cierra(b"hola")).is_none());
+        let (mut movil, mut kiri) = saludan(&Movil::nuevo(azar()), &azar());
+        assert!(kiri.recibe.abre(&movil.manda.cierra(b"hola")).is_none());
+        assert!(movil.recibe.abre(&kiri.manda.cierra(b"hola")).is_none());
     }
 
     #[test]
@@ -131,10 +131,10 @@ mod pruebas {
         let movil = Movil::nuevo(secreto);
         let (mut antes, _) = saludan(&movil, &secreto);
         let grabado = antes.manda.cierra(b"borra todo");
-        // El mismo saludo, repetido por quien lo grabó: el número de Lup es otro.
+        // El mismo saludo, repetido por quien lo grabó: el número de kiri es otro.
         let (_, mut despues) = saludan(&movil, &secreto);
         assert!(despues.recibe.abre(&grabado).is_none());
-        // Y devolvérselo al móvil como si lo dijera Lup.
+        // Y devolvérselo al móvil como si lo dijera kiri.
         assert!(antes.recibe.abre(&grabado).is_none());
     }
 
@@ -144,9 +144,9 @@ mod pruebas {
         let dice = |movil: &Movil, como: Option<&str>| {
             let mut saludo: Saludo = serde_json::from_str(&movil.saluda()).unwrap();
             saludo.movil = como.map(Into::into);
-            let (vuelta, mut lup) = saludo.responde(&clave).unwrap();
+            let (vuelta, mut kiri) = saludo.responde(&clave).unwrap();
             let mut suyas = movil.oye(&serde_json::to_string(&vuelta).unwrap()).unwrap();
-            lup.recibe.abre(&suyas.manda.cierra(b"hola")).is_some()
+            kiri.recibe.abre(&suyas.manda.cierra(b"hola")).is_some()
         };
         assert!(dice(&Movil::apuntado("a", clave), Some("a")));
         assert!(!dice(&Movil::apuntado("a", clave), Some("b")));
@@ -164,9 +164,9 @@ mod pruebas {
 
     /// Los mismos números que comprueba la página (`pruebas/movil/cifrado.mjs`): si uno de los dos lados cambia, se nota.
     #[test]
-    fn la_pagina_y_lup_sacan_la_misma_clave() {
-        let clave = una_clave(&[1; 32], &[2; 32], &[3; 32], Some("abc"), "hacia Lup");
-        assert_eq!(en_letras(&clave), "_y_BMDRjUjDYenL8j6yocVerOtzItSdq59Th29PiAQ0");
-        assert_eq!(en_letras(&Cerradura::con(&clave).cierra("¿Qué tal?".as_bytes())), "GJqNGYTDal2i1CoqyQoY86xryyu-OHYsO8BB");
+    fn la_pagina_y_kiri_sacan_la_misma_clave() {
+        let clave = una_clave(&[1; 32], &[2; 32], &[3; 32], Some("abc"), "hacia kiri");
+        assert_eq!(en_letras(&clave), "TP08TLYNEmJuejUL6IBk0a99PTAsn4nuVl2_cw6PwD0");
+        assert_eq!(en_letras(&Cerradura::con(&clave).cierra("¿Qué tal?".as_bytes())), "lYf57Ij_eaiMdsWrE4ytwo50KqtudEIGw_PE");
     }
 }

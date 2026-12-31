@@ -67,7 +67,6 @@ use crate::charla::{Charla, Pieza, Toque};
 use crate::claves::{Claves, Lleva};
 use crate::copias::Copias;
 use crate::cuentas::{Cuentas, Paso};
-use crate::efectos::{self, Viva};
 use crate::guardado::{self, Gusto, HiloGuardado};
 use crate::handoff::busy::Restoring;
 use crate::hilo::Estado;
@@ -78,6 +77,7 @@ use crate::marcar::{Marcado, Zona};
 use crate::memory::{self, server::Tools};
 use crate::sistema::Despierto;
 use crate::modelos::default_label;
+use crate::motion;
 use crate::motor::acp::Acp;
 use crate::motor::claude::{self, Claude, Guard};
 use crate::motor::codex::Codex;
@@ -119,7 +119,7 @@ pub use redactar::{
 
 /// Told apart by its words and saved in chats with them: it stays as it is, and `dicho_ya` says it in the person's language.
 pub(crate) const FALTA_PROGRAMA: &str = "No está instalado en este ordenador.";
-/// Con menos alto que esto, la hebra va más fina y sin lobo: lo que hace falta es leer.
+/// With less height than this, what is above the box takes less: what is needed is to read.
 const HUECO_BAJO: Pixels = px(360.);
 /// Con menos ancho que esto, lo que no es lo principal solo se dice al pasar por encima.
 const ESTRECHA: Pixels = px(600.);
@@ -205,8 +205,7 @@ pub struct Conversacion {
     lista: Entity<MessageScrollerState>,
     /// El mensaje al que se va desde el buscador.
     ida: ir::Ida,
-    /// El hilo de la conversación, dibujado, y el hueco en el que está, desde que se coloca por primera vez.
-    hebra: Entity<Viva>,
+    /// The room the chat has, known since it is first placed.
     hueco: Option<Bounds<Pixels>>,
     /// The room the time and the way to stop have, left of the buttons of the box.
     hueco_dicho: Option<Pixels>,
@@ -334,7 +333,6 @@ impl Conversacion {
             match suceso {
                 InputEvent::PressEnter { shift: false, secondary } => este.envia(*secondary, window, cx),
                 InputEvent::Change => {
-                    este.pellizca(cx);
                     este.ha_escrito(cx);
                 }
                 _ => {}
@@ -361,7 +359,7 @@ impl Conversacion {
         let preparador = cx.new(|_| Preparador::default());
         let oye_preparador = cx.subscribe_in(&preparador, window, Self::oye_al_preparador);
         let mira_preparador = cx.observe(&preparador, |_, _, cx| cx.notify());
-        // Al encender o apagar algo de lo que hace el lobo, su botón sale o se va.
+        // Al encender o apagar algo de lo que hace kiri, su botón sale o se va.
         let mira_ayuda = cx.observe_global::<Ayuda>(|_, cx| cx.notify());
         let mira_archivos = cx.observe_global::<Restoring>(Self::files_are_back);
         let watches_focus = cx.observe_global::<FocusView>(Self::measure_all);
@@ -370,7 +368,6 @@ impl Conversacion {
         Listas::recuerda(hilo.ia, &hilo.proyecto, cx);
         let lista = cx.new(|cx| MessageScrollerState::new(0, cx));
         cx.observe(&lista, |_, _, cx| cx.notify()).detach();
-        let hebra = cx.new(|_| Viva::nueva(hilo.id, !de_antes));
         let mut este = Self {
             estado: if de_antes { Estado::Duerme } else { Estado::Quieta },
             charla: Charla::default(),
@@ -385,7 +382,6 @@ impl Conversacion {
             hojas: hojas::Hojas::default(),
             lista,
             ida: ir::Ida::default(),
-            hebra,
             hueco: None,
             hueco_dicho: None,
             entrada,
@@ -605,7 +601,6 @@ impl Conversacion {
         }
         if self.estado != estado {
             self.estado = estado;
-            self.hebra.update(cx, |hebra, cx| hebra.pasa_a(estado, cx));
             cx.emit(AvisoHilo::Estado(estado));
             cx.notify();
         }
@@ -703,7 +698,7 @@ impl Conversacion {
             }
             Habla::Comun(argumentos) => {
                 let mut acp = Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into())).with_memory(memory);
-                // Of these, only OpenCode can be opened to ask Lup about everything, for `/away`.
+                // Of these, only OpenCode can be opened to ask kiri about everything, for `/away`.
                 if ia == Ia::OpenCode {
                     let (limits, asks) = self.holds_opencode(&mut paga);
                     (acp, away_held) = (acp.held_to(limits, asks).in_company(), asks);
@@ -765,7 +760,7 @@ impl Conversacion {
                 return;
             }
             // At the pace of the lines: more is not seen, and each time the chat is made again.
-            cx.background_executor().timer(efectos::WORKING).await;
+            cx.background_executor().timer(motion::WORKING).await;
         }
     }
 
@@ -795,7 +790,6 @@ impl Conversacion {
         self.clock.hears(&suceso, Instant::now());
         let toque = self.charla.aplica(&suceso);
         if toque != Toque::Nada {
-            self.hebra.update(cx, |hebra, cx| hebra.llega(cx));
             self.saves_what_it_says_alone(cx);
         }
         self.repinta(toque, cx);
@@ -1041,7 +1035,7 @@ impl Conversacion {
         self.notes_the_turn_over(error.is_none() && !closed_halfway, closed_halfway, cx);
     }
 
-    /// Lo que no guarda Claude lo guarda Lup. Si no puede, se dice aquí mismo una vez, no en cada turno.
+    /// Lo que no guarda Claude lo guarda kiri. Si no puede, se dice aquí mismo una vez, no en cada turno.
     fn guarda(&mut self, cx: &mut Context<Self>) {
         if self.hilo.ia == Ia::Claude {
             return;
@@ -1080,7 +1074,7 @@ impl Conversacion {
         }));
     }
 
-    /// On closing Lup, what is not on the disk yet stays too: a turn halfway, what it has just said on its own, and what
+    /// On closing kiri, what is not on the disk yet stays too: a turn halfway, what it has just said on its own, and what
     /// could not be saved before.
     pub fn guarda_a_medias(&self) {
         if (self.ocupada() || self.saves_alone.is_some() || self.sin_guardar) && self.hilo.ia != Ia::Claude {
@@ -1138,7 +1132,7 @@ impl Conversacion {
     /// Lo que hay en el cuadro. Con `ya`, si está trabajando lo deja y contesta.
     fn envia(&mut self, ya: bool, window: &mut Window, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().trim().to_string();
-        // Lup's own are done whatever keeps a message from going.
+        // kiri's own are done whatever keeps a message from going.
         // `/away` is never a message, not even with images, which stay for what is written next.
         let alone = |own: &Own| self.adjuntos.is_empty() || matches!(own, Own::Away(_));
         if let Some(own) = Own::typed(&texto).filter(alone) {
@@ -1162,7 +1156,7 @@ impl Conversacion {
             return;
         }
         self.vacia_el_cuadro(window, cx);
-        // Con algo ya mandado, lo que enseñaba el lobo es de antes.
+        // Con algo ya mandado, lo que enseñaba kiri es de antes.
         self.preparador.update(cx, |preparador, cx| preparador.olvida(cx));
         self.olvida_lo_contado(cx);
         self.entrega(recado, ya, cx);
@@ -1211,7 +1205,6 @@ impl Conversacion {
 
     fn vacia_el_cuadro(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.entrada.update(cx, |entrada, cx| entrada.set_value("", window, cx));
-        self.hebra.update(cx, |hebra, cx| hebra.escribe(None, false, cx));
     }
 
     fn manda(&mut self, recado: Recado, cx: &mut Context<Self>) {
@@ -1220,7 +1213,7 @@ impl Conversacion {
             self.held = true;
             return self.pasa_a(self.como_se_queda(), cx);
         }
-        // Also what Lup sends: with `/away` on, not before the files are kept.
+        // Also what kiri sends: with `/away` on, not before the files are kept.
         let Some(recado) = self.waits_for_the_copy(recado, false, true, cx) else { return };
         self.refresh.is_told();
         self.limit.no_longer();
@@ -1301,7 +1294,7 @@ impl Conversacion {
     }
 
     /// Stops the turn that is on. By itself it says nothing of what comes next: a message of theirs that goes now stops it
-    /// too, and so does Lup when it spends credits.
+    /// too, and so does kiri when it spends credits.
     fn stops_turn(&mut self, cx: &mut Context<Self>) {
         if self.trabaja() && self.refuse_what_waits_on_the_lock() {
             self.siguiente_permiso(cx);
@@ -1533,11 +1526,6 @@ impl Render for Conversacion {
 }
 
 impl Conversacion {
-    /// The person is back in the window.
-    pub fn wakes(&mut self, cx: &mut Context<Self>) {
-        self.hebra.update(cx, |hebra, cx| hebra.wakes(cx));
-    }
-
     /// Lo que mide el hueco se sabe al colocarlo: si pasa a ser bajo o estrecho, se nota en la pasada siguiente.
     fn mide(&mut self, hueco: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let antes = self.es_bajo();
@@ -1567,7 +1555,7 @@ impl Conversacion {
         })
         .with_row_style(StyleRefinement::default().px_4().pb_0())
         .with_jump_button_label(t!("chat.to_the_end"))
-        .with_bottom_fade(cx.t().pano())
+        .with_bottom_fade(cx.t().base())
         .into_any_element()
     }
 
@@ -1593,7 +1581,7 @@ impl Conversacion {
             .child(
                 div()
                     .text_sm()
-                    .text_color(t.lana_tenue())
+                    .text_color(t.ink_muted())
                     .child(puede),
             )
     }

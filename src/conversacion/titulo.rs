@@ -29,7 +29,7 @@ impl Conversacion {
         let busca = cx.background_spawn(async move { historial::nombre_de(&proyecto, &sesion) });
         cx.spawn(async move |este, cx| {
             let Some(nombre) = busca.await else { return };
-            // Mientras se buscaba, el lobo ha podido ponerle otro mejor.
+            // Mientras se buscaba, kiri ha podido ponerle otro mejor.
             este.update(cx, |este, cx| {
                 if este.hilo.titulado.is_none() {
                     este.se_llama(nombre, cx);
@@ -76,7 +76,7 @@ impl Conversacion {
         .detach();
     }
 
-    /// Le pone el título del lobo, si entretanto no se lo ha puesto la persona. Aunque no haya salido ninguno se da por
+    /// Le pone el título de kiri, si entretanto no se lo ha puesto la persona. Aunque no haya salido ninguno se da por
     /// hecho: pedirlo otra vez en cada turno sería gastar sin que nadie lo sepa.
     pub fn lo_titula(&mut self, titulo: Option<String>, cx: &mut Context<Self>) {
         if !self.hilo.titulo_a_mano {

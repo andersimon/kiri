@@ -1,4 +1,4 @@
-//! El panel de lo que hace el lobo, y los títulos de los chats que ya había.
+//! El panel de lo que hace kiri, y los títulos de los chats que ya había.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _};
@@ -41,7 +41,7 @@ impl Taller {
         cx.notify();
     }
 
-    /// De qué IA es cada chat que aún no tiene un título del lobo ni de la persona.
+    /// De qué IA es cada chat que aún no tiene un título de kiri ni de la persona.
     fn los_sin_titulo(&self) -> Vec<Ia> {
         self.memoria.hilos.iter().filter(|hilo| sin_titulo(hilo)).map(|hilo| hilo.ia).collect()
     }
@@ -140,13 +140,13 @@ impl Taller {
                 .p(px(12.))
                 .rounded(px(10.))
                 .border_1()
-                .border_color(t.hebra())
-                .bg(t.hondo())
+                .border_color(t.line())
+                .bg(t.well())
                 .text_sm()
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("helper.titles_question").into_owned()))
                 .child(
                     div()
-                        .text_color(t.lana_media())
+                        .text_color(t.ink_soft())
                         .line_height(rems(1.3))
                         .child(t!("helper.titles_offer", who = ayuda.de_quien(&crate::i18n::current())).into_owned()),
                 )

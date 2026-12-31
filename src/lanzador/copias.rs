@@ -130,7 +130,7 @@ impl Lanzador {
         self.adjuntos.clear();
         self.entrada.update(cx, |entrada, cx| entrada.set_value("", window, cx));
         self.preparador.update(cx, |preparador, cx| preparador.olvida(cx));
-        self.vuelve_del_lobo(cx);
+        self.vuelve_de_la_ayuda(cx);
         self.vuelve_a_la_cuenta(cx);
         cx.notify();
     }
@@ -196,16 +196,16 @@ impl Lanzador {
                 .on_click(cx.listener(|este, si: &bool, _, cx| este.elige_claves(*si, cx)))
         });
         let fallo = self.copias.fallo.as_ref().map(|porque| {
-            div().text_color(t.grana()).child(t!("copies.not_started", why = porque).into_owned())
+            div().text_color(t.error()).child(t!("copies.not_started", why = porque).into_owned())
         });
         Some(
             div()
                 .v_flex()
                 .gap_1p5()
                 .text_sm()
-                .text_color(t.lana_tenue())
-                .children(interruptor.map(|interruptor| div().h_flex().text_color(t.lana_media()).child(interruptor)))
-                .children(claves.map(|claves| div().h_flex().text_color(t.lana_media()).child(claves)))
+                .text_color(t.ink_muted())
+                .children(interruptor.map(|interruptor| div().h_flex().text_color(t.ink_soft()).child(interruptor)))
+                .children(claves.map(|claves| div().h_flex().text_color(t.ink_soft()).child(claves)))
                 .children(cabida.and_then(|cabida| explica(cuantas, van, las_llevan, cabida)).map(|dicho| div().child(dicho)))
                 .children(fallo),
         )

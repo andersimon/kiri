@@ -40,7 +40,7 @@ pub const STILL_RUNNING: &str = "Commands you left running in the background are
 /// And with helpers still at work.
 pub const STILL_HELPING: &str = "Helpers you left at work are still working.";
 
-const RULES: &str = "This comes from Lup, the program the person is using, not from the person. The person has turned on \
+const RULES: &str = "This comes from kiri, the program the person is using, not from the person. The person has turned on \
     away mode: they are not in front and cannot answer until everything they asked for is done. Work on your own until \
     then. Do not ask anything: where you would ask, choose the safest option, write down what you chose and why, and go on. \
     Keep your plan as a checklist in a file in the project the goal is about, with the proof of each step that is done, and \
@@ -48,20 +48,20 @@ const RULES: &str = "This comes from Lup, the program the person is using, not f
     commit each on a branch. If a check fails twice, write down why and take a step that does not depend on it. Never push, \
     publish, delete what is not yours or spend money, unless the person's request itself says so. Stop the helpers and \
     background commands you no longer need before ending your turn. The last line of a turn says how it stands, alone on its \
-    line, with nothing around it: LUP: DONE only when everything asked for is done and proven, LUP: BLOCKED when nothing at \
+    line, with nothing around it: KIRI: DONE only when everything asked for is done and proven, KIRI: BLOCKED when nothing at \
     all can go on without the person. Otherwise write neither.";
 
-const SHORT: &str = "This comes from Lup, not from the person, who is still away and cannot answer: go on with what they \
+const SHORT: &str = "This comes from kiri, not from the person, who is still away and cannot answer: go on with what they \
     asked for. Choose the safest option and write it down; never push, publish, delete what is not yours or spend money \
-    unless their request says so; if you do not remember where you were, read your checklist. End with LUP: DONE alone on the \
-    last line only when everything asked for is done and proven, or LUP: BLOCKED when nothing at all can go on without them.";
+    unless their request says so; if you do not remember where you were, read your checklist. End with KIRI: DONE alone on the \
+    last line only when everything asked for is done and proven, or KIRI: BLOCKED when nothing at all can go on without them.";
 
 const CHECK: &str = "You said it is done. Before that counts, check it: go through what the person asked for point by \
     point against the files, run the checks, have a fresh helper agent review it if you have them, and fix what is missing. \
-    Say LUP: DONE again only if all of it holds.";
+    Say KIRI: DONE again only if all of it holds.";
 
 const UNBLOCK: &str = "You said nothing can go on without the person. Is there anything at all that does not depend on \
-    it? If there is, do it. If there is not, say what you need from them and end with LUP: BLOCKED again.";
+    it? If there is, do it. If there is not, say what you need from them and end with KIRI: BLOCKED again.";
 
 /// What the last line of an answer says of how it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,17 +75,17 @@ pub enum Mark {
 pub enum Ended<'a> {
     /// Well: its last answer, whether it used any tool, and whether something it started is still going.
     Well { answer: &'a str, tools: bool, busy: bool },
-    /// Cut halfway: by the plan's limit, that is waited for, or by Lup's request to stop for a refresh.
+    /// Cut halfway: by the plan's limit, that is waited for, or by kiri's request to stop for a refresh.
     Cut,
     Failed,
     /// The limit cut it and nothing says when it resets.
     Blind,
-    /// Lup stopped it for spending usage credits, and nothing says when the plan resets.
+    /// kiri stopped it for spending usage credits, and nothing says when the plan resets.
     Spent,
     SignedOut,
 }
 
-/// What Lup sends by itself.
+/// What kiri sends by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Says {
     CarryOn,
@@ -106,7 +106,7 @@ pub enum Off {
     SignedOut,
 }
 
-/// What `/away` has counted, to go on from there after Lup goes away: its limits do not start again.
+/// What `/away` has counted, to go on from there after kiri goes away: its limits do not start again.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Counted {
@@ -121,7 +121,7 @@ pub struct Counted {
 #[derive(Debug, Default)]
 pub struct Away {
     goal: Option<String>,
-    /// The messages Lup has sent by itself.
+    /// The messages kiri has sent by itself.
     pub rounds: u32,
     /// What is decided and not yet sent, and from when it may be.
     pending: Option<(Says, u64)>,
@@ -148,8 +148,9 @@ pub fn mark(answer: &str) -> Option<Mark> {
     // A last line of backticks only closes a block of code.
     let line = answer.lines().rev().map(str::trim).find(|line| !line.trim_matches('`').is_empty())?;
     match line.trim_matches(['*', '_', '`', '"', '.', '!']).trim() {
-        "LUP: DONE" => Some(Mark::Done),
-        "LUP: BLOCKED" => Some(Mark::Blocked),
+        // The second of each is what a session was asked for when the program was called Lup.
+        "KIRI: DONE" | "LUP: DONE" => Some(Mark::Done),
+        "KIRI: BLOCKED" | "LUP: BLOCKED" => Some(Mark::Blocked),
         _ => None,
     }
 }
@@ -198,7 +199,7 @@ impl Away {
         Counted { rounds, checks, unblocks, idle, checking, unblocking }
     }
 
-    /// As it was before Lup went away: with its goal and what it had counted, and to be told to go on at once.
+    /// As it was before kiri went away: with its goal and what it had counted, and to be told to go on at once.
     pub fn resumed(goal: String, counted: Counted, now: u64) -> Self {
         let Counted { rounds, checks, unblocks, idle, checking, unblocking } = counted;
         let pending = Some((Says::GoOn, now));
@@ -303,7 +304,7 @@ impl Away {
         self.pending = None;
     }
 
-    /// What goes in front of a message of Lup's, for the AI alone. `retell`: its session has not been given the goal.
+    /// What goes in front of a message of kiri's, for the AI alone. `retell`: its session has not been given the goal.
     /// `kept` is the file the goal is in, whole, and with `asks` reading it may be refused, so it is said in full too.
     pub fn note(&self, says: Says, retell: bool, kept: Option<&Path>, asks: bool) -> String {
         let mut note = match self.goal.as_deref().filter(|_| retell) {

@@ -1,4 +1,4 @@
-# Un título que diga de qué va: con lo del lobo apagado no se pide nada; encendido, al acabar el turno. El puesto a mano no se toca.
+# Un título que diga de qué va: con lo de kiri apagado no se pide nada; encendido, al acabar el turno. El puesto a mano no se toca.
 # The click is by position, with TAM=3200x2000 and the screen at 200%: the titles options can't be found by label.
 cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira

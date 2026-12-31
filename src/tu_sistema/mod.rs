@@ -1,6 +1,6 @@
 //! «Tu sistema»: todo lo que se les configura a las IA, en un sitio y sin buscar archivos por el ordenador.
 //!
-//! Los archivos son de la persona y de sus IA, no de Lup: aquí se leen, se cuentan en llano y se cambia lo justo. Cada
+//! Los archivos son de la persona y de sus IA, no de kiri: aquí se leen, se cuentan en llano y se cambia lo justo. Cada
 //! parte es un archivo de lógica, que se prueba sin ventana, y otro que la pinta en `panel/`. Para añadir una, una
 //! línea en `panel::Parte`.
 //!

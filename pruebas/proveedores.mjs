@@ -1,9 +1,9 @@
 // Los proveedores de mentira: un servidor en este mismo ordenador que contesta como ellos, para que en las pruebas no se
-// llame a nadie ni haga falta ninguna clave de verdad. Lup, compilado para las fotos, le manda a él todo lo que pide.
+// llame a nadie ni haga falta ninguna clave de verdad. kiri, compilado para las fotos, le manda a él todo lo que pide.
 //
 //   proveedores {"puestos":["openrouter","ollama"],"gustos":[{"ia":"Claude","clave_de":"openrouter"}]}
 //
-// `puestos` son los que ya tienen su clave al abrir Lup; `ayuda`, lo del lobo; `gustos`, lo elegido en cada IA. Vale cualquier
+// `puestos` son los que ya tienen su clave al abrir kiri; `ayuda`, lo de kiri; `gustos`, lo elegido en cada IA. Vale cualquier
 // clave que lleve «buena»; con «seca» no queda saldo, y con las demás no se pasa. Lo que se le pide queda en pedido.txt.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -60,7 +60,7 @@ function contesta(quien, ruta, clave, cuerpo) {
   return ruta.includes('/completions') ? [400, { error: { message: 'model is required' } }] : [200, { data: {} }]
 }
 
-/** Lo enciende, deja puestos los que se digan y devuelve lo que hay que añadir al entorno de Lup. */
+/** Lo enciende, deja puestos los que se digan y devuelve lo que hay que añadir al entorno de kiri. */
 export async function proveedores(datos, { puestos = [], clave = 'sk-buena-de-mentira-7K2f', gustos, ayuda, preferidas } = {}) {
   const servidor = createServer((pide, da) => {
     let escrito = ''
@@ -84,11 +84,11 @@ export async function proveedores(datos, { puestos = [], clave = 'sk-buena-de-me
   memoria.proveedores = puestos.map(id => ({ id, nombre: NOMBRES[id] ?? id }))
   Object.assign(memoria, gustos && { gustos }, ayuda && { ayuda }, preferidas && { preferidas })
   writeFileSync(ruta, JSON.stringify(memoria))
-  const con_clave = puestos.filter(id => id !== 'ollama').map(id => [`Lup/clave/${id}`, clave])
+  const con_clave = puestos.filter(id => id !== 'ollama').map(id => [`kiri/clave/${id}`, clave])
   writeFileSync(join(datos, 'almacen-de-mentira.json'), JSON.stringify(Object.fromEntries(con_clave)))
   const DE_QUIEN = { openrouter: 'openrouter.ai', nearai: 'cloud-api.near.ai', ollama: '127.0.0.1', deepseek: 'api.deepseek.com', openai: 'api.openai.com', anthropic: 'api.anthropic.com', groq: 'api.groq.com' }
   const suyo = uno => ({ id: uno.id, nombre: uno.name ?? uno.display_name ?? uno.id, precio: uno.pricing ? [uno.pricing.prompt * 1e6, uno.pricing.completion * 1e6] : null, no_guarda: uno.owned_by === 'nearai' })
   mkdirSync(join(datos, 'claves'), { recursive: true })
   writeFileSync(join(datos, 'claves', 'modelos.json'), JSON.stringify(Object.fromEntries(puestos.map(id => [id, LISTAS[DE_QUIEN[id]].map(suyo)]))))
-  return { LUP_INTERNET: `http://127.0.0.1:${servidor.address().port}` }
+  return { KIRI_INTERNET: `http://127.0.0.1:${servidor.address().port}` }
 }

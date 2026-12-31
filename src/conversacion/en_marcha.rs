@@ -16,7 +16,7 @@ use super::piezas::{ANCHO, Escrito};
 use super::{AvisoHilo, Conversacion, Hoja, estrecha};
 use crate::agentes::{Agente, ComoVa, lo_ultimo};
 use crate::charla::{Charla, Pieza, Toque};
-use crate::efectos::tendida;
+use crate::motion::tendida;
 use crate::hilo::{Estado, glifo};
 use crate::modelos;
 use crate::motor::{Orden, en_llano};
@@ -261,8 +261,8 @@ impl Conversacion {
                             .h(FILA)
                             .pl(px(42.))
                             .cursor_pointer()
-                            .text_color(t.lana_tenue())
-                            .hover(|fila| fila.text_color(t.lana()))
+                            .text_color(t.ink_muted())
+                            .hover(|fila| fila.text_color(t.ink()))
                             .child(dicho)
                             .on_click(cx.listener(|este, _, _, cx| {
                                 este.en_marcha.todos = true;
@@ -283,8 +283,8 @@ impl Conversacion {
                         .v_flex()
                         .rounded(px(11.))
                         .border_1()
-                        .border_color(t.hebra())
-                        .bg(t.hondo())
+                        .border_color(t.line())
+                        .bg(t.well())
                         .overflow_hidden()
                         .text_sm()
                         .children(cabecera)
@@ -312,8 +312,8 @@ impl Conversacion {
             .pl_3()
             .pr_1()
             .cursor_pointer()
-            .hover(|fila| fila.bg(t.roce()))
-            .when(!plegada, |fila| fila.border_b_1().border_color(t.hebra()))
+            .hover(|fila| fila.bg(t.raised()))
+            .when(!plegada, |fila| fila.border_b_1().border_color(t.line()))
             .child(glifo(estado, estado.color(&t), cx))
             .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(dicho))
             .when(!self.con_el_esquema_abierto(), |fila| {
@@ -340,7 +340,7 @@ impl Conversacion {
             })
             .child(
                 div().px_1p5().child(
-                    Icon::new(if plegada { IconName::ChevronUp } else { IconName::ChevronDown }).small().text_color(t.lana_tenue()),
+                    Icon::new(if plegada { IconName::ChevronUp } else { IconName::ChevronDown }).small().text_color(t.ink_muted()),
                 ),
             )
             .on_click(cx.listener(move |este, _, _, cx| {
@@ -366,11 +366,11 @@ impl Conversacion {
                 .h(FILA)
                 .px_3()
                 .cursor_pointer()
-                .hover(|fila| fila.bg(t.roce()))
-                .child(div().w(px(22.)).flex_none().child(Icon::new(IconName::ListChecks).small().text_color(t.lana_tenue())))
+                .hover(|fila| fila.bg(t.raised()))
+                .child(div().w(px(22.)).flex_none().child(Icon::new(IconName::ListChecks).small().text_color(t.ink_muted())))
                 .child(div().flex_1().min_w_0().truncate().child(dicho))
-                .child(div().w(px(72.)).flex_none().child(tendida(parte, None, 6., t.lana(), t.hebra_fuerte())))
-                .child(div().flex_none().text_xs().text_color(t.lana_tenue()).child(t!("chat.agents.of", number = va.hechas, total = va.todas)))
+                .child(div().w(px(72.)).flex_none().child(tendida(parte, None, 6., t.ink(), t.line_strong())))
+                .child(div().flex_none().text_xs().text_color(t.ink_muted()).child(t!("chat.agents.of", number = va.hechas, total = va.todas)))
                 .on_click(cx.listener(|este, _, window, cx| {
                     este.pon(Hoja::Chat, window, cx);
                     if let Some(ix) = este.charla.piezas.iter().rposition(|pieza| matches!(pieza, Pieza::Lista(_))) {
@@ -395,7 +395,7 @@ impl Conversacion {
         let te_espera = self.te_espera(agente);
         let estado = if te_espera { Estado::Espera } else { como_se_dibuja(agente.va) };
         let ahora = if te_espera { t!("chat.agents.needs_ok").into_owned() } else { agente.ahora() };
-        let color = if agente.va == ComoVa::Bien { t.lana_tenue() } else { estado.color(&t) };
+        let color = if agente.va == ComoVa::Bien { t.ink_muted() } else { estado.color(&t) };
         let ancha = !estrecha(self.hueco);
         let para = agente.para.clone().filter(|_| sigue).map(|para| {
             boton(SharedString::from(format!("para-{id}")), IconName::Square, t!("chat.agents.stop_only", task = agente.tarea))
@@ -405,7 +405,7 @@ impl Conversacion {
                     este.para_a(para.clone(), cx);
                 }))
         });
-        let dato = |dicho: String| div().flex_none().text_xs().text_color(t.lana_tenue()).child(dicho);
+        let dato = |dicho: String| div().flex_none().text_xs().text_color(t.ink_muted()).child(dicho);
         div()
             .id(SharedString::from(format!("agente-{id}")))
             .h_flex()
@@ -414,11 +414,11 @@ impl Conversacion {
             .h(FILA)
             .pl_3()
             .pr_1()
-            .when(se_mira, |fila| fila.bg(t.realce()))
+            .when(se_mira, |fila| fila.bg(t.card()))
             .when(se_ve, |fila| {
                 fila.pulsable(t!("chat.agents.see_what", task = agente.tarea))
                     .cursor_pointer()
-                    .when(!se_mira, |fila| fila.hover(|fila| fila.bg(t.roce())))
+                    .when(!se_mira, |fila| fila.hover(|fila| fila.bg(t.raised())))
                     .on_click(cx.listener(move |este, _, _, cx| este.mira_a(&id, cx)))
             })
             .child(glifo(estado, color, cx))
@@ -428,7 +428,7 @@ impl Conversacion {
                     .max_w(relative(0.55))
                     .flex_none()
                     .truncate()
-                    .text_color(if sigue || se_mira { t.lana() } else { t.lana_media() })
+                    .text_color(if sigue || se_mira { t.ink() } else { t.ink_soft() })
                     .child(agente.tarea.clone()),
             )
             .child(
@@ -436,7 +436,7 @@ impl Conversacion {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(if te_espera || agente.va == ComoVa::Mal { color } else { t.lana_tenue() })
+                    .text_color(if te_espera || agente.va == ComoVa::Mal { color } else { t.ink_muted() })
                     .child(ahora),
             )
             .children(self.modelo_de(agente, cx).filter(|_| ancha).map(dato))
@@ -464,7 +464,7 @@ impl Conversacion {
                 .flex_none()
                 .child(pasa(false, cx))
                 .child(pasa(true, cx))
-                .when(!self.va_justa(), |fila| fila.child(div().pl_1().text_xs().text_color(t.lana_tenue()).child(cuenta))),
+                .when(!self.va_justa(), |fila| fila.child(div().pl_1().text_xs().text_color(t.ink_muted()).child(cuenta))),
         )
     }
 
@@ -501,7 +501,7 @@ impl Conversacion {
                 .flex_none()
                 .px_4()
                 .border_b_1()
-                .border_color(t.hebra())
+                .border_color(t.line())
                 .child(
                     div()
                         .h_flex()
@@ -532,7 +532,7 @@ impl Conversacion {
                                 .child(agente.tarea.clone()),
                         )
                         .when(!justa, |fila| {
-                            fila.child(div().flex_1().min_w_0().truncate().text_color(t.lana_tenue()).child(datos.join(" · ")))
+                            fila.child(div().flex_1().min_w_0().truncate().text_color(t.ink_muted()).child(datos.join(" · ")))
                         })
                         .children(self.los_de_al_lado(cx))
                         .children(para.map(|para| {

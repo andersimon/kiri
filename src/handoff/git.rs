@@ -61,7 +61,7 @@ impl Git<'_> {
     ) -> anyhow::Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
         anyhow::ensure!(!self.stopped(), "git took too long");
         // A folder that is not there: no hook of the project's or of the person's runs.
-        let no_hooks = format!("core.hooksPath={}", std::env::temp_dir().join("lup-no-hooks-here").display());
+        let no_hooks = format!("core.hooksPath={}", std::env::temp_dir().join("kiri-no-hooks-here").display());
         let args: Vec<&str> = ["-c", &no_hooks, "-c", "core.fsmonitor=false"].into_iter().chain(args.iter().copied()).collect();
         let mut order = repo::orden(self.folder, &args);
         for other in ["DIR", "WORK_TREE", "COMMON_DIR", "OBJECT_DIRECTORY", "INDEX_FILE", "PREFIX"] {
@@ -70,9 +70,9 @@ impl Git<'_> {
         if let Some(index) = self.index {
             order.env("GIT_INDEX_FILE", index);
         }
-        // What Lup keeps on its own is in nobody's name, and works where git has not been told who the person is.
+        // What kiri keeps on its own is in nobody's name, and works where git has not been told who the person is.
         for who in ["GIT_AUTHOR", "GIT_COMMITTER"] {
-            order.env(format!("{who}_NAME"), "Lup").env(format!("{who}_EMAIL"), "lup@localhost");
+            order.env(format!("{who}_NAME"), "kiri").env(format!("{who}_EMAIL"), "kiri@localhost");
         }
         order.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let (mut child, tie) = sistema::abre_atado(&mut order)?;

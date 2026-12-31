@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::{AvisoHilo, Conversacion};
 use crate::charla::{Charla, Pieza};
 use crate::dicho::{Sitio, limpio};
-use crate::efectos;
+use crate::motion;
 use crate::historial;
 use crate::ias::Ia;
 use rust_i18n::t;
@@ -226,8 +226,10 @@ impl Conversacion {
             1.
         } else {
             window.request_animation_frame();
-            1. - efectos::suave((encontrado.desde.elapsed().as_secs_f32() / SE_NOTA - 0.55) / 0.45)
+            1. - motion::suave((encontrado.desde.elapsed().as_secs_f32() / SE_NOTA - 0.55) / 0.45)
         };
+        // Its edge fades in once.
+        let shown = motion::fade_in(Some(encontrado.desde), window, cx);
         // Lo que dice la persona ya va en una caja; a lo de la IA se le hace sitio alrededor.
         let suya = matches!(self.charla.piezas.get(ix), Some(Pieza::Persona { .. }));
         let (al_lado, encima) = if suya { (px(0.), px(0.)) } else { (px(-10.), px(-8.)) };
@@ -244,10 +246,9 @@ impl Conversacion {
                 .bottom(encima)
                 .rounded(px(11.))
                 .border_1()
-                .border_color(t.azul_letra().opacity(0.6 * queda))
-                .bg(t.azul().opacity(0.12 * queda))
-                .child(canvas(mide, |_, _, _, _| {}).absolute().size_full())
-                .children(efectos::vuelta(Some(encontrado.desde), 11., t.azul_letra(), window, cx)),
+                .border_color(t.accent_ink().opacity(0.6 * queda * shown))
+                .bg(t.accent().opacity(0.12 * queda))
+                .child(canvas(mide, |_, _, _, _| {}).absolute().size_full()),
         )
     }
 }
@@ -284,7 +285,7 @@ mod pruebas {
 
     #[test]
     fn lo_de_mas_arriba_se_trae_con_lo_que_lo_rodea() {
-        let ruta = std::env::temp_dir().join(format!("lup-arriba-{}.jsonl", std::process::id()));
+        let ruta = std::env::temp_dir().join(format!("kiri-arriba-{}.jsonl", std::process::id()));
         let dice = |texto: &str| format!("{}\n", json!({"type": "user", "message": {"content": texto}}));
         let lineas = ["uno", "vale", "dos", "vale", "el final"].map(dice);
         std::fs::write(&ruta, lineas.concat()).unwrap();

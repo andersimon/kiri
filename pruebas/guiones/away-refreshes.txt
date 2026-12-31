@@ -1,4 +1,4 @@
-# Lup asks before refreshing the context, unless /away is on: with nobody in front it refreshes by itself.
+# kiri asks before refreshing the context, unless /away is on: with nobody in front it refreshes by itself.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1],"english":true,"refresh":{"mode":"AskMe"}}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}

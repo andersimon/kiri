@@ -1,7 +1,10 @@
-//! Mete en el programa su icono y su ficha (lo que se ve en Propiedades).
+//! Puts in the program its icon and its card (what is seen in Properties).
 
 fn main() {
-    println!("cargo::rerun-if-changed=recursos/lup.rc");
-    println!("cargo::rerun-if-changed=recursos/marca/lup.ico");
-    embed_resource::compile("recursos/lup.rc", embed_resource::NONE).manifest_optional().expect("el icono");
+    println!("cargo::rerun-if-changed=recursos/kiri.rc");
+    println!("cargo::rerun-if-changed=assets/brand/kiri.ico");
+    // The one with the studio is another program for Windows too: its name in Properties says which it is.
+    let studio = std::env::var_os("CARGO_FEATURE_STUDIO").is_some();
+    let macros: &[&str] = if studio { &["KIRI_STUDIO"] } else { &[] };
+    embed_resource::compile("recursos/kiri.rc", macros).manifest_optional().expect("the icon");
 }

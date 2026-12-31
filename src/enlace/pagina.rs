@@ -87,9 +87,9 @@ fn fixed(ruta: &str) -> Option<(&'static str, &'static [u8])> {
         };
     }
     Some(match ruta {
-        "/" => texto!("text/html", "movil/lup.html"),
-        "/lup.css" => texto!("text/css", "movil/lup.css"),
-        "/lup.js" => js!("lup.js"),
+        "/" => texto!("text/html", "movil/kiri.html"),
+        "/kiri.css" => texto!("text/css", "movil/kiri.css"),
+        "/kiri.js" => js!("kiri.js"),
         "/canal.js" => js!("canal.js"),
         "/cifrado.js" => js!("cifrado.js"),
         "/escrito.js" => js!("escrito.js"),
@@ -105,8 +105,8 @@ fn fixed(ruta: &str) -> Option<(&'static str, &'static [u8])> {
         "/noble-hashes/hmac.js" => js!("noble-hashes/hmac.js"),
         "/noble-hashes/hkdf.js" => js!("noble-hashes/hkdf.js"),
         "/noble-hashes/utils.js" => js!("noble-hashes/utils.js"),
-        "/lobo-noche.svg" => (SVG, include_bytes!("../../recursos/marca/noche-pequeno.svg")),
-        "/lobo-dia.svg" => (SVG, include_bytes!("../../recursos/marca/dia-pequeno.svg")),
+        "/mark-night.svg" => (SVG, include_bytes!("../../assets/brand/icon.svg")),
+        "/mark-day.svg" => (SVG, include_bytes!("../../assets/brand/icon.svg")),
         "/letra.ttf" => (LETRA, include_bytes!("../../recursos/letras/WixMadeforText-normal-400.ttf")),
         "/letra-fuerte.ttf" => (LETRA, include_bytes!("../../recursos/letras/WixMadeforText-normal-600.ttf")),
         _ => return None,
@@ -148,14 +148,14 @@ mod pruebas {
     #[test]
     fn no_le_falta_nada_de_lo_que_usa() {
         let todas = todas();
-        for una in ["/lup.js", "/lup.css", "/canal.js", "/texts.js", "/noble-ciphers/aes.js", "/noble-hashes/hkdf.js", "/letra.ttf", "/lobo-dia.svg"] {
+        for una in ["/kiri.js", "/kiri.css", "/canal.js", "/texts.js", "/noble-ciphers/aes.js", "/noble-hashes/hkdf.js", "/letra.ttf", "/mark-day.svg"] {
             assert!(todas.iter().any(|ruta| ruta == una), "{una} no se usa");
         }
     }
 
     #[test]
     fn no_pide_nada_a_internet_ni_escribe_html_a_mano() {
-        for nuestra in ["/", "/lup.css", "/lup.js", "/canal.js", "/cifrado.js", "/escrito.js", "/pinta.js", "/texts.js"] {
+        for nuestra in ["/", "/kiri.css", "/kiri.js", "/canal.js", "/cifrado.js", "/escrito.js", "/pinta.js", "/texts.js"] {
             let (_, datos) = de(nuestra).unwrap();
             let texto = std::str::from_utf8(&datos).unwrap();
             for no in ["https://", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "onclick=", "style=\""] {
@@ -165,7 +165,7 @@ mod pruebas {
     }
 
     /// Our own page files as they are inside the program.
-    const OURS: [&str; 7] = ["/", "/lup.js", "/canal.js", "/cifrado.js", "/escrito.js", "/pinta.js", "/texts.js"];
+    const OURS: [&str; 7] = ["/", "/kiri.js", "/canal.js", "/cifrado.js", "/escrito.js", "/pinta.js", "/texts.js"];
 
     fn source(route: &str) -> &'static str {
         std::str::from_utf8(fixed(route).unwrap().1).unwrap()
@@ -291,9 +291,9 @@ mod pruebas {
             "noopener noreferrer",
             "Enter",
             "Android",
-            "Lup",
-            "Lup en el móvil ",
-            "hacia Lup",
+            "kiri",
+            "kiri en el móvil ",
+            "hacia kiri",
             "hacia el móvil",
         ];
         for route in OURS.into_iter().filter(|route| *route != "/") {
@@ -309,7 +309,7 @@ mod pruebas {
             outside.push_str(piece.split_once('>').map_or(piece, |(_, after)| after));
             outside.push(' ');
         }
-        let words = outside.split_whitespace().filter(|one| !one.starts_with("%{") && *one != "Lup");
+        let words = outside.split_whitespace().filter(|one| !one.starts_with("%{") && *one != "kiri");
         assert_eq!(words.collect::<Vec<_>>(), Vec::<&str>::new());
         for mark in [" aria-label=\"", " placeholder=\"", " title=\"", " alt=\""] {
             for value in html.split(mark).skip(1).filter_map(|after| after.split('"').next()) {
@@ -331,7 +331,7 @@ mod pruebas {
 
     #[test]
     fn una_ruta_no_lleva_a_ningun_otro_sitio() {
-        for ruta in ["", "/..", "/../Cargo.toml", "/noble-ciphers/../lup.js", "/lup.js?x", "//lup.js", "/%2e%2e/", "/moviles.json", "C:/"] {
+        for ruta in ["", "/..", "/../Cargo.toml", "/noble-ciphers/../kiri.js", "/kiri.js?x", "//kiri.js", "/%2e%2e/", "/moviles.json", "C:/"] {
             assert!(de(ruta).is_none(), "{ruta}");
         }
     }

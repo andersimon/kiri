@@ -120,7 +120,7 @@ impl Listas {
         }
         // Con otras claves puestas, sus modelos son otros.
         let claves = Claves::huella(quien.0, None, cx);
-        // Como se va a abrir después: si no, diría que se paga con una clave que Lup no le va a dejar usar.
+        // Como se va a abrir después: si no, diría que se paga con una clave que kiri no le va a dejar usar.
         let paga = Claves::que_lleva(quien.0, None, None, cx).unwrap_or_default().paga;
         let lee = cx.background_spawn({
             let (quien, programa) = (quien.clone(), programa.clone());
@@ -222,13 +222,13 @@ struct Guardada {
     /// Qué proveedores había puestos, si le importa.
     #[serde(default)]
     claves: String,
-    /// Cómo lo entendía el Lup que lo guardó. Sin decirlo, es de antes de que se apuntara.
+    /// Cómo lo entendía el kiri que lo guardó. Sin decirlo, es de antes de que se apuntara.
     #[serde(default)]
     version: u32,
     sabe: Capacidades,
 }
 
-/// Se sube cuando lo que guardó un Lup de antes ya no se entiende igual.
+/// Se sube cuando lo que guardó un kiri de antes ya no se entiende igual.
 const VERSION: u32 = 2;
 
 impl Guardada {
@@ -296,7 +296,7 @@ mod pruebas {
 
     #[test]
     fn cada_ia_y_cada_carpeta_recuerda_lo_suyo() {
-        let sitio = std::env::temp_dir().join(format!("lup-listas-{}", std::process::id()));
+        let sitio = std::env::temp_dir().join(format!("kiri-listas-{}", std::process::id()));
         let (una, otra, otra_ia) = (
             (Ia::Claude, PathBuf::from("C:\\ñu")),
             (Ia::Claude, PathBuf::from("C:\\pan")),
@@ -325,7 +325,7 @@ mod pruebas {
         assert!(dicho.vale(Some(50), "groq", 1_100));
         assert!(!dicho.vale(Some(51), "groq", 1_100), "con el programa cambiado se le vuelve a preguntar");
         assert!(!dicho.vale(Some(50), "groq mistral", 1_100), "y con otro proveedor puesto, también");
-        // Lo que guardó un Lup de antes no dice de cuándo era.
+        // Lo que guardó un kiri de antes no dice de cuándo era.
         assert!(!Guardada { programa: None, ..dicho }.vale(Some(50), "groq", 1_100));
         // Y sin modelos no hay nada que dar por bueno.
         let vacia = Guardada { carpeta: "C:\\pan".into(), cuando: 1_000, programa: Some(50), claves: String::new(), version: VERSION, sabe: sabe("una") };
@@ -341,8 +341,8 @@ mod pruebas {
     }
 
     #[test]
-    fn lo_que_guardo_un_lup_de_antes_no_dice_cuanto_piensa_cada_modelo() {
-        let sitio = std::env::temp_dir().join(format!("lup-listas-de-antes-{}", std::process::id()));
+    fn lo_que_guardo_un_kiri_de_antes_no_dice_cuanto_piensa_cada_modelo() {
+        let sitio = std::env::temp_dir().join(format!("kiri-listas-de-antes-{}", std::process::id()));
         let de = |ia: Ia| {
             // Tal como lo dejaba: sin versión, y con lo del que estaba puesto apuntado en los dos.
             let modelo = |valor: &str| serde_json::json!({"valor": valor, "nombre": valor, "detalle": "", "esfuerzos": ["low", "high"], "antiguo": false});

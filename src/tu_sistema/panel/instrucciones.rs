@@ -18,7 +18,7 @@ use crate::tu_sistema::instrucciones::{self as suyas, Hoja, Paso, Suyas};
 
 pub struct Vista {
     con: Contexto,
-    /// Las de todas las IA que Lup conoce. Las que no hay en el ordenador salen si se piden.
+    /// Las de todas las IA que kiri conoce. Las que no hay en el ordenador salen si se piden.
     hay: Option<Vec<Suyas>>,
     mismas: Vec<Paso>,
     abierta: Option<Ia>,
@@ -126,7 +126,7 @@ impl Vista {
                         div()
                             .h_flex()
                             .gap(px(6.))
-                            .child(Icon::new(IconName::FileText).size(px(14.)).text_color(t.azul_letra()))
+                            .child(Icon::new(IconName::FileText).size(px(14.)).text_color(t.accent_ink()))
                             .child(div().min_w_0().truncate().child(ruta)),
                     )
                     .child(tenue(paso.dice.clone(), cx))
@@ -176,7 +176,7 @@ impl Vista {
                 Icon::new(if abierta { IconName::ChevronDown } else { IconName::ChevronRight })
                     .size(px(14.))
                     .flex_none()
-                    .text_color(t.lana_tenue()),
+                    .text_color(t.ink_muted()),
             )
             .child(div().flex_none().w(px(96.)).text_left().font_weight(FontWeight::SEMIBOLD).child(ia.nombre()))
             .child(
@@ -186,7 +186,7 @@ impl Vista {
                     .truncate()
                     .text_left()
                     .text_sm()
-                    .text_color(if tiene { t.lana_media() } else { t.lana_tenue() })
+                    .text_color(if tiene { t.ink_soft() } else { t.ink_muted() })
                     .child(dice),
             )
             .on_click(cx.listener(move |este, _, _, cx| {
@@ -210,7 +210,7 @@ impl Vista {
             .v_flex()
             .flex_none()
             .rounded(px(10.))
-            .when(abierta, |caja| caja.bg(t.hondo()).border_1().border_color(t.hebra()))
+            .when(abierta, |caja| caja.bg(t.well()).border_1().border_color(t.line()))
             .child(div().h_flex().gap(px(6.)).pr(px(8.)).child(nombre).child(gesto.small().outline().flex_none()))
             .when(abierta, |caja| caja.child(self.el_detalle(una, todas, cx)))
             .children((!una.rules.is_empty()).then(|| self.rules(n, una, cx)))

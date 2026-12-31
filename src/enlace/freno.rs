@@ -1,5 +1,5 @@
 //! Quien falla mucho, espera cada vez más. Un secreto de 256 bits no se adivina probando: esto es para que nadie tenga
-//! entretenido a Lup.
+//! entretenido a kiri.
 
 use std::collections::HashMap;
 use std::net::IpAddr;

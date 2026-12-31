@@ -198,7 +198,7 @@ fn keep_message(messages: &mut Vec<Message>, folder: &Path, text: &str) {
     }
 }
 
-/// Lo que lleva apuntado la persona de sus revisiones. En un archivo aparte de la memoria: así un Lup de antes no lo
+/// Lo que lleva apuntado la persona de sus revisiones. En un archivo aparte de la memoria: así un kiri de antes no lo
 /// borra al guardar la suya.
 #[derive(Default)]
 pub struct Revision {
@@ -238,7 +238,7 @@ impl Revision {
         all.iter().find(|one| one.folder == folder).map(|one| one.text.clone()).unwrap_or_default()
     }
 
-    /// So that closing the column, or Lup, does not lose it.
+    /// So that closing the column, or kiri, does not lose it.
     pub fn keep_message(folder: &Path, text: &str, cx: &mut App) -> anyhow::Result<()> {
         let kept = Self::message(folder, cx);
         if kept == text || (kept.is_empty() && text.trim().is_empty()) {
@@ -288,7 +288,7 @@ impl Revision {
         })
     }
 
-    /// Cambia algo y lo escribe en el momento. Si no se puede escribir se queda aquí mientras Lup siga abierto, y se
+    /// Cambia algo y lo escribe en el momento. Si no se puede escribir se queda aquí mientras kiri siga abierto, y se
     /// dice: perder lo recién escrito sería peor.
     fn con<T>(cx: &mut App, haz: impl FnOnce(&mut Dentro) -> T) -> anyhow::Result<T> {
         cx.default_global::<Self>();
@@ -336,7 +336,7 @@ mod pruebas {
     fn a_half_written_commit_message_is_kept() {
         let folder = Carpeta::nueva("messages");
         let file = folder.join("revision.json");
-        // One saved by an older Lup has no messages.
+        // One saved by an older kiri has no messages.
         std::fs::write(&file, r#"{"comentarios":[],"vistos":[]}"#).unwrap();
         let mut kept = Revision::abre(&folder).dentro;
         assert_eq!(kept, Dentro::default());
@@ -430,7 +430,7 @@ mod pruebas {
     }
 
     #[test]
-    fn vuelven_al_abrir_lup_otra_vez() {
+    fn vuelven_al_abrir_kiri_otra_vez() {
         let sitio = Carpeta::nueva("revision");
         assert_eq!(Revision::abre(&sitio).dentro, Dentro::default());
         let mut uno = sobre(PARCHE, 2..=2, "Con «comillas» y ñ");

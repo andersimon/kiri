@@ -20,7 +20,7 @@ pub use catalog::{Addon, Catalog, Commercial, Gpu, Notice, Profile, Rig, Sum, is
 pub use lease::{Keeper, Lease, Machine, NotRented, Plan, per_hour, seconds_that_fit};
 pub use runpod::{CONSOLE_PAGE, Client, KEY_ID, KEYS_PAGE, Typed, phrase};
 
-/// While Lup is open: a machine that may be on is looked at as Lup opens and every so often after, so that its stop time is
+/// While kiri is open: a machine that may be on is looked at as kiri opens and every so often after, so that its stop time is
 /// moved and its limit kept, whether or not the studio is in sight. It never rents.
 pub fn watches(cx: &mut App) {
     cx.background_spawn(async {
@@ -28,7 +28,7 @@ pub fn watches(cx: &mut App) {
         let mut looked = false;
         loop {
             looked = smol::unblock(move || {
-                let keeper = Keeper::of_lup();
+                let keeper = Keeper::of_kiri();
                 let Some(client) = Client::from_store() else { return false };
                 // What goes wrong is tried again at the next turn, and the stop time is at RunPod all the same. A file that
                 // cannot be read is said by whoever shows the rental, and stops another.

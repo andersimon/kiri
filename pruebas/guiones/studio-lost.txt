@@ -1,5 +1,5 @@
 # Needs the studio, which is off unless asked for: ./compilar.sh build --features manejo,studio
-# The answer to a shot is lost: it may have been paid, so it is told, and never sent again by itself, nor on opening Lup again.
+# The answer to a shot is lost: it may have been paid, so it is told, and never sent again by itself, nor on opening kiri again.
 memoria {"english":true,"mesa":[[1]],"piezas":3,"lateral":false}
 studio {"send":"hang up"}
 pausa 1500

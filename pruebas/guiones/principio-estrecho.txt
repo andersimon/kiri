@@ -17,7 +17,7 @@ pausa 600
 screenshot 04-en-blanco.png
 move label:"Back to the start (Alt+Home)"
 pausa 900
-screenshot 05-el-ojo-en-blanco.png
+screenshot 05-sobre-la-marca-en-blanco.png
 click label:"Back to the start (Alt+Home)"
 pausa 500
 screenshot 06-entrando-en-blanco.png

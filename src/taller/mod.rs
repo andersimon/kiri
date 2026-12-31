@@ -54,7 +54,6 @@ use crate::capas;
 use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
 use crate::copias::{Copia, Copias};
 use crate::cuentas::Panel;
-use crate::efectos;
 use crate::dicho::Leido;
 use crate::discord::Discord;
 use crate::esquema::Esquema;
@@ -68,6 +67,7 @@ use crate::handoff::at_work::Book;
 use crate::handoff::when::Setting;
 use crate::lleno::Tope;
 use crate::mesa::{Donde, Mesa, reparte};
+use crate::motion;
 use crate::motor::Limite;
 use crate::paleta::{AvisoPaleta, Eleccion, Paleta};
 use crate::pestanas::{Juntos, Pestanas};
@@ -87,7 +87,7 @@ use pestanas::{PestanaAnterior, PestanaSiguiente, Tira};
 use repetidas::Repetidas;
 
 actions!(
-    lup,
+    kiri,
     [
         AlPrincipio,
         Escapa,
@@ -113,13 +113,13 @@ actions!(
 
 /// Ir al hueco número tal, contando desde la izquierda.
 #[derive(Clone, PartialEq, Action)]
-#[action(namespace = lup, no_json)]
+#[action(namespace = kiri, no_json)]
 pub struct Hueco(pub usize);
 
 pub fn teclas() -> Vec<KeyBinding> {
     let mut teclas = vec![
         KeyBinding::new("alt-home", AlPrincipio, None),
-        KeyBinding::new("escape", Escapa, Some("Lup")),
+        KeyBinding::new("escape", Escapa, Some("kiri")),
         KeyBinding::new("ctrl-k", AbrePaleta, None),
         KeyBinding::new("ctrl-shift-p", AbrePaleta, None),
         KeyBinding::new("ctrl-p", BuscaArchivo, None),
@@ -151,7 +151,7 @@ pub fn teclas() -> Vec<KeyBinding> {
     teclas.extend(pestanas::teclas());
     const NUMEROS: [&str; 9] = ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9"];
     teclas.extend(NUMEROS.iter().enumerate().map(|(n, tecla)| KeyBinding::new(tecla, Hueco(n), None)));
-    // Dentro de un terminal estas son del programa; con mayúsculas siguen siendo de Lup.
+    // Dentro de un terminal estas son del programa; con mayúsculas siguen siendo de kiri.
     teclas.extend(
         ["ctrl-p", "ctrl-n", "ctrl-w", "ctrl-b", "ctrl-j"]
             .map(|tecla| KeyBinding::new(tecla, NoAction {}, Some("Terminal"))),
@@ -229,11 +229,11 @@ pub struct Taller {
     text_size: Option<text_size::TextSize>,
     /// The "Agents" window, over everything.
     tus_ias: Option<(Entity<Panel>, Subscription)>,
-    /// «El lobo te ayuda», igual.
+    /// «kiri te ayuda», igual.
     ayuda: Option<(Entity<PanelAyuda>, Subscription)>,
     /// «Tu sistema», igual.
     tu_sistema: Option<(Entity<PanelSistema>, Subscription)>,
-    /// Lup en el móvil: apagado, si no se dice otra cosa.
+    /// kiri en el móvil: apagado, si no se dice otra cosa.
     movil: movil::ConElMovil,
     /// Los títulos de los chats que ya había, mientras se ponen.
     titula: Task<()>,
@@ -264,7 +264,7 @@ pub struct Taller {
 
 /// Si la ventana es la que tiene delante la persona. En las pruebas va fuera de la pantalla, y el guion puede decir que sí.
 fn esta_delante(window: &Window) -> bool {
-    window.is_window_active() || (cfg!(feature = "manejo") && std::env::var_os("LUP_DELANTE").is_some())
+    window.is_window_active() || (cfg!(feature = "manejo") && std::env::var_os("KIRI_DELANTE").is_some())
 }
 
 impl Taller {
@@ -280,7 +280,7 @@ impl Taller {
         cx.observe(&itself, |_, _, cx| capas::all_again(cx)).detach();
         // Un terminal suelto no se puede retomar: lo que tenía dentro se fue con él.
         memoria.hilos.retain(|hilo| hilo.ia != Ia::Terminal);
-        // Un Lup de antes no sabe de copias, y las apunta como una carpeta más.
+        // Un kiri de antes no sabe de copias, y las apunta como una carpeta más.
         memoria.proyectos.retain(|proyecto| proyecto.is_dir() && Copias::de(proyecto, cx).is_none());
         memoria.proyecto = memoria.proyecto.map(|proyecto| Copias::proyecto_de(&proyecto, cx).to_path_buf());
         for carpeta in abre.into_iter().filter(|carpeta| carpeta.is_dir()) {
@@ -513,7 +513,7 @@ impl Taller {
         let pestanas = self.los_archivos().map(|(_, pestanas)| pestanas);
         self.memoria.pestanas =
             pestanas.filter_map(|suyas| Juntos::de(suyas, |archivo| archivo.read(cx).ruta.clone())).collect();
-        // Lo que se deja a medio escribir está ahí al volver a abrir Lup.
+        // Lo que se deja a medio escribir está ahí al volver a abrir kiri.
         for hilo in &mut self.memoria.hilos {
             if let Some(Vivo::Charla(charla)) = self.vivos.get(&hilo.id) {
                 hilo.borrador = charla.read(cx).escrito(cx);
@@ -1473,16 +1473,11 @@ impl Taller {
 
     fn ventana_activa(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.activa = !self.tray.hidden() && esta_delante(window);
-        efectos::in_front(self.activa);
+        motion::in_front(self.activa);
         if !self.activa {
             return;
         }
         self.is_back_in_front(cx);
-        for alive in self.vivos.values() {
-            if let Vivo::Charla(charla) = alive {
-                charla.update(cx, |charla, cx| charla.wakes(cx));
-            }
-        }
         if let Some(Puesto::Hilo(id)) = self.mesa.delante().map(|hueco| hueco.cosa.clone()) {
             self.vuelve_a_ver(id, cx);
             cx.dismiss_system_notification(&id.to_string()).detach();
@@ -1699,7 +1694,7 @@ fn para_guardar(puesto: &Puesto, cx: &App) -> Option<HuecoGuardado> {
             Puesto::Archivos(pestanas, _) => Some(HuecoGuardado::Archivo(pestanas.activa().read(cx).ruta.clone())),
             Puesto::Cambios(proyecto, _) => Some(HuecoGuardado::Cambios(proyecto.clone())),
             Puesto::Studio(proyecto, _) => Some(HuecoGuardado::Studio(proyecto.clone())),
-            // Lo que enseña no sigue ahí al volver a abrir Lup.
+            // Lo que enseña no sigue ahí al volver a abrir kiri.
             Puesto::Lanzador(_) | Puesto::Esquema(..) | Puesto::Choose(_) => None,
     }
 }
@@ -1707,7 +1702,7 @@ fn para_guardar(puesto: &Puesto, cx: &App) -> Option<HuecoGuardado> {
 /// Lo estrecha que puede quedar una columna sin que moleste leer en ella.
 const ANCHO_COMODO: f32 = 440.;
 
-/// Lo que se corta si se cierra Lup, con su nombre y cada cosa en su línea. `None`: no se corta nada.
+/// Lo que se corta si se cierra kiri, con su nombre y cada cosa en su línea. `None`: no se corta nada.
 fn que_se_corta(hilos: &[String], archivos: &[String], imagenes: usize, terminales: &[String]) -> Option<String> {
     let names = |varios: &[String]| enumera(varios);
     let mut frases = vec![];
@@ -1789,9 +1784,9 @@ impl Render for Taller {
             .v_flex()
             .relative()
             .size_full()
-            .bg(t.pano())
-            .text_color(t.lana())
-            .key_context("Lup")
+            .bg(t.base())
+            .text_color(t.ink())
+            .key_context("kiri")
             .track_focus(&self.foco)
             .on_mouse_down(MouseButton::Left, cx.listener(|este, _, window, cx| este.recoge_el_teclado(window, cx)))
             .capture_key_up(cx.listener(|este, suceso: &KeyUpEvent, _, _| este.repetidas.suelta(&suceso.keystroke)))

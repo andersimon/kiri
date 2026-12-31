@@ -270,7 +270,7 @@ impl Conversacion {
         self.abierta_en.is_some() || self.sigue_en_el_movil()
     }
 
-    /// Something has to end before Lup tells it anything by itself.
+    /// Something has to end before kiri tells it anything by itself.
     pub(super) fn is_kept_from_writing(&self, cx: &App) -> bool {
         self.refresh.works_by_itself()
             || !self.permisos.is_empty()
@@ -282,13 +282,13 @@ impl Conversacion {
             || self.la_estan_cambiando(cx)
     }
 
-    /// It stopped halfway because Lup asked it to, and Lup is not going to tell it to carry on: that is never left unsaid.
+    /// It stopped halfway because kiri asked it to, and kiri is not going to tell it to carry on: that is never left unsaid.
     pub(super) fn waits_to_be_told(&mut self, why: String, cx: &mut Context<Self>) {
         self.nueva_pieza(Pieza::Aviso(why), cx);
         self.pasa_a(Estado::Lista, cx);
     }
 
-    /// The person stops it, or what they have written stops it: Lup will not tell it to carry on.
+    /// The person stops it, or what they have written stops it: kiri will not tell it to carry on.
     pub(super) fn no_carrying_on(&mut self) {
         if let Some(unread) = self.refresh.midway.cancel()
             && let Some(motor) = &self.motor
@@ -431,7 +431,7 @@ impl Conversacion {
         self.hilo.mudado = juntas([copy, self.hilo.mudado.take(), Some(prepared.note)]);
         self.hilo.remind_of_lock();
         self.hilo.handoff = History { since: Some(Since::default()), back: Some(before), ..History::default() };
-        // It renames a chat that has no name of Lup's from its own first message: nothing should change for the person.
+        // It renames a chat that has no name of kiri's from its own first message: nothing should change for the person.
         if self.hilo.ia == Ia::Claude && !self.hilo.titulo.is_empty() {
             self.hilo.titulado.get_or_insert(self.hilo.mensajes);
         }
@@ -500,7 +500,7 @@ impl Conversacion {
     pub(super) fn notes_what_is_allowed(&mut self, permission: &Permiso, answer: &Respuesta) {
         let Respuesta::Opcion(id) = answer else { return };
         let always = permission.opciones.iter().any(|one| one.id == *id && one.clase == ClaseOpcion::PermitirSiempre);
-        // Claude says where each thing goes: what it keeps in the project's settings stays, and a mode Lup remembers.
+        // Claude says where each thing goes: what it keeps in the project's settings stays, and a mode kiri remembers.
         let gone = self.hilo.ia != Ia::Claude
             || permission.para_contestar.as_array().is_some_and(|all| {
                 all.iter().any(|one| one["destination"] == "session" && one["type"] != "setMode")
@@ -533,7 +533,7 @@ impl Conversacion {
                 )
             });
             let said = if halfway { t!("handoff.under_way_halfway") } else { t!("handoff.under_way") };
-            let said = row().text_color(t.lana_tenue()).child(said).children(stop);
+            let said = row().text_color(t.ink_muted()).child(said).children(stop);
             return (under_way.by_hand || halfway).then(|| said.into_any_element());
         }
         let setting = Setting::get(cx);
@@ -541,7 +541,7 @@ impl Conversacion {
             return None;
         }
         let percent = t!("usage.percent", value = self.hilo.lleno?.tanto()).into_owned();
-        let said = div().flex_1().min_w(px(240.)).text_color(t.lana()).child(t!("handoff.ask", percent = percent));
+        let said = div().flex_1().min_w(px(240.)).text_color(t.ink()).child(t!("handoff.ask", percent = percent));
         let does = Button::new("refresh-from-line")
             .small()
             .primary()
@@ -564,7 +564,7 @@ impl Conversacion {
             .ghost()
             .small()
             .label(t!("handoff.word"))
-            .text_color(t.azul_letra())
+            .text_color(t.accent_ink())
             .tooltip(t!("handoff.detail"))
             .on_click(cx.listener(|this, _, _, cx| this.refresh_by_hand(cx)));
         Some(div().flex_none().child(word).into_any_element())
@@ -597,15 +597,14 @@ impl Conversacion {
             .children(back);
         let again = line.allowed_lost.then(|| {
             let t = cx.t();
-            div().text_xs().text_center().text_color(t.lana_tenue()).child(t!("handoff.ask_again"))
+            div().text_xs().text_center().text_color(t.ink_muted()).child(t!("handoff.ask_again"))
         });
         div().v_flex().gap_1().child(super::antes::raya(said, cx)).children(again).into_any_element()
     }
 
     /// The note of that refresh, opened as any file of the project.
     fn see_note(&mut self, n: u32, cx: &mut Context<Self>) {
-        let path = self.hilo.proyecto.join(note::folder(self.hilo.id, n)).join("note.md");
-        if path.is_file() {
+        if let Some(path) = note::kept(&self.hilo.proyecto, self.hilo.id, n) {
             cx.emit(AvisoHilo::Archivo(path, None));
         } else {
             // It went with the folder it was in: a copy of the project that has been taken away.

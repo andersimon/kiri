@@ -1,6 +1,6 @@
 # Models to know about
 
-Looked up on December 30, 2026. Lup cannot run either of them yet. The short version of both is in `rigs.json` (`known`), which the studio shows under "Rented machine…". Nothing there rents, sends or spends.
+Looked up on December 30, 2026. kiri cannot run either of them yet. The short version of both is in `rigs.json` (`known`), which the studio shows under "Rented machine…". Nothing there rents, sends or spends.
 
 ## Qwen Image 3.5, picture editing
 
@@ -22,4 +22,4 @@ Looked up on December 30, 2026. Lup cannot run either of them yet. The short ver
 - The wrapper's branch `feat/multi-gpu-parallel` splits it over 2, 4 or 8 NVIDIA cards inside ordinary ComfyUI (node "MAGI-2 Multi-GPU"; 3 or 6 step down to 2 or 4). With less memory it reads from the SSD, more slowly. <https://github.com/mesmerlord/ComfyUI-MAGI2Wrapper/tree/feat/multi-gpu-parallel>
 - Licence: **non-commercial only** (MAGI Model Community License). Business use, also of what it makes, needs a written licence from Sand AI.
 - It is not the MAGI-2-preview already in the catalogue, which is Apache-2.0.
-- Why Lup cannot run it: it needs several cards, and the rental code rents one.
+- Why kiri cannot run it: it needs several cards, and the rental code rents one.

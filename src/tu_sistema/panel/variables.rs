@@ -360,11 +360,11 @@ impl Vista {
                 .min_w_0()
                 .truncate()
                 .text_color(if vacia {
-                    t.lana_tenue().opacity(0.8)
+                    t.ink_muted().opacity(0.8)
                 } else if se_ve {
-                    t.lana()
+                    t.ink()
                 } else {
-                    t.lana_tenue()
+                    t.ink_muted()
                 })
                 .when(!vacia, |caja| caja.font_family(FIJA).text_size(rems(0.82)))
                 .when(vacia, |caja| caja.text_sm())
@@ -377,7 +377,7 @@ impl Vista {
             .gap(px(12.))
             .px(px(8.))
             .border_b_1()
-            .border_color(t.hebra())
+            .border_color(t.line())
             .child(
                 div()
                     .w(px(210.))
@@ -433,7 +433,7 @@ impl Vista {
                         .flex()
                         .gap(px(8.))
                         .child(
-                            Icon::new(IconName::CircleAlert).size(px(16.)).flex_none().mt(px(3.)).text_color(t.grana()),
+                            Icon::new(IconName::CircleAlert).size(px(16.)).flex_none().mt(px(3.)).text_color(t.error()),
                         )
                         .child(div().min_w_0().font_weight(FontWeight::SEMIBOLD).child(que)),
                 )
@@ -531,7 +531,7 @@ impl Vista {
                         .small()
                         .ghost()
                         .label(t!("env.open_file"))
-                        .text_color(cx.t().lana_tenue())
+                        .text_color(cx.t().ink_muted())
                         .on_click(cx.listener(move |este, _, _, cx| este.con.abre(ruta.clone(), cx)))
                 }))
         };

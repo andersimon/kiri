@@ -1,4 +1,4 @@
-# Lo que hace el lobo: se ofrece una vez, viene apagado, y los títulos de los chats que ya hay se ponen solo si se pide.
+# Lo que hace kiri: se ofrece una vez, viene apagado, y los títulos de los chats que ya hay se ponen solo si se pide.
 memoria {"mesa":[[1]],"piezas":4,"guardados":9}
 cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
 claude de mentira

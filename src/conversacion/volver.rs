@@ -137,7 +137,7 @@ fn que_se_puede(ia: Ia, piezas: &[Pieza], ix: usize) -> SePuede {
                     None => matches!(turno_de_antes(piezas, piezas.len()), TurnoDeAntes::Este(_)),
                 },
         },
-        // El número se lo pone Lup al mandarlo: los que no lo llevan son de un Lup que no apuntaba los archivos.
+        // El número se lo pone kiri al mandarlo: los que no lo llevan son de un kiri que no apuntaba los archivos.
         (Habla::Comun(_), Pieza::Persona { numero, .. }) => SePuede { volver: numero.is_some(), aparte: true },
         (Habla::Comun(_), Pieza::Respuesta { acabada: true, .. }) => SePuede { volver: false, aparte: true },
         _ => SePuede::default(),
@@ -169,7 +169,7 @@ impl Conversacion {
         if !puede.volver && !puede.aparte {
             return None;
         }
-        // To copy, the messages are drawn again off screen just to read them: asking the window for state there closes Lup.
+        // To copy, the messages are drawn again off screen just to read them: asking the window for state there closes kiri.
         if self.marcado.leyendo() {
             return None;
         }
@@ -207,9 +207,9 @@ impl Conversacion {
                 .p(px(2.))
                 .rounded(px(9.))
                 .border_1()
-                .border_color(t.hebra())
-                .bg(t.pano())
-                .text_color(t.lana_tenue())
+                .border_color(t.line())
+                .bg(t.base())
+                .text_color(t.ink_muted())
                 .when(!con_el_teclado, |caja| caja.opacity(0.).group_hover(grupo_de(ix), |caja| caja.opacity(1.)))
                 .children(volver)
                 .children(aparte),
@@ -434,7 +434,7 @@ impl Conversacion {
         (vuelta.hablado, vuelta.archivos) = (hablado, vuelto.archivos.len());
         vuelta.copia = (!vuelto.archivos.is_empty()).then(|| vuelto.copia.clone());
         if hablado && self.hilo.ia != Ia::Claude {
-            // De esto no hay más copia que la de Lup, y ahora se va a guardar recortado. Va con la de los archivos.
+            // De esto no hay más copia que la de kiri, y ahora se va a guardar recortado. Va con la de los archivos.
             let sitio = vuelta.copia.clone().unwrap_or_else(|| copia::sitio_para(&guardado::sitio(), self.hilo.id));
             if let Err(error) = guardado::escribe_json(&sitio.join(HABLADO), &self.charla.piezas) {
                 // Los archivos ya han vuelto: sin poder deshacerlo luego, se dejan como estaban.
@@ -753,7 +753,7 @@ impl Conversacion {
     }
 }
 
-/// "Another way: the autumn menu". One that already was isn't said twice, also when an older Lup named it.
+/// "Another way: the autumn menu". One that already was isn't said twice, also when an older kiri named it.
 fn otra_via(titulo: &str) -> String {
     const OTRA: &str = "Otra vía: ";
     let ahora = t!("back.another_way", title = "");
@@ -825,10 +825,10 @@ mod pruebas {
             (true, true), (false, true),
         ]);
         assert_eq!(puede(Ia::Codex, &charla, 4), (true, true));
-        // Con un Lup que no apuntaba los turnos, Codex no sabe por dónde cortar.
+        // Con un kiri que no apuntaba los turnos, Codex no sabe por dónde cortar.
         assert_eq!(puede(Ia::Codex, &[persona(None), respuesta(), persona(Some("2"))], 2), (false, false));
         assert_eq!(puede(Ia::Codex, &[persona(Some("1")), Pieza::DeNuevo, persona(Some("2"))], 0), (false, false));
-        // Las demás no saben olvidar el final, pero se les puede contar lo hablado. Volver, si Lup apuntó cómo estaba todo.
+        // Las demás no saben olvidar el final, pero se les puede contar lo hablado. Volver, si kiri apuntó cómo estaba todo.
         assert_eq!(puede(Ia::Antigravity, &charla, 0), (true, true));
         assert_eq!(puede(Ia::OpenCode, &charla, 2), (false, true));
         assert_eq!(puede(Ia::OpenCode, &charla, 1), (false, true));
@@ -853,7 +853,7 @@ mod pruebas {
     fn el_hilo_nuevo_no_se_llama_igual() {
         assert_eq!(otra_via("La carta"), "Another way: La carta");
         assert_eq!(otra_via(&otra_via("La carta")), "Another way: La carta");
-        // One an older Lup named.
+        // One an older kiri named.
         assert_eq!(otra_via("Otra vía: La carta"), "Another way: La carta");
         assert_eq!((en_corto("Haz pan\ny más"), en_corto("  ")), ("\"Haz pan\"".into(), "your message".into()));
         let largo = "cambia el helado por el pan de calabaza y pon el horario";

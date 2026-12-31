@@ -1,5 +1,5 @@
 //! Una pregunta suelta a un modelo de un proveedor, sin nada más: ni herramientas, ni conversación guardada. Es lo que
-//! usa el lobo cuando no va con Claude. Tarda: nunca en el hilo de la ventana.
+//! usa kiri cuando no va con Claude. Tarda: nunca en el hilo de la ventana.
 
 use std::time::Duration;
 

@@ -50,7 +50,7 @@ impl Conversacion {
         });
         let cabeza = self
             .cabeza(ix, paso, IconName::Search, se_abre, (&t!("tool.find"), que, nombres.filter(|nombres| !nombres.is_empty())), cx)
-            .children(salen.as_ref().map(|salen| div().flex_none().text_color(t.lana_tenue()).child(en_cuantos(salen))))
+            .children(salen.as_ref().map(|salen| div().flex_none().text_color(t.ink_muted()).child(en_cuantos(salen))))
             .when(se_abre, |fila| fila.child(self.flecha(abierta, cx)));
         let tal_cual = salen.is_none().then_some(salida).flatten().map(str::to_string);
         self.ventanita(cx)
@@ -63,13 +63,13 @@ impl Conversacion {
                 caja.child(
                     self.todo("hallados", ix)
                         .border_t_1()
-                        .border_color(t.hebra())
+                        .border_color(t.line())
                         .when(!filas.is_empty(), |todo| todo.py_1())
                         .children(filas)
                         .when(faltan > 0, |todo| {
-                            todo.child(div().px_3().py_1().text_xs().text_color(t.lana_tenue()).child(t!("step.and_more", count = faltan)))
+                            todo.child(div().px_3().py_1().text_xs().text_color(t.ink_muted()).child(t!("step.and_more", count = faltan)))
                         })
-                        .children(tal_cual.map(|dicho| fijo(self.marcado.llano(dicho, cx), t.lana_media()))),
+                        .children(tal_cual.map(|dicho| fijo(self.marcado.llano(dicho, cx), t.ink_soft()))),
                 )
             })
             .into_any_element()
@@ -91,13 +91,13 @@ impl Conversacion {
             .px_3()
             .text_sm()
             .cursor_pointer()
-            .hover(|fila| fila.bg(t.roce()))
+            .hover(|fila| fila.bg(t.raised()))
             .child(div().flex_none().child(self.marcado.llano(nombre, cx).con_mano(true)))
-            .children(carpeta.map(|carpeta| div().min_w_0().truncate().text_color(t.lana_tenue()).child(carpeta)))
+            .children(carpeta.map(|carpeta| div().min_w_0().truncate().text_color(t.ink_muted()).child(carpeta)))
             .child(div().flex_1())
             .children(uno.veces.map(|veces| {
                 let dicho = if veces == 1 { t!("step.once_cap") } else { t!("step.times_cap", count = veces) };
-                div().flex_none().text_xs().text_color(t.lana_tenue()).child(dicho)
+                div().flex_none().text_xs().text_color(t.ink_muted()).child(dicho)
             }))
             .on_click(cx.listener(move |este, _, _, cx| {
                 if !este.marcado.ha_arrastrado() && ruta.is_file() {

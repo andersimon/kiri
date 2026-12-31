@@ -1,6 +1,6 @@
-//! Lup opening by itself when the person signs in to Windows. Only while some chat has `/away` on, so that a restart of
-//! Windows does not leave its work waiting for someone to open Lup: a line of Lup's in the person's own start-up list.
-//! With `LUP_DATOS` set, as in scripts, and in tests, the list is a file: the real one is never touched.
+//! kiri opening by itself when the person signs in to Windows. Only while some chat has `/away` on, so that a restart of
+//! Windows does not leave its work waiting for someone to open kiri: a line of kiri's in the person's own start-up list.
+//! With `KIRI_DATOS` set, as in scripts, and in tests, the list is a file: the real one is never touched.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 
-/// Lup's line in a start-up list.
+/// kiri's line in a start-up list.
 pub trait List {
     fn read(&self) -> Option<String>;
     fn write(&self, command: &str) -> io::Result<()>;
@@ -39,13 +39,13 @@ pub fn keeps(list: &dyn List, wanted: bool, program: &Path) -> bool {
     list.write(&command).inspect_err(|error| eprintln!("{error}")).is_ok()
 }
 
-/// The line of the person who is using Lup: in Windows, or in a file where Lup is not to touch Windows.
+/// The line of the person who is using kiri: in Windows, or in a file where kiri is not to touch Windows.
 pub fn of_this_person() -> Box<dyn List> {
-    if let Some(data) = std::env::var_os("LUP_DATOS") {
+    if let Some(data) = std::env::var_os("KIRI_DATOS") {
         return Box::new(InAFile(PathBuf::from(data).join("startup.txt")));
     }
     if cfg!(any(test, feature = "manejo")) {
-        return Box::new(InAFile(std::env::temp_dir().join(format!("lup-startup-{}.txt", std::process::id()))));
+        return Box::new(InAFile(std::env::temp_dir().join(format!("kiri-startup-{}.txt", std::process::id()))));
     }
     Box::new(OfWindows)
 }
@@ -70,12 +70,12 @@ impl List for InAFile {
 }
 
 /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If the person has turned the line off in Windows, or a policy
-/// ignores it, Windows says so elsewhere and Lup leaves that as it is.
+/// ignores it, Windows says so elsewhere and kiri leaves that as it is.
 struct OfWindows;
 
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// A name of its own, so that a line the person made for Lup is not taken out.
-const NAME: &str = "LupAway";
+/// A name of its own, so that a line the person made for kiri is not taken out.
+const NAME: &str = "kiri-away";
 
 /// As Windows takes a text, with its zero at the end.
 fn wide(text: &str) -> Vec<u16> {
@@ -89,7 +89,7 @@ fn failed(code: u32) -> io::Error {
 impl List for OfWindows {
     fn read(&self) -> Option<String> {
         let (key, name) = (wide(KEY), wide(NAME));
-        // A line of the list is of 260 at most: a longer one is not Lup's.
+        // A line of the list is of 260 at most: a longer one is not kiri's.
         let mut text = [0_u16; 1024];
         let mut bytes = size_of_val(&text) as u32;
         // SAFETY: both texts end in zero; it writes into `text`, `bytes` at most, and says in it how much.

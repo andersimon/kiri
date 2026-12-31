@@ -172,7 +172,7 @@ impl StillsView {
 
     /// The form again, to change that one: it is the picture to start from, with its words.
     fn iterates(&mut self, still: &Still, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(picture) = still.picture() else { return };
+        let Some(picture) = still.picture(self.reel.read(cx).project()) else { return };
         let (model, resolution, aspect, picture) = (StillModel::of(&still.model), still.resolution, still.aspect, picture.to_string());
         self.changes(
             |order| {
@@ -327,7 +327,7 @@ impl StillsView {
     /// A picture of the project, small.
     fn thumbnail(&self, path: &str, size: f32, cx: &mut Context<Self>) -> Div {
         let picture = self.reel.update(cx, |reel, cx| reel.picture(path, cx));
-        let box_ = div().size(px(size)).flex_none().rounded(px(6.)).overflow_hidden().bg(cx.t().hondo());
+        let box_ = div().size(px(size)).flex_none().rounded(px(6.)).overflow_hidden().bg(cx.t().well());
         box_.children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Cover)))
     }
 
@@ -437,7 +437,7 @@ impl StillsView {
     }
 
     fn one(&self, n: usize, still: &Still, cx: &mut Context<Self>) -> Div {
-        let picture = still.picture().map(|path| (path.to_string(), self.reel.update(cx, |reel, cx| reel.picture(path, cx))));
+        let picture = still.picture(self.reel.read(cx).project()).map(|path| (path.to_string(), self.reel.update(cx, |reel, cx| reel.picture(path, cx))));
         let failed = match &still.state {
             State::Failed { why } => Some(how_it_fails(why, still.provider)),
             _ => None,
@@ -467,15 +467,15 @@ impl StillsView {
             .rounded(px(7.))
             .overflow_hidden()
             .border_1()
-            .border_color(t.hebra())
-            .bg(t.hondo());
+            .border_color(t.line())
+            .bg(t.well());
         let frame = match picture.as_ref().and_then(|(_, picture)| picture.clone()) {
             Some(picture) => frame.child(img(picture).size_full().object_fit(ObjectFit::Contain)),
-            None => frame.child(div().px_2().text_center().text_xs().text_color(t.lana_media()).child(state)),
+            None => frame.child(div().px_2().text_center().text_xs().text_color(t.ink_soft()).child(state)),
         };
-        let words = div().text_xs().truncate().text_color(t.lana_media()).child(still.prompt.clone());
+        let words = div().text_xs().truncate().text_color(t.ink_soft()).child(still.prompt.clone());
         let facts = format!("{}, {model}, {}, {price}", still.id, still.provider.name());
-        let facts = div().text_xs().truncate().text_color(t.lana_tenue()).child(facts);
+        let facts = div().text_xs().truncate().text_color(t.ink_muted()).child(facts);
         let mut actions = div().h_flex().flex_wrap().gap_1();
         if let Some((path, _)) = picture.filter(|_| still.state == State::Ready) {
             let (edit, first, cast) = (still.clone(), path.clone(), path);
@@ -544,8 +544,9 @@ impl Render for StillsView {
             .gap_3()
             .child(back.on_click(cx.listener(|_, _, _, cx| cx.emit(StillsEvent::Back))))
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("studio.stills.title")));
-        let box_ = div().rounded(px(8.)).border_1().border_color(t.hebra()).bg(t.hondo()).px_1p5().py_1();
-        let none = tiles.is_empty().then(|| div().text_sm().text_color(t.lana_tenue()).child(t!("studio.stills.none")));
+        let box_ = div().rounded(px(8.)).border_1().border_color(t.line()).bg(t.well()).px_1p5().py_1();
+        let stills_in = super::folder(self.reel.read(cx).project());
+        let none = tiles.is_empty().then(|| div().text_sm().text_color(t.ink_muted()).child(t!("studio.stills.none", folder = stills_in)));
         div()
             .id("stills")
             .v_flex()
@@ -559,7 +560,7 @@ impl Render for StillsView {
                 this.brings(paths.paths().to_vec(), cx);
             }))
             .child(header)
-            .children(notice.map(|notice| div().text_sm().text_color(t.lana_media()).child(notice)))
+            .children(notice.map(|notice| div().text_sm().text_color(t.ink_soft()).child(notice)))
             .child(form.0)
             .child(box_.child(Textarea::new(&self.prompt).appearance(false)))
             .child(form.1)

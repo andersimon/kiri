@@ -105,6 +105,38 @@ fn junction(link: &Path, to: &Path) {
     assert!(made.status.success(), "{made:?}");
 }
 
+/// What kiri keeps in the project is nobody's to put back, and nor is what it kept there when it was called Lup: the
+/// list of shots of a studio that started there is in it, with what was paid for and what is on its way.
+#[test]
+fn what_kiri_and_lup_kept_in_the_project_is_left_as_it_is() {
+    let base = repo_de_usar_y_tirar("back-own");
+    let project = base.join("web");
+    pon(&base, "web/menu.md", "bread\n");
+    guarda_todo(&base, "first");
+    let lists = ["web/.kiri/studio/manifest.json", "web/.lup/studio/manifest.json"];
+    for list in lists {
+        pon(&base, list, "one shot\n");
+    }
+    let target = made(&project);
+    pon(&base, "web/menu.md", "rye\n");
+    for list in lists {
+        pon(&base, list, "two shots, one on its way\n");
+    }
+    for new in ["web/.kiri/handoff/7/1/said.md", "web/.LUP/handoff/7/1/said.md", "web/.lup/studio/cast/mira.png"] {
+        pon(&base, new, "made since\n");
+    }
+    let found = look(&project, &target);
+    assert_eq!(steps(&found), [("web/menu.md", Change::Rewritten)]);
+    assert_eq!((found.stays.len(), found.outside), (0, 0));
+    let bin = Bin::new("back-own");
+    go(&found, &bin).unwrap();
+    assert!(bin.took().is_empty(), "{:?}", bin.took());
+    assert_eq!(says(&base, "web/menu.md").as_deref(), Some("bread\n"));
+    for list in lists {
+        assert_eq!(says(&base, list).as_deref(), Some("two shots, one on its way\n"), "{list}");
+    }
+}
+
 #[test]
 fn what_changed_goes_back_and_what_is_new_goes_to_the_bin() {
     let base = repo_de_usar_y_tirar("back-plain");
@@ -133,8 +165,8 @@ fn what_changed_goes_back_and_what_is_new_goes_to_the_bin() {
     assert_eq!((found.stays.len(), found.outside), (0, 0));
     // Looking keeps how it is now, apart from the copies made when going back.
     assert_eq!(git(&base, &["show", &format!("{}:menu.md", found.saved)]), "rye");
-    assert_eq!(git(&base, &["rev-parse", "refs/lup/look-back/7/1"]), found.saved);
-    assert_eq!(git(&base, &["for-each-ref", "refs/lup/before-back"]), "");
+    assert_eq!(git(&base, &["rev-parse", "refs/kiri/look-back/7/1"]), found.saved);
+    assert_eq!(git(&base, &["for-each-ref", "refs/kiri/before-back"]), "");
     let bin = Bin::new("plain");
     go(&found, &bin).unwrap();
     assert_eq!(all(&base), [
@@ -471,9 +503,9 @@ fn a_name_windows_cannot_keep_is_never_written() {
     }
 }
 
-/// What is kept under one of Lup's shelves of thread 7: the commits, by their number.
+/// What is kept under one of kiri's shelves of thread 7: the commits, by their number.
 fn shelf(base: &Path, name: &str) -> Vec<(u32, String)> {
-    let under = format!("refs/lup/{name}/7/");
+    let under = format!("refs/kiri/{name}/7/");
     let said = git(base, &["for-each-ref", "--format=%(refname) %(objectname)", &under]);
     let mut kept: Vec<(u32, String)> = said
         .lines()
@@ -524,7 +556,7 @@ fn no_copy_of_the_last_thirty_days_is_ever_thrown_away() {
             .output()
             .unwrap();
         let commit = String::from_utf8(old.stdout).unwrap().trim().to_string();
-        git(&base, &["update-ref", &format!("refs/lup/before-back/7/{number}"), &commit]);
+        git(&base, &["update-ref", &format!("refs/kiri/before-back/7/{number}"), &commit]);
     }
     // And twelve just now, also with nothing changed against HEAD.
     for _ in 0..12 {

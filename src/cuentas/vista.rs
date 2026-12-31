@@ -124,16 +124,16 @@ impl RenderOnce for Conexion {
             .min_w_0()
             .gap(px(10.))
             .child(div().max_w(px(420.)).child(camino))
-            .child(div().min_w_0().line_height(rems(1.4)).when(mal, |frase| frase.text_color(t.grana())).child(dicho))
+            .child(div().min_w_0().line_height(rems(1.4)).when(mal, |frase| frase.text_color(t.error())).child(dicho))
             .children(codigo.filter(|_| en_marcha).map(|codigo| {
-                div().font_family(FIJA).text_size(rems(1.7)).line_height(rems(2.1)).text_color(t.azul_letra()).child(codigo)
+                div().font_family(FIJA).text_size(rems(1.7)).line_height(rems(2.1)).text_color(t.accent_ink()).child(codigo)
             }))
             .when(hay_botones, |caja| {
                 let botones = div().h_flex().flex_wrap().gap_2().children(siguiente).children(copia_el_codigo).children(abre);
                 caja.child(botones.children(copia_el_enlace).children(con_codigo).children(deja))
             })
             .children(orden.map(|orden| {
-                div().min_w_0().truncate().font_family(FIJA).text_xs().text_color(t.lana_tenue()).child(orden)
+                div().min_w_0().truncate().font_family(FIJA).text_xs().text_color(t.ink_muted()).child(orden)
             }))
     }
 }

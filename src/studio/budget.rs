@@ -1,4 +1,4 @@
-//! What a video may cost, which the person says when starting it, and what of that is gone. Lup never makes up a limit nor
+//! What a video may cost, which the person says when starting it, and what of that is gone. kiri never makes up a limit nor
 //! raises one by itself.
 //!
 //! When in doubt, a shot counts: one nobody knows how it ended may have been charged, and so may one that failed after its
@@ -96,7 +96,7 @@ impl Video {
 }
 
 /// Those of two lists, or of one that has some twice. Where they do not say the same of one, what leaves less to spend: a limit
-/// does not go up while Lup is open because of what comes in the file. What the file says when it is opened is the limit, and
+/// does not go up while kiri is open because of what comes in the file. What the file says when it is opened is the limit, and
 /// the studio's first line shows it.
 pub fn one_of_each(videos: impl IntoIterator<Item = Video>) -> Vec<Video> {
     let (mut all, mut known): (Vec<Video>, HashMap<String, usize>) = (vec![], HashMap::new());

@@ -1,4 +1,4 @@
-# Se cierra Lup mientras se llevan los cambios de una copia: pregunta como con lo demás. Hace falta que git tarde: en la
+# Se cierra kiri mientras se llevan los cambios de una copia: pregunta como con lo demás. Hace falta que git tarde: en la
 # carpeta, un filtro lento (`git config filter.lento.clean 'sleep 5; cat'`) para un archivo cambiado y sin guardar.
 memoria {"mesa":[[1]],"tema":"Blanco","on_close":"Ask"}
 key alt-home

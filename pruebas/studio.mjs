@@ -1,4 +1,4 @@
-// Fake fal.ai and Runware, on this computer: a script can make shots without a key and without spending. The Lup built for the
+// Fake fal.ai and Runware, on this computer: a script can make shots without a key and without spending. The kiri built for the
 // scripts sends everything it asks of the internet here (see `claves/red.rs`).
 //
 //   studio {"key":true,"looks":3,"send":[422,{"detail":"no"}]}
@@ -34,9 +34,9 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
       const short = sent && JSON.stringify(sent, (_, value) => (typeof value === 'string' && value.startsWith('data:') ? `${value.slice(0, 22)}…` : value))
       appendFileSync(heard, `${asks.method} ${who}${path}${short ? ` ${short}` : ''}\n`)
       if (who === 'runware.ai') return answer(200, CARD)
-      // RunPod with one machine of Lup's on that Lup has not written down, and that will not be deleted.
+      // RunPod with one machine of kiri's on that kiri has not written down, and that will not be deleted.
       if (who === 'api.runpod.io' && stray) {
-        const pod = { id: 'pod123abc', name: 'lup-00000000-0000-4000-8000-000000000001', status: 'RUNNING', cost: 0.89, gpu: { id: 'NVIDIA GeForce RTX 4090' }, disk: 62 }
+        const pod = { id: 'pod123abc', name: 'kiri-00000000-0000-4000-8000-000000000001', status: 'RUNNING', cost: 0.89, gpu: { id: 'NVIDIA GeForce RTX 4090' }, disk: 62 }
         if (asks.method === 'DELETE') return answer(500, { detail: 'Not now' })
         return answer(200, path.startsWith('/v2/pods/') ? pod : { pods: [pod] })
       }
@@ -82,8 +82,8 @@ export async function studio(datos, { key = true, looks = 3, lost = 0, slow = 0,
   server.unref()
   const store = join(datos, 'almacen-de-mentira.json')
   const keys = existsSync(store) ? JSON.parse(readFileSync(store, 'utf8')) : {}
-  if (key) keys['Lup/clave/studio-fal'] = 'a-good-invented-key-7K2f'
-  if (stray) keys['Lup/clave/runpod'] = 'rpa_an-invented-key'
+  if (key) keys['kiri/clave/studio-fal'] = 'a-good-invented-key-7K2f'
+  if (stray) keys['kiri/clave/runpod'] = 'rpa_an-invented-key'
   writeFileSync(store, JSON.stringify(keys))
-  return { LUP_INTERNET: `http://127.0.0.1:${server.address().port}` }
+  return { KIRI_INTERNET: `http://127.0.0.1:${server.address().port}` }
 }

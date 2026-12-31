@@ -1,6 +1,6 @@
 //! Leer y escribir los archivos de la persona sin estropearlos.
 //!
-//! No son de Lup: los comparte con sus IA, que pueden estar escribiéndolos a la vez. Por eso se cambia lo justo, sobre
+//! No son de kiri: los comparte con sus IA, que pueden estar escribiéndolos a la vez. Por eso se cambia lo justo, sobre
 //! lo que hay en ese momento, y si algo no cuadra no se toca nada y se dice.
 
 use std::fs::{self, File};
@@ -102,7 +102,7 @@ fn pon(ruta: &Path, antes: Option<&str>, despues: &str) -> Result<(), Pega> {
         fs::create_dir_all(carpeta).map_err(falla)?;
     }
     let mut nombre = suyo.file_name().unwrap_or_default().to_os_string();
-    nombre.push(format!(".lup-{}", std::process::id()));
+    nombre.push(format!(".kiri-{}", std::process::id()));
     let aparte = suyo.with_file_name(nombre);
     let escrito = insiste(5, || File::create(&aparte)).and_then(|mut archivo| {
         archivo.write_all(despues.as_bytes())?;

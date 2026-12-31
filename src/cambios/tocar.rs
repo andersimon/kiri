@@ -32,7 +32,7 @@ impl Dicho {
     }
 }
 
-/// Lo que se ha ido quitando, para poder volver. Mientras Lup siga abierto, aunque se cierre la vista.
+/// Lo que se ha ido quitando, para poder volver. Mientras kiri siga abierto, aunque se cierre la vista.
 #[derive(Default)]
 struct Pila(Vec<(PathBuf, Rc<Quitado>)>);
 

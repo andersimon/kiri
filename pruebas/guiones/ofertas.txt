@@ -1,4 +1,4 @@
-# Con todo apagado, el lobo se ofrece una sola vez: al volver a un chat que ha seguido solo y con algo muy largo escrito.
+# Con todo apagado, kiri se ofrece una sola vez: al volver a un chat que ha seguido solo y con algo muy largo escrito.
 cuentas {"puestas":["claude"],"dentro":["claude"]}
 claude de mentira
 delante

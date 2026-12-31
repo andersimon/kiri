@@ -45,7 +45,7 @@ pub fn prueba(proveedor: &Proveedor, clave: Option<&Clave>) -> Result<Probado, S
     let segura = match proveedor.conocido().map(|uno| uno.comprueba) {
         Some(Comprueba::ConLaLista | Comprueba::NoHaceFalta) => true,
         Some(Comprueba::En(donde)) => {
-            let donde = Direccion::de(donde).expect("las de Lup valen");
+            let donde = Direccion::de(donde).expect("las de kiri valen");
             juzga(pide(&con_clave(donde, clave)).map_err(falla)?.estado, &quien)?;
             true
         }

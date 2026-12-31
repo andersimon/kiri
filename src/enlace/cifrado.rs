@@ -1,4 +1,4 @@
-//! El cifrado con el que Lup habla con los móviles, con lo que ya trae Windows (BCrypt): AES-256-GCM para cerrar cada
+//! El cifrado con el que kiri habla con los móviles, con lo que ya trae Windows (BCrypt): AES-256-GCM para cerrar cada
 //! mensaje, HKDF-SHA256 para sacar las claves de cada conexión, y DPAPI para guardarlas.
 
 use std::ptr::{null, null_mut};

@@ -1,4 +1,4 @@
-//! What Lup notes by itself, from what it already has: no AI is asked for anything.
+//! What kiri notes by itself, from what it already has: no AI is asked for anything.
 
 use std::path::{Path, PathBuf};
 

@@ -16,7 +16,7 @@ use crate::claves::clave::Clave;
 use crate::claves::direccion::Direccion;
 use crate::claves::red::Respuesta;
 
-/// How long it keeps the finished clip. Lup brings it as soon as it is there; this is for when Lup is closed.
+/// How long it keeps the finished clip. kiri brings it as soon as it is there; this is for when kiri is closed.
 const KEPT_SECONDS: u32 = 7 * 24 * 60 * 60;
 
 fn headers(key: &Clave) -> Vec<(&'static str, String)> {
@@ -128,7 +128,7 @@ pub fn send(at: &Direccion, request: &Request, key: &Clave) -> Sent {
     submit(at, &format!("{}/{which}", request.route.at), &body, key)
 }
 
-/// A still, already in the words of its model. `endpoint` comes from Lup's own table, never from a file.
+/// A still, already in the words of its model. `endpoint` comes from kiri's own table, never from a file.
 pub fn send_still(at: &Direccion, endpoint: &str, body: &Value, key: &Clave) -> Sent {
     submit(at, endpoint, body, key)
 }

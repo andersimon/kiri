@@ -88,7 +88,7 @@ impl Taller {
         Copias::de(&hilo.proyecto, cx).or_else(|| Copias::todas(cx).iter().find(suya))
     }
 
-    /// Al abrir Lup: si se cerró a mitad de algo, se deja como estaba; y si ya estaba hecho, se acaba de apuntar.
+    /// Al abrir kiri: si se cerró a mitad de algo, se deja como estaba; y si ya estaba hecho, se acaba de apuntar.
     pub(super) fn repasa_las_copias(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let todas = Copias::todas(cx).to_vec();
         if todas.is_empty() {
@@ -324,7 +324,7 @@ impl Taller {
         cx.notify();
     }
 
-    /// Lup se cerró con los cambios ya en su sitio y sin haberlo apuntado: se acaba ahora.
+    /// kiri se cerró con los cambios ya en su sitio y sin haberlo apuntado: se acaba ahora.
     fn apunta_lo_hecho(&mut self, proyecto: &Path, hecho: Hecho, window: &mut Window, cx: &mut Context<Self>) {
         let suya = |nombre: &str| {
             Copias::todas(cx).iter().find(|copia| copia.proyecto == proyecto && copia.nombre() == nombre).cloned()
@@ -619,7 +619,7 @@ async fn hazlas(
         async move { copias::prepara(&proyecto, &para, &titulo, encargo, con_claves) }
     });
     let nuevas = prepara.await?;
-    // Apuntadas antes de crearlas: si Lup se cierra a mitad, la próxima vez sabe qué tiene que deshacer.
+    // Apuntadas antes de crearlas: si kiri se cierra a mitad, la próxima vez sabe qué tiene que deshacer.
     cx.update(|_, cx| Copias::apunta(&nuevas, cx))??;
     let (dice, oye) = smol::channel::unbounded();
     let haz = cx.background_spawn({
@@ -647,7 +647,7 @@ async fn hazlas(
         Err(error) => Err(error),
     };
     let Err(error) = hecho else { return Ok(nuevas) };
-    // Las que no se dejen deshacer siguen apuntadas: se vuelve a probar al abrir Lup.
+    // Las que no se dejen deshacer siguen apuntadas: se vuelve a probar al abrir kiri.
     let deshaz = async move { nuevas.into_iter().filter(|copia| copias::deshaz(copia).is_ok()).collect::<Vec<_>>() };
     let deshechas = cx.background_spawn(deshaz).await;
     cx.update(|_, cx| Copias::olvida(&deshechas, cx))?.ok();
@@ -657,7 +657,7 @@ async fn hazlas(
 /// Lo que se ha hecho con una copia ya está escrito en la lista, y no hay que recordarlo aparte.
 fn olvida_la_nota(copia: &Copia, hecho: Hecho, cx: &App) {
     let proyecto = copia.proyecto.clone();
-    // Si no se puede, al abrir Lup se ve que ya estaba apuntado y se olvida entonces.
+    // Si no se puede, al abrir kiri se ve que ya estaba apuntado y se olvida entonces.
     cx.background_spawn(async move { copias::ya_apuntado(&proyecto, &hecho).ok() }).detach();
 }
 
@@ -811,7 +811,7 @@ mod pruebas {
 
     #[test]
     fn antes_de_quitarlas_se_dice_tambien_lo_que_no_se_ve() {
-        let cortado = |cual: &str| PathBuf::from(r"C:\pan\.git\lup").join(cual);
+        let cortado = |cual: &str| PathBuf::from(r"C:\pan\.git\kiri").join(cual);
         let (mut claude, mut codex, mut pi) = (con_dentro(0, &[]), con_dentro(2, &[]), Dentro::default());
         (claude.sin_leer, claude.guardados) = (vec!["nul".into()], 1);
         (codex.guardados, codex.rescatado) = (3, vec![cortado("codex-1\\cortado-a"), cortado("codex-1\\cortado-b")]);
@@ -825,8 +825,8 @@ mod pruebas {
              Pi: bits of its copy are left, since it couldn't be removed completely.\n\
              What can't be read goes too: \"nul\".\n\
              The chats aren't removed: they stay in your folder.\n\
-             Codex: what was set aside when Lup closed halfway isn't removed. It's in C:\\pan\\.git\\lup\\codex-1\n\
-             Pi: what was set aside when Lup closed halfway isn't removed. It's in C:\\pan\\.git\\lup\\pi-1\\cortado-c"
+             Codex: what was set aside when kiri closed halfway isn't removed. It's in C:\\pan\\.git\\kiri\\codex-1\n\
+             Pi: what was set aside when kiri closed halfway isn't removed. It's in C:\\pan\\.git\\kiri\\pi-1\\cortado-c"
         );
     }
 
@@ -847,7 +847,7 @@ mod pruebas {
         assert_eq!(
             EnMarcha::mueve(&copia, false).si_se_cierra,
             "Claude's changes are being brought into \"pan\". If it's cut off halfway, that folder is as it was when you \
-             open Lup again."
+             open kiri again."
         );
         assert!(EnMarcha::mueve(&copia, true).si_se_cierra.starts_with("Claude's changes are being taken out of \"pan\""));
         assert_eq!(

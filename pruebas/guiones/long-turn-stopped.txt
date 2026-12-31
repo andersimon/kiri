@@ -1,4 +1,4 @@
-# Once Lup has asked it to stop at a good place, the person stops it, and then interrupts it with a message: Lup never
+# Once kiri has asked it to stop at a good place, the person stops it, and then interrupts it with a message: kiri never
 # tells it to carry on.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}

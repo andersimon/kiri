@@ -1,4 +1,4 @@
-//! Lup en el móvil, por el lado del taller: qué hay en cada chat, que se le cuenta al servidor, y lo que piden desde fuera.
+//! kiri en el móvil, por el lado del taller: qué hay en cada chat, que se le cuenta al servidor, y lo que piden desde fuera.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -16,7 +16,7 @@ use super::{Taller, Vivo};
 use crate::conversacion::{Conversacion, SIN_PREGUNTAR, nombre_del_estado};
 use crate::copias::Copias;
 use crate::cuentas::{Cuentas, Situacion};
-use crate::efectos::Codigo;
+use crate::motion::Codigo;
 use crate::enlace::habla::{Acuse, Carpeta, Chat, Conectada, Hilo, Lista, Orden};
 use crate::enlace::{Aviso, AvisoPanel, Clase, Enfoca, Moviles, PanelMovil, Pide, Preparado, Red, Servidor, Va, busca, detalle};
 use crate::guardado::{self, Gusto};
@@ -389,7 +389,7 @@ impl Taller {
         }
     }
 
-    /// Solo en una carpeta que ya esté en Lup y con una IA que ya esté conectada. No mueve nada de la mesa.
+    /// Solo en una carpeta que ya esté en kiri y con una IA que ya esté conectada. No mueve nada de la mesa.
     fn empieza_desde_fuera(&mut self, carpeta: &str, ia: &str, texto: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<u64, String> {
         let carpeta = self.memoria.proyectos.iter().find(|una| sena_de(una) == *carpeta).cloned();
         let carpeta = carpeta.filter(|una| una.is_dir()).ok_or_else(|| t!("phone.folder_gone").into_owned())?;
@@ -418,7 +418,7 @@ impl Taller {
             n => t!("phone.inside", count = n),
         }
         .into_owned();
-        let icono = Icon::new(IconName::Smartphone).text_color(if dentro > 0 { t.azul_letra() } else { t.lana_media() });
+        let icono = Icon::new(IconName::Smartphone).text_color(if dentro > 0 { t.accent_ink() } else { t.ink_soft() });
         let abre = Button::new("movil-encendido")
             .ghost()
             .small()

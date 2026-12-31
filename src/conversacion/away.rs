@@ -47,7 +47,7 @@ pub(super) struct AwayMode {
     said: Option<(String, bool)>,
     /// What was kept of the files before it started, to go back to them.
     pub(super) kept: Option<Record>,
-    /// The line that offers it has been put away, until Lup is opened again or something new is kept.
+    /// The line that offers it has been put away, until kiri is opened again or something new is kept.
     pub(super) hidden: bool,
     /// The run, by when it was, whose lines it shows; with none such, the latest one.
     picked: u64,
@@ -57,7 +57,7 @@ pub(super) struct AwayMode {
 
 struct On {
     away: Away,
-    /// The file in Lup's own folder where the goal is, whole.
+    /// The file in kiri's own folder where the goal is, whole.
     kept: Option<PathBuf>,
     began: Instant,
     /// What goes in front of the next message, for the AI alone, and whether it gives the goal.
@@ -76,11 +76,11 @@ struct On {
     over_at: Option<Instant>,
     /// The permissions and questions that wait, and since when.
     asked: Vec<(String, Instant)>,
-    /// Lup has stopped the turn that is on, for spending usage credits.
+    /// kiri has stopped the turn that is on, for spending usage credits.
     spent_credits: bool,
     /// When it was last looked at, what it goes with was, or might be, paid for each use.
     seen_paid: bool,
-    /// It came back on by itself after Lup went away, and nothing has been sent since.
+    /// It came back on by itself after kiri went away, and nothing has been sent since.
     resuming: bool,
     /// What there was of the repository as it started, and what of it is saved: what it may change besides the project.
     pub(in crate::conversacion) scope: Scope,
@@ -96,13 +96,13 @@ struct On {
 pub(super) struct Ending {
     pub failed: bool,
     pub signed_out: bool,
-    /// The plan's limit refused it, or Lup stopped it for spending credits.
+    /// The plan's limit refused it, or kiri stopped it for spending credits.
     pub refused: bool,
 }
 
 impl On {
-    /// The goal is put in Lup's own folder, for a session that does not have it: its own file may be gone by then. It is
-    /// also what is taken up after Lup goes away, so it is written whole or not at all, and there is never an older
+    /// The goal is put in kiri's own folder, for a session that does not have it: its own file may be gone by then. It is
+    /// also what is taken up after kiri goes away, so it is written whole or not at all, and there is never an older
     /// run's there.
     fn keep(&mut self, thread: u64) {
         let file = at_work::goal_file(&guardado::sitio(), thread);
@@ -160,7 +160,7 @@ impl AwayMode {
         self.on.as_ref().is_some_and(|on| on.spent_credits)
     }
 
-    /// What is written down of it, to take it up after Lup goes away.
+    /// What is written down of it, to take it up after kiri goes away.
     pub fn left(&self) -> Option<AwayLeft> {
         let on = self.on.as_ref()?;
         let scope = Some(on.scope.clone());
@@ -179,7 +179,7 @@ impl AwayMode {
         on.scope.left_out(project)
     }
 
-    /// The person is in front: what comes next is no longer Lup going on by itself.
+    /// The person is in front: what comes next is no longer kiri going on by itself.
     pub fn not_resuming(&mut self) {
         if let Some(on) = &mut self.on {
             on.resuming = false;
@@ -242,7 +242,7 @@ impl Conversacion {
         }
     }
 
-    /// `/away` as it was before Lup went away. The clock tells it to go on, as any other time.
+    /// `/away` as it was before kiri went away. The clock tells it to go on, as any other time.
     pub(super) fn away_resumes(&mut self, goal: String, counted: Counted, scope: Option<Scope>, cx: &mut Context<Self>) {
         // What there was when it started, not now: none of that is to pass for made since.
         let scope = scope.unwrap_or_else(|| Scope::at_start(&self.hilo.proyecto));
@@ -523,7 +523,7 @@ impl Conversacion {
         if on.away.due(ahora()).is_none() {
             return true;
         }
-        // The first thing sent after Lup went away: only where nothing is paid for, and counted before it goes.
+        // The first thing sent after kiri went away: only where nothing is paid for, and counted before it goes.
         if on.resuming {
             if !self.may_be_told_alone(cx) {
                 self.away_off(t!("away.not_plan").into_owned(), cx);
@@ -545,7 +545,7 @@ impl Conversacion {
         }
         let Some(on) = &mut self.away.on else { return false };
         let retell = on.told.is_none() || on.told != self.hilo.sesion;
-        // What the person wrote and is still waiting, after something went wrong, goes before anything of Lup's.
+        // What the person wrote and is still waiting, after something went wrong, goes before anything of kiri's.
         if !self.cola.is_empty() {
             if retell && on.note.is_none() {
                 on.note = Some((on.away.note(Says::GoOn, true, on.kept.as_deref(), asks), true));
@@ -633,7 +633,7 @@ impl Conversacion {
         !self.cargando && !self.la_tiene_otro(cx)
     }
 
-    /// Lup has been opened again with nobody in front, and was asked to take this up. A chat that was working carries on
+    /// kiri has been opened again with nobody in front, and was asked to take this up. A chat that was working carries on
     /// also where it is paid for each use: the person had chosen that key and asked for that work. A goal of `/away`, which
     /// goes on by itself for hours, never starts there.
     pub fn picks_up(&mut self, order: Order, cx: &mut Context<Self>) {
@@ -688,6 +688,6 @@ impl Conversacion {
             .tooltip(t!("away.stop_tip"))
             .on_click(cx.listener(|this, _, _, cx| this.para(cx)));
         let row = div().h_flex().flex_wrap().w_full().max_w(ANCHO).mx_auto().min_h(px(28.)).gap_2().pb_1().text_sm();
-        Some(row.text_color(cx.t().lana()).child(said).child(stop).into_any_element())
+        Some(row.text_color(cx.t().ink()).child(said).child(stop).into_any_element())
     }
 }

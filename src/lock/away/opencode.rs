@@ -1,8 +1,8 @@
-//! `/away` with OpenCode, which does not run Lup's hook before a tool as Claude does. While `/away` is on in "Never
-//! ask" it is opened with `opencode_held.json` and Git Bash, which makes it ask Lup before everything it does, over the
-//! person's own rules, the agent's and what was allowed "always"; Lup answers each request with the limits Claude is
+//! `/away` with OpenCode, which does not run kiri's hook before a tool as Claude does. While `/away` is on in "Never
+//! ask" it is opened with `opencode_held.json` and Git Bash, which makes it ask kiri before everything it does, over the
+//! person's own rules, the agent's and what was allowed "always"; kiri answers each request with the limits Claude is
 //! held to. A no ends OpenCode's turn and tells it only that the person declined, so why goes with the next message
-//! (`motor/acp.rs`). Code Mode is off, as what it asks does not say what it runs. A tool that runs without Lup's yes
+//! (`motor/acp.rs`). Code Mode is off, as what it asks does not say what it runs. A tool that runs without kiri's yes
 //! all the same ends `/away`: it cannot be held. Seen on the real OpenCode 2.6.7: `pruebas/opencode-away.mjs`.
 //!
 //! The shell is Git Bash because OpenCode asks only about the commands it finds in a script. In Bash, one with none
@@ -80,7 +80,7 @@ pub(crate) fn can_hold_opencode(already: Option<&str>) -> bool {
     held(already).is_some()
 }
 
-/// Adds to what OpenCode is given on opening what makes it ask before everything: to what Lup already gives it, or else
+/// Adds to what OpenCode is given on opening what makes it ask before everything: to what kiri already gives it, or else
 /// to what `already` is in Windows. Says whether it could; if not, nothing is changed.
 pub(crate) fn hold_opencode(given: &mut Entorno, already: Option<String>) -> bool {
     let at = given.pon.iter().position(|(name, _)| name == GIVEN);

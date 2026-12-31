@@ -1,4 +1,4 @@
-// Mueve Lup desde un guion y le hace fotos, fuera de la pantalla y sin tocar la memoria de verdad.
+// Mueve kiri desde un guion y le hace fotos, fuera de la pantalla y sin tocar la memoria de verdad.
 //
 //   ./compilar.sh build --features manejo
 //   node pruebas/maneja.mjs pruebas/guiones/estreno.txt [carpeta en la que trabajar]
@@ -36,11 +36,11 @@
 //   claude de mentira        antes de abrir, pone uno que no gasta en lugar del de verdad (ia-de-mentira/claude). Con
 //                            «cuentas» o «conversaciones», apunta lo hablado en esa casa de mentira
 //   delante                  antes de abrir: que se crea la ventana que la persona tiene delante
-//   sigue movil/pagina.mjs   deja la mano a un guion de JavaScript de pruebas/, con Lup abierto (lo que recibe, abajo)
+//   sigue movil/pagina.mjs   deja la mano a un guion de JavaScript de pruebas/, con kiri abierto (lo que recibe, abajo)
 //   ha oído                  escribe aquí lo que le ha llegado a ese Claude desde la última vez
 //   ha pedido                lo que se les ha pedido a esos proveedores, y qué claves ve cada IA al abrirse
 // Lo que contesta «find» se escribe aquí: find label:"Empezar" dice si está, dónde y si tiene el foco.
-// Con TAM=1500x950 cambia el tamaño; con ESPERA=5000, lo que se espera al abrir; con LUP_EXE, el programa.
+// Con TAM=1500x950 cambia el tamaño; con ESPERA=5000, lo que se espera al abrir; con KIRI_EXE, el programa.
 // Con DATOS=pruebas/memorias/panaderia no se abre de cero, sino con una copia de esa memoria (hilos, mesa y
 // gustos). Donde sus archivos digan CARPETA, va la carpeta en la que trabajar.
 import { execFile, spawn } from 'node:child_process'
@@ -72,8 +72,8 @@ if (process.env.DATOS) {
   }
 }
 // Una copia: así se puede volver a compilar con la prueba en marcha.
-const programa = join(sitio, 'lup-prueba.exe')
-copyFileSync(process.env.LUP_EXE ?? join(aqui, '..', 'target', 'debug', 'lup.exe'), programa)
+const programa = join(sitio, 'kiri-prueba.exe')
+copyFileSync(process.env.KIRI_EXE ?? join(aqui, '..', 'target', 'debug', 'kiri.exe'), programa)
 
 const ordenes = readFileSync(guion, 'utf8').split(/\r?\n/).filter(orden => orden.trim() && !orden.startsWith('#'))
 const con_git = ordenes.findIndex(orden => orden.startsWith('repositorio '))
@@ -89,15 +89,15 @@ const memoria = ordenes.findIndex(orden => orden.startsWith('memoria '))
 if (memoria >= 0) {
   const how = JSON.parse(ordenes.splice(memoria, 1)[0].slice('memoria '.length))
   prepara(datos, carpetas[0], how)
-  if (how.english) entorno.LUP_ENGLISH = '1'
+  if (how.english) entorno.KIRI_ENGLISH = '1'
   const ruta = Object.keys(entorno).find(nombre => nombre.toUpperCase() === 'PATH') ?? 'PATH'
   entorno[ruta] = [join(aqui, 'ia-de-mentira'), entorno[ruta]].join(delimiter)
-  entorno.LUP_NODE = process.execPath
+  entorno.KIRI_NODE = process.execPath
 }
 const delante = ordenes.indexOf('delante')
 if (delante >= 0) {
   ordenes.splice(delante, 1)
-  entorno.LUP_DELANTE = '1'
+  entorno.KIRI_DELANTE = '1'
 }
 const habladas = ordenes.findIndex(orden => orden.startsWith('conversaciones '))
 if (habladas >= 0) {
@@ -115,7 +115,7 @@ if (finge >= 0) {
   ordenes.splice(finge, 1)
   const ruta = Object.keys(entorno).find(nombre => nombre.toUpperCase() === 'PATH') ?? 'PATH'
   entorno[ruta] = [join(aqui, 'ia-de-mentira', 'claude'), entorno[ruta]].join(delimiter)
-  Object.assign(entorno, { LUP_NODE: process.execPath, CLAUDE_OYE: oye })
+  Object.assign(entorno, { KIRI_NODE: process.execPath, CLAUDE_OYE: oye })
   // Nunca en la de verdad.
   if (habladas >= 0 || conectadas >= 0) entorno.CLAUDE_CASA = entorno.USERPROFILE
 }
@@ -136,7 +136,7 @@ if (filming >= 0) Object.assign(entorno, await studio(datos, JSON.parse(ordenes.
 
 const pausa = ms => new Promise(sigue => setTimeout(sigue, ms))
 const esperan = []
-let lup, vivo
+let kiri, vivo
 /// Killed by the script's own `crash`: that is not a failure of the script. `gone`: closed or killed by it, so what only
 /// reads its files still runs.
 let crashed = false, gone = false
@@ -144,28 +144,28 @@ let crashed = false, gone = false
 const [ancho, alto] = (process.env.TAM ?? '1600x1000').split('x').map(Number)
 
 async function abre() {
-  lup = spawn(programa, carpetas.map(carpeta => resolve(carpeta)), {
+  kiri = spawn(programa, carpetas.map(carpeta => resolve(carpeta)), {
     cwd: sitio,
     env: {
       ANTHROPIC_MODEL: 'haiku',
       ...entorno,
       GPUI_KIT_DRIVER: 'stdin',
-      LUP_DATOS: datos,
+      KIRI_DATOS: datos,
       // However wide it is, all of it stays far to the left of any screen: a real click must not land on it.
-      LUP_VENTANA: `${-(ancho + 2000)},100,${ancho},${alto}`,
+      KIRI_VENTANA: `${-(ancho + 2000)},100,${ancho},${alto}`,
     },
   })
   vivo = true
   let cola = ''
-  lup.stdout.on('data', trozo => {
+  kiri.stdout.on('data', trozo => {
     cola += trozo
     const lineas = cola.split('\n')
     cola = lineas.pop()
     for (const linea of lineas.map(linea => linea.trim()).filter(Boolean)) esperan.shift()?.(linea)
   })
-  lup.stderr.on('data', trozo => process.stderr.write(trozo))
+  kiri.stderr.on('data', trozo => process.stderr.write(trozo))
   crashed = gone = false
-  lup.on('exit', codigo => {
+  kiri.on('exit', codigo => {
     vivo = false
     console.log('Cerrado, código', codigo)
     esperan.splice(0).forEach(sigue => sigue('cerrado'))
@@ -176,7 +176,7 @@ async function abre() {
 
 const manda = orden => new Promise(sigue => {
   esperan.push(sigue)
-  lup.stdin.write(`${orden}\n`)
+  kiri.stdin.write(`${orden}\n`)
   setTimeout(() => sigue('sin respuesta'), 20_000).unref()
 })
 const windows = (...args) => new Promise(sigue =>
@@ -186,7 +186,7 @@ const orden_de = (orden, dice) =>
   `${orden.length} veces a la rueda: la de en medio, ${dice(orden[orden.length >> 1])}; las peores, ${dice(orden[Math.floor(orden.length * 0.95)])}`
 
 async function cierra() {
-  await windows('-Command', `(Get-Process -Id ${lup.pid}).CloseMainWindow()`)
+  await windows('-Command', `(Get-Process -Id ${kiri.pid}).CloseMainWindow()`)
   await pausa(1500)
 }
 
@@ -204,7 +204,7 @@ for (const orden of ordenes) {
   if (que === 'crash') {
     crashed = gone = true
     // Node ends that process and no other, with nothing said to it.
-    lup.kill('SIGKILL')
+    kiri.kill('SIGKILL')
     for (let n = 0; n < 25 && vivo; n++) await pausa(200)
   } else if (que === 'escribe') {
     mkdirSync(dirname(join(resolve(carpetas[0] ?? '.'), resto[0])), { recursive: true })
@@ -242,7 +242,7 @@ for (const orden of ordenes) {
     }
   } else if (que === 'mide') {
     const [veces, x, y, cuanto] = resto
-    const gastado = async () => Number(await windows('-Command', `[int](Get-Process -Id ${lup.pid}).TotalProcessorTime.TotalMilliseconds`))
+    const gastado = async () => Number(await windows('-Command', `[int](Get-Process -Id ${kiri.pid}).TotalProcessorTime.TotalMilliseconds`))
     const [antes, empieza] = [await gastado(), Date.now()]
     const tardan = []
     for (let ix = 0; ix < Number(veces) && vivo; ix++) {
@@ -267,7 +267,7 @@ for (const orden of ordenes) {
   } else if (que === 'sigue') {
     const { default: haz } = await import(pathToFileURL(join(aqui, resto[0])))
     try {
-      await haz({ manda, pausa, sitio, datos, entorno, args: resto.slice(1), abierto: () => vivo, lup: () => lup.pid })
+      await haz({ manda, pausa, sitio, datos, entorno, args: resto.slice(1), abierto: () => vivo, kiri: () => kiri.pid })
     } catch (error) {
       console.log('MAL:', error.stack ?? error)
       process.exitCode = 1
@@ -287,13 +287,13 @@ for (const orden of ordenes) {
     const [derecha, y, espera] = resto
     const x = Number((process.env.TAM ?? '1600x1000').split('x')[0]) - 16 - Number(derecha)
     await manda(`move ${x} ${y}`)
-    const sale = await windows('-File', join(aqui, 'toca.ps1'), '-id', String(lup.pid), '-x', String(x), '-y', y)
+    const sale = await windows('-File', join(aqui, 'toca.ps1'), '-id', String(kiri.pid), '-x', String(x), '-y', y)
     const bien = new RegExp(`^${espera}:\\d+$`).test(sale)
     console.log(bien ? 'Bien:' : 'MAL:', orden, '→', sale)
     if (!bien) process.exitCode = 1
   } else if (que === 'aprieta') {
     const [tecla, ms, codigo, cada = '0'] = resto
-    await windows('-File', join(aqui, 'tecla.ps1'), '-id', String(lup.pid), '-vk', tecla, '-ms', ms, '-scan', codigo, '-cada', cada)
+    await windows('-File', join(aqui, 'tecla.ps1'), '-id', String(kiri.pid), '-vk', tecla, '-ms', ms, '-scan', codigo, '-cada', cada)
   } else {
     const contesta = await manda(orden)
     if (que === 'find') {
@@ -308,9 +308,9 @@ for (const orden of ordenes) {
   }
 }
 if (vivo) {
-  lup.stdin.write('quit\n')
+  kiri.stdin.write('quit\n')
   await pausa(3000)
-  if (vivo) lup.kill()
+  if (vivo) kiri.kill()
 }
 // Pesa mucho y se vuelve a copiar cada vez. Windows tarda un momento en soltarlo.
 await pausa(300)

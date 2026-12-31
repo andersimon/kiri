@@ -23,7 +23,7 @@ pub enum Pide {
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum No {
     Malo,
-    /// La dirección no es la de Lup: una web que intenta colarse con un nombre suyo apuntando aquí.
+    /// La dirección no es la de kiri: una web que intenta colarse con un nombre suyo apuntando aquí.
     DeOtroSitio,
     SoloSeLee,
     NoEsta,
@@ -66,7 +66,7 @@ pub fn escucha(toma: &mut TcpStream, hasta: Instant) -> io::Result<Vec<u8>> {
     }
 }
 
-/// `sitio` es la dirección exacta en la que escucha Lup, con su puerto.
+/// `sitio` es la dirección exacta en la que escucha kiri, con su puerto.
 pub fn entiende(cabecera: &[u8], sitio: &str) -> Result<Pide, No> {
     let texto = std::str::from_utf8(cabecera).map_err(|_| No::Malo)?;
     // Lo que venga detrás de la cabecera sobra: ni los archivos llevan cuerpo ni el canal empieza antes de tiempo.
@@ -109,7 +109,7 @@ pub fn entiende(cabecera: &[u8], sitio: &str) -> Result<Pide, No> {
     let lleva = |nombre: &str, que: &str| {
         uno(nombre).map(|valor| valor.is_some_and(|valor| valor.split(',').any(|v| v.trim().eq_ignore_ascii_case(que))))
     };
-    // Un navegador siempre dice de qué página sale un canal. Sin eso, no es la página de Lup.
+    // Un navegador siempre dice de qué página sale un canal. Sin eso, no es la página de kiri.
     if origen.is_none() {
         return Err(No::DeOtroSitio);
     }
@@ -189,7 +189,7 @@ mod pruebas {
     }
 
     #[test]
-    fn el_canal_solo_se_abre_desde_la_pagina_de_lup() {
+    fn el_canal_solo_se_abre_desde_la_pagina_de_kiri() {
         for origen in ["https://malo.com", "http://192.168.1.20:47620.malo.com", "https://192.168.1.20:47620", "null", ""] {
             let mut campos = CANAL.to_vec();
             let dice = format!("Origin: {origen}");

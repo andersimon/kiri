@@ -1,5 +1,5 @@
 //! Where the memory of a project is: one file for the whole repository, in the `.git` that all its isolated copies
-//! share, so that what one AI finds out reaches the others. Without git, the folder has its own in Lup's data. It only
+//! share, so that what one AI finds out reaches the others. Without git, the folder has its own in kiri's data. It only
 //! reads files, and runs no git.
 //!
 //! A project may come from someone else with a `.git` of theirs. One that is a file says where the real one is, and it
@@ -33,12 +33,12 @@ struct Dirs {
 }
 
 impl Place {
-    /// `data` is where Lup keeps its things.
+    /// `data` is where kiri keeps its things.
     pub fn of(folder: &Path, data: &Path) -> Self {
         let root = folder.ancestors().find(|above| fs::symlink_metadata(above.join(".git")).is_ok());
         match root.and_then(|root| Some((root, dirs(root)?))) {
             Some((root, git)) => {
-                let file = git.common.join("lup").join(FILE);
+                let file = git.common.join("kiri").join(FILE);
                 Self { root: root.into(), folder: folder.into(), file, git: Some(git) }
             }
             None => {
@@ -69,9 +69,20 @@ impl Place {
 
     /// Whether the file, or the folder it is in, is a link: it would be writing somewhere else.
     pub fn leads_elsewhere(&self) -> bool {
-        let link = |path: &Path| fs::symlink_metadata(path).is_ok_and(|about| about.is_symlink());
-        link(&self.file) || self.file.parent().is_some_and(link)
+        is_linked(&self.file)
     }
+
+    /// Where the repository's memory was when the program was called Lup. A folder without git had its own in Lup's data,
+    /// which comes with that folder if the person copies it.
+    pub fn of_lup(&self) -> Option<PathBuf> {
+        self.git.as_ref().map(|git| git.common.join("lup").join(FILE))
+    }
+}
+
+/// Whether that file, or the folder it is in, is a link.
+pub(super) fn is_linked(file: &Path) -> bool {
+    let link = |path: &Path| fs::symlink_metadata(path).is_ok_and(|about| about.is_symlink());
+    link(file) || file.parent().is_some_and(link)
 }
 
 /// "refs/heads/main", and nothing that leads out of where they are.
@@ -105,7 +116,7 @@ fn dirs(root: &Path) -> Option<Dirs> {
 }
 
 /// Where a path written in one of those files goes. Another computer is not even asked, unless the project is in it or
-/// it is one of the copies Lup makes, which are always in this one.
+/// it is one of the copies kiri makes, which are always in this one.
 fn leads_to(from: &Path, says: &str) -> Option<PathBuf> {
     // Joined with a whole path, that one stays.
     let there = std::path::absolute(from.join(says.trim())).ok()?;
@@ -114,8 +125,8 @@ fn leads_to(from: &Path, says: &str) -> Option<PathBuf> {
         _ => None,
     };
     let elsewhere = there.to_string_lossy().starts_with(r"\\");
-    let of_lup = || folded(&from.to_string_lossy()).starts_with(&format!("{}/", folded(&copias::sitio().to_string_lossy())));
-    (!elsewhere || drive(&there) == drive(from) || of_lup()).then_some(there)
+    let of_kiri = || folded(&from.to_string_lossy()).starts_with(&format!("{}/", folded(&copias::sitio().to_string_lossy())));
+    (!elsewhere || drive(&there) == drive(from) || of_kiri()).then_some(there)
 }
 
 /// Whether two paths are the same one, also when one of them goes through a short name or a link.

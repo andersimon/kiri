@@ -1,5 +1,5 @@
-// What a script that closes Lup without stopping the AIs checks, as `sigue tray.mjs <what>`. Only the Lup the script
-// opened is looked at or told anything. A driven Lup writes in `tray.log` the icon and notifications it would show.
+// What a script that closes kiri without stopping the AIs checks, as `sigue tray.mjs <what>`. Only the kiri the script
+// opened is looked at or told anything. A driven kiri writes in `tray.log` the icon and notifications it would show.
 //
 //   hidden            the window is out of sight, the small one stands for it, and the log has the icon
 //   visible           the window is in sight again, with no icon
@@ -7,21 +7,21 @@
 //   log <text> [n]    waits until the log says that n times
 //   count <n> <text>  the log says that n times, no more
 //   show-log          writes what the log says and empties it
-//   second            a second start of Lup: it leaves by itself and the first one shows
+//   second            a second start of kiri: it leaves by itself and the first one shows
 //   open | quit       the icon is clicked | "Quit" is chosen in its menu
 //   click <thread>    the notification of that thread is clicked
-//   tree [none]       writes down every program Lup has opened: there are some, or with `none` there are none
-//   gone              all of those have ended, and so has Lup
-//   survives <text>   once Lup has gone, some of those whose command line says that are still running
+//   tree [none]       writes down every program kiri has opened: there are some, or with `none` there are none
+//   gone              all of those have ended, and so has kiri
+//   survives <text>   once kiri has gone, some of those whose command line says that are still running
 //   ended <text>      none of those whose command line says that are
 //   sweep <text>      ends those of them that do, so that a test leaves nothing behind
 //   background <text>  those consoles are as in a minimised Windows Terminal
 //   none <label>      there is nothing with that label in the window
-//   left-by-person    what Lup wrote down says that the person closed it: nothing goes on by itself next time
-//   cpu <ms>          how much processor Lup takes in that long
-//   menu | explorer   the real icon (LUP_TRAY_ICON): its menu is read | Explorer starts again
+//   left-by-person    what kiri wrote down says that the person closed it: nothing goes on by itself next time
+//   cpu <ms>          how much processor kiri takes in that long
+//   menu | explorer   the real icon (KIRI_TRAY_ICON): its menu is read | Explorer starts again
 //   icon yes|no       whether Explorer has the real icon on the screen
-//   shutdown          Windows ends the session: Lup goes, and it was not the person who closed it
+//   shutdown          Windows ends the session: kiri goes, and it was not the person who closed it
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -30,9 +30,9 @@ import { fileURLToPath } from 'node:url'
 const script = fileURLToPath(new URL('tray.ps1', import.meta.url))
 const WM_COMMAND = 0x111, ON_ICON = 0x8001, CLICKED = 0x8003, NIN_SELECT = 0x400, QUIT = 2
 
-export default async function ({ args, datos, sitio, entorno, lup, abierto, pausa, manda }) {
+export default async function ({ args, datos, sitio, entorno, kiri, abierto, pausa, manda }) {
   const [what, ...rest] = args
-  const id = lup()
+  const id = kiri()
   const windows = (action, ...more) => new Promise(done => execFile('powershell.exe',
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-id', String(id), '-do', action, ...more],
     (error, out, err) => done(`${out}${err}${error && !out && !err ? error.message : ''}`.trim())))
@@ -70,8 +70,8 @@ export default async function ({ args, datos, sitio, entorno, lup, abierto, paus
     console.log(`tray.log:\n${log()}---`)
     rmSync(join(datos, 'tray.log'), { force: true })
   } else if (what === 'second') {
-    const env = { ...entorno, LUP_DATOS: datos }
-    const second = spawn(join(sitio, 'lup-prueba.exe'), [], { cwd: sitio, env, stdio: 'ignore' })
+    const env = { ...entorno, KIRI_DATOS: datos }
+    const second = spawn(join(sitio, 'kiri-prueba.exe'), [], { cwd: sitio, env, stdio: 'ignore' })
     const code = await new Promise(done => {
       second.on('exit', done)
       setTimeout(() => { second.kill(); done('still running') }, 10_000).unref()
@@ -90,7 +90,7 @@ export default async function ({ args, datos, sitio, entorno, lup, abierto, paus
     await until(() => !abierto(), 50)
     await pausa(1500)
     const said = await windows('alive', '-file', join(datos, 'tree.json'))
-    check(!abierto() && said === 'alive=', `Lup open: ${abierto()}, ${said}`)
+    check(!abierto() && said === 'alive=', `kiri open: ${abierto()}, ${said}`)
   } else if (what === 'survives' || what === 'ended' || what === 'sweep') {
     if (what !== 'sweep') await until(() => !abierto(), 50)
     await pausa(what === 'sweep' ? 0 : 1500)
@@ -112,7 +112,7 @@ export default async function ({ args, datos, sitio, entorno, lup, abierto, paus
     console.log('Processor:', rest.join(' '), '→', await windows('cpu', '-w', rest[0]))
   } else if (what === 'menu') {
     const said = await windows('menu', '-w', '3500')
-    check(said === 'menu=Open Lup/-/Quit', said)
+    check(said === 'menu=Open kiri/-/Quit', said)
   } else if (what === 'explorer') {
     const said = await windows('explorer')
     check(said.replaceAll('\r', '') === 'taken=True\nthen icon=False\nand back icon=True', said)
@@ -127,7 +127,7 @@ export default async function ({ args, datos, sitio, entorno, lup, abierto, paus
     const written = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {}
     const cut = Object.entries(written.chats ?? {}).filter(([, chat]) => chat.turn).map(([chat]) => chat)
     check(!abierto() && !written.closed_by_person && cut.length > 0,
-      `Lup open: ${abierto()}, closed by the person: ${!!written.closed_by_person}, turns cut: ${cut.join(' ')}`)
+      `kiri open: ${abierto()}, closed by the person: ${!!written.closed_by_person}, turns cut: ${cut.join(' ')}`)
   } else {
     check(false, 'there is no such check')
   }

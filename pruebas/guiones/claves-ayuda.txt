@@ -1,0 +1,37 @@
+# kiri con otra IA: se elige un modelo de otro proveedor, se titulan los chats y se ve lo que ha costado.
+memoria {"mesa":[[1]],"piezas":4,"guardados":4}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude"]}
+claude de mentira
+proveedores {"puestos":["openrouter","nearai"]}
+key secondary-k
+pausa 400
+type Writing help
+pausa 300
+key enter
+pausa 900
+click id:"modelo-of-the-help"
+pausa 600
+screenshot 01-la-lista.png
+type glm
+pausa 500
+screenshot 02-buscando.png
+key down
+key down
+key enter
+pausa 500
+screenshot 03-elegido.png
+click id:"modelo-of-the-help"
+pausa 400
+type luna
+pausa 300
+key enter
+pausa 400
+click 1024 344
+pausa 500
+screenshot 04-en-todos.png
+click label:"Title the 4 already there"
+pausa 5500
+screenshot 05-lo-que-ha-costado.png
+ha pedido
+ha oído
+cierra

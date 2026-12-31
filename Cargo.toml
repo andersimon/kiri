@@ -1,8 +1,9 @@
 [package]
-name = "lup"
+name = "kiri"
 version = "0.5.0"
 edition = "2024"
-description = "Lup: one place to work with many AIs at once"
+authors = ["Ander Simón"]
+description = "kiri: one place to work with many AIs at once"
 publish = false
 license = "Apache-2.0"
 

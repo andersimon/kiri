@@ -1,4 +1,4 @@
-# Lo que Lup le cuenta a la IA sin que lo escriba la persona: al empezar en su copia y al pasar a la carpeta de verdad.
+# Lo que kiri le cuenta a la IA sin que lo escriba la persona: al empezar en su copia y al pasar a la carpeta de verdad.
 # Y si su programa se cierra antes de leerlo, al repetir el mensaje tiene que volver a ir. En datos/oido.txt queda lo que
 # le llega, tal cual.
 memoria {"mesa":[[1]],"tema":"Blanco"}

@@ -40,8 +40,8 @@ fn huella(base: &Path) -> BTreeMap<String, Vec<u8>> {
         for dentro in fs::read_dir(carpeta).unwrap().map(|uno| uno.unwrap().path()) {
             let ruta = dentro.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
             // Lo que se apunta en git aparte de lo suyo: objetos sueltos, las copias y sus ramas.
-            let de_lup = [".git/objects", ".git/worktrees", ".git/lup", ".git/refs/lup"].contains(&ruta.as_str());
-            if de_lup || ruta.ends_with("heads/lup") {
+            let de_kiri = [".git/objects", ".git/worktrees", ".git/kiri", ".git/refs/kiri"].contains(&ruta.as_str());
+            if de_kiri || ruta.ends_with("heads/kiri") {
                 continue;
             }
             if dentro.is_dir() {
@@ -153,7 +153,7 @@ fn hacer_copias_no_cambia_nada_del_proyecto() {
     let dos = copias(&sitio, &base, &["Claude", "OpenCode"]);
     assert_eq!(huella(&base), antes);
     assert_eq!(ramas, "main");
-    assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "lup/claude-1\nlup/opencode-1\nmain");
+    assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "kiri/claude-1\nkiri/opencode-1\nmain");
     // Cada una sale de como estaba la carpeta, con lo que no estaba guardado y sin lo que git no sigue.
     let mut suyo = archivos(&base);
     suyo.retain(|ruta, _| ruta != ".env" && !ruta.starts_with("node_modules"));
@@ -316,7 +316,7 @@ fn si_una_falla_no_queda_ninguna() {
     let (base, sitio) = (revuelto("copias-falla"), otro_sitio("falla"));
     let dos = prepara_en(&sitio, &base, &["Claude", "Pi"], "", 1, false).unwrap();
     // Alguien coge ese nombre de rama justo entonces.
-    git(&base, &["branch", "lup/pi-1"]);
+    git(&base, &["branch", "kiri/pi-1"]);
     let antes = huella(&base);
     let error = haz(&dos, |_| {}).unwrap_err().to_string();
     assert!(error.starts_with("Couldn't make the copy for Pi"), "{error}");
@@ -324,7 +324,7 @@ fn si_una_falla_no_queda_ninguna() {
     assert!(dos.iter().all(|copia| !copia.raiz.exists()));
     assert_eq!(git(&base, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);
     // Y la rama que no era suya sigue.
-    assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "lup/pi-1\nmain");
+    assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "kiri/pi-1\nmain");
 }
 
 /// Git se corta mientras escribe los archivos, como con el disco lleno.
@@ -344,7 +344,7 @@ fn si_git_se_corta_escribiendo_no_queda_nada() {
     assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "main");
 }
 
-/// Si Lup se cierra mientras la hace, al volver se deshace.
+/// Si kiri se cierra mientras la hace, al volver se deshace.
 #[test]
 fn una_a_medias_se_deshace() {
     let (base, sitio) = (revuelto("copias-medias"), otro_sitio("medias"));
@@ -431,7 +431,7 @@ fn una_sin_su_git_no_se_confunde_con_la_de_arriba() {
     let antes = huella(&base);
     assert!(mira(&copia).err().unwrap().to_string().contains("no longer recognizes this copy"));
     assert!(porque(lleva(&copia, None)).contains("no longer recognizes this copy"));
-    // Quitarla la olvida, pero la carpeta se queda: Lup no borra a mano.
+    // Quitarla la olvida, pero la carpeta se queda: kiri no borra a mano.
     let visto = que_lleva(&copia).unwrap();
     assert_eq!(quita_de(&sitio, &copia, &visto).unwrap(), Some(copia.raiz.clone()));
     assert_eq!(huella(&base), antes);
@@ -636,7 +636,7 @@ fn quita_solo_la_suya_y_dice_lo_que_se_pierde() {
     assert!(dos[0].raiz.exists());
     assert_eq!(quita_de(&sitio, &dos[0], &que_lleva(&dos[0]).unwrap()).unwrap(), None);
     assert!(!dos[0].raiz.exists() && dos[1].raiz.join("pan.txt").exists());
-    assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "lup/pi-1\nmain");
+    assert_eq!(git(&base, &["branch", "--format=%(refname:short)"]), "kiri/pi-1\nmain");
     quita_de(&sitio, &dos[1], &que_lleva(&dos[1]).unwrap()).unwrap();
     assert_eq!(huella(&base), antes);
 }
@@ -652,8 +652,8 @@ fn lo_que_ya_esta_en_la_carpeta_no_cuenta_como_perdido() {
     quita_de(&sitio, &copia, &que_lleva(&copia).unwrap()).unwrap();
     // Lo llevado se queda, y de lo apuntado para deshacerlo no queda nada.
     assert_eq!(lee(&base, "pan.txt"), "de la IA\n");
-    assert_eq!(git(&base, &["for-each-ref", "refs/lup"]), "");
-    assert_eq!(fs::read_dir(base.join(".git/lup")).unwrap().count(), 0);
+    assert_eq!(git(&base, &["for-each-ref", "refs/kiri"]), "");
+    assert_eq!(fs::read_dir(base.join(".git/kiri")).unwrap().count(), 0);
 }
 
 #[test]
@@ -670,12 +670,12 @@ fn no_quita_lo_que_no_es_suyo() {
     };
     let falsa = |raiz: PathBuf, rama: &str| Copia { raiz, rama: rama.into(), ..copia.clone() };
     no_se_deja(falsa(suya.to_path_buf(), "mía"));
-    no_se_deja(falsa(suya.to_path_buf(), "lup/claude-1"));
-    no_se_deja(falsa(base.to_path_buf(), "lup/claude-1"));
-    no_se_deja(falsa(sitio.to_path_buf(), "lup/claude-1"));
-    no_se_deja(falsa(copia.raiz.join("..").join("..").join("..").join(suya.file_name().unwrap()), "lup/claude-1"));
+    no_se_deja(falsa(suya.to_path_buf(), "kiri/claude-1"));
+    no_se_deja(falsa(base.to_path_buf(), "kiri/claude-1"));
+    no_se_deja(falsa(sitio.to_path_buf(), "kiri/claude-1"));
+    no_se_deja(falsa(copia.raiz.join("..").join("..").join("..").join(suya.file_name().unwrap()), "kiri/claude-1"));
     // Una carpeta cualquiera que alguien haya dejado entre las copias: se olvida, pero se queda.
-    let ajena = falsa(sitio.join("ajena"), "lup/ajena");
+    let ajena = falsa(sitio.join("ajena"), "kiri/ajena");
     pon(&ajena.raiz, "importante.txt", "algo\n");
     assert_eq!(quita_de(&sitio, &ajena, &que_lleva(&ajena).unwrap()).unwrap(), Some(ajena.raiz.clone()));
     assert!(suya.join("importante.txt").exists() && ajena.raiz.join("importante.txt").exists());

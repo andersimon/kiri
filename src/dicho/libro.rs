@@ -100,7 +100,7 @@ impl Libro {
         }
     }
 
-    /// Las charlas que guarda Lup se escriben enteras cada vez: si ha cambiado, se empieza de nuevo.
+    /// Las charlas que guarda kiri se escriben enteras cada vez: si ha cambiado, se empieza de nuevo.
     pub fn entero_al_dia(self, largo: u64, cambio: SystemTime) -> Self {
         if (largo, cambio) == (self.largo, self.cambio) { self } else { Self::nuevo(largo, cambio) }
     }
@@ -220,7 +220,7 @@ impl Libro {
         (self.queda, self.antes) = (antes.queda, antes.antes);
     }
 
-    /// Lo que se dijo en una charla de las que guarda Lup. Las de antes no llevan la hora de cada mensaje: se les
+    /// Lo que se dijo en una charla de las que guarda kiri. Las de antes no llevan la hora de cada mensaje: se les
     /// pone la del hilo.
     pub fn llena(&mut self, piezas: Vec<Pieza>, del_hilo: u64) {
         let mut hora = del_hilo;
@@ -297,7 +297,7 @@ mod pruebas {
     }
 
     fn ruta(nombre: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("lup-libro-{nombre}-{}.jsonl", std::process::id()))
+        std::env::temp_dir().join(format!("kiri-libro-{nombre}-{}.jsonl", std::process::id()))
     }
 
     fn abre(ruta: &Path) -> Libro {
@@ -434,7 +434,7 @@ mod pruebas {
     }
 
     #[test]
-    fn en_una_charla_de_lup_la_respuesta_es_de_cuando_la_pregunta() {
+    fn en_una_charla_de_kiri_la_respuesta_es_de_cuando_la_pregunta() {
         let persona = |texto: &str, cuando| Pieza::Persona { texto: texto.into(), imagenes: 0, cuando, numero: None, kept: vec![] };
         let respuesta = |texto: &str| Pieza::Respuesta { texto: texto.into(), acabada: true };
         let mut libro = Libro::nuevo(10, SystemTime::now());

@@ -458,7 +458,7 @@ impl Reel {
             };
             let kind = kind_of(&bytes).ok_or_else(|| t!("studio.wrong.picture", name = name).into_owned())?;
             // The same picture twice is the same file.
-            let path = manifest::picture(&format!("{}.{kind}", uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &bytes)));
+            let path = manifest::picture(&project, &format!("{}.{kind}", uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &bytes)));
             puts(&project, &path, &bytes)?;
             Ok(path)
         })
@@ -482,7 +482,7 @@ impl Reel {
             let bytes = std::fs::read(&from).map_err(|error| error.to_string())?;
             let (who, outfit) = name.split_once(':').ok_or_else(bad)?;
             let kind = kind_of(&bytes).ok_or_else(bad)?;
-            puts(&project, &format!(".lup/studio/cast/{who}.{outfit}.{kind}"), &bytes)
+            puts(&project, &format!("{}/cast/{who}.{outfit}.{kind}", manifest::folder(&project)), &bytes)
         });
         self.after_the_cast(adds, cx);
     }
@@ -646,7 +646,7 @@ fn copies_audio(project: &Path, from: &Path) -> Result<String, String> {
     let stem = from.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let stem: String = stem.chars().map(|letter| if letter.is_alphanumeric() { letter } else { '-' }).take(40).collect();
     let mark = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &bytes).simple().to_string();
-    let path = manifest::audio(&format!("{stem}-{}.{kind}", &mark[..8]));
+    let path = manifest::audio(project, &format!("{stem}-{}.{kind}", &mark[..8]));
     puts(project, &path, &bytes)?;
     Ok(path)
 }

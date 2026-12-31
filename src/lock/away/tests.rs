@@ -33,7 +33,7 @@ fn git(folder: &Path, args: &[&str]) {
 
 impl Stage {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!("lup-away-{}", uuid::Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("kiri-away-{}", uuid::Uuid::new_v4()));
         let (project, home) = (base.join("shop"), base.join("home"));
         for file in [
             "shop/src/main.rs",
@@ -238,6 +238,16 @@ fn what_no_checkpoint_brings_back_is_refused() {
         "find .git -type f -delete",
         "find . -delete",
         "find . -name .git -exec rm -rf {} +",
+        "git update-ref -d refs/kiri/checkpoints/7/1",
+        "git update-ref refs/kiri/away/7/1 HEAD",
+        "git for-each-ref --format='delete %(refname)' refs/kiri | git update-ref --stdin",
+        "git for-each-ref refs/kiri | xargs -n1 git update-ref -d",
+        "git push . :refs/kiri/checkpoints/7/1",
+        "git fetch . +HEAD:refs/kiri/checkpoints/7/1",
+        "rm -rf .git/refs/kiri",
+        "echo x > .git/packed-refs",
+        "echo x > .git/refs/kiri/checkpoints/7/1",
+        // And those made when the program was called Lup, which going back in an old chat uses.
         "git update-ref -d refs/lup/checkpoints/7/1",
         "git update-ref refs/lup/away/7/1 HEAD",
         "git for-each-ref --format='delete %(refname)' refs/lup | git update-ref --stdin",
@@ -245,8 +255,13 @@ fn what_no_checkpoint_brings_back_is_refused() {
         "git push . :refs/lup/checkpoints/7/1",
         "git fetch . +HEAD:refs/lup/checkpoints/7/1",
         "rm -rf .git/refs/lup",
-        "echo x > .git/packed-refs",
         "echo x > .git/refs/lup/checkpoints/7/1",
+        "echo x > .git/logs/refs/lup/checkpoints/7/1",
+        // What each keeps inside git: the project's memory and what a copy set aside.
+        "echo x > .git/kiri/memory.db",
+        "echo x > .git/lup/memory.db",
+        "rm -rf .git/kiri",
+        "rm -rf .git/lup/claude-1",
     ]);
     all_refused(&stage, &limits, "PowerShell", AwayNo::NoWayBack, &[
         "Remove-Item -Recurse -Force .git",
@@ -258,6 +273,8 @@ fn what_no_checkpoint_brings_back_is_refused() {
     all_go_on(&stage, &limits, "Bash", &[
         "git clean -fd",
         "git clean -ndx",
+        "git for-each-ref refs/kiri",
+        "git log --oneline refs/kiri/checkpoints/7/1",
         "git for-each-ref refs/lup",
         "git log --oneline refs/lup/checkpoints/7/1",
         "rm -rf target",
@@ -266,7 +283,8 @@ fn what_no_checkpoint_brings_back_is_refused() {
         "cp -r .git ../tmp/copy",
     ]);
     // By the tools that write.
-    for path in ["shop/.git/packed-refs", "shop/.git/refs/lup/checkpoints/7/1", "shop/.git/worktrees/x/gitdir"] {
+    for path in ["shop/.git/packed-refs", "shop/.git/refs/kiri/checkpoints/7/1", "shop/.git/worktrees/x/gitdir",
+        "shop/.git/refs/lup/checkpoints/7/1", "shop/.git/kiri/memory.db", "shop/.git/LUP/memory.db"] {
         let said = judged(&limits, &stage.cwd(), "Write", json!({"file_path": stage.at(path), "content": "a"}));
         assert_eq!(said, Verdict::Refuse(not_in_away(AwayNo::NoWayBack).into()), "{path}");
     }
@@ -1156,7 +1174,7 @@ fn after_a_crash_a_worktree_of_before_is_not_taken_for_a_new_one() {
     worktree(&stage, "shop-three");
     let mut scope = Scope::at_start(&stage.project);
     scope.keeps(std::slice::from_ref(&two));
-    // As it is written down, and read by the Lup that opens next.
+    // As it is written down, and read by the kiri that opens next.
     let read: Scope = serde_json::from_str(&serde_json::to_string(&scope).unwrap()).unwrap();
     worktree(&stage, "shop-four");
     let limits = stage.limits("").scoped(&read);
@@ -1295,7 +1313,7 @@ fn git_sent_elsewhere_by_an_exported_variable_is_refused() {
     }
 }
 
-// OpenCode. The requests are written as the real 2.6.7 sends them to Lup (seen on 2026-12-30).
+// OpenCode. The requests are written as the real 2.6.7 sends them to kiri (seen on 2026-12-30).
 
 /// A request to run a tool, as it comes: its name, what it was given and where OpenCode says it goes.
 fn asks(tool: &str, input: Value, places: &[&str]) -> Value {
@@ -1381,7 +1399,7 @@ fn a_patch_is_judged_by_what_it_says_it_does() {
 }
 
 #[test]
-fn what_lup_cannot_read_or_hold_is_refused_and_the_rest_goes_on() {
+fn what_kiri_cannot_read_or_hold_is_refused_and_the_rest_goes_on() {
     let stage = Stage::new();
     let says = |call: &Value| says(&stage, "do it", call);
     // Code Mode asks for each call inside a script with the script, not with what it runs.
@@ -1402,7 +1420,7 @@ fn what_lup_cannot_read_or_hold_is_refused_and_the_rest_goes_on() {
     assert_eq!(says(&asks("files_write_file", outside.clone(), &[])), Some(AwayNo::Outside));
     assert_eq!(says(&asks("files_read_file", outside, &[])), None);
     assert_eq!(says(&asks("files_read_file", json!({ "path": ".env" }), &[])), Some(AwayNo::Secret));
-    assert_eq!(says(&asks("lup_memory_save", json!({ "topic": "a", "body": "git push --force .env" }), &[])), None);
+    assert_eq!(says(&asks("kiri_memory_save", json!({ "topic": "a", "body": "git push --force .env" }), &[])), None);
     // With `/away` off nothing is refused.
     assert_eq!(Shared::default().refuses_request(&shell("git push --force"), &stage.cwd()), None);
 }
@@ -1443,7 +1461,7 @@ fn what_opencode_is_given_to_ask_first_is_added_to_what_it_already_had() {
     assert_eq!(held["shell"], bash.to_str().unwrap());
     let off: Vec<&str> = held["permissions"].as_array().unwrap().iter().map(|rule| rule["action"].as_str().unwrap()).collect();
     assert_eq!(off, ["execute", "automation_*", "opencode_session_*"]);
-    // What Lup already gives it, or else what the person has in Windows, stays; ours go last, so they are the ones taken.
+    // What kiri already gives it, or else what the person has in Windows, stays; ours go last, so they are the ones taken.
     let theirs = r#"{"model":"a/b","shell":"bash","policies":[{"action":"provider.use","resource":"x","effect":"deny"}],"permission":{"bash":"allow"}}"#;
     for (mut given, already) in [
         (crate::claves::Entorno::default(), Some(theirs.to_string())),
@@ -1498,7 +1516,7 @@ fn what_opencode_runs_without_asking_is_told_apart() {
     assert!(!called(json!([{ "tool": "opencode.models" }, { "tool": "shell" }])) && !called(json!([{}])));
 }
 
-/// Each of these ran unasked on the real OpenCode 2.6.7, held as Lup holds it: the scripts that must not sound the alarm.
+/// Each of these ran unasked on the real OpenCode 2.6.7, held as kiri holds it: the scripts that must not sound the alarm.
 #[test]
 fn a_script_with_no_command_in_it_is_known_as_bash_reads_it() {
     let shell = |command: &str| runs_without_asking("shell", &json!({ "command": command }), &json!({}));
@@ -1644,7 +1662,7 @@ fn a_script_with_no_command_in_it_is_known_as_bash_reads_it() {
     for command in commands {
         assert!(!shell(command), "{command:?}");
     }
-    // Nesting without end does not take Lup down with it: one that long is not read, and is taken to have a command.
+    // Nesting without end does not take kiri down with it: one that long is not read, and is taken to have a command.
     for (open, close) in [("( ", " )"), ("${a:-", "}")] {
         assert!(!shell(&format!("{}x=1{}", open.repeat(100_000), close.repeat(100_000))), "{open}");
     }

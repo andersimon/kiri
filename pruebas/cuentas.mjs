@@ -3,15 +3,15 @@
 //   cuentas {"puestas":["agy"],"dentro":["agy"],"nuevas":["Google.AntigravityCLI"],"viejas":["agy"],"npm":true}
 //
 // `puestas` son las instaladas; `dentro`, en las que ya se ha entrado; `nuevas`, de cuáles hay una más nueva, con el nombre
-// que les da winget, y `viejas`, las que aún no saben hablar con Lup. Instalar, entrar y poner al día lo hacen los
+// que les da winget, y `viejas`, las que aún no saben hablar con kiri. Instalar, entrar y poner al día lo hacen los
 // programas de `ia-de-mentira/`: cambian esos archivos y nada más.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const LANZA = quien => `@"%LUP_NODE%" "%LUP_FALSAS%\\${quien === 'claude' ? 'claude\\claude.mjs"' : `ia.mjs" ${quien}`} %*\r\n`
-const PONE = que => `@"%LUP_NODE%" "%LUP_FALSAS%\\pone.mjs" ${que} %*\r\n`
+const LANZA = quien => `@"%KIRI_NODE%" "%KIRI_FALSAS%\\${quien === 'claude' ? 'claude\\claude.mjs"' : `ia.mjs" ${quien}`} %*\r\n`
+const PONE = que => `@"%KIRI_NODE%" "%KIRI_FALSAS%\\pone.mjs" ${que} %*\r\n`
 
-/** Lo que hay que añadir al entorno de Lup. */
+/** Lo que hay que añadir al entorno de kiri. */
 export function cuentas(datos, falsas, { puestas = [], dentro = [], nuevas = [], viejas = [], npm = false }) {
   const sitio = join(datos, 'cuentas')
   for (const carpeta of ['puestas', 'dentro', 'nuevas', 'viejas', 'casa']) mkdirSync(join(sitio, carpeta), { recursive: true })
@@ -22,11 +22,11 @@ export function cuentas(datos, falsas, { puestas = [], dentro = [], nuevas = [],
   if (npm) writeFileSync(join(sitio, 'puestas', 'npm.cmd'), PONE('npm'))
   writeFileSync(join(sitio, 'winget.cmd'), PONE('winget'))
   return {
-    LUP_CUENTAS: sitio,
-    LUP_FALSAS: falsas,
-    LUP_NODE: process.execPath,
-    LUP_SITIOS: join(sitio, 'puestas'),
-    LUP_WINGET: join(sitio, 'winget.cmd'),
+    KIRI_CUENTAS: sitio,
+    KIRI_FALSAS: falsas,
+    KIRI_NODE: process.execPath,
+    KIRI_SITIOS: join(sitio, 'puestas'),
+    KIRI_WINGET: join(sitio, 'winget.cmd'),
     USERPROFILE: join(sitio, 'casa'),
   }
 }

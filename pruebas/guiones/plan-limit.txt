@@ -1,4 +1,4 @@
-# The plan's limit cuts some work: Lup waits until it resets and tells it to carry on. The second time, the person says no.
+# The plan's limit cuts some work: kiri waits until it resets and tells it to carry on. The second time, the person says no.
 repositorio {"sin_guardar":true}
 memoria {"mesa":[[1]],"ias":{"1":"Claude"},"nuevos":[1]}
 entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home"}

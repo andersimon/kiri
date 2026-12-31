@@ -1,12 +1,12 @@
-# Lup en el móvil, entero: se enciende aquí y se sigue desde un navegador que hace de móvil (pruebas/movil/pagina.mjs).
-# Hace falta Playwright y Edge: LUP_PLAYWRIGHT=C:/…/node_modules/playwright. Todo en 127.0.0.1.
+# kiri en el móvil, entero: se enciende aquí y se sigue desde un navegador que hace de móvil (pruebas/movil/pagina.mjs).
+# Hace falta Playwright y Edge: KIRI_PLAYWRIGHT=C:/…/node_modules/playwright. Todo en 127.0.0.1.
 memoria {"mesa":[[1]],"piezas":{"1":9,"2":70,"3":"de todo"},"guardados":2,"modos":{"2":"bypassPermissions"}}
 cuentas {"puestas":["claude","opencode","copilot"],"dentro":["claude","copilot"]}
 claude de mentira
 hasta label:"Settings"
 key secondary-k
 pausa 400
-type lup on your phone
+type kiri on your phone
 pausa 500
 screenshot 01-se-busca.png
 key enter

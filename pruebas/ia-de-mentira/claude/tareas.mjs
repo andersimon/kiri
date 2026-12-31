@@ -94,17 +94,17 @@ export const TAREAS = [
       ['Reading agent output without burning out', 'https://blog.example.com/reading-agents'],
     ], 'La queja que más se repite es que el texto parpadea y no se puede leer lo de antes.'),
     ['WebFetch', { url: 'https://news.ycombinator.com/item?id=40000001', prompt: 'Qué molesta' }, '# Lo que molesta\n\nDe 214 respuestas, tres quejas se llevan más de la mitad: el **parpadeo**, no saber **qué está haciendo** y perder lo de arriba.'],
-    busca('parpadeo', ['src/efectos/reloj.rs', 'src/conversacion/mod.rs', 'src/terminal.rs']),
+    busca('parpadeo', ['src/motion/clock.rs', 'src/conversacion/mod.rs', 'src/terminal.rs']),
   ]],
   ['general-purpose', 'Comparar con OpenCode función a función', [
-    lee('LEEME.md', '# Lup\n\nUn sitio para trabajar con muchas IA a la vez.\n\n## Qué hace\n\n- Varios chats en la misma mesa.\n- Cada cambio, a la vista antes de quedártelo.'),
-    orden('git log --oneline -20', 'Mira lo último hecho', 'a526022 Llop pasa a llamarse Lup\n91b0d77 Las copias de cada IA\n3f1c2ab El buscador de lo hablado'),
+    lee('LEEME.md', '# kiri\n\nUn sitio para trabajar con muchas IA a la vez.\n\n## Qué hace\n\n- Varios chats en la misma mesa.\n- Cada cambio, a la vista antes de quedártelo.'),
+    orden('git log --oneline -20', 'Mira lo último hecho', 'a526022 Lup pasa a llamarse kiri\n91b0d77 Las copias de cada IA\n3f1c2ab El buscador de lo hablado'),
     ['Write', { file_path: 'estudio/opencode.md', content: '# OpenCode\n\n- Volver a un punto anterior\n- Conexiones MCP\n- Temas y atajos propios\n\nLo que no tiene: **ver a cada agente por dentro**.' }, 'File created successfully at: estudio/opencode.md'],
   ]],
   ['Plan', 'Pensar el esquema en vivo', [
     lee('src/tema.rs', TEMA),
-    lista('src/efectos/*.rs', ['src/efectos/fibra.rs', 'src/efectos/hebras.rs', 'src/efectos/mod.rs', 'src/efectos/reloj.rs']),
-    lee('src/efectos/hebras.rs', TEMA),
+    lista('src/motion/*.rs', ['src/motion/stroke.rs', 'src/motion/smoke.rs', 'src/motion/mod.rs', 'src/motion/clock.rs']),
+    lee('src/motion/smoke.rs', TEMA),
   ]],
   ['general-purpose', 'Arreglar el horario del sábado', [
     lee('src/horario.js', HORARIO),

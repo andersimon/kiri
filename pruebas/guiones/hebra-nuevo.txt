@@ -1,6 +1,0 @@
-# Un chat recién empezado: la hebra entra desde fuera, como la primera vez.
-memoria {"mesa":[[1],[2]],"nuevos":[2]}
-tira 8 130 entra
-pausa 1500
-screenshot quieto.png
-cierra

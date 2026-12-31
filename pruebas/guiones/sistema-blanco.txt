@@ -50,7 +50,7 @@ pausa 300
 screenshot 10-un-gancho.png
 key enter
 pausa 1800
-screenshot 11-abierto-en-lup.png
+screenshot 11-abierto-en-kiri.png
 key secondary-k
 pausa 400
 type your setup

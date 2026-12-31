@@ -23,7 +23,7 @@ use crate::volver::learned::same_files;
 use crate::volver::programa::{AQuien, NoVuelve};
 use crate::volver::punto::{self, Hecho, Punto, mismo};
 use crate::volver::copia::behind_a_link;
-use crate::volver::vuelve::{Archivo, Quien, Vuelto, los_de_lup, que_volveria};
+use crate::volver::vuelve::{Archivo, Quien, Vuelto, los_de_kiri, que_volveria};
 use crate::volver::{Corte, Tramo};
 
 pub fn ya_no() -> String {
@@ -109,14 +109,14 @@ impl Plan {
         self.sesion == now.sesion && self.quien.is_some() == now.quien.is_some() && same_files(&self.archivos, &now.archivos)
     }
 
-    /// Con lo que Lup ha ido apuntando. `piezas` es lo hablado desde ese mensaje: si ahí consta un archivo que en lo
+    /// Con lo que kiri ha ido apuntando. `piezas` es lo hablado desde ese mensaje: si ahí consta un archivo que en lo
     /// apuntado no está, es que no se pudo apuntar, y hay que decirlo.
     pub fn con_lo_apuntado(self, punto: Option<Punto>, copias: &Path, piezas: &[Pieza], proyecto: &Path) -> Self {
         let Some(punto) = punto else {
             return Self { sin_archivos: Some(t!("back.files.not_noted").into_owned()), ..self };
         };
         let mut hecho = punto.hecho;
-        let (archivos, no) = los_de_lup(&punto.archivos, &hecho.archivos, copias, proyecto);
+        let (archivos, no) = los_de_kiri(&punto.archivos, &hecho.archivos, copias, proyecto);
         (hecho.linked, hecho.archivos) = no.into_iter().partition(|ruta| behind_a_link(ruta, proyecto));
         for ruta in los_que_ha_cambiado(piezas, proyecto) {
             let noted = punto.archivos.iter().map(|uno| &uno.ruta).chain(&hecho.archivos).chain(&hecho.linked);
@@ -132,7 +132,7 @@ impl Plan {
             (_, false, _) => Some(t!("back.files.already").into_owned()),
             _ => Some(sin_cambios()),
         };
-        Self { archivos, hecho, quien: Some(Quien::Lup), sin_archivos, ..self }
+        Self { archivos, hecho, quien: Some(Quien::Kiri), sin_archivos, ..self }
     }
 
     /// Que ese vuelva también, o que se quede, con los otros sitios por los que ha pasado.
@@ -325,7 +325,7 @@ mod pruebas {
         let hilo = serde_json::from_value(hilo).unwrap();
         let mut plan = Plan::sin_archivos("m1".into(), "Haz pan".into(), 1, Corte::default(), &hilo);
         plan.archivos = ["a.md", "b.md"].map(|nombre| Archivo::de_mentira(&format!("C:\\pan\\{nombre}"), nombre == "b.md")).into();
-        plan.quien = Some(Quien::Lup);
+        plan.quien = Some(Quien::Kiri);
         plan
     }
 
@@ -390,7 +390,7 @@ mod pruebas {
         let con = |punto| plan().con_lo_apuntado(punto, Path::new("no está"), &piezas, proyecto);
         let sin_nada = con(None);
         assert!(sin_nada.archivos.is_empty() || sin_nada.quien.is_some());
-        assert_eq!(sin_nada.sin_archivos.as_deref(), Some("The files stay as they are: Lup didn't note how they were at that message."));
+        assert_eq!(sin_nada.sin_archivos.as_deref(), Some("The files stay as they are: kiri didn't note how they were at that message."));
         // Hay algo apuntado de ese mensaje, pero no ese archivo.
         let coja = con(Some(Punto::default()));
         assert_eq!((coja.hecho.archivos.as_slice(), coja.sin_archivos.as_deref()), (&[proyecto.join("a.md")][..], Some("The files stay as they are: it isn't known how they were at that message.")));

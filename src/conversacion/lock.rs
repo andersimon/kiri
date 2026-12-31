@@ -79,7 +79,7 @@ impl Conversacion {
         self.motor.is_some() && holds(self.hilo.ia) && self.abierta_lock != self.hilo.lock
     }
 
-    /// A card of Lup's own that a hook is waiting on is answered no, as on stopping the turn, closing the engine or
+    /// A card of kiri's own that a hook is waiting on is answered no, as on stopping the turn, closing the engine or
     /// changing the lock. Returns whether there was one.
     pub(super) fn refuse_what_waits_on_the_lock(&mut self) -> bool {
         let Some(motor) = &self.motor else { return false };

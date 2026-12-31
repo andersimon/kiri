@@ -1,4 +1,4 @@
-// Leaves in the throwaway memory of a script what Lup takes up the next time it is opened: a long goal for one chat,
+// Leaves in the throwaway memory of a script what kiri takes up the next time it is opened: a long goal for one chat,
 // carry on for two more, one of them paid with a key, and a chat that is not there.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'

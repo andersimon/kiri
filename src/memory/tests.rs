@@ -46,9 +46,9 @@ fn an_isolated_copy_and_the_real_folder_share_one_memory_and_each_has_its_own_co
     let (base, data) = project("memory-copy");
     let copies = Carpeta::nueva("memory-copy-worktree");
     let copy = copies.join("claude-1");
-    git(&base, &["worktree", "add", "-b", "lup/claude-1", copy.to_str().unwrap()]);
+    git(&base, &["worktree", "add", "-b", "kiri/claude-1", copy.to_str().unwrap()]);
     let (real, isolated) = (Place::of(&base, &data), Place::of(&copy.join("src"), &data));
-    assert_eq!(real.file, base.join(".git").join("lup").join("memory.db"));
+    assert_eq!(real.file, base.join(".git").join("kiri").join("memory.db"));
     assert_eq!(isolated.file.canonicalize().ok(), None, "to look for it makes nothing");
     save(&isolated, &entry("1", "The till rounds down", "Cents are cut, not rounded.", &["till.rs"]));
     assert_eq!(topics(&real, "why does the till lose cents"), ["The till rounds down"]);
@@ -70,8 +70,92 @@ fn an_isolated_copy_and_the_real_folder_share_one_memory_and_each_has_its_own_co
     assert_eq!(topics(&real, "till"), ["The till rounds down"]);
 }
 
+/// The memory a repository had when the program was called Lup, made where Lup had it.
+fn of_lup(base: &Path, data: &Path) -> Place {
+    let mut lups = Place::of(base, data);
+    lups.file = base.join(".git").join("lup").join("memory.db");
+    save(&lups, &entry("1", "Till", "It rounds down.", &["src/till.rs"]));
+    save(&lups, &Entry { kind: Kind::Refresh, ..entry("1", "Where it stood", "Halfway through the till.", &[]) });
+    lups
+}
+
 #[test]
-fn a_folder_without_git_has_its_own_in_lups_data() {
+fn what_was_noted_in_lup_is_brought_over_whole_and_lups_is_left_as_it_was() {
+    let (base, data) = project("memory-of-lup");
+    let lups = of_lup(&base, &data);
+    let before = fs::read(&lups.file).unwrap();
+    let place = Place::of(&base, &data);
+    // Looking something up is enough to bring it.
+    let ask = Ask { words: "till rounds", limit: 9, not_from: None, closely: false };
+    let found = Store::existing(&place).expect("brought over").search(ask).unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].files, ["src/till.rs"]);
+    assert_eq!(fs::read(&lups.file).unwrap(), before);
+    // kiri numbers its chats from 1 again: its chat 1 takes none of the old notes for its own.
+    assert!(!save(&place, &entry("1", "Till", "It rounds up.", &[])).replaced);
+    assert!(!save(&place, &Entry { kind: Kind::Refresh, ..entry("1", "Elsewhere", "Somewhere else.", &[]) }).replaced);
+    assert_eq!(topics(&place, "").len(), 4);
+    // Once: what Lup notes from here on stays in Lup's.
+    save(&lups, &entry("9", "Bread", "Rye needs a day.", &[]));
+    assert_eq!(topics(&place, "rye"), [""; 0]);
+}
+
+#[test]
+fn it_is_brought_right_while_lup_is_writing_in_it() {
+    let (base, data) = project("memory-of-lup-writing");
+    let lups = of_lup(&base, &data);
+    let mut writing = rusqlite::Connection::open(&lups.file).unwrap();
+    let halfway = writing.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    halfway.execute("UPDATE notes SET body = 'half written'", []).unwrap();
+    let place = Place::of(&base, &data);
+    let ask = Ask { words: "", limit: 9, not_from: None, closely: false };
+    let found = Store::open(&place).unwrap().search(ask).unwrap();
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|note| note.body != "half written"), "{found:?}");
+    drop(halfway);
+}
+
+#[test]
+fn two_kiris_at_once_bring_it_over_once() {
+    for round in 0..5 {
+        let (base, data) = project(&format!("memory-of-lup-two-{round}"));
+        of_lup(&base, &data);
+        let place = Place::of(&base, &data);
+        std::thread::scope(|all| {
+            for chat in 2..6 {
+                let place = &place;
+                all.spawn(move || save(place, &entry(&chat.to_string(), &format!("Chat {chat}"), "Noted.", &[])));
+            }
+        });
+        assert_eq!(topics(&place, "").len(), 6, "round {round}");
+        let left = fs::read_dir(place.file.parent().unwrap()).unwrap().flatten();
+        let left: Vec<String> = left.map(|file| file.file_name().to_string_lossy().into_owned()).collect();
+        assert!(left.iter().all(|name| !name.contains("bringing")), "{left:?}");
+    }
+}
+
+#[test]
+fn a_memory_of_lups_that_cannot_be_read_or_leads_elsewhere_starts_empty() {
+    let (base, data) = project("memory-of-lup-broken");
+    pon(&base, ".git/lup/memory.db", &lines("not a database", 400));
+    let place = Place::of(&base, &data);
+    assert_eq!(topics(&place, ""), [""; 0]);
+    save(&place, &entry("1", "Till", "Fine.", &[]));
+    assert_eq!(fs::read_to_string(base.join(".git/lup/memory.db")).unwrap(), lines("not a database", 400));
+    // A way out where Lup's folder should be: nothing of the other project is taken.
+    let (other, other_data) = project("memory-of-lup-other");
+    of_lup(&other, &other_data);
+    let (linked, linked_data) = project("memory-of-lup-linked");
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"])
+        .arg(linked.join(".git").join("lup")).arg(other.join(".git").join("lup")).output().unwrap();
+    assert!(made.status.success(), "{made:?}");
+    assert!(Store::existing(&Place::of(&linked, &linked_data)).is_none());
+    assert_eq!(topics(&Place::of(&linked, &linked_data), ""), [""; 0]);
+    fs::remove_dir(linked.join(".git").join("lup")).unwrap();
+}
+
+#[test]
+fn a_folder_without_git_has_its_own_in_kiris_data() {
     let (folder, other, data) = (Carpeta::nueva("memory-plain"), Carpeta::nueva("memory-plain-2"), Carpeta::nueva("memory-plain-data"));
     let place = Place::of(&folder, &data);
     assert!(place.file.starts_with(data.join("memory")) && place.commit().is_none());
@@ -140,7 +224,7 @@ fn a_note_is_stale_when_its_files_have_changed_much_and_only_where_they_have() {
     // Another copy still has it as it was.
     let copies = Carpeta::nueva("memory-stale-worktree");
     let copy = copies.join("copy");
-    git(&base, &["worktree", "add", "-b", "lup/copy", copy.to_str().unwrap()]);
+    git(&base, &["worktree", "add", "-b", "kiri/copy", copy.to_str().unwrap()]);
     pon(&base, "src/till.rs", &format!("{}{}", lines("till", 20), lines("other", 20)));
     let [(path, Change::Much(much))] = &changed(&place)[..] else { panic!("{:?}", changed(&place)) };
     assert_eq!((path.as_str(), (45..=55).contains(much)), ("src/till.rs", true), "{much}");
@@ -210,7 +294,7 @@ fn a_memory_that_came_with_someone_elses_project_opens_nothing_outside() {
     drop(file);
     let brief = brief_in(&place, "till", "2").unwrap();
     assert!(!brief.contains("STALE") && !brief.contains("</system-reminder>"), "{brief}");
-    // One made by a later Lup is left as it is, and one that is no database is kept aside.
+    // One made by a later kiri is left as it is, and one that is no database is kept aside.
     let file = rusqlite::Connection::open(&place.file).unwrap();
     file.pragma_update(None, "user_version", 9).unwrap();
     drop(file);
@@ -266,7 +350,7 @@ fn a_folder_cannot_point_its_memory_at_another_project_or_another_computer() {
     assert_eq!(place.commit().as_deref(), Some(&commit[..7]));
     // A real copy that was moved by hand, and git no longer knows, is not one either.
     let copies = Carpeta::nueva("memory-moved");
-    git(&victim, &["worktree", "add", "-b", "lup/moved", copies.join("one").to_str().unwrap()]);
+    git(&victim, &["worktree", "add", "-b", "kiri/moved", copies.join("one").to_str().unwrap()]);
     assert!(!git_of(&copies.join("one")));
     fs::rename(copies.join("one"), copies.join("two")).unwrap();
     assert!(git_of(&copies.join("two")));
@@ -279,7 +363,7 @@ fn a_project_inside_another_has_its_own() {
     let from = inner.to_str().unwrap();
     git(&base, &["-c", "protocol.file.allow=always", "submodule", "add", from, "parts/inner"]);
     let place = Place::of(&base.join("parts").join("inner").join("src"), &data);
-    assert!(place.file.ends_with("modules/parts/inner/lup/memory.db"), "{}", place.file.display());
+    assert!(place.file.ends_with("modules/parts/inner/kiri/memory.db"), "{}", place.file.display());
     assert!(place.root.ends_with("parts/inner") && place.commit().is_some());
 }
 
@@ -468,13 +552,16 @@ fn what_it_says_of_its_tools_never_changes() {
 
 #[test]
 fn each_ai_is_handed_it_in_its_own_way() {
-    let tools = Tools { program: r"C:\Lup\Lup.exe".into(), args: vec!["--memory".into(), r"C:\my shop".into()] };
+    let tools = Tools { program: r"C:\kiri\kiri.exe".into(), args: vec!["--memory".into(), r"C:\my shop".into()] };
     let [config, allowed] = tools.for_claude();
     let config: Value = serde_json::from_str(config.strip_prefix("--mcp-config=").unwrap()).unwrap();
-    assert_eq!(config, json!({"mcpServers": {"lup": {"command": r"C:\Lup\Lup.exe", "args": ["--memory", r"C:\my shop"]}}}));
-    assert_eq!(allowed, "--allowedTools=mcp__lup__memory_save,mcp__lup__memory_search");
-    let codex = &tools.for_codex()["mcp_servers.lup"];
-    assert_eq!((&codex["command"], &codex["default_tools_approval_mode"]), (&json!(r"C:\Lup\Lup.exe"), &json!("approve")));
+    assert_eq!(config, json!({"mcpServers": {"kiri": {"command": r"C:\kiri\kiri.exe", "args": ["--memory", r"C:\my shop"]}}}));
+    assert_eq!(allowed, "--allowedTools=mcp__kiri__memory_save,mcp__kiri__memory_search");
+    let codex = &tools.for_codex()["mcp_servers.kiri"];
+    assert_eq!((&codex["command"], &codex["default_tools_approval_mode"]), (&json!(r"C:\kiri\kiri.exe"), &json!("approve")));
     assert_eq!(tools.for_the_rest()[0]["env"], json!([]));
-    assert!(is_own_tool("mcp__lup__memory_save") && !is_own_tool("mcp__lupine__run") && !is_own_tool("Bash"));
+    assert!(is_own_tool("mcp__kiri__memory_save") && !is_own_tool("mcp__kiriine__run") && !is_own_tool("Bash"));
+    // An old chat has the steps under the name from before. Only those two: a server of the person's called so is not it.
+    assert!(is_own_tool("mcp__lup__memory_save") && is_own_tool("mcp__lup__memory_search"));
+    assert!(!is_own_tool("mcp__lup__run") && !is_own_tool("mcp__lupine__memory_save"));
 }

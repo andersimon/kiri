@@ -87,7 +87,7 @@ impl AQuien {
 }
 
 /// El número con el que se le pide, para reconocer su respuesta.
-const PEDIDO: &str = "lup-vuelve";
+const PEDIDO: &str = "kiri-vuelve";
 
 /// Sin guardar nada en la conversación, y sin las cosas que la persona le tenga puestas: aquí no hacen falta.
 fn argumentos(sesion: &str) -> Vec<String> {

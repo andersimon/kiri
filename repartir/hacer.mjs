@@ -1,85 +1,120 @@
-// Prepara lo que se descarga otra persona: repartir/Lup-<versión>.zip, con el programa, cómo se abre y las licencias.
+// Makes what somebody else downloads: repartir/salida/kiri.zip, with a folder kiri-<version> that holds the program, how to
+// open it and the licenses.
 //
 //   ./poner-al-dia.sh && node repartir/hacer.mjs
 //
-// Si dentro del programa sale el nombre de usuario de este ordenador, no hace nada: iría en todas las copias.
+// It does nothing if the program has the studio in it, which is not given out, or the user name of this computer, which
+// would go in every copy.
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const aqui = dirname(fileURLToPath(import.meta.url))
-const lup = dirname(aqui)
-const cargo = join(homedir(), '.cargo', 'bin', 'cargo.exe')
-const deCargo = (...orden) => execFileSync(cargo, orden, { cwd: lup, encoding: 'utf8', maxBuffer: 1 << 28 })
-
-const programa = readFileSync(join(lup, 'Lup.exe'))
-const usuario = userInfo().username
-for (const [como, letras] of [['utf8', 'latin1'], ['utf16', 'utf16le']]) {
-  if (programa.includes(Buffer.from(`\\${usuario}\\`, letras)) || programa.includes(Buffer.from(`/${usuario}/`, letras))) {
-    console.error(`Dentro de Lup.exe sale «${usuario}» (${como}). Hazlo con ./poner-al-dia.sh, que quita las rutas.`)
-    process.exit(1)
-  }
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = dirname(HERE)
+const stop = (why) => {
+  console.error(why)
+  process.exit(1)
 }
 
-// Las piezas que van dentro de verdad: ni las de otros sistemas ni las que solo hacen falta para compilar.
-const dentro = new Set(
-  deCargo('tree', '--offline', '--locked', '-e', 'normal', '--target', 'x86_64-pc-windows-msvc', '--prefix', 'none', '--format', '{p}')
+const program = readFileSync(join(ROOT, 'kiri.exe'))
+const has = (text) => ['latin1', 'utf16le'].some((encoding) => program.includes(Buffer.from(text, encoding)))
+
+// Addresses that only the code in src/studio has. Texts in locales/ go in both builds, so they tell nothing apart.
+const STUDIO_ONLY = [
+  'https://queue.fal.run',
+  'https://api.runware.ai/v1',
+  'https://api.runpod.io/v2',
+  'https://api.dev.pika.art',
+  'https://api.replicate.com/v1',
+  'https://api.kie.ai',
+]
+const studio = STUDIO_ONLY.filter(has)
+if (studio.length) stop(`kiri.exe has the studio in it (${studio.join(', ')}). Build it with ./poner-al-dia.sh, without features.`)
+
+const user = userInfo().username
+if (has(`\\${user}\\`) || has(`/${user}/`)) {
+  stop(`The user name "${user}" is inside kiri.exe. Build it with ./poner-al-dia.sh, which takes the paths out.`)
+}
+
+const cargo = join(homedir(), '.cargo', 'bin', 'cargo.exe')
+const ofCargo = (...args) => execFileSync(cargo, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 })
+
+// The pieces that really go inside: neither those of other systems nor those only needed to compile.
+const inside = new Set(
+  ofCargo('tree', '--offline', '--locked', '-e', 'normal', '--target', 'x86_64-pc-windows-msvc', '--prefix', 'none', '--format', '{p}')
     .split(/\r?\n/)
-    .map((renglon) => renglon.match(/^(\S+) v(\S+)/)?.slice(1).join(' '))
+    .map((line) => line.match(/^(\S+) v(\S+)/)?.slice(1).join(' '))
     .filter(Boolean),
 )
-const { packages: todas } = JSON.parse(deCargo('metadata', '--offline', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc', '--format-version', '1'))
-const piezas = todas.filter((pieza) => pieza.source && dentro.has(`${pieza.name} ${pieza.version}`))
+const { packages } = JSON.parse(ofCargo('metadata', '--offline', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc', '--format-version', '1'))
+const pieces = packages.filter((piece) => piece.source && inside.has(`${piece.name} ${piece.version}`))
 
-const ES_LICENCIA = /^(licen[cs]e|copying|unlicense|copyright|notice)/i
-/** El aviso que abre un archivo de código, si es una licencia. */
-const delCodigo = (ruta) => {
-  if (!existsSync(ruta)) return
-  const aviso = readFileSync(ruta, 'utf8').replace(/\r\n/g, '\n').match(/^\s*\/\*([\s\S]*?)\*\//)?.[1]
-  if (/copyright/i.test(aviso) && /permission/i.test(aviso)) return aviso.replace(/^\s*\* ?/gm, '').trim()
+const IS_LICENSE = /^(licen[cs]e|copying|unlicense|copyright|notice)/i
+const read = (...path) => readFileSync(join(...path), 'utf8').replace(/\r\n/g, '\n').trim()
+/** The comment that opens a source file, if it is a license. */
+const fromCode = (path) => {
+  if (!existsSync(path)) return
+  const comment = read(path).match(/^\s*\/\*([\s\S]*?)\*\//)?.[1]
+  if (/copyright/i.test(comment) && /permission/i.test(comment)) return comment.replace(/^\s*\* ?/gm, '').trim()
 }
-const textos = new Map()
-const sin = []
-for (const pieza of piezas) {
-  const carpeta = dirname(pieza.manifest_path)
-  const archivos = readdirSync(carpeta).filter((nombre) => ES_LICENCIA.test(nombre) && statSync(join(carpeta, nombre)).isFile())
-  const quien = `${pieza.name} ${pieza.version} (${pieza.license ?? 'see the text'})`
-  if (!archivos.length) {
-    // Algunas la llevan escrita al principio del código. De las demás se dice de quién son.
-    const suya = delCodigo(join(carpeta, 'src', 'lib.rs'))
-    const autores = pieza.authors.map((autor) => autor.replace(/\s*<.*>/, '')).join(', ')
-    if (suya) textos.set(suya, [...(textos.get(suya) ?? []), quien])
-    else sin.push([quien, autores, pieza.repository].filter(Boolean).join(', '))
+const texts = new Map()
+const without = []
+for (const piece of pieces) {
+  const folder = dirname(piece.manifest_path)
+  const files = readdirSync(folder).filter((name) => IS_LICENSE.test(name) && statSync(join(folder, name)).isFile())
+  const who = `${piece.name} ${piece.version} (${piece.license ?? 'see the text'})`
+  if (!files.length) {
+    // Some have it written at the top of the code. For the rest it is said whose they are.
+    const theirs = fromCode(join(folder, 'src', 'lib.rs'))
+    const authors = piece.authors.map((author) => author.replace(/\s*<.*>/, '')).join(', ')
+    if (theirs) texts.set(theirs, [...(texts.get(theirs) ?? []), who])
+    else without.push([who, authors, piece.repository].filter(Boolean).join(', '))
   }
-  for (const nombre of archivos) {
-    const texto = readFileSync(join(carpeta, nombre), 'utf8').replace(/\r\n/g, '\n').trim()
-    textos.set(texto, [...(textos.get(texto) ?? []), quien])
+  for (const name of files) {
+    const text = read(folder, name)
+    texts.set(text, [...(texts.get(text) ?? []), who])
   }
 }
-const letras = readdirSync(join(lup, 'recursos', 'letras')).filter((nombre) => /OFL|LICEN/i.test(nombre))
-// Las que lleva la página del móvil: cada una en su carpeta, con su licencia al lado.
-const pagina = join(lup, 'recursos', 'movil')
-const suyas = readdirSync(pagina).filter((nombre) => existsSync(join(pagina, nombre, 'LICENSE')))
-const raya = '\n\n' + '='.repeat(100) + '\n\n'
-const licencias = [
-  'Licenses of what is inside Lup',
-  readFileSync(join(lup, 'THIRD-PARTY.md'), 'utf8').split('## The effects')[1].split('## To compile it')[0].trim(),
-  ...letras.map((nombre) => `Font: ${nombre}\n\n${readFileSync(join(lup, 'recursos', 'letras', nombre), 'utf8').trim()}`),
-  ...suyas.map((nombre) => `In the phone page: ${nombre}\n\n${readFileSync(join(pagina, nombre, 'LICENSE'), 'utf8').trim()}`),
-  ...[...textos].map(([texto, quienes]) => `${[...new Set(quienes)].join('\n')}\n\n${texto}`),
-  `Pieces whose download does not include the text; the text of their license, above, applies:\n\n${sin.join('\n')}`,
-].join(raya)
 
-const version = todas.find((pieza) => pieza.name === 'lup').version
-const carpeta = join(aqui, 'salida', `Lup-${version}`)
-mkdirSync(carpeta, { recursive: true })
-copyFileSync(join(lup, 'Lup.exe'), join(carpeta, 'Lup.exe'))
-copyFileSync(join(aqui, 'README.txt'), join(carpeta, 'README.txt'))
-writeFileSync(join(carpeta, 'THIRD-PARTY.txt'), '\ufeff' + licencias.replace(/\n/g, '\r\n'))
-const zip = join(aqui, 'salida', 'Lup.zip')
-execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, `Lup-${version}`], { cwd: join(aqui, 'salida') })
-if (!existsSync(zip)) throw new Error('no se ha hecho el zip')
-console.log(`${zip}: ${(statSync(zip).size / 1e6).toFixed(1)} MB, ${piezas.length} piezas, ${textos.size} textos de licencia, ${sin.length} sin texto`)
-for (const quien of sin) console.log(`  sin texto: ${quien}`)
+// From THIRD-PARTY.md goes the table, the logos, Lup and the brand: all that is between these two headings.
+const third = read(ROOT, 'THIRD-PARTY.md')
+const from = third.indexOf('## The main ones')
+const to = third.indexOf('## To compile it')
+if (from < 0 || to < from) stop('THIRD-PARTY.md no longer has the headings "## The main ones" and "## To compile it".')
+
+const fonts = readdirSync(join(ROOT, 'recursos', 'letras')).filter((name) => /OFL|LICEN/i.test(name))
+// Those the phone page carries: each in its folder, with its license beside it.
+const page = join(ROOT, 'recursos', 'movil')
+const ofPage = readdirSync(page).filter((name) => existsSync(join(page, name, 'LICENSE')))
+const rule = '\n\n' + '='.repeat(100) + '\n\n'
+const licenses = [
+  'Licenses of what is inside kiri. kiri\'s own license and notice are in the files LICENSE and NOTICE.',
+  third.slice(from, to).trim(),
+  `Logos: Lobe Icons\n\n${read(ROOT, 'recursos', 'logos', 'LobeIcons-MIT.txt')}`,
+  ...fonts.map((name) => `Font: ${name}\n\n${read(ROOT, 'recursos', 'letras', name)}`),
+  ...ofPage.map((name) => `In the phone page: ${name}\n\n${read(page, name, 'LICENSE')}`),
+  ...[...texts].map(([text, who]) => `${[...new Set(who)].join('\n')}\n\n${text}`),
+  `Pieces whose download does not include the text; the text of their license, above, applies:\n\n${without.join('\n')}`,
+].join(rule)
+
+const version = packages.find((piece) => piece.name === 'kiri').version
+const name = `kiri-${version}`
+const out = join(HERE, 'salida')
+const folder = join(out, name)
+rmSync(folder, { recursive: true, force: true })
+mkdirSync(folder, { recursive: true })
+/** Written with the line ends of Windows. */
+const write = (file, text) => writeFileSync(join(folder, file), text.replace(/\r?\n/g, '\r\n'))
+copyFileSync(join(ROOT, 'kiri.exe'), join(folder, 'kiri.exe'))
+write('README.txt', '\ufeff' + read(HERE, 'README.txt'))
+write('THIRD-PARTY.txt', '\ufeff' + licenses)
+copyFileSync(join(ROOT, 'LICENSE'), join(folder, 'LICENSE'))
+copyFileSync(join(ROOT, 'NOTICE'), join(folder, 'NOTICE'))
+const zip = join(out, 'kiri.zip')
+rmSync(zip, { force: true })
+execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, name], { cwd: out })
+if (!existsSync(zip)) stop('The zip was not made.')
+console.log(`${zip}: ${(statSync(zip).size / 1e6).toFixed(1)} MB, ${pieces.length} pieces, ${texts.size} license texts, ${without.length} without text`)
+for (const who of without) console.log(`  without text: ${who}`)

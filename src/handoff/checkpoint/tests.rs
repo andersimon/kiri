@@ -72,7 +72,7 @@ fn nothing_of_the_persons_moves() {
     assert_eq!(as_it_stands(&base, &files), before);
     assert_eq!(held(&base, &checkpoint), [".gitignore", "hours.md", "menu.md", "new.md"]);
     assert_eq!(inside(&base, &checkpoint, "menu.md"), b"staged and more\n");
-    assert_eq!(git(&base, &["rev-parse", "refs/lup/checkpoints/7/1"]), checkpoint.commit);
+    assert_eq!(git(&base, &["rev-parse", "refs/kiri/checkpoints/7/1"]), checkpoint.commit);
     assert_eq!(git(&base, &["rev-parse", &format!("{}^", checkpoint.commit)]), git(&base, &["rev-parse", "HEAD"]));
     assert_eq!((checkpoint.n, checkpoint.short().len()), (1, 7));
     assert_eq!(checkpoint.ignored, ["build/", "noise.log"]);
@@ -211,7 +211,7 @@ fn past_its_time_it_gives_up() {
     let base = repo_de_usar_y_tirar("handoff-slow");
     pon(&base, "menu.md", "bread\n");
     assert!(take(&base, 7, Shelf::Refresh, 0, Duration::ZERO).is_err());
-    assert_eq!(git(&base, &["for-each-ref", "refs/lup"]), "");
+    assert_eq!(git(&base, &["for-each-ref", "refs/kiri"]), "");
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn only_the_last_ten_of_each_thread_are_kept() {
     // Another thread's are its own, and numbers never go down.
     assert_eq!(take(&base, 8, Shelf::Refresh, 0, PLENTY).unwrap().unwrap().n, 1);
     assert_eq!(take(&base, 8, Shelf::Refresh, 40, PLENTY).unwrap().unwrap().n, 41);
-    let refs = git(&base, &["for-each-ref", "--format=%(refname)", "refs/lup/checkpoints/7/"]);
+    let refs = git(&base, &["for-each-ref", "--format=%(refname)", "refs/kiri/checkpoints/7/"]);
     let mut numbers: Vec<u32> = refs.lines().map(|line| line.rsplit('/').next().unwrap().parse().unwrap()).collect();
     numbers.sort_unstable();
     assert_eq!(numbers, (3..=12).collect::<Vec<_>>());
@@ -267,7 +267,7 @@ fn with_nothing_changed_it_is_head_and_nothing_is_made() {
 
 /// The numbers kept under `/away`'s shelf of thread 7, from the lowest.
 fn away_numbers(base: &Path) -> Vec<u32> {
-    let under = "refs/lup/away/7/";
+    let under = "refs/kiri/away/7/";
     let said = git(base, &["for-each-ref", "--format=%(refname)", under]);
     let mut numbers: Vec<u32> = said.lines().filter_map(|name| name.strip_prefix(under)?.parse().ok()).collect();
     numbers.sort();
@@ -281,11 +281,11 @@ fn what_is_kept_before_away_is_of_its_own_and_dated_today() {
     guarda_todo(&base, "first");
     // With nothing changed since the last commit, which may be from long ago.
     let kept = take(&base, 7, Shelf::Away, 0, PLENTY).unwrap().unwrap();
-    assert_eq!(git(&base, &["rev-parse", "refs/lup/away/7/1"]), kept.commit);
+    assert_eq!(git(&base, &["rev-parse", "refs/kiri/away/7/1"]), kept.commit);
     assert_ne!(kept.commit, git(&base, &["rev-parse", "HEAD"]));
     let message = git(&base, &["log", "-1", "--format=%B", &kept.commit]);
-    assert_eq!(message, "Lup: the files as they were before /away");
-    assert!(git(&base, &["for-each-ref", "refs/lup/checkpoints"]).is_empty());
+    assert_eq!(message, "kiri: the files as they were before /away");
+    assert!(git(&base, &["for-each-ref", "refs/kiri/checkpoints"]).is_empty());
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn nothing_kept_before_away_in_the_last_month_is_thrown_away() {
             .output()
             .unwrap();
         let commit = String::from_utf8(old.stdout).unwrap().trim().to_string();
-        git(&base, &["update-ref", &format!("refs/lup/away/7/{number}"), &commit]);
+        git(&base, &["update-ref", &format!("refs/kiri/away/7/{number}"), &commit]);
     }
     for _ in 0..12 {
         take(&base, 7, Shelf::Away, 0, PLENTY).unwrap().unwrap();

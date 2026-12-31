@@ -1,4 +1,4 @@
-// El cifrado de la página, con los ejemplos oficiales (los mismos que pasa Lup en `src/enlace/cifrado.rs`), y que los dos
+// El cifrado de la página, con los ejemplos oficiales (los mismos que pasa kiri en `src/enlace/cifrado.rs`), y que los dos
 // lados sacan lo mismo. Uso: node pruebas/movil/cifrado.mjs
 import assert from 'node:assert/strict';
 import { gcm } from '../../recursos/movil/noble-ciphers/aes.js';
@@ -27,10 +27,10 @@ const para = Uint8Array.from({ length: 10 }, (_, i) => 0xf0 + i);
 son(hkdf(sha256, lleno(22, 0x0b), sal, para, 42), '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865');
 
 // Los mismos números que en `src/enlace/apreton.rs`.
-const junta = una_clave(lleno(32, 1), lleno(32, 2), lleno(32, 3), 'abc', 'hacia Lup');
-assert.equal(en_letras(junta), process.env.IMPRIME ? en_letras(junta) : '_y_BMDRjUjDYenL8j6yocVerOtzItSdq59Th29PiAQ0');
+const junta = una_clave(lleno(32, 1), lleno(32, 2), lleno(32, 3), 'abc', 'hacia kiri');
+assert.equal(en_letras(junta), process.env.IMPRIME ? en_letras(junta) : 'TP08TLYNEmJuejUL6IBk0a99PTAsn4nuVl2_cw6PwD0');
 const mensaje = en_letras(new Cerradura(junta).cierra('¿Qué tal?'));
-assert.equal(mensaje, process.env.IMPRIME ? mensaje : 'GJqNGYTDal2i1CoqyQoY86xryyu-OHYsO8BB');
+assert.equal(mensaje, process.env.IMPRIME ? mensaje : 'lYf57Ij_eaiMdsWrE4ytwo50KqtudEIGw_PE');
 if (process.env.IMPRIME) console.log(en_letras(junta), mensaje);
 
 // Lo repetido, lo tocado y lo de otro no se abre.

@@ -8,14 +8,14 @@ use serde::{Deserialize, Serialize};
 use super::conocidos::{Comprueba, Conocido, conocido};
 use super::direccion::Direccion;
 
-/// Lo que se apunta en la memoria de Lup. La clave no está aquí: está en el Administrador de credenciales.
+/// Lo que se apunta en la memoria de kiri. La clave no está aquí: está en el Administrador de credenciales.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Proveedor {
     /// Como lo llaman models.dev y OpenCode. Los escritos a mano empiezan por `mio-`.
     pub id: String,
     pub nombre: String,
-    /// La compatible con OpenAI. De los conocidos manda la de Lup, y no la apuntada.
+    /// La compatible con OpenAI. De los conocidos manda la de kiri, y no la apuntada.
     #[serde(skip_serializing_if = "Option::is_none")]
     direccion: Option<String>,
     /// Donde OpenCode busca su clave.
@@ -62,7 +62,7 @@ impl Proveedor {
         conocido(&self.id)
     }
 
-    /// A dónde se le pide. `None` si Lup no sabe hablar con él: hay unos cuantos que van cada uno a su manera.
+    /// A dónde se le pide. `None` si kiri no sabe hablar con él: hay unos cuantos que van cada uno a su manera.
     pub fn direccion(&self) -> Option<Direccion> {
         let suya = self.conocido().map(|uno| uno.direccion).or(self.direccion.as_deref())?;
         Direccion::de(suya).ok()
@@ -115,7 +115,7 @@ mod pruebas {
     }
 
     #[test]
-    fn de_uno_conocido_manda_lo_que_sabe_lup() {
+    fn de_uno_conocido_manda_lo_que_sabe_kiri() {
         // Si alguien toca la memoria, la clave no se va a otra parte.
         let tocada = r#"{"id":"openrouter","nombre":"OpenRouter","direccion":"https://otro.sitio/v1","variable":"OTRA"}"#;
         let uno: Proveedor = serde_json::from_str(tocada).unwrap();

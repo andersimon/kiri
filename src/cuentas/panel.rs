@@ -1,4 +1,4 @@
-//! The "Agents" window, with two tabs. "Agents": all the AIs Lup knows how to drive, which are ready and what each one
+//! The "Agents" window, with two tabs. "Agents": all the AIs kiri knows how to drive, which are ready and what each one
 //! still needs. "API keys & local models": the panel of `claves`, shown here as it is.
 
 use std::borrow::Cow;
@@ -143,7 +143,7 @@ impl Panel {
                 cx.emit(AvisoPanel::Pide(ia, paso));
             }))
         });
-        let color = if mal { t.grana() } else if lista { t.lana_media() } else { t.azul_letra() };
+        let color = if mal { t.error() } else if lista { t.ink_soft() } else { t.accent_ink() };
         // "Ready" also beside "Update": nothing else in the row would say that it is signed in.
         let dice = (siguiente.is_none() || lista).then(|| div().flex_none().text_sm().text_color(color).child(palabra(como)));
         // El botón va al lado, y no dentro: son dos cosas que se pueden pulsar.
@@ -157,7 +157,7 @@ impl Panel {
             .gap(px(12.))
             .cursor_pointer()
             // Con su color solo si está lista: si no, apagado como el resto.
-            .child(casa.logo(18., if lista { t.de_marca(casa, t.lana()) } else { t.lana_tenue() }))
+            .child(casa.logo(18., if lista { t.de_marca(casa, t.ink()) } else { t.ink_muted() }))
             .child(
                 div()
                     .v_flex()
@@ -169,7 +169,7 @@ impl Panel {
                             .truncate()
                             .text_xs()
                             .line_height(rems(1.1))
-                            .text_color(t.lana_tenue())
+                            .text_color(t.ink_muted())
                             .child(ia.account(&crate::i18n::current())),
                     ),
             )
@@ -186,8 +186,8 @@ impl Panel {
             .h(px(48.))
             .px(px(12.))
             .rounded(px(8.))
-            .when(elegida && !abierta, |fila| fila.bg(t.roce()))
-            .hover(|fila| fila.bg(t.roce()))
+            .when(elegida && !abierta, |fila| fila.bg(t.raised()))
+            .hover(|fila| fila.bg(t.raised()))
             .child(nombrada)
             .children(siguiente);
         let este = cx.entity().downgrade();
@@ -195,7 +195,7 @@ impl Panel {
             .v_flex()
             .flex_none()
             .rounded(px(10.))
-            .when(abierta, |caja| caja.bg(t.hondo()).border_1().border_color(t.hebra()))
+            .when(abierta, |caja| caja.bg(t.well()).border_1().border_color(t.line()))
             .child(fila)
             .when(abierta, |caja| {
                 let camino = conexion(("camino", n), ia, move |paso, _, cx| {
@@ -250,7 +250,7 @@ impl Panel {
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(AvisoPanel::Cierra))),
                     ),
             )
-            .child(div().pr(px(8.)).text_sm().line_height(rems(1.3)).text_color(t.lana_tenue()).child(intro))
+            .child(div().pr(px(8.)).text_sm().line_height(rems(1.3)).text_color(t.ink_muted()).child(intro))
     }
 
     /// For someone signed in nowhere and with no key yet: the other way in.
@@ -283,8 +283,8 @@ impl Panel {
                 .cursor_pointer()
                 .text_sm()
                 .line_height(rems(1.3))
-                .text_color(t.lana_media())
-                .hover(|line| line.bg(t.roce()).text_color(t.lana()))
+                .text_color(t.ink_soft())
+                .hover(|line| line.bg(t.raised()).text_color(t.ink()))
                 .child(div().flex_1().min_w_0().child(said))
                 .child(Icon::new(IconName::ArrowRight).size(px(14.)).flex_none())
                 .on_click(cx.listener(|this, _, window, cx| this.show(Tab::Keys, window, cx))),
@@ -331,8 +331,8 @@ impl Render for Panel {
                     .max_h(relative(0.86))
                     .rounded(px(14.))
                     .border_1()
-                    .border_color(t.hebra_fuerte())
-                    .bg(t.realce())
+                    .border_color(t.line_strong())
+                    .bg(t.card())
                     .shadow_lg()
                     // Las teclas las recibe la hoja, que se hace pasar por un cuadro de escribir: son las mismas. En la
                     // otra pestaña son de su panel, que tiene su propio foco.

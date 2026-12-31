@@ -83,7 +83,7 @@ pub struct Moment {
     pub moving: bool,
     /// The conversation is open in another program.
     pub elsewhere: bool,
-    /// It ended its turn because Lup asked it to: that turn was a long one, and counts for all that are needed.
+    /// It ended its turn because kiri asked it to: that turn was a long one, and counts for all that are needed.
     pub on_request: bool,
     pub since: Option<Since>,
     /// How full it was when the person said "not now".

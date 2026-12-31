@@ -1,5 +1,5 @@
 //! Las variables de un proyecto: los `.env`. Se cambia la línea que toca y nada más, y un valor no sale de aquí: ni a un
-//! registro, ni a la memoria de Lup, ni a una IA. Por eso nada de esto sabe imprimirse.
+//! registro, ni a la memoria de kiri, ni a una IA. Por eso nada de esto sabe imprimirse.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -236,7 +236,7 @@ fn cual_es(nombre: &str) -> Option<bool> {
         return None;
     }
     // Los que dejan los editores y las copias.
-    if resto.ends_with('~') || resto.contains(".lup-") {
+    if resto.ends_with('~') || resto.contains(".kiri-") {
         return None;
     }
     Some(["example", "sample", "template", "ejemplo", "dist", "defaults"].iter().any(|uno| resto.contains(uno)))

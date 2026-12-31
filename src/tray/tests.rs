@@ -8,7 +8,7 @@ fn what_closing_does() {
     let stands = |under_way, cuts| Stands { under_way, cuts };
     let (nothing, work, unsaved, waits) = (stands(false, false), stands(true, true), stands(false, true), stands(true, false));
     for (asked, on_close, stands, does_that) in [
-        // With nothing under way X closes Lup as ever, asking only for what would be lost.
+        // With nothing under way X closes kiri as ever, asking only for what would be lost.
         (Asked::Button, OnClose::Tray, nothing, Does::Close),
         (Asked::Button, OnClose::Tray, unsaved, Does::Ask),
         // With something working or waiting it goes to the tray, unsaved files or not: hiding loses nothing.
@@ -33,12 +33,12 @@ fn what_closing_does() {
 #[test]
 fn the_tooltip_counts_who_works_and_who_waits_for_you() {
     for (working, waiting, english, spanish) in [
-        (0, 0, "Lup: nothing working", "Lup: nada en marcha"),
-        (1, 0, "Lup: 1 working", "Lup: 1 trabajando"),
-        (2, 1, "Lup: 2 working, 1 waiting for you", "Lup: 2 trabajando, 1 te espera"),
-        (0, 1, "Lup: 1 waiting for you", "Lup: 1 te espera"),
-        (0, 3, "Lup: 3 waiting for you", "Lup: 3 te esperan"),
-        (12, 4, "Lup: 12 working, 4 waiting for you", "Lup: 12 trabajando, 4 te esperan"),
+        (0, 0, "kiri: nothing working", "kiri: nada en marcha"),
+        (1, 0, "kiri: 1 working", "kiri: 1 trabajando"),
+        (2, 1, "kiri: 2 working, 1 waiting for you", "kiri: 2 trabajando, 1 te espera"),
+        (0, 1, "kiri: 1 waiting for you", "kiri: 1 te espera"),
+        (0, 3, "kiri: 3 waiting for you", "kiri: 3 te esperan"),
+        (12, 4, "kiri: 12 working, 4 waiting for you", "kiri: 12 trabajando, 4 te esperan"),
     ] {
         assert_eq!(tip_in("en", working, waiting), english);
         assert_eq!(tip_in("es", working, waiting), spanish);
@@ -96,17 +96,17 @@ impl Written {
 fn hidden_the_window_has_an_icon_in_its_place_which_keeps_up() {
     let (desk, mut place) = (Written::default(), Place::default());
     // In sight there is no icon to tell.
-    place.says(&desk, "Lup: 1 working".into());
+    place.says(&desk, "kiri: 1 working".into());
     assert_eq!(desk.takes(), Vec::<String>::new());
-    place.hides(&desk, 7, "Lup: 2 working".into());
+    place.hides(&desk, 7, "kiri: 2 working".into());
     assert!(place.hidden());
     // The icon first: the window is never gone with nothing in its place.
-    assert_eq!(desk.takes(), ["icon Lup: 2 working", "window 7 seen false in front false"]);
+    assert_eq!(desk.takes(), ["icon kiri: 2 working", "window 7 seen false in front false"]);
     // Asked again each time, as Explorer can lose it; the window stays as it is.
-    place.says(&desk, "Lup: 2 working".into());
-    assert_eq!(desk.takes(), ["icon Lup: 2 working"]);
-    place.says(&desk, "Lup: nothing working".into());
-    assert_eq!(desk.takes(), ["icon Lup: nothing working"]);
+    place.says(&desk, "kiri: 2 working".into());
+    assert_eq!(desk.takes(), ["icon kiri: 2 working"]);
+    place.says(&desk, "kiri: nothing working".into());
+    assert_eq!(desk.takes(), ["icon kiri: nothing working"]);
     assert!(place.shows(&desk, 7, true));
     assert!(!place.hidden());
     assert_eq!(desk.takes(), ["window 7 seen true in front true", "icon none"]);
@@ -114,7 +114,7 @@ fn hidden_the_window_has_an_icon_in_its_place_which_keeps_up() {
     assert!(!place.shows(&desk, 7, true));
     assert_eq!(desk.takes(), ["window 7 seen true in front true"]);
     // Hidden again, it says it all again.
-    place.hides(&desk, 7, "Lup: 2 working".into());
+    place.hides(&desk, 7, "kiri: 2 working".into());
     assert_eq!(desk.takes().len(), 2);
 }
 
@@ -122,26 +122,26 @@ fn hidden_the_window_has_an_icon_in_its_place_which_keeps_up() {
 fn an_icon_windows_refuses_leaves_the_window_in_the_taskbar_until_it_takes_it() {
     let (desk, mut place) = (Written::default(), Place::default());
     desk.1.set(true);
-    place.hides(&desk, 7, "Lup: 1 working".into());
+    place.hides(&desk, 7, "kiri: 1 working".into());
     assert!(!place.hidden() && place.waits(), "never out of sight with nothing in its place");
-    assert_eq!(desk.takes(), ["icon Lup: 1 working", "minimise 7"]);
-    place.says(&desk, "Lup: 1 working".into());
-    assert_eq!(desk.takes(), ["icon Lup: 1 working"], "it goes on trying");
+    assert_eq!(desk.takes(), ["icon kiri: 1 working", "minimise 7"]);
+    place.says(&desk, "kiri: 1 working".into());
+    assert_eq!(desk.takes(), ["icon kiri: 1 working"], "it goes on trying");
     desk.1.set(false);
-    place.says(&desk, "Lup: 1 working".into());
+    place.says(&desk, "kiri: 1 working".into());
     assert!(place.hidden() && !place.waits());
-    assert_eq!(desk.takes(), ["icon Lup: 1 working", "window 7 seen false in front false"]);
+    assert_eq!(desk.takes(), ["icon kiri: 1 working", "window 7 seen false in front false"]);
     // Lost while hidden, as when Explorer starts again and will not have it back yet.
     desk.1.set(true);
-    place.says(&desk, "Lup: nothing working".into());
+    place.says(&desk, "kiri: nothing working".into());
     assert!(!place.hidden() && place.waits());
-    assert_eq!(desk.takes(), ["icon Lup: nothing working", "minimise 7"]);
+    assert_eq!(desk.takes(), ["icon kiri: nothing working", "minimise 7"]);
     // The person brings it back: no more trying, and no icon turns up later.
     place.is_back(&desk);
     assert!(!place.waits());
     assert_eq!(desk.takes(), ["icon none"]);
     desk.1.set(false);
-    place.says(&desk, "Lup: nothing working".into());
+    place.says(&desk, "kiri: nothing working".into());
     place.is_back(&desk);
     assert_eq!(desk.takes(), Vec::<String>::new());
 }

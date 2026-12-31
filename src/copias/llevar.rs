@@ -2,7 +2,7 @@
 //!
 //! Es todo o nada. Primero se junta en git, sin tocar un archivo: si algo choca, ahí se acaba. Luego se preparan los
 //! archivos nuevos aparte, se comprueba que nadie ha cambiado nada mientras tanto y se cambian uno a uno, apartando
-//! antes el que hubiera. Si algo falla a mitad, o Lup se cierra, se vuelve atrás con lo apartado.
+//! antes el que hubiera. Si algo falla a mitad, o kiri se cierra, se vuelve atrás con lo apartado.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -43,7 +43,7 @@ pub struct Llevada {
     pub sin_leer: Vec<String>,
 }
 
-/// Lo que ha cambiado en la carpeta de verdad. Va escrito con el plan: si Lup se cierra antes de apuntarlo en la lista
+/// Lo que ha cambiado en la carpeta de verdad. Va escrito con el plan: si kiri se cierra antes de apuntarlo en la lista
 /// de las copias, se apunta al volver a abrirlo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hecho {
@@ -65,7 +65,7 @@ pub enum NoSePuede {
     Chocan(Vec<String>),
     /// Lo que haya pasado, en una frase. Tampoco se ha tocado nada.
     Porque(String),
-    /// Ha fallado, y al volver atrás también: qué falta y dónde está. Se vuelve a intentar al abrir Lup.
+    /// Ha fallado, y al volver atrás también: qué falta y dónde está. Se vuelve a intentar al abrir kiri.
     AMedias(String),
 }
 
@@ -151,7 +151,7 @@ pub fn devuelve(copia: &Copia) -> Result<Hecho, NoSePuede> {
     mudanza.cambia(&ahora, &sin_ella, hecho, &origenes, || Ok(true))
 }
 
-/// Lo que se encuentra al abrir Lup si se cerró mientras movía algo.
+/// Lo que se encuentra al abrir kiri si se cerró mientras movía algo.
 #[derive(Debug, Default, PartialEq)]
 pub struct Repaso {
     /// Se quedó a mitad y la carpeta vuelve a estar como estaba. Aquí está lo que se estaba poniendo: la persona pudo
@@ -244,7 +244,7 @@ fn recupera_en(sitios: &Sitios) -> anyhow::Result<Repaso> {
     Ok(repaso)
 }
 
-/// Solo se usa con lo que hay dentro de `.git/lup` (o `.git/llop`, de antes), que es de Lup.
+/// Solo se usa con lo que hay dentro de `.git/kiri` (o `.git/lup`, de antes), que es de kiri.
 fn quita_lo_apartado(cosa: &Path) -> anyhow::Result<()> {
     if cosa.exists() {
         let no_se_va = || t!("keep.cannot_remove", path = cosa.display()).into_owned();
@@ -284,7 +284,7 @@ struct Plan {
 
 struct Mudanza {
     raiz: PathBuf,
-    /// `…/.git/lup/claude-3`
+    /// `…/.git/kiri/claude-3`
     sitio: PathBuf,
     /// Los guardados con lo que ya se sabe que hay en la carpeta. Se mira aunque git no lo siga: la IA puede haberlo
     /// puesto en un `.gitignore`, y no por eso falta.
@@ -306,7 +306,7 @@ impl Mudanza {
         Git::en(&self.raiz)
     }
 
-    /// Lo mismo que `sitio`, pero de otra copia: puede ser de cuando esto se llamaba Llop.
+    /// Lo mismo que `sitio`, pero de otra copia: puede ser de cuando esto se llamaba Lup.
     fn el_de(&self, copia: &Copia) -> PathBuf {
         self.sitio.ancestors().nth(2).map_or_else(PathBuf::new, |carpeta_git| en_git(carpeta_git, copia))
     }
@@ -616,14 +616,14 @@ fn quita_las_vacias(raiz: &Path, ruta: &str) {
 mod pruebas {
     use super::*;
 
-    /// Una carpeta con un cambio dejado a mitad, como si Lup se hubiera cerrado ahí.
+    /// Una carpeta con un cambio dejado a mitad, como si kiri se hubiera cerrado ahí.
     fn a_mitad(nombre: &str) -> (repo::pruebas::Carpeta, Mudanza) {
         let base = repo::pruebas::repo_de_usar_y_tirar(nombre);
         for (ruta, texto) in [("cambia.txt", "antes"), ("se va.txt", "sigo"), ("quieto.txt", "igual")] {
             repo::pruebas::pon(&base, ruta, texto);
         }
         let mudanza =
-            Mudanza { raiz: base.to_path_buf(), sitio: base.join(".git/lup/claude-1"), conocidos: vec![] };
+            Mudanza { raiz: base.to_path_buf(), sitio: base.join(".git/kiri/claude-1"), conocidos: vec![] };
         let nuevos = mudanza.en_marcha().join("nuevo");
         repo::pruebas::pon(&nuevos, "cambia.txt", "después");
         repo::pruebas::pon(&nuevos, "nueva/dentro/hola.txt", "hola");
@@ -695,13 +695,13 @@ mod pruebas {
         assert!(made.status.success(), "{made:?}");
     }
 
-    /// Lup closed halfway and, by the time it opens, a folder is a link: nothing is moved through it, and what was set
+    /// kiri closed halfway and, by the time it opens, a folder is a link: nothing is moved through it, and what was set
     /// aside is kept.
     #[test]
     fn going_back_from_halfway_does_not_go_through_a_folder_that_is_now_a_link() {
         let base = repo::pruebas::repo_de_usar_y_tirar("mitad-link");
         let outside = repo::pruebas::Carpeta::nueva("mitad-link-outside");
-        let mudanza = Mudanza { raiz: base.to_path_buf(), sitio: base.join(".git/lup/claude-1"), conocidos: vec![] };
+        let mudanza = Mudanza { raiz: base.to_path_buf(), sitio: base.join(".git/kiri/claude-1"), conocidos: vec![] };
         let aside = mudanza.en_marcha().join("apartado");
         repo::pruebas::pon(&aside, "web/a.txt", "before");
         repo::pruebas::pon(&outside, "new.txt", "theirs");
