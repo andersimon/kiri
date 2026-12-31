@@ -25,8 +25,9 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
+use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_UNKNOWN;
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, GetExitCodeProcess, GetProcessTimes, OpenProcess,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, GetExitCodeProcess, GetProcessTimes, IsWow64Process2, OpenProcess,
     PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, PROCESS_VM_READ,
     QueryFullProcessImageNameW, ResumeThread, TerminateProcess,
 };
@@ -382,49 +383,89 @@ fn file_of(pid: u32) -> Option<PathBuf> {
     }
 }
 
-/// The folder a process works in, as it is now. `None` if Windows does not say. There is no call for it: it is read from
-/// the process's own memory, where it has been in the same place since Vista on 64 bits (`psutil` reads it there too).
+/// Reads from a process's own memory where Windows keeps what it was started with: `read` is given where that is and how
+/// to fetch from there. Nothing for a 32-bit process, whose own are elsewhere and say something else.
 #[cfg(target_pointer_width = "64")]
-pub fn works_in(pid: u32) -> Option<PathBuf> {
-    /// Where a process's block says where its parameters are, and where those keep the folder.
+fn of_its_parameters<T>(pid: u32, read: impl FnOnce(usize, &dyn Fn(usize, *mut u8, usize) -> bool) -> Option<T>) -> Option<T> {
+    /// Where a process's block says where its parameters are.
     const PARAMETERS: usize = 0x20;
-    const FOLDER: usize = 0x38;
-    // SAFETY: the handle is closed right here. What is read is another process's memory into values of this function, as
+    // SAFETY: the handle is closed right here. What is read is another process's memory into values of the callers, as
     // long as each, and a read that does not work is checked before anything of it is used.
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
         if process.is_null() {
             return None;
         }
-        let reads = |at: usize, into: *mut core::ffi::c_void, bytes: usize| {
-            let mut read = 0;
-            ReadProcessMemory(process, at as *const _, into, bytes, &mut read) != 0 && read == bytes
+        let fetch = |at: usize, into: *mut u8, bytes: usize| {
+            let mut got = 0;
+            ReadProcessMemory(process, at as *const _, into.cast(), bytes, &mut got) != 0 && got == bytes
         };
-        let folder = (|| {
+        let found = (|| {
+            let (mut emulated, mut native) = (0, 0);
+            if IsWow64Process2(process, &mut emulated, &mut native) == 0 || emulated != IMAGE_FILE_MACHINE_UNKNOWN {
+                return None;
+            }
             // PROCESS_BASIC_INFORMATION: six fields as wide as a pointer, and the second is where the block is.
             let mut basic = [0usize; 6];
             let size = size_of_val(&basic) as u32;
             let into = basic.as_mut_ptr().cast();
             let told = NtQueryInformationProcess(process, ProcessBasicInformation, into, size, std::ptr::null_mut());
             let mut parameters = 0usize;
-            if told != 0 || !reads(basic[1] + PARAMETERS, (&raw mut parameters).cast(), size_of::<usize>()) {
+            let at = (&raw mut parameters).cast();
+            if told != 0 || !fetch(basic[1] + PARAMETERS, at, size_of::<usize>()) {
                 return None;
             }
-            // A UNICODE_STRING: its length in bytes, the room it has, and where it is.
-            let mut length = 0u16;
-            let mut at = 0usize;
-            if !reads(parameters + FOLDER, (&raw mut length).cast(), size_of::<u16>())
-                || !reads(parameters + FOLDER + size_of::<usize>(), (&raw mut at).cast(), size_of::<usize>())
-            {
-                return None;
-            }
-            let mut name = vec![0u16; usize::from(length) / 2];
-            let bytes = name.len() * 2;
-            reads(at, name.as_mut_ptr().cast(), bytes).then(|| PathBuf::from(std::ffi::OsString::from_wide(&name)))
+            read(parameters, &fetch)
         })();
         CloseHandle(process);
-        folder
+        found
     }
+}
+
+/// The folder a process works in, as it is now. `None` if Windows does not say. There is no call for it: it is read from
+/// the process's own memory, where it has been in the same place since Vista on 64 bits (`psutil` reads it there too).
+#[cfg(target_pointer_width = "64")]
+pub fn works_in(pid: u32) -> Option<PathBuf> {
+    const FOLDER: usize = 0x38;
+    of_its_parameters(pid, |parameters, fetch| {
+        // A UNICODE_STRING: its length in bytes, the room it has, and where it is.
+        let (mut length, mut at) = (0u16, 0usize);
+        if !fetch(parameters + FOLDER, (&raw mut length).cast(), size_of::<u16>())
+            || !fetch(parameters + FOLDER + size_of::<usize>(), (&raw mut at).cast(), size_of::<usize>())
+        {
+            return None;
+        }
+        let mut name = vec![0u16; usize::from(length) / 2];
+        let bytes = name.len() * 2;
+        fetch(at, name.as_mut_ptr().cast(), bytes).then(|| PathBuf::from(std::ffi::OsString::from_wide(&name)))
+    })
+}
+
+/// What a variable says in a process's environment, as it is now. `None` if Windows does not say, which is not the same
+/// as `Some(None)`: the process has no such variable.
+#[cfg(target_pointer_width = "64")]
+pub fn variable_of(pid: u32, name: &str) -> Option<Option<String>> {
+    const ENVIRONMENT: usize = 0x80;
+    const ITS_LENGTH: usize = 0x3F0;
+    of_its_parameters(pid, |parameters, fetch| {
+        let (mut at, mut length) = (0usize, 0usize);
+        if !fetch(parameters + ENVIRONMENT, (&raw mut at).cast(), size_of::<usize>())
+            || !fetch(parameters + ITS_LENGTH, (&raw mut length).cast(), size_of::<usize>())
+            || length > 1 << 22
+        {
+            return None;
+        }
+        let mut block = vec![0u16; length / 2];
+        let bytes = block.len() * 2;
+        fetch(at, block.as_mut_ptr().cast(), bytes).then(|| {
+            // One `NAME=value` after another, each ended by a zero.
+            block.split(|unit| *unit == 0).find_map(|one| {
+                let one = String::from_utf16_lossy(one);
+                let (its, value) = one.split_once('=')?;
+                its.eq_ignore_ascii_case(name).then(|| value.to_string())
+            })
+        })
+    })
 }
 
 /// Un proceso que ha abierto otro.
@@ -576,6 +617,31 @@ mod pruebas {
         assert_eq!(said.map(|said| real(&said)), Some(real(&folder)));
         assert_eq!(works_in(0), None);
         std::fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn it_says_what_a_variable_says_in_another_process_and_nothing_of_a_32_bit_one() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let opens = |cmd: &str| {
+            let mut order = crate::motor::orden_sin_ventana(cmd.as_ref());
+            order.args(["/c", "pause"]).env("LUP_TEST_MARK", "Año=木").current_dir(std::env::temp_dir());
+            order.stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap()
+        };
+        let mut child = opens("cmd");
+        hasta_que(|| works_in(child.id()).is_some());
+        let said = variable_of(child.id(), "lup_test_mark");
+        let without = variable_of(child.id(), "LUP_TEST_NOTHING");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(said, Some(Some("Año=木".into())));
+        assert_eq!(without, Some(None), "there is none, which is not the same as not knowing");
+        // A 32-bit one would answer with the folder of Windows: it is not known, so that it is left alone.
+        let mut child = opens(&format!(r"{windows}\SysWOW64\cmd.exe"));
+        std::thread::sleep(Duration::from_millis(500));
+        let (folder, mark) = (works_in(child.id()), variable_of(child.id(), "LUP_TEST_MARK"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!((folder, mark), (None, None));
     }
 
     /// Un programa de verdad, sin ventana, que se queda esperando una tecla.
