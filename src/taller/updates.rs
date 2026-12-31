@@ -157,8 +157,11 @@ impl Taller {
         let saved = &mut self.memoria.updates;
         if saved.found.as_ref().is_some_and(|release| !release.is_for(key.as_ref(), Version::running())) {
             (saved.found, saved.at_quit) = (None, false);
-            net::forgets_downloads(&updates::folder());
             self.guarda(cx);
+        }
+        // With nothing found, nothing downloaded is of any use.
+        if self.memoria.updates.found.is_none() {
+            net::forgets_downloads(&updates::folder());
         }
         let downloaded = self.memoria.updates.found.as_ref().is_some_and(is_downloaded);
         if downloaded && self.updater.program.is_some() {
