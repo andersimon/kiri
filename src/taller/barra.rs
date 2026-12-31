@@ -108,7 +108,7 @@ impl Taller {
             .size_full()
             .accessibility_label(name.clone())
             .tooltip(name)
-            .child(brand::mark(24., cx))
+            .child(brand::mark(brand::MARK_IN_BAR, cx))
             .on_click(cx.listener(|este, _, window, cx| este.al_principio(&AlPrincipio, window, cx)));
         div()
             .relative()

@@ -47,6 +47,7 @@ mod own_commands;
 mod paleta;
 mod papelera;
 mod pestanas;
+mod picture;
 mod piezas;
 mod rastreo;
 mod repo;

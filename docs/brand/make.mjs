@@ -15,8 +15,17 @@ const code = `@font-face{font-family:Cascadia;src:url(data:font/ttf;base64,${bas
 
 const inline = (name, css, extra = '') => read(ROOT, 'assets', 'brand', name).replace(/\n\s*/g, '').replace('<svg ', `<svg class="${css}" ${extra} `).replace(' role="img" aria-label="kiri"', ' aria-hidden="true"')
 const word = inline('wordmark.svg', 'word')
-const mono = size => inline('mark.svg', 'mono', `width="${size}" height="${size}"`)
-const icon = size => inline('icon.svg', 'mono', `width="${size}" height="${size}"`)
+// As in the program: a PNG put in assets/brand/ is the mark, in its own colors, and else the SVG is.
+const first = (...names) => names.find(name => fs.existsSync(path.join(ROOT, 'assets', 'brand', name)))
+const markFile = first('mark.png', 'icon.png', 'mark.svg'), iconFile = first('icon.png', 'icon.svg')
+const kind = name => (name.endsWith('.png') ? 'image/png' : 'image/svg+xml')
+const sized = (name, size) => {
+  const box = `width="${size}" height="${size}"`
+  return name.endsWith('.png') ? `<img class="mono" ${box} alt="" src="data:image/png;base64,${base64(ROOT, 'assets', 'brand', name)}">` : inline(name, 'mono', box)
+}
+const mono = size => sized(markFile, size)
+const icon = size => sized(iconFile, size)
+const pictured = [markFile, iconFile].some(name => name.endsWith('.png'))
 const [, , W, H] = read(ROOT, 'assets', 'brand', 'wordmark.svg').match(/viewBox="([^"]+)"/)[1].split(' ').map(Number)
 const wordPath = read(ROOT, 'assets', 'brand', 'wordmark.svg').match(/<path[^>]* d="([^"]+)"/)[1]
 const night = T.color.atlantic, tetsu = T.color.tetsu, paper = T.color.washi
@@ -80,7 +89,7 @@ const box = inside => `<div class="mockbox">${inside}<span>Ask for anything</spa
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>kiri brand guidelines</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${base64(ROOT, 'assets', 'brand', 'icon.svg')}">
+<link rel="icon" type="${kind(iconFile)}" href="data:${kind(iconFile)};base64,${base64(ROOT, 'assets', 'brand', iconFile)}">
 <style>
 ${font(400)}${font(500)}${font(600)}${code}
 :root{${vars(night)}}
@@ -187,8 +196,10 @@ footer{padding:48px clamp(20px,5vw,72px);background:var(--chrome);color:var(--in
   <div class="two"><div class="panel">${construction}<p>The letters as the typeface draws them, set a hair closer.</p></div>
   <div class="panel">${clear}<p>Clear space: its own x-height on every side. Never lower than 16 pixels.</p></div></div>
   <div class="grounds"><div>${word}</div><div class="washi" style="background:var(--base);color:var(--ink)">${word}</div><div style="background:var(--accent);color:var(--on-accent)">${word}</div></div>
-  <div class="two" style="margin-top:20px"><div class="panel"><div class="sizes washi">${[16, 20, 24, 32, 48, 72].map(size => `<div>${icon(size)}${size}</div>`).join('')}<div>${mono(48)}one ink</div></div><h3>The monogram, for now</h3><p>A square with the k of the name stands in for an icon in the taskbar, the notification area and the title bar. It is a placeholder: it keeps the place for a mark of kiri's own.</p></div>
-  <div class="panel"><h3>To put the mark in its place</h3><p>Change the files in <code>assets/brand/</code>, keeping their names, then run <code>node assets/brand/make.mjs</code> and build.</p><table><tr><th><code>icon.svg</code></th><td>The app icon, square, in its own colors</td></tr><tr><th><code>icon-small.svg</code></th><td>Optional: a simpler one, up to 24 pixels</td></tr><tr><th><code>mark.svg</code></th><td>Inside the program, square, in <code>currentColor</code></td></tr><tr><th><code>wordmark.svg</code></th><td>The name on the start screen, in <code>currentColor</code></td></tr></table></div></div>
+  <div class="two" style="margin-top:20px"><div class="panel"><div class="sizes washi">${[16, 20, 24, 32, 48, 72].map(size => `<div>${icon(size)}${size}</div>`).join('')}<div>${mono(48)}${markFile.endsWith('.png') ? 'in the window' : 'one ink'}</div></div>${pictured
+    ? `<h3>The mark</h3><p>It stands for kiri in the taskbar, the notification area and the title bar, in its own colors in every theme and with nothing behind it.</p>`
+    : `<h3>The monogram, for now</h3><p>A square with the k of the name stands in for an icon in the taskbar, the notification area and the title bar. It is a placeholder: it keeps the place for a mark of kiri's own.</p>`}</div>
+  <div class="panel"><h3>To put the mark in its place</h3><p>Change the files in <code>assets/brand/</code>, keeping their names, then run <code>node assets/brand/make.mjs</code> and build.</p><table><tr><th><code>icon.png</code></th><td>The app icon and the mark, square, 256 px or more, with transparency; else <code>icon.svg</code></td></tr><tr><th><code>icon-small.png</code></th><td>Optional: a simpler one, up to 24 pixels; or <code>.svg</code></td></tr><tr><th><code>mark.png</code></th><td>Optional: another one inside the program; with no PNG, <code>mark.svg</code> in <code>currentColor</code></td></tr><tr><th><code>wordmark.svg</code></th><td>The name on the start screen, in <code>currentColor</code></td></tr></table></div></div>
 </div></section>
 
 <section id="color"><div class="in">
@@ -222,7 +233,7 @@ footer{padding:48px clamp(20px,5vw,72px);background:var(--chrome);color:var(--in
 <section id="motion"><div class="in">
   <div class="head"><h2>Almost nothing moves</h2><p>The name stands still, everywhere. What moves says that something is happening, and stops when it does. What changes once does so with a short spring, without a bounce.</p></div>
   <div class="motion"><div class="panel"><div class="demo"><canvas data-flow width="640" height="4"></canvas>${box('')}</div><p>The hairline over the chat box, while an agent works.</p></div>
-  <div class="panel"><table><tr><th>Settle</th><td>${T.motion.settle_ms} ms</td><td>A screen or a card appearing: one fade, no bounce.</td></tr><tr><th>Working hairline</th><td>${T.motion.hairline_pass_ms} ms</td><td>One pass over the chat box, two pixels high. Solid brass when it waits for you, solid rose if it failed, nothing at rest.</td></tr><tr><th>Reduced motion</th><td>0 ms</td><td>Everything stands still, already in its final place.</td></tr></table><p>No floating lines, nothing inside the box. The mascot keeps to the strip at the bottom.</p></div></div>
+  <div class="panel"><table><tr><th>Settle</th><td>${T.motion.settle_ms} ms</td><td>A screen or a card appearing: one fade, no bounce.</td></tr><tr><th>Working hairline</th><td>${T.motion.hairline_pass_ms} ms</td><td>One pass over the chat box, two pixels high. Solid brass when it waits for you, solid rose if it failed, nothing at rest.</td></tr><tr><th>Reduced motion</th><td>0 ms</td><td>Everything stands still, already in its final place.</td></tr></table><p>No floating lines, nothing inside the box. The mascot stands in the strip at the bottom and, at rest, over the name on the start screen.</p></div></div>
 </div></section>
 ${shown ? `<section id="use"><div class="in"><div class="head"><h2>In the program</h2><p>Real windows of kiri, with made-up AIs in them.</p></div><div class="screens">${shown}</div></div></section>` : ''}
 <section id="rules"><div class="in">

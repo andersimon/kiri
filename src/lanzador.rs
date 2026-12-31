@@ -6,11 +6,14 @@ mod pago;
 mod trust;
 mod under_way;
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Instant, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::input::{
     Enter, Escape, IndentInline, InputEvent, MoveDown, MoveToNextWord, MoveUp, Textarea, TextareaState,
@@ -35,6 +38,7 @@ use crate::historial::{self, Vieja};
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
 use crate::logos::Casa;
+use crate::mascot::{MascotState, MascotStatus};
 use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
 use crate::motion::{self, Entrance, smoke};
 use crate::conversacion::FocusView;
@@ -116,6 +120,8 @@ pub struct Lanzador {
     /// What its git settings would run, while the person has not said that it is fine.
     runs: Vec<crate::trust::Runs>,
     entrance: Entrance,
+    /// How tall the panel it is in came out, once it has been painted.
+    tall: Rc<Cell<Option<Pixels>>>,
     /// It has to make its entrance: it is the first thing seen of kiri, or one has just come back to the start.
     estreno: bool,
     /// Cuándo han llegado las conversaciones de otros días.
@@ -136,14 +142,27 @@ impl Focusable for Lanzador {
 
 const VIEJAS: usize = 7;
 
-/// The name over the title and what is behind it: the glass in Atlantic Night, the smoke in the other themes. In a
-/// window lower than `NAME_NEEDS` they give way: what is needed is the box.
+/// The mascot and the name over the title, and what is behind them: the glass in Atlantic Night, behind both; the smoke
+/// in the other themes, behind the name. In a short window the mascot gives way first and then the name: what is needed
+/// is the box.
 const SEAL: f32 = 112.;
 /// Wider and taller than what it takes up, so that its light reaches past the name before it is gone.
 const GLASS: (f32, f32) = (260., 208.);
 const NAME_BLOCK: f32 = 144.;
 const NAME: f32 = 44.;
-const NAME_NEEDS: Pixels = px(752.);
+const SHORT: f32 = 752.;
+const NAME_NEEDS: Pixels = px(SHORT);
+const MASCOT: f32 = 96.;
+/// Between the mascot and the name.
+const BREATH: f32 = 14.;
+/// The block that holds the two, and the glass behind them: taller than it by the gap under it on each side, so that it
+/// stays inside the panel and never runs under the title.
+const PAIR_BLOCK: f32 = 200.;
+const PAIR_GLASS: f32 = PAIR_BLOCK + 32.;
+/// The mascot needs a window as much taller than the name does as it adds, and a panel, which may be one over another,
+/// tall enough for the box to stay in sight with it.
+const MASCOT_NEEDS: Pixels = px(SHORT + (PAIR_BLOCK - NAME_BLOCK));
+const MASCOT_ROOM: Pixels = px(600.);
 
 /// Lo que tarda en aparecer cada conversación de otro día, y lo que espera a la de encima, en segundos.
 const FILA: f32 = 0.22;
@@ -216,6 +235,7 @@ impl Lanzador {
             under_way: None,
             runs: vec![],
             entrance: Entrance::default(),
+            tall: Rc::default(),
             estreno: true,
             llegaron: None,
             _oye,
@@ -1001,19 +1021,24 @@ impl Render for Lanzador {
         }
         let entered = self.entrance.entered();
         let roomy = window.viewport_size().height >= NAME_NEEDS;
+        let mascot = window.viewport_size().height >= MASCOT_NEEDS && self.tall.get().is_none_or(|tall| tall >= MASCOT_ROOM);
         let name = roomy.then(|| {
+            let (block, glass_tall) = if mascot { (PAIR_BLOCK, PAIR_GLASS) } else { (NAME_BLOCK, GLASS.1) };
             // With the finish clean there is nothing behind it: no gradients there either.
-            let behind = (self.finish != Finish::Clean).then(|| {
-                let glass = cx.t() == ATLANTIC;
-                let tall = if glass { GLASS.1 } else { SEAL };
-                let behind = div().absolute().left_0().right_0().top(px((NAME_BLOCK - tall) / 2.)).flex().justify_center();
-                match glass {
-                    true => behind.child(chassis::glass(GLASS.0, GLASS.1)),
-                    false => behind.opacity(0.7).child(smoke::seal(SEAL)),
+            let (mut glass, mut seal) = (None, None);
+            if self.finish != Finish::Clean {
+                let centered = |top: f32| div().absolute().left_0().right_0().top(px(top)).flex().justify_center();
+                if cx.t() == ATLANTIC {
+                    glass = Some(centered((block - glass_tall) / 2.).child(chassis::glass(GLASS.0, glass_tall)));
+                } else {
+                    seal = Some(centered((NAME - SEAL) / 2.).opacity(0.7).child(smoke::seal(SEAL)));
                 }
-            });
-            let name = div().relative().h(px(NAME_BLOCK)).flex().justify_center().items_center();
-            name.opacity(entered).children(behind).child(brand::wordmark(NAME, cx))
+            }
+            let word = div().relative().h(px(NAME)).w_full().flex().justify_center();
+            let word = word.children(seal).child(brand::wordmark(NAME, cx));
+            let mascot = mascot.then(|| MascotStatus::new("start-mascot", MascotState::Idle, px(MASCOT)));
+            let pair = div().relative().h(px(block)).v_flex().justify_center().items_center().gap(px(BREATH));
+            pair.opacity(entered).children(glass).children(mascot).child(word)
         });
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);
@@ -1023,6 +1048,14 @@ impl Render for Lanzador {
             .key_context("Lanzador")
             .size_full()
             .overflow_y_scroll()
+            .on_prepaint({
+                let tall = self.tall.clone();
+                move |zone, window, _| {
+                    if tall.replace(Some(zone.size.height)) != Some(zone.size.height) {
+                        window.request_animation_frame();
+                    }
+                }
+            })
             .on_action(cx.listener(|este, PonIa(n): &PonIa, window, cx| este.pon_la_numero(*n, window, cx)))
             .on_drop(cx.listener(Self::suelta))
             .capture_action(cx.listener(|este, _: &MoveUp, window, cx| este.mueve_la_eleccion(-1, window, cx)))

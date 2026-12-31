@@ -1,12 +1,12 @@
-//! kiri's mascot: a small sign of how all the chats are doing together, in the rail at the bottom. A placeholder drawn
-//! here, one outline for each state so that it is not told apart by color alone, until the drawings in `assets/mascot/`
-//! are there when kiri is compiled (`build.rs`). It does not move; turning into another one fades in.
-
-use std::sync::{Arc, OnceLock};
+//! kiri's mascot: in the rail at the bottom, a small sign of how all the chats are doing together, and at rest over the
+//! name on the start screen. A placeholder drawn here, one outline for each state so that it is not told apart by color
+//! alone, until the drawings in `assets/mascot/` are there when kiri is compiled (`build.rs`). It does not move; turning
+//! into another one fades in.
 
 use gpui_kit::*;
 
 use crate::motion::spring;
+use crate::picture;
 use crate::tema::{ConTintes as _, Tintes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,13 +33,6 @@ impl MascotState {
 /// The files of `assets/mascot/` that were there when compiling, in the order of the states.
 const FILES: [Option<&[u8]>; 4] = include!(concat!(env!("OUT_DIR"), "/mascot.rs"));
 
-/// The drawing of that state, if it came with one.
-fn file(state: MascotState) -> Option<Arc<Image>> {
-    static IMAGES: [OnceLock<Arc<Image>>; 4] = [const { OnceLock::new() }; 4];
-    let bytes = FILES[state as usize]?;
-    Some(IMAGES[state as usize].get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))).clone())
-}
-
 /// The mascot as it stands for a state, in a square of that side.
 #[derive(IntoElement)]
 pub struct MascotStatus {
@@ -58,8 +51,8 @@ impl RenderOnce for MascotStatus {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (state, t) = (self.state, cx.t());
         let shown = spring::changed(self.id, state, window, cx);
-        let drawing = match file(state) {
-            Some(image) => img(image).size_full().into_any_element(),
+        let drawing = match FILES[state as usize] {
+            Some(png) => picture::picture(png, self.side).into_any_element(),
             None => canvas(|_, _, _| {}, move |zone, _, window, _| paint(state, t, zone, window)).size_full().into_any_element(),
         };
         div().flex_none().size(self.side).opacity(shown).child(drawing)

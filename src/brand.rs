@@ -1,20 +1,36 @@
-//! The name and the mark of kiri. For now the name is plain letters and the mark a square with its first one: a place kept
-//! for a mark of its own. The files are in `assets/brand/`, and `make.mjs` there says how to change them.
+//! The name and the mark of kiri. The name is a drawing in the ink of the theme. The mark is `mark.png` or `icon.png`, in
+//! its own colors, when one was there at compile time (`build.rs`), and else `mark.svg`, in that ink too. The files are in
+//! `assets/brand/`, and `make.mjs` there says how to change them.
 
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::*;
 
+use crate::picture;
 use crate::tema::ConTintes as _;
 
 /// Where kiri's code and releases are. The owner fills in the user name of their GitHub before publishing.
 pub const REPOSITORY: &str = "https://github.com/andersimon/kiri";
 
-const MARK: &str = include_str!("../assets/brand/mark.svg");
+/// What the mark is: the build writes which.
+#[allow(dead_code)]
+enum Mark {
+    Picture(&'static [u8]),
+    Drawing(&'static str),
+}
+
+const MARK: Mark = include!(concat!(env!("OUT_DIR"), "/mark.rs"));
 const WORDMARK: &str = include_str!("../assets/brand/wordmark.svg");
 
-/// How wide each drawing is for one of height.
-static WIDE: LazyLock<[f32; 2]> = LazyLock::new(|| [MARK, WORDMARK].map(|drawing| proportion(drawing).unwrap_or(1.)));
+/// How high the mark is in the title bar. A picture brings no square around it, and at the size of the drawing it looks
+/// small.
+pub const MARK_IN_BAR: f32 = match MARK {
+    Mark::Picture(_) => 28.,
+    Mark::Drawing(_) => 24.,
+};
+
+/// How wide the name is for one of height.
+static WIDE: LazyLock<f32> = LazyLock::new(|| proportion(WORDMARK).unwrap_or(1.));
 
 /// From its `viewBox`: "0 0 128 64" is 2.
 fn proportion(drawing: &str) -> Option<f32> {
@@ -26,14 +42,17 @@ fn proportion(drawing: &str) -> Option<f32> {
     }
 }
 
-/// The small mark, in the ink of the theme.
-pub fn mark(side: f32, cx: &App) -> Img {
-    painted(MARK, WIDE[0], side, cx)
+/// The small mark, in a square of that side.
+pub fn mark(side: f32, cx: &App) -> AnyElement {
+    match MARK {
+        Mark::Picture(png) => picture::picture(png, px(side)).into_any_element(),
+        Mark::Drawing(drawing) => painted(drawing, 1., side, cx).into_any_element(),
+    }
 }
 
 /// The name, in the ink of the theme.
 pub fn wordmark(high: f32, cx: &App) -> Img {
-    painted(WORDMARK, WIDE[1], high, cx)
+    painted(WORDMARK, *WIDE, high, cx)
 }
 
 fn painted(drawing: &str, wide: f32, high: f32, cx: &App) -> Img {
@@ -45,15 +64,27 @@ fn painted(drawing: &str, wide: f32, high: f32, cx: &App) -> Img {
 
 #[cfg(test)]
 mod tests {
-    use super::{MARK, WORDMARK, proportion};
+    use super::{MARK, Mark, WORDMARK, proportion};
 
     /// Whoever changes the drawings: without this they would not take the color of the theme, or would come out stretched.
     #[test]
     fn the_drawings_take_the_ink_of_the_theme_and_say_their_size() {
-        for drawing in [MARK, WORDMARK] {
+        let mark = match MARK {
+            Mark::Drawing(drawing) => Some(drawing),
+            Mark::Picture(_) => None,
+        };
+        for drawing in mark.into_iter().chain([WORDMARK]) {
             assert!(drawing.contains("currentColor") && drawing.contains("<svg "));
             assert!(proportion(drawing).is_some());
         }
-        assert_eq!(proportion(MARK), Some(1.));
+        assert!(mark.is_none_or(|drawing| proportion(drawing) == Some(1.)));
+    }
+
+    /// A mark that is a picture has to be one that can be read, and square.
+    #[test]
+    fn a_mark_that_is_a_picture_is_a_square_png() {
+        let Mark::Picture(png) = MARK else { return };
+        let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png).expect("a PNG");
+        assert_eq!(picture.width(), picture.height());
     }
 }

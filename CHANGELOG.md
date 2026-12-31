@@ -15,7 +15,8 @@ Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/kiri.rc`.
 - **Panels are plates,** with gaps between them that resize them. The one whose AI works is lit in coral (the accent of the theme), and a panel you add comes in with a short spring.
 - **The header of a chat** says its state in a word and how much of the last answer came out of the cache.
 - **A strip at the bottom** says how many AIs are working, how many chats hibernate and how much memory that gave back.
-- **The start screen** has ribbed glass behind the name in Atlantic Night, and "Start" and the send button are in the accent color.
+- **The start screen** has the mascot over the name, with ribbed glass behind them in Atlantic Night, and "Start" and the send button are in the accent color.
+- **Your own mark:** an `icon.png` (or `mark.png`) in `assets/brand/` is shown in its own colors, in the window and, after `node assets/brand/make.mjs`, as the Windows icon.
 
 ## 0.5.0 — kiri
 
