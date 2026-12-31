@@ -1,0 +1,15 @@
+# The two photos of the README and the brand book: the start screen, and a chat at work. All of it is made up, and nothing is spent.
+# It changes files: node pruebas/bakery.mjs <throwaway folder>/bakery, and work there. TAM=2560x1600 with Windows at 200%.
+memoria {"english":true,"mesa":[[1]],"piezas":{"1":5},"lleno":{"1":22}}
+pausa 1200
+key alt-home
+pausa 1500
+screenshot start.png
+key escape
+pausa 700
+key ctrl-1
+type Change the menu and the website for autumn
+key enter
+pausa 1800
+screenshot chat.png
+cierra

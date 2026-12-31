@@ -472,7 +472,7 @@ fn sangra(dentro: impl IntoElement) -> AnyElement {
 fn pinta(signo: Signo, t: &Tintes) -> (&'static str, Hsla, Hsla, Hsla) {
     match signo {
         Signo::Pone => ("+", t.moss(), t.ink(), t.moss().opacity(if t.oscuro { 0.14 } else { 0.13 })),
-        Signo::Quita => ("−", t.ink_muted(), t.ink_muted(), t.card()),
+        Signo::Quita => ("−", t.terracotta(), t.ink_soft(), t.removed_wash()),
         Signo::Igual | Signo::Salto => (" ", t.ink_muted(), t.ink_soft(), t.well()),
     }
 }

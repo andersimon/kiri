@@ -72,7 +72,7 @@ pub(super) fn renglones(lineas: &[Renglon], lengua: Option<&Lengua>, marcado: &M
             let suyos = suyos.into_iter().map(|(donde, tono)| (donde, color(tono, &t))).collect();
             let (marca, de_la_marca, letra) = match linea.signo {
                 Signo::Pone => ("+", t.moss(), t.ink()),
-                Signo::Quita => ("−", t.ink_muted(), t.ink_muted()),
+                Signo::Quita => ("−", t.terracotta(), t.ink_soft()),
                 Signo::Salto => ("⋯", t.ink_muted(), t.ink_muted()),
                 Signo::Igual if con_signos => (" ", t.ink_muted(), t.ink_muted()),
                 Signo::Igual => (" ", t.ink_muted(), t.ink()),
@@ -95,7 +95,7 @@ pub(super) fn renglones(lineas: &[Renglon], lengua: Option<&Lengua>, marcado: &M
                 }))
                 .when(con_signos, |fila| fila.child(div().w(px(16.)).flex_none().text_color(de_la_marca).child(marca)))
                 .when(linea.signo == Signo::Pone, |fila| fila.bg(t.moss().opacity(if t.oscuro { 0.15 } else { 0.14 })))
-                .when(linea.signo == Signo::Quita, |fila| fila.bg(t.card()))
+                .when(linea.signo == Signo::Quita, |fila| fila.bg(t.removed_wash()))
                 .when(cifras.is_some() || con_signos || lengua.is_some(), |fila| fila.text_color(letra))
                 .child(div().whitespace_nowrap().child(trozo.pinta_con(desde, linea.texto.to_string(), suyos, cx)))
         }))

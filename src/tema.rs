@@ -232,6 +232,9 @@ impl Tintes {
     }
 }
 
+/// How much terracotta there is behind a removed line: enough to tell it, little enough to read it.
+const REMOVED_WASH: f32 = 0.13;
+
 macro_rules! tintes {
     ($($nombre:ident),*) => {
         /// Atajo para pintar: `cx.t().ink()`.
@@ -247,6 +250,13 @@ tintes!(
     base, chrome, card, well, raised, selected, line, line_strong, ink, ink_soft, ink_muted, faint, accent, accent_hover,
     on_accent, accent_ink, error, brass, moss, terracotta
 );
+
+/// Behind a line that a change takes away.
+impl Tintes {
+    pub fn removed_wash(&self) -> Hsla {
+        self.terracotta().opacity(REMOVED_WASH)
+    }
+}
 
 /// The image viewer's: dark in both themes, with light words on it.
 impl Tintes {
@@ -512,6 +522,22 @@ mod pruebas {
     fn el_kit_entiende_los_dos_temas() {
         for t in [TETSU, WASHI] {
             serde_json::from_value::<ThemeConfig>(configuracion(&t, 15.)).unwrap();
+        }
+    }
+
+    /// What a change takes away is still read, sign and letters, over its wash.
+    #[test]
+    fn removed_lines_can_be_read() {
+        for t in [TETSU, WASHI] {
+            let mixes = |shift: u32| {
+                let part = |color: u32| ((color >> shift) & 0xFF) as f32;
+                ((part(t.well) * (1. - super::REMOVED_WASH) + part(t.terracotta) * super::REMOVED_WASH) as u32) << shift
+            };
+            let behind = mixes(16) | mixes(8) | mixes(0);
+            for (what, letter) in [("sign", t.terracotta), ("letters", t.ink_soft)] {
+                let c = contraste(letter, behind);
+                assert!(c >= 4.5, "{what}: {c:.2} on #{behind:06X}");
+            }
         }
     }
 

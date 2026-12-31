@@ -125,7 +125,7 @@ const TOPE_LINEAS: usize = 400;
 pub fn linea_de_cambio(signo: Signo, linea: impl IntoElement, t: &Tintes) -> Div {
     let (marca, color_marca, letra) = match signo {
         Signo::Pone => ("+", t.moss(), t.ink()),
-        Signo::Quita => ("−", t.ink_muted(), t.ink_muted()),
+        Signo::Quita => ("−", t.terracotta(), t.ink_soft()),
         Signo::Igual => (" ", t.ink_muted(), t.ink_muted()),
         Signo::Salto => ("⋯", t.ink_muted(), t.ink_muted()),
     };
@@ -139,7 +139,7 @@ pub fn linea_de_cambio(signo: Signo, linea: impl IntoElement, t: &Tintes) -> Div
         .child(div().whitespace_nowrap().child(linea));
     match signo {
         Signo::Pone => fila.bg(t.moss().opacity(if t.oscuro { 0.15 } else { 0.14 })),
-        Signo::Quita => fila.bg(t.card()),
+        Signo::Quita => fila.bg(t.removed_wash()),
         _ => fila,
     }
 }
@@ -182,7 +182,7 @@ pub fn cuantas((pone, quita): (usize, usize), cx: &App) -> Div {
         .gap_1()
         .text_xs()
         .children((pone > 0).then(|| div().text_color(t.moss()).child(format!("+{pone}"))))
-        .children((quita > 0).then(|| div().text_color(t.ink_muted()).child(format!("−{quita}"))))
+        .children((quita > 0).then(|| div().text_color(t.terracotta()).child(format!("−{quita}"))))
 }
 
 /// Una ruta corta: dentro del proyecto, sin lo de fuera.

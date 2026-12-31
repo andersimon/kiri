@@ -20,4 +20,4 @@ aside() { mv -f "$1" "$2" 2>/dev/null; }
 if [ -f "$name.exe" ] && ! aside "$name.exe" "$name-previous.exe"; then
   { aside "$name-previous.exe" "$name-open.exe" && aside "$name.exe" "$name-previous.exe"; } || { echo "Close $name and try again."; exit 1; }
 fi
-cp target/release/kiri.exe "$name.exe" && echo "Done: $name.exe"
+cp "${CARGO_TARGET_DIR:-target}/release/kiri.exe" "$name.exe" && echo "Done: $name.exe"
