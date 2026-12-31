@@ -519,6 +519,9 @@ palette:
     close_panel:
       name: "Close this panel"
       words: "remove pane column"
+    split:
+      name: "Split the screen"
+      words: "columns side by side two panels divide beside"
     theme_black:
       name: "Black theme"
       words: "dark night"
@@ -2053,6 +2056,13 @@ editor:
   find: "Find in this file"
   line_from: "Go to a line, from 1 to %{count}"
 panel:
+  split: "Split the screen"
+  choose_title: "Choose a chat"
+  what_goes_here: "What goes here?"
+  new_chat: "New chat"
+  put_left: "Put it on the left"
+  put_right: "Put it on the right"
+  put_here: "Put it here"
   no_terminal: "Couldn't open the terminal: %{error}"
   message_gone: "Couldn't get to that message: it's no longer where it was found. Search for it again."
   no_new_thread: "Couldn't open another thread. %{error}"

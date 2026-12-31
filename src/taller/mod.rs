@@ -6,6 +6,8 @@ mod archivos;
 mod at_work;
 mod ayuda;
 mod barra;
+mod carry;
+mod choose;
 mod comparar;
 mod copias;
 mod cuentas;
@@ -172,6 +174,8 @@ enum Puesto {
     Studio(PathBuf, Entity<Studio>),
     /// Los agentes de ese hilo.
     Esquema(u64, Entity<Esquema>),
+    /// Asking which chat goes there. It holds where the keyboard goes in it.
+    Choose(FocusHandle),
 }
 
 impl Puesto {
@@ -253,6 +257,8 @@ pub struct Taller {
     suscripciones: Vec<Subscription>,
     /// The window out of sight, with everything going on.
     tray: tray::InTray,
+    /// Where what is carried with the mouse would land, if it is over a panel.
+    landing: Option<carry::Landing>,
 }
 
 /// Si la ventana es la que tiene delante la persona. En las pruebas va fuera de la pantalla, y el guion puede decir que sí.
@@ -338,6 +344,7 @@ impl Taller {
             foco: cx.focus_handle(),
             suscripciones: vec![],
             tray: Default::default(),
+            landing: None,
         };
         este.pon_tema(window, cx);
         este.wakes_the_shots(cx);
@@ -346,6 +353,7 @@ impl Taller {
         este.repone_la_mesa(mesa, window, cx);
         este.suscripciones = vec![
             Self::vigila_las_repetidas(cx),
+            Self::esc_lets_go(cx),
             cx.observe_window_activation(window, Self::ventana_activa),
             cx.observe_window_bounds(window, |este, window, cx| {
                 este.memoria.ventana = Some(Ventana::de(window.window_bounds()));
@@ -889,6 +897,7 @@ impl Taller {
             Puesto::Cambios(_, cambios) => cambios.focus_handle(cx),
             Puesto::Studio(_, studio) => studio.focus_handle(cx),
             Puesto::Esquema(_, esquema) => esquema.focus_handle(cx),
+            Puesto::Choose(first) => first.clone(),
             Puesto::Hilo(id) => match self.vivos.get(id) {
                 Some(Vivo::Charla(charla)) => charla.focus_handle(cx),
                 Some(Vivo::Terminal { ventana, .. }) => ventana.focus_handle(cx),
@@ -953,11 +962,11 @@ impl Taller {
         }
     }
 
-    /// Dónde va algo que no ha dicho dónde: encima de un lanzador o de otro hilo; al lado de lo
-    /// demás.
+    /// Dónde va algo que no ha dicho dónde: encima de un lanzador, de otro hilo o del que está
+    /// eligiendo; al lado de lo demás.
     fn sitio_para_un_hilo(&self) -> Donde {
         match self.mesa.activo().map(|hueco| &hueco.cosa) {
-            Some(Puesto::Lanzador(_) | Puesto::Hilo(_)) => Donde::Aqui,
+            Some(Puesto::Lanzador(_) | Puesto::Hilo(_) | Puesto::Choose(_)) => Donde::Aqui,
             _ => Donde::AlLado,
         }
     }
@@ -967,7 +976,8 @@ impl Taller {
             return self.enfoca(hueco, window, cx);
         }
         if self.despierta(id, window, cx) {
-            let donde = if al_lado { Donde::AlLado } else { self.sitio_para_un_hilo() };
+            // The panel that is asking is filled, however the chat was asked for.
+            let donde = if al_lado && !self.choosing() { Donde::AlLado } else { self.sitio_para_un_hilo() };
             self.pone(Puesto::Hilo(id), donde, window, cx);
         }
     }
@@ -1168,6 +1178,7 @@ impl Taller {
     }
 
     fn abre_terminal(&mut self, carpeta: PathBuf, donde: Donde, window: &mut Window, cx: &mut Context<Self>) {
+        let donde = if self.choosing() { Donde::Aqui } else { donde };
         let id = self.apunta(Gusto::de_serie(Ia::Terminal), carpeta, self.memoria.modo.clone());
         if self.despierta(id, window, cx) {
             self.pone(Puesto::Hilo(id), donde, window, cx);
@@ -1294,7 +1305,7 @@ impl Taller {
                     self.dice_los_chats(&cambios, cx);
                     cambios.update(cx, |cambios, cx| cambios.repasa(cx));
                 }
-                Puesto::Lanzador(_) | Puesto::Hilo(_) | Puesto::Esquema(..) | Puesto::Studio(..) => {}
+                Puesto::Lanzador(_) | Puesto::Hilo(_) | Puesto::Esquema(..) | Puesto::Studio(..) | Puesto::Choose(_) => {}
             }
         }
         if let Some(lanzador) = &self.lanzador {
@@ -1510,11 +1521,17 @@ impl Taller {
             // En el principio ya se está donde se empieza uno; comparando, se va a él.
             return self.al_principio(&AlPrincipio, window, cx);
         }
+        let asking = self.chooser().filter(|_| self.choosing());
         if let Some(hueco) = self.mesa.busca(Puesto::es_el_lanzador) {
+            // There is only one launcher: it stays where it is, and the panel that was asking goes.
+            if let Some(asking) = asking {
+                self.quita_hueco(asking, window, cx);
+            }
             return self.enfoca(hueco, window, cx);
         }
         let lanzador = self.el_lanzador(window, cx);
-        self.pone(Puesto::Lanzador(lanzador), Donde::AlLado, window, cx);
+        let donde = if asking.is_some() { Donde::Aqui } else { Donde::AlLado };
+        self.pone(Puesto::Lanzador(lanzador), donde, window, cx);
     }
 
     fn al_terminal_nuevo(&mut self, _: &TerminalNuevo, window: &mut Window, cx: &mut Context<Self>) {
@@ -1656,6 +1673,7 @@ impl Taller {
                 Mando::TemaSistema => self.cambia_tema(Tema::Sistema, window, cx),
                 Mando::TextSize => self.open_text_size(window, cx),
                 Mando::CierraHueco => self.al_cerrar_hueco(&CierraHueco, window, cx),
+                Mando::Split => self.split(window, cx),
             },
         }
     }
@@ -1669,7 +1687,7 @@ fn para_guardar(puesto: &Puesto, cx: &App) -> Option<HuecoGuardado> {
             Puesto::Cambios(proyecto, _) => Some(HuecoGuardado::Cambios(proyecto.clone())),
             Puesto::Studio(proyecto, _) => Some(HuecoGuardado::Studio(proyecto.clone())),
             // Lo que enseña no sigue ahí al volver a abrir Lup.
-            Puesto::Lanzador(_) | Puesto::Esquema(..) => None,
+            Puesto::Lanzador(_) | Puesto::Esquema(..) | Puesto::Choose(_) => None,
     }
 }
 
@@ -1804,6 +1822,7 @@ impl Render for Taller {
             .children(self.las_carpetas_abiertas(cx))
             .children(self.el_gasto_abierto(cx))
             .children(self.text_size_panel(cx))
+            .children(self.landing_tint(cx))
             // Por delante también de lo que se mueve. El buscador, delante de «Tu sistema».
             .children(self.tu_sistema.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
             .children(self.paleta.as_ref().map(|(paleta, _)| deferred(paleta.clone()).with_priority(1)))

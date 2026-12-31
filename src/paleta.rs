@@ -44,6 +44,7 @@ pub enum Mando {
     TextSize,
     FocusView,
     CierraHueco,
+    Split,
 }
 
 #[derive(Debug, Clone, PartialEq)]

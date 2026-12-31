@@ -11,6 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
+use super::carry::{Carried, label};
 use super::pestanas::boton_de_guardar;
 use super::{Puesto, Taller, Vivo};
 use crate::capas;
@@ -59,6 +60,7 @@ impl Taller {
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
             .track_scroll(&self.corre)
+            .on_drop(cx.listener(|este, carried: &Carried, window, cx| este.drop_carried(*carried, window, cx)))
             .child(div().size_full().min_w(ancho).child(mesa))
             .into_any_element()
     }
@@ -107,6 +109,7 @@ impl Taller {
             Puesto::Cambios(_, cambios) => cambios.clone().into_any_element(),
             Puesto::Studio(_, studio) => studio.clone().into_any_element(),
             Puesto::Esquema(_, esquema) => esquema.clone().into_any_element(),
+            Puesto::Choose(first) => self.choose_panel(id, first, cx),
             Puesto::Hilo(hilo) => match self.vivos.get(hilo) {
                 Some(Vivo::Charla(charla)) => capas::pane(charla, window, cx),
                 Some(Vivo::Terminal { ventana, .. }) => {
@@ -134,6 +137,7 @@ impl Taller {
             .size_full()
             .bg(t.pano())
             .capture_any_mouse_down(cx.listener(move |este, _, window, cx| este.activa_hueco(id, window, cx)))
+            .on_drag_move(cx.listener(move |este, moved: &DragMoveEvent<Carried>, _, cx| este.carried_over(id, moved, cx)))
             .children(arriba)
             .child(div().flex_1().min_h_0().child(dentro))
             .into_any_element()
@@ -146,6 +150,7 @@ impl Taller {
         // Lo que acompaña al título se quita si no caben los dos. Lo que hay que saber, no.
         let (dibujo, titulo, de_mas, importa) = match puesto {
             Puesto::Lanzador(_) => (icono(IconName::SquarePen), t!("panel.new_thread").into_owned(), None, None),
+            Puesto::Choose(_) => (icono(IconName::Columns2), t!("panel.choose_title").into_owned(), None, None),
             Puesto::Archivos(pestanas, _) => {
                 let archivo = pestanas.activa().read(cx);
                 let ruta = &archivo.ruta;
@@ -199,9 +204,50 @@ impl Taller {
         let borde = if activo && !solo { t.azul() } else { t.hebra() };
         let archivos = if let Puesto::Archivos(pestanas, _) = puesto { Some(pestanas) } else { None };
         let de_paso = archivos.filter(|pestanas| pestanas.todas()[0].de_paso).map(|pestanas| pestanas.activa().clone());
+        // Pressing a button of the header does not take hold of the panel.
+        let buttons = div()
+            .h_flex()
+            .flex_none()
+            .gap_2()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(archivos.and_then(|pestanas| boton_de_guardar(id, pestanas.activa(), cx)))
+            .when_some(if let Puesto::Hilo(hilo) = puesto { Some(*hilo) } else { None }, |fila, hilo| {
+                let este = cx.entity().downgrade();
+                let copia = self.guardado(hilo).and_then(|hilo| Self::copia_de(hilo, cx)).cloned();
+                let cabe = self.columna_de_un_hueco(id).is_some_and(|cual| self.lo_que_miden(cx)[cual] >= px(480.));
+                let conmutador = self.conmutador(id, hilo, cabe, cx);
+                fila.children(conmutador)
+                    .children(copia.map(|copia| {
+                        let varias = Copias::del_encargo(copia.encargo, cx).len() > 1;
+                        Button::new(("copia", id))
+                            .ghost()
+                            .xsmall()
+                            .icon(Icon::new(IconName::GitCompareArrows))
+                            .label(if varias { t!("panel.compare") } else { t!("panel.see_copy") })
+                            .tooltip(if varias { t!("panel.compare_tip") } else { t!("panel.see_copy_tip") })
+                            .on_click(cx.listener(move |este, _, window, cx| {
+                                este.compara(copia.encargo, Some(&copia.raiz), window, cx);
+                            }))
+                    }))
+                    .child(boton(("split", id), IconName::Columns2, t!("panel.split")).on_click(cx.listener(
+                        move |este, _, window, cx| {
+                            este.enfoca(id, window, cx);
+                            este.split(window, cx);
+                        },
+                    )))
+                    .child(boton(("mas", id), IconName::Ellipsis, t!("panel.more")).dropdown_menu_with_anchor(
+                        Anchor::TopRight,
+                        move |menu, _, cx| Self::menu_de_un_hilo(menu, este.clone(), hilo, cx),
+                    ))
+            })
+            .child(
+                boton(("cierra", id), IconName::X, t!("panel.close"))
+                    .on_click(cx.listener(move |este, _, window, cx| este.cierra_hueco(id, window, cx))),
+            );
         div()
             .id(("cabecera", id))
             .group("cabecera")
+            .on_drag(Carried::Panel(id), label(titulo.clone()))
             .relative()
             .h_flex()
             .flex_none()
@@ -251,55 +297,32 @@ impl Taller {
             .children(que_se_vea.map(|texto| div().flex_none().text_sm().text_color(t.lana_tenue()).child(texto)))
             .children(importa.map(|(texto, color)| div().flex_none().text_sm().text_color(color).child(texto)))
             .child(div().flex_1())
-            .children(archivos.and_then(|pestanas| boton_de_guardar(id, pestanas.activa(), cx)))
-            .when_some(if let Puesto::Hilo(hilo) = puesto { Some(*hilo) } else { None }, |fila, hilo| {
-                let este = cx.entity().downgrade();
-                let copia = self.guardado(hilo).and_then(|hilo| Self::copia_de(hilo, cx)).cloned();
-                let cabe = self.columna_de_un_hueco(id).is_some_and(|cual| self.lo_que_miden(cx)[cual] >= px(480.));
-                let conmutador = self.conmutador(id, hilo, cabe, cx);
-                fila.children(conmutador)
-                    .children(copia.map(|copia| {
-                    let varias = Copias::del_encargo(copia.encargo, cx).len() > 1;
-                    Button::new(("copia", id))
-                        .ghost()
-                        .xsmall()
-                        .icon(Icon::new(IconName::GitCompareArrows))
-                        .label(if varias { t!("panel.compare") } else { t!("panel.see_copy") })
-                        .tooltip(if varias { t!("panel.compare_tip") } else { t!("panel.see_copy_tip") })
-                        .on_click(cx.listener(move |este, _, window, cx| {
-                            este.compara(copia.encargo, Some(&copia.raiz), window, cx);
-                        }))
-                }))
-                .child(
-                    boton(("mas", id), IconName::Ellipsis, t!("panel.more")).dropdown_menu_with_anchor(
-                        Anchor::TopRight,
-                        move |menu, _, cx| Self::menu_de_un_hilo(menu, este.clone(), hilo, cx),
-                    ),
-                )
-            })
-            .child(
-                boton(("cierra", id), IconName::X, t!("panel.close"))
-                    .on_click(cx.listener(move |este, _, window, cx| este.cierra_hueco(id, window, cx))),
-            )
+            .child(buttons)
             .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(borde))
     }
 
     /// Lo que se puede hacer con un hilo, igual desde su cabecera que desde la lista.
     pub(super) fn menu_de_un_hilo(menu: PopupMenu, este: WeakEntity<Self>, id: u64, cx: &App) -> PopupMenu {
         let Some(taller) = este.upgrade() else { return menu };
-        let en_la_mesa = taller.read(cx).hueco_de(id).is_some();
+        // The panel it is in, and which ways it can be moved: a move that would do nothing is not offered.
+        let pane = taller.read(cx).hueco_de(id);
+        let [left, right] = [false, true].map(|right| pane.is_some_and(|pane| taller.read(cx).mesa.can_move(pane, right)));
         let haz = move |nombre: Cow<'static, str>, icono: IconName, que: fn(&mut Self, u64, &mut Window, &mut Context<Self>)| {
             let este = este.clone();
             PopupMenuItem::new(nombre).icon(Icon::new(icono)).on_click(move |_, window, cx| {
                 este.update(cx, |este, cx| que(este, id, window, cx)).ok();
             })
         };
-        let menu = if en_la_mesa {
-            menu.item(haz(t!("sidebar.move_left"), IconName::ArrowLeft, |este, id, window, cx| este.mueve_hilo(id, false, window, cx)))
-                .item(haz(t!("sidebar.move_right"), IconName::ArrowRight, |este, id, window, cx| este.mueve_hilo(id, true, window, cx)))
-        } else {
-            menu.item(haz(t!("sidebar.open_beside"), IconName::Columns2, |este, id, window, cx| este.abre_hilo(id, true, window, cx)))
-        };
+        let menu = menu
+            .when(left, |menu| {
+                menu.item(haz(t!("sidebar.move_left"), IconName::ArrowLeft, |este, id, window, cx| este.mueve_hilo(id, false, window, cx)))
+            })
+            .when(right, |menu| {
+                menu.item(haz(t!("sidebar.move_right"), IconName::ArrowRight, |este, id, window, cx| este.mueve_hilo(id, true, window, cx)))
+            })
+            .when(pane.is_none(), |menu| {
+                menu.item(haz(t!("sidebar.open_beside"), IconName::Columns2, |este, id, window, cx| este.abre_hilo(id, true, window, cx)))
+            });
         menu.item(haz(t!("sidebar.rename"), IconName::PencilLine, |este, id, window, cx| este.empieza_a_renombrar(id, window, cx)))
             .separator()
             .item(haz(t!("sidebar.remove"), IconName::Trash, |este, id, window, cx| este.quita_hilo(id, window, cx)).danger())

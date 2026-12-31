@@ -13,13 +13,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
+use super::carry::{Carried, label};
 use super::{Puesto, Taller, enumera, pregunta};
 use crate::archivo::{Archivo, Guardar};
 use crate::copias::Copias;
 use crate::disco;
 use crate::mesa::Donde;
 use crate::pestanas::{Juntos, Pestana, Pestanas, letreros};
-use crate::piezas::{boton, ruta_corta};
+use crate::piezas::{boton, nombre_de, ruta_corta};
 use crate::tema::ConTintes as _;
 
 actions!(pestanas, [PestanaSiguiente, PestanaAnterior]);
@@ -257,6 +258,7 @@ impl Taller {
         let (corre, ancho, cual) = (tira.corre.clone(), tira.ancho.clone(), pestanas.cual());
         div()
             .id(("pestanas", hueco))
+            .on_drag(Carried::Panel(hueco), label(nombre_de(&rutas[cual])))
             .relative()
             .h_flex()
             .flex_none()
@@ -283,10 +285,18 @@ impl Taller {
                         }
                     }),
             )
-            .children(boton_de_guardar(hueco, pestanas.activa(), cx))
             .child(
-                boton(("cierra", hueco), IconName::X, t!("panel.close_with_tabs"))
-                    .on_click(cx.listener(move |este, _, window, cx| este.cierra_hueco(hueco, window, cx))),
+                div()
+                    .h_flex()
+                    .flex_none()
+                    .gap_2()
+                    // Pressing a button does not take hold of the panel.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(boton_de_guardar(hueco, pestanas.activa(), cx))
+                    .child(
+                        boton(("cierra", hueco), IconName::X, t!("panel.close_with_tabs"))
+                            .on_click(cx.listener(move |este, _, window, cx| este.cierra_hueco(hueco, window, cx))),
+                    ),
             )
             .into_any_element()
     }

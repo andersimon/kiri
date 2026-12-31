@@ -13,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
+use super::carry::{Carried, label};
 use super::{BuscaEnTodos, Taller, Vista, Vivo};
 use crate::conversacion::FocusView;
 use crate::copias::{Copia, Copias};
@@ -276,20 +277,38 @@ impl Taller {
         let titulo = self.titulo(id, cx);
         let palabra = self.palabra(id, cx);
         let cuando = if hilo.ia == Ia::Terminal { String::new() } else { hace_en(hilo.cuando, &crate::i18n::current()) };
-        let quien = if hilo.ia == Ia::Terminal { "PowerShell" } else { hilo.ia.nombre() };
-        let con_quien = match Copias::de(&hilo.proyecto, cx) {
-            None => quien.to_string(),
-            Some(copia) if copia.de == quien => t!("sidebar.in_its_copy", who = quien).into_owned(),
-            Some(copia) => t!("sidebar.in_copy_of", who = quien, other = copia.de).into_owned(),
-        };
+        let con_quien = self.who(hilo, cx);
         let resumen = match self.vivos.get(&id) {
             Some(Vivo::Charla(charla)) => charla.read(cx).resumen(),
             _ => String::new(),
         };
         let este = cx.entity().downgrade();
+        // On one that is not on the table, the mouse shows how to open it beside, over the end of its title: nothing moves.
+        let group = SharedString::from(format!("hilo-{id}"));
+        let beside = (!en_la_mesa).then(|| {
+            div()
+                .absolute()
+                .top(px(5.))
+                .right(px(4.))
+                .invisible()
+                .group_hover(group.clone(), |button| button.visible())
+                .rounded(px(7.))
+                .bg(t.roce())
+                // Neither the click nor the drag of the row.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(boton(("beside", id), IconName::Columns2, t!("sidebar.open_beside")).xsmall().on_click(cx.listener(
+                    move |este, _, window, cx| {
+                        cx.stop_propagation();
+                        este.abre_hilo(id, true, window, cx);
+                    },
+                )))
+        });
         div()
             .id(("hilo", id))
+            .group(group)
+            .relative()
             .pulsable(if palabra.is_empty() { titulo.clone() } else { format!("{titulo}. {palabra}") })
+            .on_drag(Carried::Chat(id), label(titulo.clone()))
             .h_flex()
             .items_start()
             .gap_2()
@@ -329,6 +348,7 @@ impl Taller {
                             }),
                     ),
             )
+            .children(beside)
             .tooltip(move |window, cx| {
                 let dicho = if resumen.is_empty() || resumen == palabra { titulo.clone() } else { format!("{titulo}\n{resumen}") };
                 Tooltip::new(dicho).build(window, cx)
@@ -343,6 +363,16 @@ impl Taller {
             }))
             .context_menu(move |menu, _, cx| Self::menu_de_un_hilo(menu, este.clone(), id, cx))
             .into_any_element()
+    }
+
+    /// Its AI, and whose copy it works in, if in one.
+    pub(super) fn who(&self, hilo: &HiloGuardado, cx: &App) -> String {
+        let name = if hilo.ia == Ia::Terminal { "PowerShell" } else { hilo.ia.nombre() };
+        match Copias::de(&hilo.proyecto, cx) {
+            None => name.to_string(),
+            Some(copy) if copy.de == name => t!("sidebar.in_its_copy", who = name).into_owned(),
+            Some(copy) => t!("sidebar.in_copy_of", who = name, other = copy.de).into_owned(),
+        }
     }
 
     pub(super) fn empieza_a_renombrar(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -639,7 +669,7 @@ fn las_copias(todas: &[Copia]) -> Vec<Cosa> {
         .collect()
 }
 
-/// Lo que se le puede pedir a Lup. En el principio no se ofrece quitar un hueco: ninguno está a la vista.
+/// Lo que se le puede pedir a Lup. En el principio no se ofrece quitar un hueco ni partirlo: ninguno está a la vista.
 fn mandos(en_el_principio: bool) -> Vec<Cosa> {
     // `key` is where its name and the other words it is found by are, in `locales/`.
     let mando = |icono: IconName, key: &str, tecla: Cow<'static, str>, mando: Mando| Cosa {
@@ -667,6 +697,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::SlidersHorizontal, "setup", none(), Mando::TuSistema),
         mando(IconName::Smartphone, "phone", none(), Mando::Movil),
         mando(IconName::PanelLeft, "sidebar", "Ctrl B".into(), Mando::Lateral),
+        mando(IconName::Columns2, "split", none(), Mando::Split),
         mando(IconName::X, "close_panel", "Ctrl W".into(), Mando::CierraHueco),
         mando(IconName::Moon, "theme_black", none(), Mando::TemaNegro),
         mando(IconName::Sun, "theme_white", none(), Mando::TemaBlanco),
@@ -674,7 +705,7 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::AArrowUp, "text_size", "Ctrl +/−".into(), Mando::TextSize),
         mando(IconName::Eye, "focus_view", none(), Mando::FocusView),
     ];
-    mandos.retain(|cosa| !en_el_principio || cosa.eleccion != Eleccion::Mando(Mando::CierraHueco));
+    mandos.retain(|cosa| !en_el_principio || !matches!(cosa.eleccion, Eleccion::Mando(Mando::CierraHueco | Mando::Split)));
     mandos.retain(|cosa| cfg!(feature = "studio") || cosa.eleccion != Eleccion::Mando(Mando::Studio));
     mandos
 }
@@ -730,9 +761,9 @@ mod pruebas {
 
     #[test]
     fn en_el_principio_no_se_ofrece_quitar_lo_que_no_se_ve() {
-        let quita = |en_el_principio| {
-            mandos(en_el_principio).iter().any(|cosa| cosa.eleccion == Eleccion::Mando(Mando::CierraHueco))
-        };
-        assert!(quita(false) && !quita(true));
+        let offered = |on_the_start, asked| mandos(on_the_start).iter().any(|cosa| cosa.eleccion == Eleccion::Mando(asked));
+        for asked in [Mando::CierraHueco, Mando::Split] {
+            assert!(offered(false, asked) && !offered(true, asked));
+        }
     }
 }

@@ -518,6 +518,9 @@ palette:
     close_panel:
       name: "Cerrar este panel"
       words: "quitar hueco columna mesa"
+    split:
+      name: "Dividir la pantalla"
+      words: "columnas al lado dos paneles partir"
     theme_black:
       name: "Tema Negro"
       words: "oscuro noche"
@@ -2052,6 +2055,13 @@ editor:
   find: "Buscar en este archivo"
   line_from: "Ir a la línea, de la 1 a la %{count}"
 panel:
+  split: "Dividir la pantalla"
+  choose_title: "Elige un chat"
+  what_goes_here: "¿Qué va aquí?"
+  new_chat: "Chat nuevo"
+  put_left: "Ponerlo a la izquierda"
+  put_right: "Ponerlo a la derecha"
+  put_here: "Ponerlo aquí"
   no_terminal: "No se ha podido abrir el terminal: %{error}"
   message_gone: "No se ha podido llegar a ese mensaje: ya no está donde se encontró. Búscalo otra vez."
   no_new_thread: "No se ha podido abrir otro hilo. %{error}"
