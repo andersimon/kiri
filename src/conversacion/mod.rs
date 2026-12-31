@@ -706,7 +706,7 @@ impl Conversacion {
                 // Of these, only OpenCode can be opened to ask Lup about everything, for `/away`.
                 if ia == Ia::OpenCode {
                     let (limits, asks) = self.holds_opencode(&mut paga);
-                    (acp, away_held) = (acp.held_to(limits, asks), asks);
+                    (acp, away_held) = (acp.held_to(limits, asks).in_company(), asks);
                 }
                 (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(acp))
             }

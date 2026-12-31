@@ -13,6 +13,7 @@ pub mod conexiones;
 pub mod en_llano;
 pub mod herramienta;
 pub mod permisos_claude;
+pub mod shared;
 pub mod told;
 
 use crate::kept::Picture;
@@ -462,6 +463,10 @@ pub trait Lengua: Send {
     fn resumes(&self) -> bool {
         true
     }
+    /// What it says of itself if the program it talks to may serve other chats too.
+    fn shares(&self) -> Option<shared::Wants> {
+        None
+    }
     /// Lo que se le deja para contestar, si lo que se le pida ahora va a esperar a que lo haga.
     fn paciencia(&self) -> Option<Duration> {
         None
@@ -490,15 +495,25 @@ pub struct Motor {
     /// `None` es «ya está»: el hilo que oye también guarda una punta de este canal, así que soltar
     /// esta no basta para que se cierre.
     salida: mpsc::Sender<Option<Value>>,
-    hijo: Arc<Mutex<Child>>,
-    /// Él y todo lo que haya abierto.
-    atadura: Arc<Atadura>,
-    /// The number of the program that was opened.
-    pid: u32,
+    runs: Runs,
     /// When the first thing its AI ran was heard of, as `sistema::now_as_windows` counts. Zero until then.
     first_tool: Arc<AtomicU64>,
     /// It was opened with the hook that refuses things for `/away`. A hook can only be put on opening.
     pub away_held: bool,
+}
+
+/// Where the program of an engine is.
+enum Runs {
+    /// A process of its own.
+    Own {
+        hijo: Arc<Mutex<Child>>,
+        /// Él y todo lo que haya abierto.
+        atadura: Arc<Atadura>,
+        /// The number of the program that was opened.
+        pid: u32,
+    },
+    /// One it may share with other chats (`shared.rs`).
+    Shared(shared::Seat),
 }
 
 impl Motor {
@@ -508,25 +523,59 @@ impl Motor {
     ) -> anyhow::Result<(Self, smol::channel::Receiver<Suceso>)> {
         // Any AI runs git, and what the project brings with it, on opening.
         anyhow::ensure!(crate::trust::asks(&arranque.carpeta).is_empty(), "{}", rust_i18n::t!("trust.blocked"));
-        let mut orden = orden_sin_ventana(&arranque.programa);
-        orden
-            .args(&arranque.argumentos)
-            .envs(arranque.entorno.iter().copied())
-            .current_dir(&arranque.carpeta)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // In a copy of the project, a port of its own for what it starts there.
-        orden.envs(crate::copias::port::env(&arranque.carpeta));
-        arranque.paga.viste(&mut orden);
-        let (mut hijo, atadura) = sistema::abre_atado(&mut orden)?;
+        if let Some((seat, hears)) = lengua.shares().and_then(|wants| shared::sit(arranque, wants)) {
+            return Self::sits(seat, hears, lengua);
+        }
+        let (mut hijo, atadura) = sistema::abre_atado(&mut order(arranque))?;
         let entrada = hijo.stdin.take().expect("entrada pedida");
         let salida_hijo = hijo.stdout.take().expect("salida pedida");
-        let errores = hijo.stderr.take().expect("errores pedidos");
+        let last_words = last_words(hijo.stderr.take().expect("errores pedidos"))?;
 
         let pid = hijo.id();
-        let first_tool = Arc::new(AtomicU64::new(0));
         let hijo = Arc::new(Mutex::new(hijo));
+        // Débil: si se suelta el motor, el hilo de escribir tiene que acabar aunque este siga oyendo.
+        let ends = Arc::downgrade(&hijo);
+        let lines = lineas(salida_hijo).filter_map(|linea| serde_json::from_str::<Value>(&linea).ok());
+        let ended = move || {
+            let words = last_words();
+            Some(why_closed(ends.upgrade().as_deref(), words))
+        };
+        Self::listens(lengua, entrada, lines, ended, Runs::Own { hijo, atadura: Arc::new(atadura), pid })
+    }
+
+    /// The same, for one that has its place in a program others may be in.
+    fn sits(
+        seat: shared::Seat,
+        hears: mpsc::Receiver<shared::Heard>,
+        lengua: Box<dyn Lengua>,
+    ) -> anyhow::Result<(Self, smol::channel::Receiver<Suceso>)> {
+        let ended = Arc::new(Mutex::new(None));
+        let lines = std::iter::from_fn({
+            let ended = ended.clone();
+            move || match hears.recv() {
+                Ok(shared::Heard::Line(line)) => Some(line),
+                Ok(shared::Heard::Ended(why)) => {
+                    *ended.lock().unwrap() = Some(why);
+                    None
+                }
+                // The chat has left: there is nothing to tell it.
+                Err(_) => None,
+            }
+        });
+        let says = seat.says();
+        Self::listens(lengua, says, lines, move || ended.lock().unwrap().take(), Runs::Shared(seat))
+    }
+
+    /// Carries lines both ways. `ended` says, once there are no more, whether to tell that the program has closed, and
+    /// with what error.
+    fn listens(
+        lengua: Box<dyn Lengua>,
+        entrada: impl Write + Send + 'static,
+        lines: impl Iterator<Item = Value> + Send + 'static,
+        ended: impl FnOnce() -> Option<Option<String>> + Send + 'static,
+        runs: Runs,
+    ) -> anyhow::Result<(Self, smol::channel::Receiver<Suceso>)> {
+        let first_tool = Arc::new(AtomicU64::new(0));
         let lengua = Arc::new(Mutex::new(lengua));
         let (a_escribir, por_escribir) = mpsc::channel::<Option<Value>>();
         let (avisa, sucesos) = smol::channel::unbounded();
@@ -542,35 +591,16 @@ impl Motor {
             move || escribe(entrada, por_escribir, &lengua, avisa)
         })?;
 
-        let ultimas = Arc::new(Mutex::new(VecDeque::<String>::new()));
-        let lee_errores = std::thread::Builder::new().name("motor-errores".into()).spawn({
-            let ultimas = ultimas.clone();
-            move || {
-                for linea in lineas(errores) {
-                    let mut ultimas = ultimas.lock().unwrap();
-                    if ultimas.len() == 12 {
-                        ultimas.pop_front();
-                    }
-                    ultimas.push_back(linea);
-                }
-            }
-        })?;
-
         for valor in lengua.lock().unwrap().saludo() {
             a_escribir.send(Some(valor)).ok();
         }
 
         std::thread::Builder::new().name("motor-oye".into()).spawn({
             let (lengua, first_tool) = (lengua.clone(), first_tool.clone());
-            // Débil: si se suelta el motor, el hilo de escribir tiene que acabar aunque este siga oyendo.
-            let hijo = Arc::downgrade(&hijo);
             let a_escribir = a_escribir.clone();
             move || {
                 let mut contesta = Some(a_escribir);
-                for linea in lineas(salida_hijo) {
-                    let Ok(valor) = serde_json::from_str::<Value>(&linea) else {
-                        continue;
-                    };
+                for valor in lines {
                     // Sin soltarla: lo que pida la persona a la vez tiene que salir detrás.
                     let mut lengua = lengua.lock().unwrap();
                     let (nuevos, respuestas) = lengua.oye(&valor);
@@ -594,35 +624,13 @@ impl Motor {
                         return;
                     }
                 }
-                lee_errores.join().ok();
-                let bien = hijo
-                    .upgrade()
-                    .and_then(|hijo| hijo.lock().unwrap().wait().ok())
-                    .is_none_or(|estado| estado.success());
-                let dicho = ultimas.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
-                let error = (!bien).then(|| {
-                    if dicho.trim().is_empty() {
-                        t!("engine.closed_silently").into_owned()
-                    } else {
-                        dicho
-                    }
-                });
-                avisa.send_blocking(Suceso::Cerrado(error)).ok();
+                if let Some(error) = ended() {
+                    avisa.send_blocking(Suceso::Cerrado(error)).ok();
+                }
             }
         })?;
 
-        Ok((
-            Self {
-                lengua,
-                salida: a_escribir,
-                hijo,
-                atadura: Arc::new(atadura),
-                pid,
-                first_tool,
-                away_held: false,
-            },
-            sucesos,
-        ))
+        Ok((Self { lengua, salida: a_escribir, runs, first_tool, away_held: false }, sucesos))
     }
 
     pub fn dice(&self, orden: Orden) {
@@ -641,12 +649,31 @@ impl Motor {
 
     /// When the first thing its AI ran was announced, if anything: nothing it runs is older than that.
     pub fn first_tool(&self) -> Option<u64> {
+        match &self.runs {
+            Runs::Own { .. } => self.own_first_tool(),
+            Runs::Shared(seat) => seat.first_tool(self.own_first_tool()),
+        }
+    }
+
+    fn own_first_tool(&self) -> Option<u64> {
         Some(self.first_tool.load(Ordering::SeqCst)).filter(|at| *at != 0)
     }
 
     /// What is running of it: what closing it may end. `None` if Windows does not say.
     pub fn running(&self) -> Option<Vec<sistema::Running>> {
-        sistema::running(&self.atadura, self.pid)
+        match &self.runs {
+            Runs::Own { atadura, pid, .. } => sistema::running(atadura, *pid),
+            Runs::Shared(seat) => seat.running(self.own_first_tool()),
+        }
+    }
+
+    /// The number of its program.
+    #[cfg(test)]
+    fn pid(&self) -> u32 {
+        match &self.runs {
+            Runs::Own { pid, .. } => *pid,
+            Runs::Shared(seat) => seat.pid(),
+        }
     }
 }
 
@@ -666,7 +693,11 @@ impl Drop for Motor {
     fn drop(&mut self) {
         // Quedarse sin entrada es su forma de saber que ha acabado. Si no se va por su pie, se le cierra.
         self.salida.send(None).ok();
-        let (hijo, atadura) = (self.hijo.clone(), self.atadura.clone());
+        let (hijo, atadura) = match &self.runs {
+            Runs::Own { hijo, atadura, .. } => (hijo.clone(), atadura.clone()),
+            // Its program goes on while others are in it.
+            Runs::Shared(seat) => return seat.leaves(self.own_first_tool()),
+        };
         std::thread::spawn(move || {
             for _ in 0..20 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
@@ -679,6 +710,50 @@ impl Drop for Motor {
             atadura.corta();
         });
     }
+}
+
+/// The program of an engine as a process of its own is opened: in the folder of its project, with its environment.
+fn order(arranque: &Arranque) -> Command {
+    let mut orden = orden_sin_ventana(&arranque.programa);
+    orden
+        .args(&arranque.argumentos)
+        .envs(arranque.entorno.iter().copied())
+        .current_dir(&arranque.carpeta)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // In a copy of the project, a port of its own for what it starts there.
+    orden.envs(crate::copias::port::env(&arranque.carpeta));
+    arranque.paga.viste(&mut orden);
+    orden
+}
+
+/// Listens to what a program writes to its errors. What it gives back waits for their end and returns the last lines,
+/// which say why it has closed.
+fn last_words(errores: impl Read + Send + 'static) -> std::io::Result<impl FnOnce() -> String + Send> {
+    let last = Arc::new(Mutex::new(VecDeque::<String>::new()));
+    let listens = std::thread::Builder::new().name("motor-errores".into()).spawn({
+        let last = last.clone();
+        move || {
+            for line in lineas(errores) {
+                let mut last = last.lock().unwrap();
+                if last.len() == 12 {
+                    last.pop_front();
+                }
+                last.push_back(line);
+            }
+        }
+    })?;
+    Ok(move || {
+        listens.join().ok();
+        last.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n")
+    })
+}
+
+/// What to say of a program that has ended: nothing, if it ended well.
+fn why_closed(child: Option<&Mutex<Child>>, said: String) -> Option<String> {
+    let well = child.and_then(|child| child.lock().unwrap().wait().ok()).is_none_or(|status| status.success());
+    (!well).then(|| if said.trim().is_empty() { t!("engine.closed_silently").into_owned() } else { said })
 }
 
 /// Le escribe a la IA lo que va saliendo, hasta que se suelta el motor. Lleva también el reloj de lo que se le deja
@@ -820,7 +895,7 @@ mod pruebas {
             carpeta: folder,
         };
         let (motor, _sucesos) = Motor::arranca(&arranque, Box::new(Muda)).unwrap();
-        let suyo = motor.hijo.lock().unwrap().id();
+        let suyo = motor.pid();
         let hasta_que = |se_cumple: &dyn Fn() -> bool| {
             (0..100).any(|_| se_cumple() || { std::thread::sleep(Duration::from_millis(50)); false })
         };

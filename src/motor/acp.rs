@@ -14,6 +14,7 @@ use rust_i18n::t;
 use serde_json::{Value, json};
 
 use super::herramienta::{a_la_vista, recorta};
+use super::shared::Wants;
 use super::told::{AwayNo, not_in_away};
 use super::{
     Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, Lengua, Modelo, OpcionPermiso, Orden, OrdenDeIa,
@@ -61,6 +62,8 @@ pub struct Acp {
     elegibles: Elegibles,
     /// The tools of the project's memory.
     memory: Option<Tools>,
+    /// The program it talks to may serve other chats too.
+    in_company: bool,
     /// The commands it has left running, which go on when the turn ends.
     behind: Vec<Behind>,
     /// It has left something running at some point, and may go on by itself because of it.
@@ -167,6 +170,7 @@ impl Acp {
             herramientas: HashMap::new(),
             elegibles: Elegibles::default(),
             memory: None,
+            in_company: false,
             behind: vec![],
             left_some: false,
             open_by_itself: vec![],
@@ -265,6 +269,11 @@ impl Acp {
 
     pub fn with_memory(self, memory: Option<Tools>) -> Self {
         Self { memory, ..self }
+    }
+
+    /// Its program may serve other chats too (`shared.rs`): only OpenCode's does.
+    pub fn in_company(self) -> Self {
+        Self { in_company: true, ..self }
     }
 
     /// What it asks to run is judged by those limits while there are any, and what they refuse is answered no.
@@ -733,6 +742,12 @@ impl Lengua for Acp {
 
     fn resumes(&self) -> bool {
         self.loads
+    }
+
+    /// One held for `/away` has a process to itself. So has one without memory, which could be left with another's.
+    fn shares(&self) -> Option<Wants> {
+        let chat = self.memory.as_ref()?.args.clone();
+        (self.in_company && !self.asks_all).then(|| Wants { chat, takes_up: self.retoma.clone() })
     }
 
     fn saludo(&mut self) -> Vec<Value> {
