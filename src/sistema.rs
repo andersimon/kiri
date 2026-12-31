@@ -10,10 +10,12 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_MORE_DATA, FILETIME, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, SYSTEMTIME,
 };
 use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
+use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -25,7 +27,8 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, GetExitCodeProcess, GetProcessTimes, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, TerminateProcess,
+    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, PROCESS_VM_READ,
+    QueryFullProcessImageNameW, ResumeThread, TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetSystemMetrics, IDRETRY, IsIconic, MB_ICONINFORMATION, MB_RETRYCANCEL, MB_SETFOREGROUND, MessageBoxW, SM_SHUTTINGDOWN, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
@@ -379,6 +382,51 @@ fn file_of(pid: u32) -> Option<PathBuf> {
     }
 }
 
+/// The folder a process works in, as it is now. `None` if Windows does not say. There is no call for it: it is read from
+/// the process's own memory, where it has been in the same place since Vista on 64 bits (`psutil` reads it there too).
+#[cfg(target_pointer_width = "64")]
+pub fn works_in(pid: u32) -> Option<PathBuf> {
+    /// Where a process's block says where its parameters are, and where those keep the folder.
+    const PARAMETERS: usize = 0x20;
+    const FOLDER: usize = 0x38;
+    // SAFETY: the handle is closed right here. What is read is another process's memory into values of this function, as
+    // long as each, and a read that does not work is checked before anything of it is used.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let reads = |at: usize, into: *mut core::ffi::c_void, bytes: usize| {
+            let mut read = 0;
+            ReadProcessMemory(process, at as *const _, into, bytes, &mut read) != 0 && read == bytes
+        };
+        let folder = (|| {
+            // PROCESS_BASIC_INFORMATION: six fields as wide as a pointer, and the second is where the block is.
+            let mut basic = [0usize; 6];
+            let size = size_of_val(&basic) as u32;
+            let into = basic.as_mut_ptr().cast();
+            let told = NtQueryInformationProcess(process, ProcessBasicInformation, into, size, std::ptr::null_mut());
+            let mut parameters = 0usize;
+            if told != 0 || !reads(basic[1] + PARAMETERS, (&raw mut parameters).cast(), size_of::<usize>()) {
+                return None;
+            }
+            // A UNICODE_STRING: its length in bytes, the room it has, and where it is.
+            let mut length = 0u16;
+            let mut at = 0usize;
+            if !reads(parameters + FOLDER, (&raw mut length).cast(), size_of::<u16>())
+                || !reads(parameters + FOLDER + size_of::<usize>(), (&raw mut at).cast(), size_of::<usize>())
+            {
+                return None;
+            }
+            let mut name = vec![0u16; usize::from(length) / 2];
+            let bytes = name.len() * 2;
+            reads(at, name.as_mut_ptr().cast(), bytes).then(|| PathBuf::from(std::ffi::OsString::from_wide(&name)))
+        })();
+        CloseHandle(process);
+        folder
+    }
+}
+
 /// Un proceso que ha abierto otro.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hijo {
@@ -511,6 +559,23 @@ mod pruebas {
 
     fn hasta_que(se_cumple: impl Fn() -> bool) -> bool {
         (0..100).any(|_| se_cumple() || { std::thread::sleep(Duration::from_millis(50)); false })
+    }
+
+    #[test]
+    fn it_says_the_folder_a_process_works_in() {
+        // Another letter case and another alphabet: it is compared with what Lup opened.
+        let folder = std::env::temp_dir().join(format!("lup-works-in-{} Año 木", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut order = crate::motor::orden_sin_ventana("cmd".as_ref());
+        order.args(["/c", "pause"]).current_dir(&folder).stdin(Stdio::piped()).stdout(Stdio::null());
+        let mut child = order.spawn().unwrap();
+        let said = hasta_que(|| works_in(child.id()).is_some()).then(|| works_in(child.id()).unwrap());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let real = |path: &std::path::Path| std::fs::canonicalize(path).unwrap();
+        assert_eq!(said.map(|said| real(&said)), Some(real(&folder)));
+        assert_eq!(works_in(0), None);
+        std::fs::remove_dir_all(&folder).ok();
     }
 
     /// Un programa de verdad, sin ventana, que se queda esperando una tecla.
