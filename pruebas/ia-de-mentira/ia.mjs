@@ -30,7 +30,8 @@
 // With LUP_ENGLISH it speaks English about the bakery of `bakery.mjs`, and `change` is `cambia`: for the README photos.
 // Lo que le llega, tal cual, queda en oido.txt, con la memoria de la prueba.
 // One process holds as many conversations as it is asked for, each in its folder, as OpenCode 2.6.7 does. With
-// LUP_FAILS_SHARED it opens none in a process Lup meant to share (its config says to leave `.git` unwatched).
+// LUP_FAILS_SHARED it opens none in a process Lup meant to share (its config says to leave `.git` unwatched), and with
+// "dies" for its value it closes instead of saying so.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -358,7 +359,10 @@ for await (const linea of createInterface({ input: process.stdin })) {
     manda({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
   }
   else if (method === 'session/new' && !dentro()) manda({ id, error: { code: -32000, message: 'Authentication required' } })
-  else if (method === 'session/new' && meantShared()) manda({ id, error: { code: -32603, message: 'No room here' } })
+  else if (method === 'session/new' && meantShared()) {
+    if (process.env.LUP_FAILS_SHARED === 'dies') process.exit(3)
+    manda({ id, error: { code: -32603, message: 'No room here' } })
+  }
   else if (method === 'session/new') {
     // The first one of a process keeps the name it has always had.
     const nueva = conversacion(conversaciones.size ? `de-mentira-n${conversaciones.size + 1}` : 'de-mentira', params.cwd)
