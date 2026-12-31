@@ -152,6 +152,9 @@ impl Taller {
             .on_click(cx.listener(move |this, _, window, cx| this.crew_chooses(role, window, cx)));
         let paid = slot.as_ref().is_some_and(|slot| slot.clave_de.is_some());
         let unguarded = slot.as_ref().is_some_and(|slot| !crate::conversacion::guards(role, slot.ia));
+        // The limits are kept when the AI asks. These have not been seen to ask before everything.
+        let trusts = |slot: &Gusto| matches!(slot.ia, Ia::Antigravity | Ia::Copilot | Ia::Grok | Ia::Gemini);
+        let trusted = slot.as_ref().filter(|slot| role != Role::Code && trusts(slot)).map(|slot| slot.ia.nombre());
         let clear = slot.map(|_| {
             Button::new(("crew-clear", role as usize))
                 .ghost()
@@ -192,6 +195,7 @@ impl Taller {
             )
             .children(paid.then(|| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.paid_row"))))
             .children(unguarded.then(|| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.unguarded"))))
+            .children(trusted.map(|ai| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.as_it_asks", ai = ai))))
             .children(profiles.map(|profiles| div().h_flex().pl(px(82.)).child(profiles)))
     }
 

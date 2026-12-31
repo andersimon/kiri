@@ -3160,6 +3160,7 @@ crew:
   again: "Volver a intentarlo"
   writing: "%{sign} está escribiendo en esta carpeta."
   unguarded: "Aquí no se puede hacer que OpenCode pregunte antes de actuar (hace falta Git para Windows), así que este papel no empieza con él."
+  as_it_asks: "kiri solo limita este papel cuando %{ai} pregunta antes. Lo que haga sin preguntar no se frena."
   open: "Abrir"
   undo: "Deshacer"
   hide: "Quitar"
