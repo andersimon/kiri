@@ -122,7 +122,7 @@ fn main() {
         Start::Usual | Start::Watches { .. } => (None, None),
     };
     // A new kiri that cannot read the settings goes before it touches them: the one from before comes back.
-    if ready.is_some() && handover::gives_up(&sitio) {
+    if ready.is_some() && handover::gives_up(&sitio, false) {
         std::process::exit(1);
     }
     let abre: Vec<PathBuf> = std::env::args_os()

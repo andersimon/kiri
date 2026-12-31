@@ -1,7 +1,7 @@
 // What signs a release of kiri, and where its key is. The private half is kept in the Windows Credential Manager of the
 // owner's computer and nowhere else; the public half is in src/updates/public.key, which goes inside kiri. A release is
 // signed as src/updates/signed.rs checks it: ECDSA P-256 with SHA-256, the two numbers one after the other, in base64,
-// over `kiri-update-v1\n<version>\n<sha256 of kiri.zip>\n<its size>\n`.
+// over `kiri-update-v1\n<version>\n<sha256 of kiri.zip>\n<its size>\n<sha256 of the notes>\n`.
 import { spawnSync } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -13,7 +13,40 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 export const CREDENTIAL = process.env.KIRI_KEY_CREDENTIAL ?? 'kiri-update-signing-key'
 export const PUBLIC_FILE = process.env.KIRI_KEY_PUBLIC ?? join(ROOT, 'src', 'updates', 'public.key')
 
-export const manifest = (version, sha256, size) => Buffer.from(`kiri-update-v1\n${version}\n${sha256}\n${size}\n`)
+// By its full path: one of that name in the folder a script runs in is not run.
+export const POWERSHELL = join(process.env.SystemRoot ?? '', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+
+const hashOf = data => createHash('sha256').update(data).digest('hex')
+
+export const manifest = (version, sha256, size, notes) =>
+  Buffer.from(`kiri-update-v1\n${version}\n${sha256}\n${size}\n${hashOf(notes)}\n`)
+
+/** What the card shows as new: the first four lines of that text, plain, with no addresses and 90 letters at most each. */
+export function plain(text) {
+  return text.split(/\r?\n/)
+    .map(line => line.trim()
+      .replace(/^\d{4}-\d{2}-\d{2}\.\s*/, '')
+      .replace(/^#+\s*/, '')
+      .replace(/^[-*+]\s+/, '• ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/https?:\/\/\S+|<[^>]*>|[*`]|\p{C}/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim())
+    .filter(line => /[\p{L}\p{N}]/u.test(line))
+    .slice(0, 4)
+    .map(line => [...line].length > 90 ? `${[...line].slice(0, 90).join('').trimEnd()}…` : line)
+    .join('\n')
+}
+
+/** The notes of a version, from its section of CHANGELOG.md, or null if kiri's part of it has none. */
+export function notesOf(changelog, version) {
+  // What follows the next first-level heading is Lup's history, with numbers of its own.
+  const ours = changelog.replace(/\r\n/g, '\n').split('\n# ')[0]
+  const heading = ours.match(new RegExp(`^## ${version.replaceAll('.', '\\.')}(?![\\w.-]).*$`, 'm'))
+  if (!heading) return null
+  return plain(ours.slice(heading.index + heading[0].length).split(/^## /m)[0]) || null
+}
 
 /** The public half of a key, as public.key writes it. */
 export function publicHex(key) {
@@ -27,16 +60,16 @@ function publicKey(hex) {
 }
 
 /** What `update.json` says of that zip. */
-export function signs(key, zip, version) {
-  const sha256 = createHash('sha256').update(zip).digest('hex')
-  const signature = sign('sha256', manifest(version, sha256, zip.length), { key, dsaEncoding: 'ieee-p1363' })
-  return { version, sha256, size: zip.length, signature: signature.toString('base64') }
+export function signs(key, zip, version, notes) {
+  const sha256 = hashOf(zip)
+  const signature = sign('sha256', manifest(version, sha256, zip.length, notes), { key, dsaEncoding: 'ieee-p1363' })
+  return { version, sha256, size: zip.length, notes, signature: signature.toString('base64') }
 }
 
 export function checks(hex, update, zip) {
-  const sha256 = createHash('sha256').update(zip).digest('hex')
+  const sha256 = hashOf(zip)
   const signature = Buffer.from(update.signature, 'base64')
-  const signed = manifest(update.version, update.sha256, update.size)
+  const signed = manifest(update.version, update.sha256, update.size, update.notes)
   return update.sha256 === sha256 && update.size === zip.length
     && verify('sha256', signed, { key: publicKey(hex), dsaEncoding: 'ieee-p1363' }, signature)
 }
@@ -99,7 +132,7 @@ public static class Kept {
 
 function powershell(body, input = '') {
   const script = Buffer.from(CREDENTIALS + body, 'utf16le').toString('base64')
-  return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', script], { input, encoding: 'utf8' })
+  return spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', script], { input, encoding: 'utf8' })
 }
 
 // A name from a variable of the environment does not get into the script.

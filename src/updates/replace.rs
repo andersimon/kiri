@@ -4,6 +4,7 @@
 //!
 //! 1. `kiri-next.exe` is written whole and flushed to the disk. Cut here: `kiri.exe` has not been touched. What is left of
 //!    `kiri-next.exe` is never used and is removed at the next start.
+//!    Then it is run to prove that it opens (`handover.rs`): if it does not, it is removed and nothing else is done.
 //! 2. The name `kiri-previous.exe` is freed: removed, or if it is still running (an AI may hold an older kiri open as its
 //!    memory), moved aside to `kiri-open.exe`. Cut here: `kiri.exe` has not been touched.
 //! 3. `kiri-previous.exe` is made a second name of `kiri.exe` (a hard link). Cut here: `kiri.exe` has not been touched.

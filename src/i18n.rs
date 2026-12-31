@@ -261,7 +261,6 @@ mod tests {
         "PKx03x04",
         "User-Agent",
         "Accept",
-        "Full Changelog",
         // What Claude says of its models: it is matched, not shown.
         "For complex work and everyday tasks",
         "For your toughest challenges",

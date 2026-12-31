@@ -1,7 +1,7 @@
 // A fake GitHub for the scripts: the latest release, update.json and kiri.zip, signed with a key made for this run and
 // thrown away. A driven kiri (`manejo`) goes there through KIRI_INTERNET and trusts that key through KIRI_UPDATE_KEY:
 // no other build reads either. Used by maneja.mjs (`github {…}`) and by updates.mjs.
-//   version, notes   of the release
+//   version, notes   of the release: the notes are signed in update.json, and the text of the release says something else
 //   broken           "zip": what is served is not what was signed
 //   slow             ms between the pieces of the zip, to see its progress
 //   exe              the program that goes in the zip; without it, some bytes that are no program
@@ -10,7 +10,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { publicHex, signs } from '../repartir/signing.mjs'
+import { plain, publicHex, signs } from '../repartir/signing.mjs'
 
 export async function github(datos, { version = '0.6.0', notes = '', broken, slow = 0, exe } = {}) {
   const made = join(datos, 'release')
@@ -21,11 +21,11 @@ export async function github(datos, { version = '0.6.0', notes = '', broken, slo
   execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-c', '-f', 'kiri.zip', `kiri-${version}`], { cwd: made })
   const zip = readFileSync(join(made, 'kiri.zip'))
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const update = JSON.stringify(signs(privateKey, zip, version))
+  const update = JSON.stringify(signs(privateKey, zip, version, plain(notes)))
   const served = broken === 'zip' ? Buffer.from(zip).fill(0, 100, 200) : zip
   const download = name => `https://github.com/andersimon/kiri/releases/download/v${version}/${name}`
   const release = {
-    tag_name: `v${version}`, draft: false, prerelease: false, body: notes,
+    tag_name: `v${version}`, draft: false, prerelease: false, body: 'Not signed: kiri does not show this.',
     assets: ['kiri.zip', 'update.json'].map(name => ({ name, browser_download_url: download(name) })),
   }
   const server = createServer((request, response) => {

@@ -3,7 +3,8 @@
 //!
 //! Only https, and only GitHub's own hosts: the latest release is asked of its API, which is not followed anywhere else,
 //! and a download may be sent on only to `github.com` or `*.githubusercontent.com`. Everything has a top on its size. The
-//! request says which version of kiri asks, and nothing else.
+//! request says which version of kiri asks, and nothing else. What is shown as new is the signed `notes` of `update.json`,
+//! never the text of the release.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,9 +27,6 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const WHOLE: Duration = Duration::from_secs(30 * 60);
 /// A download that goes this long without a byte has stopped.
 const SILENCE: Duration = Duration::from_secs(60);
-/// What of the notes of a release is shown.
-const LINES: usize = 4;
-const LINE: usize = 90;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
@@ -102,73 +100,12 @@ fn fetches(url: &str, most: usize, patience: Duration, progress: impl Fn(u64)) -
     Ok(bytes)
 }
 
-/// What is new, as plain text: no markup, no addresses, nothing that turns the letters around, and short.
-pub fn notes(body: &str) -> String {
-    let mut kept: Vec<String> = vec![];
-    let mut fenced = false;
-    for line in body.lines().map(str::trim) {
-        if line.starts_with("```") {
-            fenced = !fenced;
-            continue;
-        }
-        if line.contains("Full Changelog") || kept.len() == LINES {
-            break;
-        }
-        let plain = plain(line);
-        if !fenced && plain.chars().any(char::is_alphanumeric) {
-            kept.push(match plain.char_indices().nth(LINE) {
-                Some((cut, _)) => format!("{}…", plain[..cut].trim_end()),
-                None => plain,
-            });
-        }
-    }
-    kept.join("\n")
-}
-
-fn plain(line: &str) -> String {
-    let unseen = |letter: char| {
-        letter.is_control() || matches!(letter, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
-    };
-    let mut text: String = line.chars().map(|letter| if letter == '\t' { ' ' } else { letter }).filter(|l| !unseen(*l)).collect();
-    text = text.trim_start_matches(['#', '>', ' ']).to_string();
-    let bullet = ["- ", "* ", "+ "].iter().find_map(|mark| text.strip_prefix(mark));
-    if let Some(rest) = bullet {
-        text = format!("• {rest}");
-    }
-    // A link says only its words; a picture, nothing.
-    while let Some(middle) = text.find("](") {
-        let (Some(open), Some(length)) = (text[..middle].rfind('['), text[middle + 2..].find(')')) else { break };
-        let words = text[open + 1..middle].to_string();
-        let (from, words) = match text[..open].ends_with('!') {
-            true => (open - 1, String::new()),
-            false => (open, words),
-        };
-        text.replace_range(from..middle + 3 + length, &words);
-    }
-    // Who and where, as GitHub writes it after each change.
-    if let Some(by) = text.find(" by @") {
-        text.truncate(by);
-    }
-    let mut inside = false;
-    let without_tags: String = text
-        .chars()
-        .filter(|&letter| match letter {
-            '<' => std::mem::replace(&mut inside, true) && false,
-            '>' => std::mem::replace(&mut inside, false) && false,
-            '*' | '`' => false,
-            _ => !inside,
-        })
-        .collect();
-    let words = without_tags.split_whitespace().filter(|word| !word.contains("://") && !word.starts_with("www."));
-    words.collect::<Vec<_>>().join(" ")
-}
-
 #[derive(Debug, PartialEq)]
 enum Listed {
     Nothing,
     Unsigned(String),
     /// With where the signature and the zip are.
-    Offered { version: String, notes: String, signature: String, zip: String },
+    Offered { version: String, signature: String, zip: String },
 }
 
 /// The answer of GitHub's API. Drafts, early versions and odd ones say nothing.
@@ -188,23 +125,24 @@ fn reads(answer: &Value, running: Version) -> Listed {
     };
     match (asset("update.json"), asset("kiri.zip")) {
         (Some(signature), Some(zip)) => {
-            let notes = notes(answer["body"].as_str().unwrap_or_default());
-            Listed::Offered { version: version.into(), notes, signature, zip }
+            Listed::Offered { version: version.into(), signature, zip }
         }
         _ => Listed::Unsigned(version.into()),
     }
 }
 
-/// `update.json`, if it is kiri's signature of that version.
+/// `update.json`, if it is kiri's signature of that version. What is new comes from it, not from what GitHub says.
 fn signed_release(file: &[u8], version: &str, key: Option<&PublicKey>) -> Option<Release> {
     let said: Value = serde_json::from_slice(file).ok()?;
     let (sha, size, signature) = (said["sha256"].as_str()?, said["size"].as_u64()?, said["signature"].as_str()?);
-    let signed = said["version"] == version && signed::is_signed(key?, version, sha, size, signature);
+    let notes = said["notes"].as_str()?;
+    let signed = said["version"] == version && signed::is_signed(key?, version, sha, size, notes, signature);
     signed.then(|| Release {
         version: version.into(),
         sha256: sha.into(),
         size,
         signature: signature.into(),
+        notes: notes.into(),
         ..Release::default()
     })
 }
@@ -224,14 +162,14 @@ pub fn looks(key: Option<&PublicKey>, running: Version) -> Result<Looked, Proble
     Ok(match reads(&answer.json(), running) {
         Listed::Nothing => Looked::Nothing,
         Listed::Unsigned(version) => Looked::Unsigned(version),
-        Listed::Offered { version, notes, signature, zip } => {
+        Listed::Offered { version, signature, zip } => {
             let file = match fetches(&signature, MOST_SIGNATURE, PATIENCE, |_| {}) {
                 Ok(file) => file,
                 Err(Problem::Mismatch) => return Ok(Looked::Unsigned(version)),
                 Err(problem) => return Err(problem),
             };
             match signed_release(&file, &version, key) {
-                Some(release) => Looked::Found(Release { url: zip, notes, ..release }),
+                Some(release) => Looked::Found(Release { url: zip, ..release }),
                 None => Looked::Unsigned(version),
             }
         }
@@ -382,7 +320,8 @@ mod tests {
     fn the_signature_file_counts_only_for_its_own_version_and_key() {
         let key = PublicKey::parse(signed::tests::OURS);
         let file = |version: &str, size: u64| {
-            json!({"version": version, "sha256": signed::tests::SHA, "size": size, "signature": signed::tests::SIGNATURE})
+            let (sha, notes, signature) = (signed::tests::SHA, signed::tests::NOTES, signed::tests::SIGNATURE);
+            json!({"version": version, "sha256": sha, "size": size, "notes": notes, "signature": signature})
                 .to_string()
                 .into_bytes()
         };
@@ -393,17 +332,6 @@ mod tests {
         assert!(signed_release(&file("0.6.0", 36), "0.6.0", key.as_ref()).is_none());
         assert!(signed_release(&file("0.6.0", 35), "0.6.0", None).is_none());
         assert!(signed_release(b"<html>", "0.6.0", key.as_ref()).is_none());
-    }
-
-    #[test]
-    fn the_notes_are_plain_short_text_with_no_addresses() {
-        let body = "## What's new\n\n- **Faster** [start](https://evil.example/x) <b>now</b>\n* See https://evil.example or www.evil.example\n![a picture](https://evil.example/p.png)\n```\nrm -rf\n```\n- a\u{202e}b by @someone in https://github.com/a/b/pull/1\n- five\n- six\n";
-        assert_eq!(notes(body), "What's new\n• Faster start now\n• See or\n• ab");
-        assert_eq!(notes("**Full Changelog**: https://github.com/a/b"), "");
-        let long = notes(&"word ".repeat(100));
-        assert!(long.chars().count() <= LINE + 1 && long.ends_with('…'));
-        assert!(notes(&"line\n".repeat(50)).lines().count() == LINES);
-        assert_eq!(notes("](x) [a](b"), "](x) [a](b");
     }
 
     #[test]
