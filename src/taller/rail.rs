@@ -103,6 +103,8 @@ impl Taller {
             })
         });
         let mascot = MascotState::of(seen.alert, seen.working > 0, seen.hibernated, seen.open);
+        // Said here and nowhere else: the start screen, painted after this, shows the same one.
+        crate::mascot::tell(mascot, cx);
         let words = seen.words(&crate::i18n::current());
         div()
             .flex()
@@ -115,7 +117,7 @@ impl Taller {
             .whitespace_nowrap()
             .text_xs()
             .text_color(t.ink_muted())
-            .child(MascotStatus::new("rail-mascot", mascot, px(16.)))
+            .child(MascotStatus::new("rail-mascot", mascot, px(20.)))
             .children(words.into_iter().map(|words| div().flex_none().child(words)))
             .into_any_element()
     }

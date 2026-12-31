@@ -22,19 +22,20 @@ fn folders() -> [PathBuf; 2] {
 }
 
 /// Writes which file is the mark inside the program, for `src/brand.rs`, and which the one of the phone's page, for
-/// `src/enlace/pagina.rs`: a PNG when there is one, else the SVG, which then does not have to be there.
+/// `src/enlace/pagina.rs`: a PNG when there is one, else an SVG put there, and with neither the name.
 fn mark() {
     let [from, to] = folders();
     let brand = from.join("assets/brand");
     let there = |name: &str| Some(brand.join(name)).filter(|file| file.is_file());
+    let name = brand.join("wordmark.svg");
     let mark = match there("mark.png").or_else(|| there("icon.png")) {
         Some(png) => format!("Mark::Picture(include_bytes!({png:?}))"),
-        None => format!("Mark::Drawing(include_str!({:?}))", brand.join("mark.svg")),
+        None => format!("Mark::Drawing(include_str!({:?}))", there("mark.svg").unwrap_or_else(|| name.clone())),
     };
     fs::write(to.join("mark.rs"), mark).expect("the mark");
     let (kind, file) = match there("icon.png") {
         Some(png) => ("image/png", png),
-        None => ("image/svg+xml", brand.join("icon.svg")),
+        None => ("image/svg+xml", there("icon.svg").unwrap_or(name)),
     };
     fs::write(to.join("phone_mark.rs"), format!("({kind:?}, include_bytes!({file:?}) as &[u8])")).expect("the phone's mark");
 }

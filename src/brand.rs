@@ -1,6 +1,6 @@
 //! The name and the mark of kiri. The name is a drawing in the ink of the theme. The mark is `mark.png` or `icon.png`, in
-//! its own colors, when one was there at compile time (`build.rs`), and else `mark.svg`, in that ink too. The files are in
-//! `assets/brand/`, and `make.mjs` there says how to change them.
+//! its own colors, as they were at compile time (`build.rs`); with neither, a `mark.svg` in the ink of the theme, or the
+//! name. The files are in `assets/brand/`, and `make.mjs` there says how to change them.
 
 use std::sync::{Arc, LazyLock};
 
@@ -46,7 +46,10 @@ fn proportion(drawing: &str) -> Option<f32> {
 pub fn mark(side: f32, cx: &App) -> AnyElement {
     match MARK {
         Mark::Picture(png) => picture::picture(png, px(side)).into_any_element(),
-        Mark::Drawing(drawing) => painted(drawing, 1., side, cx).into_any_element(),
+        Mark::Drawing(drawing) => {
+            let wide = proportion(drawing).unwrap_or(1.);
+            painted(drawing, wide, side / wide.max(1.), cx).into_any_element()
+        }
     }
 }
 
@@ -77,7 +80,6 @@ mod tests {
             assert!(drawing.contains("currentColor") && drawing.contains("<svg "));
             assert!(proportion(drawing).is_some());
         }
-        assert!(mark.is_none_or(|drawing| proportion(drawing) == Some(1.)));
     }
 
     /// A mark that is a picture has to be one that can be read, and square.

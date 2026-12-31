@@ -2,10 +2,11 @@
 //!
 //! Depth comes from still things, such as the chassis behind the plates (`chassis.rs`). The smoke (`smoke`) is only on the
 //! seal of the start screen, on the working pill, on the 2px meters and on the hairline over the chat box. What changes
-//! once settles with a short spring (`spring`); what goes on moving goes at the pace of a single clock (`clock`) and stops
-//! when it is not seen. Nothing moves if Windows asks for less motion. The numbers are those of `docs/brand/TOKENS.json`.
+//! once settles with a short spring (`spring`); what goes on moving, the hairline and the breath of the mascot's eyes
+//! (`breath`) while an AI works, goes at the pace of a single clock (`clock`) and stops when it is not seen. Nothing moves if Windows asks for less motion. The numbers are those of `docs/brand/TOKENS.json`.
 
 mod arc;
+pub mod breath;
 mod clock;
 mod entrance;
 mod hold;

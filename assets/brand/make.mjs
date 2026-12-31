@@ -2,10 +2,10 @@
 //
 // TO PUT YOUR OWN MARK, put these files here, run this and build again. What is a PNG keeps its own colors:
 //   icon.png       the app icon: square, 256 px or more, with transparency. It also is the mark inside the program and the
-//                  one of the phone's page. Without it, icon.svg is used (any square SVG, in its own colors)
+//                  one of the phone's page. Instead of it, icon.svg works too (any square SVG, in its own colors)
 //   icon-small.png a simpler one, up to 24 pixels: square, 24 px or more. Or icon-small.svg. Optional
 //   mark.png       the mark inside the program, when it is not the icon: square, 256 px or more. Optional. Without it or
-//                  icon.png, mark.svg is used: a square SVG in one ink, written as currentColor
+//                  icon.png, a mark.svg works (a square SVG in one ink, as currentColor), and else the name is the mark
 //   wordmark.svg   the name, on the start screen: any proportion, in currentColor
 //   kiri-wordmark.svg   the same for the README, which changes with the light or dark theme of who reads it
 // mark.png, icon.png and the wordmark are taken in when kiri is compiled: this is only needed for the icon of Windows.

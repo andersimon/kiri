@@ -2,17 +2,22 @@
 //! stretches images with a linear filter and no mipmaps: one of 256 px painted straight at 24 comes out grainy. So it is
 //! shrunk here, once, to the pixels of the screen it will take, with each color weighed by how much it covers so that
 //! what is transparent leaves no fringe; it is kept, and painted one pixel of its own to one of the screen.
+//!
+//! The engine paints an image as strong as it is, unless what holds it says otherwise, and that cannot be said in the
+//! moving layer: a fainter one is made of it, in a few steps, and kept too.
 
 use std::sync::Arc;
 
 use gpui_kit::*;
 use image::imageops::FilterType;
 
-/// The most that are kept: far more than the pictures and sizes there are, unless the screen changes its scale.
-const KEPT: usize = 24;
+/// The steps from nothing to all of a fainter one.
+const STEPS: u32 = 32;
+/// The most that are kept: more than the pictures, sizes and steps of what breathes, unless the screen changes its scale.
+const KEPT: usize = 96;
 
-/// Which picture, and in how many pixels of the screen.
-type Key = (usize, u32);
+/// Which picture, in how many pixels of the screen and in which step.
+type Key = (usize, u32, u32);
 
 /// What has been shrunk already, the oldest first.
 #[derive(Default)]
@@ -22,13 +27,18 @@ impl Global for Shrunk {}
 
 /// That PNG in a square of that side: as large as fits, centered, and never larger than it is.
 pub fn picture(png: &'static [u8], side: Pixels) -> Canvas<()> {
-    canvas(|_, _, _| {}, move |zone, _, window, cx| paint(png, zone, window, cx)).size(side).flex_none()
+    canvas(|_, _, _| {}, move |zone, _, window, cx| paint(png, zone, 1., window, cx)).size(side).flex_none()
 }
 
-fn paint(png: &'static [u8], zone: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+/// The same, painted into `zone` while something is painted, that strong: from 0 to 1.
+pub fn paint(png: &'static [u8], zone: Bounds<Pixels>, strength: f32, window: &mut Window, cx: &mut App) {
     let scale = window.scale_factor();
     let room = (f32::from(zone.size.width.min(zone.size.height)) * scale).round() as u32;
-    let Some(image) = kept(png, room, window, cx) else { return };
+    let step = (strength.clamp(0., 1.) * STEPS as f32).round() as u32;
+    if step == 0 {
+        return;
+    }
+    let Some(image) = kept((png.as_ptr() as usize, room, step), png, window, cx) else { return };
     let taken = image.size(0);
     let (wide, high) = (taken.width.0 as f32, taken.height.0 as f32);
     // Where it starts and how much it takes are whole pixels of the screen: anything else would be blurred.
@@ -38,12 +48,19 @@ fn paint(png: &'static [u8], zone: Bounds<Pixels>, window: &mut Window, cx: &mut
     window.paint_image(held, held, Corners::default(), image, 0, false).ok();
 }
 
-fn kept(png: &'static [u8], room: u32, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
-    let key = (png.as_ptr() as usize, room);
+fn kept(key: Key, png: &'static [u8], window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
     if let Some((_, image)) = cx.default_global::<Shrunk>().0.iter().find(|(kept, _)| *kept == key) {
         return Some(image.clone());
     }
-    let image = Arc::new(RenderImage::new(vec![image::Frame::new(shrunk(png, room)?)]));
+    let (of, room, step) = key;
+    let pixels = match step {
+        STEPS => shrunk(png, room)?,
+        _ => {
+            let full = kept((of, room, STEPS), png, window, cx)?;
+            faint(full.as_bytes(0)?, full.size(0).width.0 as u32, step)?
+        }
+    };
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]));
     let all = &mut cx.default_global::<Shrunk>().0;
     all.push((key, image.clone()));
     if all.len() > KEPT {
@@ -51,6 +68,16 @@ fn kept(png: &'static [u8], room: u32, window: &mut Window, cx: &mut App) -> Opt
         window.drop_image(oldest).ok();
     }
     Some(image)
+}
+
+/// Those pixels, covering as much less as the step says.
+fn faint(pixels: &[u8], wide: u32, step: u32) -> Option<image::RgbaImage> {
+    let mut pixels = pixels.to_vec();
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel[3] = ((u32::from(pixel[3]) * step + STEPS / 2) / STEPS) as u8;
+    }
+    let high = pixels.len() as u32 / (wide.max(1) * 4);
+    image::RgbaImage::from_raw(wide, high, pixels)
 }
 
 /// The PNG with `room` pixels on its longer side, or its own if it has fewer: blue first and not premultiplied, as the

@@ -38,9 +38,9 @@ use crate::historial::{self, Vieja};
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
 use crate::logos::Casa;
-use crate::mascot::{MascotState, MascotStatus};
+use crate::mascot::{self, MascotStatus};
 use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
-use crate::motion::{self, Entrance, smoke};
+use crate::motion::{self, Entrance, smoke, spring};
 use crate::conversacion::FocusView;
 use crate::own_commands::Own;
 use crate::motor::Capacidades;
@@ -153,6 +153,8 @@ const NAME: f32 = 44.;
 const SHORT: f32 = 752.;
 const NAME_NEEDS: Pixels = px(SHORT);
 const MASCOT: f32 = 96.;
+/// How far it rises into its place as the screen comes in.
+const RISE: f32 = 8.;
 /// Between the mascot and the name.
 const BREATH: f32 = 14.;
 /// The block that holds the two, and the glass behind them: taller than it by the gap under it on each side, so that it
@@ -1036,7 +1038,11 @@ impl Render for Lanzador {
             }
             let word = div().relative().h(px(NAME)).w_full().flex().justify_center();
             let word = word.children(seal).child(brand::wordmark(NAME, cx));
-            let mascot = mascot.then(|| MascotStatus::new("start-mascot", MascotState::Idle, px(MASCOT)));
+            let mascot = mascot.then(|| {
+                let risen = spring::comes_in("start-mascot-rise", self.entrance.entering(), window, cx);
+                let mascot = MascotStatus::new("start-mascot", mascot::told(cx), px(MASCOT)).seen(entered);
+                div().flex_none().relative().top(px(RISE * (1. - risen))).child(mascot)
+            });
             let pair = div().relative().h(px(block)).v_flex().justify_center().items_center().gap(px(BREATH));
             pair.opacity(entered).children(glass).children(mascot).child(word)
         });
