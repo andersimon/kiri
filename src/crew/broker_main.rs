@@ -28,6 +28,7 @@ mod motor {
                 pub fn for_model(_model: &str) -> Self { Self::default() }
             }
             pub fn supported_efforts(_model: &str) -> &'static [&'static str] { &[] }
+            pub fn vercel_api_key() -> Option<String> { None }
             pub fn request_body(_config: &ClientConfig, _messages: &[Value], _tools: &[Value]) -> Value { Value::Null }
             pub fn stream(
                 _config: &ClientConfig,

@@ -143,10 +143,9 @@ fn arg_text(args: &Value, names: &[&str]) -> Option<String> {
 }
 
 /// Builds the isolated prompt for one specialist call.
-pub fn build_prompt(role: &str, args: &Value) -> String {
+pub fn build_prompt(_role: &str, args: &Value) -> String {
     let mut prompt = String::new();
-    prompt.push_str(role_job(role));
-    prompt.push_str("\n\nTask:\n");
+    prompt.push_str("Task:\n");
     let task = arg_text(args, &["query", "task", "prompt", "focus"])
         .unwrap_or_else(|| "Summarize the relevant evidence.".to_string());
     prompt.push_str(&task.chars().take(6_000).collect::<String>());
@@ -455,7 +454,12 @@ fn resolve(config: &BrokerConfig, target: &RoleTarget) -> Result<Resolved, Strin
     } else if provider.contains("vercel") || provider.contains("token") {
         "https://ai-gateway.vercel.sh/v1".into()
     } else if provider.contains("deepseek") || provider.is_empty() && prefix == "deepseek" {
-        "https://api.deepseek.com".into()
+        let deepseek_key_present = std::env::var("DEEPSEEK_API_KEY").ok().is_some_and(|v| !v.trim().is_empty());
+        if provider.is_empty() && prefix == "deepseek" && !deepseek_key_present && client::vercel_api_key().is_some() {
+            "https://ai-gateway.vercel.sh/v1".into()
+        } else {
+            "https://api.deepseek.com".into()
+        }
     } else if provider.contains("moonshot")
         || provider.contains("kimi")
         || provider.is_empty() && matches!(prefix.as_str(), "moonshot" | "kimi")
@@ -485,7 +489,13 @@ fn resolve(config: &BrokerConfig, target: &RoleTarget) -> Result<Resolved, Strin
         key_names.push("OPENAI_API_KEY");
     }
     let local_endpoint = is_local_base(&base);
-    let api_key = env_key(&key_names);
+    let api_key = env_key(&key_names).or_else(|| {
+        if base.contains("vercel") {
+            client::vercel_api_key()
+        } else {
+            None
+        }
+    });
     let endpoint = endpoint_from_base(&base);
     if endpoint.ends_with("/api/chat") {
         return Err("native /api/chat endpoints are not supported as remote specialists; use an OpenAI-compatible endpoint".into());
@@ -539,6 +549,10 @@ fn direct_call(config: &BrokerConfig, role: &str, target: &RoleTarget, prompt: &
     });
     if let Some(effort) = &resolved.effort {
         body["reasoning_effort"] = json!(effort);
+    } else if matches!(role, "scout" | "web")
+        && resolved.model.strip_prefix("vercel/").unwrap_or(&resolved.model).starts_with("deepseek/deepseek-v4.1-flash")
+    {
+        body["reasoning_effort"] = json!("none");
     }
     let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
     if let Some(key) = &resolved.api_key {
@@ -618,7 +632,13 @@ pub fn call_specialist(config: &BrokerConfig, role: &str, prompt: &str) -> Resul
 /// Asks the configured `plan` specialist for a concise surgical spec for one coding turn.
 #[allow(dead_code)]
 pub fn plan_task(config: &BrokerConfig, user_message: &str) -> Result<String, String> {
-    plan_task_at(config, user_message, &std::env::current_dir().map_err(|error| error.to_string())?)
+    plan_task_at(
+        config,
+        user_message,
+        &std::env::current_dir().map_err(|error| error.to_string())?,
+        &Cancel::default(),
+        None,
+    )
 }
 
 fn plan_client(config: &BrokerConfig, target: &RoleTarget) -> client::ClientConfig {
@@ -645,16 +665,73 @@ fn plan_client(config: &BrokerConfig, target: &RoleTarget) -> client::ClientConf
     plan_client
 }
 
-fn plan_instructions(user_message: &str) -> String {
-    let clipped: String = user_message.chars().take(6_000).collect();
-    format!(
-        "Return only a concise surgical spec for the coding request below. Inspect the actual repository with read-only tools before specifying coordinates: at most 8 model requests total, no writes or shell. Tools are scoped to the project root. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
-    )
+fn project_file_list(root: &Path, max_files: usize) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let mut children: Vec<_> = entries.flatten().collect();
+        children.sort_by_key(|entry| entry.file_name());
+        for entry in children {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if matches!(name.as_str(), ".git" | "target" | "node_modules") {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.is_file() {
+                let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                files.push(rel);
+                if files.len() >= max_files {
+                    return files;
+                }
+            }
+        }
+    }
+    files
 }
 
-fn plan_direct(config: &BrokerConfig, target: &RoleTarget, user_message: &str, root: &Path) -> Result<String, String> {
+fn plan_instructions(user_message: &str, root: &Path, recent_context: Option<&str>) -> String {
+    let clipped: String = user_message.chars().take(6_000).collect();
+    let files = project_file_list(root, 150);
+    let mut prompt = String::new();
+    if let Ok(rules) = std::fs::read_to_string(root.join("AGENTS.md")) {
+        let rules = rules.trim();
+        if !rules.is_empty() {
+            prompt.push_str("<project_rules>\n");
+            prompt.push_str(&rules.chars().take(4_000).collect::<String>());
+            prompt.push_str("\n</project_rules>\n\n");
+        }
+    }
+    if !files.is_empty() {
+        prompt.push_str("Project files (first ");
+        prompt.push_str(&files.len().to_string());
+        prompt.push_str("):\n");
+        prompt.push_str(&files.join("\n"));
+        prompt.push_str("\n\n");
+    }
+    if let Some(context) = recent_context.map(str::trim).filter(|s| !s.is_empty()) {
+        prompt.push_str("Recent conversation:\n");
+        prompt.push_str(&context.chars().take(1_200).collect::<String>());
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(&format!(
+        "Return only a concise surgical spec for the coding request below. Inspect the actual repository with read-only tools before specifying coordinates: at most 8 model requests total, no writes or shell. Tools are scoped to the project root. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
+    ));
+    prompt
+}
+
+fn plan_direct(
+    config: &BrokerConfig,
+    target: &RoleTarget,
+    user_message: &str,
+    root: &Path,
+    cancel: &Cancel,
+    recent_context: Option<&str>,
+) -> Result<String, String> {
     let plan_client = plan_client(config, target);
-    let prompt = plan_instructions(user_message);
+    let prompt = plan_instructions(user_message, root, recent_context);
     let mut history = vec![
         json!({"role": "system", "content": "You are a read-only repository planning specialist. Use only search_files and read_file; never propose unverified line coordinates."}),
         json!({"role": "user", "content": prompt}),
@@ -663,10 +740,9 @@ fn plan_direct(config: &BrokerConfig, target: &RoleTarget, user_message: &str, r
         json!({"type":"function","function":{"name":"read_file","description":"Read numbered file lines; path is relative to the project root.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["path"]}}}),
         json!({"type":"function","function":{"name":"search_files","description":"Search file names or UTF-8 file lines in the project read-only. Returns relative path[:line:content] lines.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"regex":{"type":"boolean"}},"required":["pattern"]}}}),
     ];
-    let cancel = Cancel::default();
     for _ in 0..8 {
         let body = client::request_body(&plan_client, &history, &schema);
-        let result = client::stream(&plan_client, &body, |_| {}, &cancel)?;
+        let result = client::stream(&plan_client, &body, |_| {}, cancel)?;
         if result.tool_calls.is_empty() {
             return if result.text.trim().is_empty() {
                 Err("plan specialist returned no spec".into())
@@ -677,28 +753,35 @@ fn plan_direct(config: &BrokerConfig, target: &RoleTarget, user_message: &str, r
         let calls: Vec<Value> = result.tool_calls.iter().map(|call| {
             json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}})
         }).collect();
-        history.push(json!({"role":"assistant","content":result.text,"tool_calls":calls}));
+        history.push(json!({"role":"assistant","content":"","tool_calls":calls}));
         for call in result.tool_calls {
             let output = match call.name.as_str() {
                 "search_files" => search_plan_files(root, &call.input()?).map_err(|error| format!("plan search_files: {error}")),
                 "read_file" => read_plan_file(root, &call.input()?).map_err(|error| format!("plan read_file: {error}")),
                 other => Err(format!("only search_files and read_file are available; rejected {other}")),
             };
-            let (content, is_error) = match output {
-                Ok(content) => (content, false),
-                Err(error) => (error, true),
+            let content = match output {
+                Ok(content) => content,
+                Err(error) => format!("Error: {error}"),
             };
-            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content,"is_error":is_error}));
+            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content}));
         }
     }
     Err("planner reached its 8-request cap without producing a spec".into())
 }
 
-fn plan_run(config: &BrokerConfig, target: &RoleTarget, user_message: &str, root: &Path) -> Result<String, String> {
+fn plan_run(
+    config: &BrokerConfig,
+    target: &RoleTarget,
+    user_message: &str,
+    root: &Path,
+    cancel: &Cancel,
+    recent_context: Option<&str>,
+) -> Result<String, String> {
     match dispatch_for(target)? {
-        Dispatch::Direct => plan_direct(config, target, user_message, root),
+        Dispatch::Direct => plan_direct(config, target, user_message, root, cancel, recent_context),
         Dispatch::Cli(engine) => {
-            let instructions = plan_instructions(user_message);
+            let instructions = plan_instructions(user_message, root, recent_context);
             let answer = cli_call("plan", engine, target, &instructions, root)?;
             if answer.trim().is_empty() {
                 Err("plan specialist returned no spec".into())
@@ -710,16 +793,22 @@ fn plan_run(config: &BrokerConfig, target: &RoleTarget, user_message: &str, root
 }
 
 #[allow(dead_code)]
-pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std::path::Path) -> Result<String, String> {
+pub(crate) fn plan_task_at(
+    config: &BrokerConfig,
+    user_message: &str,
+    root: &std::path::Path,
+    cancel: &Cancel,
+    recent_context: Option<&str>,
+) -> Result<String, String> {
     let target = config
         .roles
         .get("plan")
         .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
-    match plan_run(config, target, user_message, root) {
+    match plan_run(config, target, user_message, root, cancel, recent_context) {
         Ok(spec) => Ok(spec),
         Err(primary) => {
             if let Some(fallback) = config.fallbacks.get("plan").filter(|target| !target.model.trim().is_empty()) {
-                match plan_run(config, fallback, user_message, root) {
+                match plan_run(config, fallback, user_message, root, cancel, recent_context) {
                     Ok(spec) => Ok(spec),
                     Err(second) => Err(combined_failure(&target.model, &primary, Some((&fallback.model, &second)))),
                 }
@@ -760,7 +849,10 @@ fn read_plan_file(root: &std::path::Path, input: &Value) -> Result<String, Strin
     }
     let text = String::from_utf8(bytes).map_err(|_| "file is not UTF-8 text")?;
     let lines: Vec<&str> = text.lines().collect();
-    let start = input["start_line"].as_u64().unwrap_or(1) as usize;
+    if lines.is_empty() {
+        return Ok("(empty file)".into());
+    }
+    let start = input["start_line"].as_u64().unwrap_or(1).max(1) as usize;
     let end = input["end_line"].as_u64().map(|n| n as usize).unwrap_or(lines.len());
     if start > lines.len() || end < start {
         return Err(format!("invalid range {start}-{end}; file has {} lines", lines.len()));
@@ -774,14 +866,60 @@ fn read_plan_file(root: &std::path::Path, input: &Value) -> Result<String, Strin
     Ok(out)
 }
 
+fn find_plan_rg() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("rg.exe"))
+        .chain(std::env::split_paths(&path).map(|dir| dir.join("rg")))
+        .find(|candidate| candidate.is_file())
+}
+
 fn search_plan_files(root: &std::path::Path, input: &Value) -> Result<String, String> {
     let pattern = input["pattern"].as_str().ok_or("missing pattern")?;
+    let regex = input["regex"].as_bool().unwrap_or(false);
     let base = match input["path"].as_str().filter(|path| !path.is_empty()) {
         Some(path) => plan_path(root, path)?,
         None => root.to_path_buf(),
     };
     if !base.is_dir() {
         return Ok(base.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+    }
+    if let Some(rg) = find_plan_rg() {
+        let mut command = std::process::Command::new(rg);
+        command
+            .current_dir(root)
+            .args([
+                "--line-number",
+                "--column",
+                "--no-heading",
+                "--color=never",
+                "--max-columns=400",
+                "--max-count=100",
+                "--max-filesize=2M",
+                "--glob",
+                "!.git/**",
+                "--glob",
+                "!target/**",
+                "--glob",
+                "!node_modules/**",
+                "--ignore-case",
+            ]);
+        if !regex {
+            command.arg("--fixed-strings");
+        }
+        command.arg("--").arg(pattern).arg(&base);
+        if let Ok(output) = command.output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                let lines: Vec<&str> = text.lines().take(50).collect();
+                if !lines.is_empty() {
+                    return Ok(lines.join("\n"));
+                }
+                return Ok("No matches".into());
+            } else if output.status.code() == Some(1) {
+                return Ok("No matches".into());
+            }
+        }
     }
     let needle = pattern.to_lowercase();
     let mut output = Vec::new();
@@ -824,12 +962,439 @@ fn collect_plan_searches(root: &std::path::Path, dir: &std::path::Path, needle: 
 }
 
 
+/// Structured verdict returned by an isolated blind review turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewVerdict {
+    pub passed: bool,
+    pub report: String,
+}
+
+fn parse_review_verdict(raw: &str) -> ReviewVerdict {
+    let trimmed = raw.trim();
+    let first_line = trimmed.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim();
+    let passed = first_line.to_ascii_uppercase().starts_with("VERDICT: PASS");
+    ReviewVerdict { passed, report: trimmed.to_string() }
+}
+
+fn build_blind_review_prompt(
+    user_request: &str,
+    plan_spec: Option<&str>,
+    diff: &str,
+    verify_summary: Option<&str>,
+) -> String {
+    let mut prompt = String::new();
+    prompt.push_str("Judge the diff strictly against the request and plan.\n");
+    prompt.push_str("Flag ONLY real bugs, missing requirements, security/edge-case breaks, or test reward hacking (weakened assertions, skipped tests, mocked-out internal logic). Ignore formatting/style nitpicks.\n");
+    prompt.push_str("The first non-empty line MUST be exactly `VERDICT: PASS` or `VERDICT: FAIL`.\n");
+    prompt.push_str("On FAIL, list at most 5 blocking findings in the form `file:line — issue — minimal fix`.\n\n");
+    prompt.push_str("Request:\n");
+    prompt.push_str(&user_request.chars().take(4_000).collect::<String>());
+    if let Some(plan) = plan_spec.map(str::trim).filter(|s| !s.is_empty()) {
+        prompt.push_str("\n\n<kiri_plan>\n");
+        prompt.push_str(&plan.chars().take(4_000).collect::<String>());
+        prompt.push_str("\n</kiri_plan>");
+    }
+    if let Some(verify) = verify_summary.map(str::trim).filter(|s| !s.is_empty()) {
+        prompt.push_str("\n\nVerification summary:\n");
+        prompt.push_str(&verify.chars().take(2_000).collect::<String>());
+    }
+    prompt.push_str("\n\nDiff:\n");
+    prompt.push_str(&diff.chars().take(16_000).collect::<String>());
+    prompt
+}
+
+fn blind_review_direct(
+    config: &BrokerConfig,
+    target: &RoleTarget,
+    prompt: &str,
+    root: &Path,
+    cancel: &Cancel,
+) -> Result<ReviewVerdict, String> {
+    let review_client = plan_client(config, target);
+    let mut history = vec![
+        json!({"role": "system", "content": role_job("review")}),
+        json!({"role": "user", "content": prompt}),
+    ];
+    let schema = vec![json!({"type":"function","function":{"name":"read_file","description":"Read numbered file lines; path is relative to the project root.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["path"]}}})];
+    let mut read_calls = 0usize;
+    for _ in 0..4 {
+        let body = client::request_body(&review_client, &history, &schema);
+        let result = client::stream(&review_client, &body, |_| {}, cancel)?;
+        if result.tool_calls.is_empty() {
+            return if result.text.trim().is_empty() {
+                Err("review specialist returned no verdict".into())
+            } else {
+                Ok(parse_review_verdict(&result.text))
+            };
+        }
+        let calls: Vec<Value> = result
+            .tool_calls
+            .iter()
+            .map(|call| json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}}))
+            .collect();
+        history.push(json!({"role":"assistant","content":"","tool_calls":calls}));
+        for call in result.tool_calls {
+            let output = match call.name.as_str() {
+                "read_file" => {
+                    if read_calls >= 3 {
+                        Err("review read_file cap reached (3)".into())
+                    } else {
+                        read_calls += 1;
+                        read_plan_file(root, &call.input()?)
+                    }
+                }
+                other => Err(format!("tool not allowed for review: {other}")),
+            };
+            let content = match output {
+                Ok(text) => text,
+                Err(error) => format!("Error: {error}"),
+            };
+            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content}));
+        }
+    }
+    Err("review specialist reached its 4-request cap without producing a verdict".into())
+}
+
+fn blind_review_run(
+    config: &BrokerConfig,
+    target: &RoleTarget,
+    prompt: &str,
+    root: &Path,
+    cancel: &Cancel,
+) -> Result<ReviewVerdict, String> {
+    match dispatch_for(target)? {
+        Dispatch::Direct => blind_review_direct(config, target, prompt, root, cancel),
+        Dispatch::Cli(engine) => {
+            let raw = cli_call("review", engine, target, prompt, root)?;
+            if raw.trim().is_empty() {
+                Err("review specialist returned no verdict".into())
+            } else {
+                Ok(parse_review_verdict(&raw))
+            }
+        }
+    }
+}
+
+/// Runs an isolated blind review against the worktree diff using the configured `review` role.
+#[allow(dead_code)]
+pub(crate) fn blind_review_turn(
+    config: &BrokerConfig,
+    user_request: &str,
+    plan_spec: Option<&str>,
+    diff: &str,
+    verify_summary: Option<&str>,
+    root: &Path,
+    cancel: &Cancel,
+) -> Result<ReviewVerdict, String> {
+    let target = config
+        .roles
+        .get("review")
+        .ok_or_else(|| "no specialist model is assigned to `review` in kiri's crew settings".to_string())?;
+    let prompt = build_blind_review_prompt(user_request, plan_spec, diff, verify_summary);
+    match blind_review_run(config, target, &prompt, root, cancel) {
+        Ok(verdict) => Ok(verdict),
+        Err(primary) => {
+            if let Some(fallback) = config.fallbacks.get("review").filter(|t| !t.model.trim().is_empty()) {
+                blind_review_run(config, fallback, &prompt, root, cancel)
+                    .map_err(|second| combined_failure(&target.model, &primary, Some((&fallback.model, &second))))
+            } else {
+                Err(combined_failure(&target.model, &primary, None))
+            }
+        }
+    }
+}
+
+fn plan_tool_loop(
+    config: &BrokerConfig,
+    target: &RoleTarget,
+    system_prompt: &str,
+    user_prompt: &str,
+    root: &Path,
+    cancel: &Cancel,
+    max_requests: usize,
+) -> Result<String, String> {
+    let plan_client = plan_client(config, target);
+    let mut history = vec![
+        json!({"role": "system", "content": system_prompt}),
+        json!({"role": "user", "content": user_prompt}),
+    ];
+    let schema = vec![
+        json!({"type":"function","function":{"name":"read_file","description":"Read numbered file lines; path is relative to the project root.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["path"]}}}),
+        json!({"type":"function","function":{"name":"search_files","description":"Search file names or UTF-8 file lines in the project read-only. Returns relative path[:line:content] lines.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"regex":{"type":"boolean"}},"required":["pattern"]}}}),
+    ];
+    for _ in 0..max_requests {
+        let body = client::request_body(&plan_client, &history, &schema);
+        let result = client::stream(&plan_client, &body, |_| {}, cancel)?;
+        if result.tool_calls.is_empty() {
+            return if result.text.trim().is_empty() {
+                Err("plan specialist returned no output".into())
+            } else {
+                Ok(result.text.trim().to_string())
+            };
+        }
+        let calls: Vec<Value> = result
+            .tool_calls
+            .iter()
+            .map(|call| json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}}))
+            .collect();
+        history.push(json!({"role":"assistant","content":"","tool_calls":calls}));
+        for call in result.tool_calls {
+            let output = match call.name.as_str() {
+                "search_files" => search_plan_files(root, &call.input()?).map_err(|error| format!("plan search_files: {error}")),
+                "read_file" => read_plan_file(root, &call.input()?).map_err(|error| format!("plan read_file: {error}")),
+                other => Err(format!("only search_files and read_file are available; rejected {other}")),
+            };
+            let content = match output {
+                Ok(text) => text,
+                Err(error) => format!("Error: {error}"),
+            };
+            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content}));
+        }
+    }
+    Err(format!("plan specialist reached its {max_requests}-request cap without producing output"))
+}
+
+fn run_plan_prompt(
+    config: &BrokerConfig,
+    system_prompt: &str,
+    user_prompt: &str,
+    root: &Path,
+    cancel: &Cancel,
+    max_requests: usize,
+) -> Result<String, String> {
+    let target = config
+        .roles
+        .get("plan")
+        .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
+    let run_one = |t: &RoleTarget| match dispatch_for(t)? {
+        Dispatch::Direct => plan_tool_loop(config, t, system_prompt, user_prompt, root, cancel, max_requests),
+        Dispatch::Cli(engine) => {
+            let answer = cli_call("plan", engine, t, user_prompt, root)?;
+            if answer.trim().is_empty() { Err("plan specialist returned no output".into()) } else { Ok(answer.trim().to_string()) }
+        }
+    };
+    match run_one(target) {
+        Ok(out) => Ok(out),
+        Err(primary) => {
+            if let Some(fallback) = config.fallbacks.get("plan").filter(|t| !t.model.trim().is_empty()) {
+                run_one(fallback).map_err(|second| combined_failure(&target.model, &primary, Some((&fallback.model, &second))))
+            } else {
+                Err(combined_failure(&target.model, &primary, None))
+            }
+        }
+    }
+}
+
+/// Asks the configured `plan` role for 3-5 high-leverage architecture/edge-case questions for `/grill`.
+#[allow(dead_code)]
+pub(crate) fn grill_questions(
+    config: &BrokerConfig,
+    topic: &str,
+    root: &Path,
+    cancel: &Cancel,
+) -> Result<String, String> {
+    let files = project_file_list(root, 150);
+    let mut prompt = String::new();
+    if !files.is_empty() {
+        prompt.push_str(&format!("Project files (first {}):\n{}\n\n", files.len(), files.join("\n")));
+    }
+    prompt.push_str(&format!(
+        "Inspect the relevant code first, then output 3-5 numbered, high-leverage architecture or edge-case questions for the topic below. Each question must end with a concise recommended default (`[default: ...]`). No code, no narration.\n\nTopic:\n{}",
+        topic.chars().take(4_000).collect::<String>()
+    ));
+    run_plan_prompt(
+        config,
+        "You are a read-only planning interviewer. Inspect the repository first and ask only high-leverage numbered questions with [default: ...].",
+        &prompt,
+        root,
+        cancel,
+        6,
+    )
+}
+
+/// Turns a `/grill` topic, questions, and answers into a surgical `<kiri_plan>` spec.
+#[allow(dead_code)]
+pub(crate) fn grill_to_spec(
+    config: &BrokerConfig,
+    topic: &str,
+    questions: &str,
+    answers: &str,
+    root: &Path,
+    cancel: &Cancel,
+) -> Result<String, String> {
+    let prompt = format!(
+        "Turn the topic, questions, and answers below into a surgical coding spec using atomic `## Task N` blocks. Each block must contain:\n- Read ONLY: file:start-end\n- Edit ONLY: file\n- Exact change:\n- Verification & Build:\n\nHard testing rules to include in the spec: max 5-8 high-signal behavior/integration tests per task; never test compiler/linter guarantees; never mock internal logic under test.\n\nTopic:\n{topic}\n\nQuestions:\n{questions}\n\nAnswers:\n{answers}"
+    );
+    run_plan_prompt(
+        config,
+        "You are a read-only repository planning specialist. Produce only a concise, surgical multi-task spec with verified paths.",
+        &prompt,
+        root,
+        cancel,
+        4,
+    )
+}
+
 /// Executes one MCP tool call and returns the compact evidence block.
 pub fn handle_tool_call(config: &BrokerConfig, name: &str, arguments: &Value) -> Result<String, String> {
     let role = role_for_tool(name).ok_or_else(|| format!("unknown specialist tool `{name}`"))?;
     let prompt = build_prompt(role, arguments);
     let raw = call_specialist(config, role, &prompt)?;
     Ok(compact_evidence(role, &raw))
+}
+
+fn capture_git_diff(root: &Path) -> String {
+    let status = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["status", "--short"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let diff = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["diff", "HEAD"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let mut combined = String::new();
+    if !status.trim().is_empty() {
+        combined.push_str("Status:\n");
+        combined.push_str(status.trim());
+        combined.push_str("\n\n");
+    }
+    if !diff.trim().is_empty() {
+        combined.push_str("Diff:\n");
+        combined.push_str(diff.trim());
+    }
+    combined.chars().take(16_000).collect()
+}
+
+fn specialist_tool_loop(
+    config: &BrokerConfig,
+    role: &str,
+    target: &RoleTarget,
+    arguments: &Value,
+    root: &Path,
+    cancel: &Cancel,
+) -> Result<String, String> {
+    let mut client_cfg = plan_client(config, target);
+    if matches!(role, "scout" | "web")
+        && client_cfg.effort.is_none()
+        && client_cfg.model.strip_prefix("vercel/").unwrap_or(&client_cfg.model).starts_with("deepseek/deepseek-v4.1-flash")
+    {
+        client_cfg.effort = Some("none".into());
+    }
+    let mut args = arguments.clone();
+    if role == "review" && args.get("diff").and_then(Value::as_str).map(str::trim).unwrap_or("").is_empty() {
+        let captured = capture_git_diff(root);
+        if !captured.is_empty() {
+            if let Some(obj) = args.as_object_mut() {
+                obj.insert("diff".into(), json!(captured));
+            }
+        }
+    }
+    let prompt = build_prompt(role, &args);
+    let mut history = vec![
+        json!({"role": "system", "content": role_job(role)}),
+        json!({"role": "user", "content": prompt}),
+    ];
+    let (max_requests, schema) = if role == "scout" {
+        (
+            5usize,
+            vec![
+                json!({"type":"function","function":{"name":"read_file","description":"Read numbered file lines; path is relative to the project root.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["path"]}}}),
+                json!({"type":"function","function":{"name":"search_files","description":"Search file names or UTF-8 file lines in the project read-only.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"regex":{"type":"boolean"}},"required":["pattern"]}}}),
+            ],
+        )
+    } else {
+        (
+            4usize,
+            vec![
+                json!({"type":"function","function":{"name":"read_file","description":"Read numbered file lines; path is relative to the project root.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["path"]}}}),
+            ],
+        )
+    };
+    let mut read_calls = 0usize;
+    for _ in 0..max_requests {
+        let body = client::request_body(&client_cfg, &history, &schema);
+        let result = client::stream(&client_cfg, &body, |_| {}, cancel)?;
+        if result.tool_calls.is_empty() {
+            return if result.text.trim().is_empty() {
+                Err(format!("{role} specialist returned no answer"))
+            } else {
+                Ok(result.text.trim().to_string())
+            };
+        }
+        let calls: Vec<Value> = result.tool_calls.iter().map(|call| {
+            json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}})
+        }).collect();
+        history.push(json!({"role":"assistant","content":"","tool_calls":calls}));
+        for call in result.tool_calls {
+            let output = match call.name.as_str() {
+                "read_file" => {
+                    if role == "review" && read_calls >= 3 {
+                        Err("review read_file cap reached (3)".into())
+                    } else {
+                        read_calls += 1;
+                        read_plan_file(root, &call.input()?)
+                    }
+                }
+                "search_files" if role == "scout" => search_plan_files(root, &call.input()?),
+                other => Err(format!("tool not allowed for {role}: {other}")),
+            };
+            let content = match output {
+                Ok(text) => text,
+                Err(error) => format!("Error: {error}"),
+            };
+            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content}));
+        }
+    }
+    Err(format!("{role} specialist reached its {max_requests}-request cap without producing evidence"))
+}
+
+/// Executes one specialist tool call in-process with access to the project root and cancel token.
+#[allow(dead_code)]
+pub(crate) fn handle_tool_call_at(
+    config: &BrokerConfig,
+    name: &str,
+    arguments: &Value,
+    root: &Path,
+    cancel: &Cancel,
+) -> Result<String, String> {
+    let role = role_for_tool(name).ok_or_else(|| format!("unknown specialist tool `{name}`"))?;
+    let target = config
+        .roles
+        .get(role)
+        .ok_or_else(|| format!("no specialist model is assigned to `{role}` in kiri's crew settings"))?;
+    match dispatch_for(target)? {
+        Dispatch::Cli(engine) => {
+            let prompt = build_prompt(role, arguments);
+            let raw = cli_call(role, engine, target, &prompt, root)?;
+            Ok(compact_evidence(role, &raw))
+        }
+        Dispatch::Direct => {
+            if matches!(role, "scout" | "review") {
+                match specialist_tool_loop(config, role, target, arguments, root, cancel) {
+                    Ok(raw) => Ok(compact_evidence(role, &raw)),
+                    Err(primary) => {
+                        if let Some(fallback) = config.fallbacks.get(role).filter(|t| !t.model.trim().is_empty()) {
+                            let raw = specialist_tool_loop(config, role, fallback, arguments, root, cancel)
+                                .map_err(|second| combined_failure(&target.model, &primary, Some((&fallback.model, &second))))?;
+                            Ok(compact_evidence(role, &raw))
+                        } else {
+                            Err(combined_failure(&target.model, &primary, None))
+                        }
+                    }
+                }
+            } else {
+                handle_tool_call(config, name, arguments)
+            }
+        }
+    }
 }
 
 fn tool_result(text: String, is_error: bool) -> Value {
@@ -1229,7 +1794,7 @@ mod tests {
         );
         let root = std::env::temp_dir();
         let message = format!("rename the helper x to y {}", "a".repeat(7_000));
-        let spec = plan_task_at(&config, &message, &root).unwrap();
+        let spec = plan_task_at(&config, &message, &root, &Cancel::default(), None).unwrap();
         let request = server.join().unwrap();
         assert_eq!(
             spec,
@@ -1271,7 +1836,7 @@ mod tests {
         assert!(dispatch_for(&RoleTarget::default()).unwrap_err().contains("no model"));
         let empty = BrokerConfig::default();
         assert!(call_specialist(&empty, "plan", "x").unwrap_err().contains("no specialist model"));
-        assert!(plan_task_at(&empty, "rename x", &std::env::temp_dir()).unwrap_err().contains("no specialist model"));
+        assert!(plan_task_at(&empty, "rename x", &std::env::temp_dir(), &Cancel::default(), None).unwrap_err().contains("no specialist model"));
     }
 
     static CLI_SEEN: std::sync::Mutex<Option<(String, String, Option<String>, String)>> = std::sync::Mutex::new(None);
@@ -1328,7 +1893,7 @@ mod tests {
             assert!(call_specialist(&config, "scout", "find main").unwrap_err().contains("no answer"));
             // CLI planners receive the same read-only planning instructions as the direct planner.
             config.roles.insert("plan".into(), RoleTarget { model: "opencode/planner".into(), ..Default::default() });
-            let spec = plan_task_at(&config, "rename x in src/main.rs", &std::env::temp_dir()).unwrap();
+            let spec = plan_task_at(&config, "rename x in src/main.rs", &std::env::temp_dir(), &Cancel::default(), None).unwrap();
             assert!(spec.starts_with("answer from OpenCode"), "{spec}");
             let seen = CLI_SEEN.lock().unwrap().clone().unwrap();
             assert_eq!(seen.0, "plan");
@@ -1373,12 +1938,45 @@ mod tests {
                 RoleTarget { model: "codex/error".into(), ..Default::default() },
             );
             config.fallbacks.insert("plan".into(), RoleTarget { model: "agy/gemini-pro".into(), ..Default::default() });
-            let spec = plan_task_at(&config, "rename x", &std::env::temp_dir()).unwrap();
+            let spec = plan_task_at(&config, "rename x", &std::env::temp_dir(), &Cancel::default(), None).unwrap();
             assert!(spec.contains("Antigravity"), "{spec}");
             config.fallbacks.insert("plan".into(), RoleTarget { model: "codex/error".into(), ..Default::default() });
-            let failed = plan_task_at(&config, "rename x", &std::env::temp_dir()).unwrap_err();
+            let failed = plan_task_at(&config, "rename x", &std::env::temp_dir(), &Cancel::default(), None).unwrap_err();
             assert!(failed.contains("primary") && failed.contains("fallback"), "{failed}");
             assert!(!failed.contains('\n'));
         });
+    }
+
+    #[test]
+    fn read_plan_file_handles_zero_start_and_empty_files() {
+        let root = std::env::temp_dir().join(format!("kiri-plan-read-zero-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("empty.txt"), "").unwrap();
+        std::fs::write(root.join("lines.txt"), "alpha\nbeta\n").unwrap();
+        let empty = read_plan_file(&root, &json!({"path":"empty.txt","start_line":0,"end_line":5})).unwrap();
+        assert_eq!(empty, "(empty file)");
+        let first = read_plan_file(&root, &json!({"path":"lines.txt","start_line":0,"end_line":1})).unwrap();
+        assert_eq!(first, "1: alpha");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn blind_review_verdict_parses_pass_and_fail() {
+        let pass = parse_review_verdict("\nVERDICT: PASS\nAll checks good.");
+        assert!(pass.passed);
+        let fail = parse_review_verdict("VERDICT: FAIL\nsrc/a.rs:10 — bug — fix it");
+        assert!(!fail.passed && fail.report.contains("src/a.rs:10"));
+    }
+
+    #[test]
+    fn plan_instructions_include_agents_md_when_present() {
+        let root = std::env::temp_dir().join(format!("kiri-plan-agents-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let without = plan_instructions("do x", &root, None);
+        assert!(!without.contains("<project_rules>"));
+        std::fs::write(root.join("AGENTS.md"), "Always run cargo build --release --bins.").unwrap();
+        let with = plan_instructions("do x", &root, None);
+        assert!(with.contains("<project_rules>") && with.contains("cargo build --release --bins"));
+        std::fs::remove_dir_all(root).ok();
     }
 }

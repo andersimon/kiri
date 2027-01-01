@@ -37,7 +37,8 @@ impl ClientConfig {
             return Self { base_url: LLAMA_BASE_URL.into(), model: name, effort: None };
         }
         let model = model.strip_prefix("vercel/").map(String::from).unwrap_or(model);
-        Self { base_url: GATEWAY_BASE_URL.into(), model, effort: None }
+        let effort = model.starts_with("deepseek/deepseek-v4.1-flash").then(|| "low".into());
+        Self { base_url: GATEWAY_BASE_URL.into(), model, effort }
     }
 
     pub fn is_local(&self) -> bool {
@@ -53,11 +54,19 @@ impl ClientConfig {
 /// Only models whose provider-reported levels kiri knows are listed here; no generic Medium fallback.
 pub fn supported_efforts(model: &str) -> &'static [&'static str] {
     let model = model.strip_prefix("vercel/").unwrap_or(model);
-    if model.starts_with("deepseek/deepseek-v4.1-flash") || model == "moonshotai/kimi-k3.1-pro" {
+    if model.starts_with("deepseek/deepseek-v4.1-flash") {
+        &["none", "low", "high", "max"]
+    } else if model == "moonshotai/kimi-k3.1-pro" {
         &["low", "high", "max"]
     } else {
         &[]
     }
+}
+
+pub fn vercel_api_key() -> Option<String> {
+    almacen::lee("vercel")
+        .map(|key| key.entera().to_string())
+        .or_else(|| std::env::var("AI_GATEWAY_API_KEY").ok().filter(|value| !value.trim().is_empty()))
 }
 
 pub fn default_model() -> &'static str {
