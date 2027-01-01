@@ -116,6 +116,7 @@ fn role_job(role: &str) -> &'static str {
     match role {
         "web" => "You research web pages and documentation. Use available URLs and reliable current sources. Return only concise evidence with URLs. Change no files.",
         "scout" => "You search the repository and read logs. Answer with file paths and line numbers. Change nothing.",
+        "plan" => "You turn a coding request into a concise surgical spec. Return only these lines: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. Change nothing.",
         "review" => "You review blind: judge the changes by what they are, not who made them or why. Report what is wrong with file and line, confidence and the smallest fix. Change nothing.",
         _ => "You gather concise evidence for another agent. Return only structured findings with paths or URLs. Change nothing.",
     }
@@ -422,6 +423,23 @@ pub fn call_specialist(config: &BrokerConfig, role: &str, prompt: &str) -> Resul
     let response = http_post_json(&resolved.endpoint, &headers, &body.to_string(), Duration::from_secs(90))?;
     let parsed: Value = serde_json::from_str(&response).map_err(|error| format!("specialist response was not JSON: {error}"))?;
     extract_chat_content(&parsed).ok_or_else(|| "specialist response had no message content".to_string())
+}
+
+/// Asks the configured `plan` specialist for a concise surgical spec for one coding turn.
+pub fn plan_task(config: &BrokerConfig, user_message: &str) -> Result<String, String> {
+    let configured = config
+        .roles
+        .get("plan")
+        .is_some_and(|target| !target.model.trim().is_empty());
+    if !configured {
+        return Err("no specialist model is assigned to `plan` in kiri's crew settings".into());
+    }
+    let clipped: String = user_message.chars().take(6_000).collect();
+    let prompt = format!(
+        "Return only a concise surgical spec for the coding request below. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
+    );
+    let raw = call_specialist(config, "plan", &prompt)?;
+    Ok(raw.trim().to_string())
 }
 
 /// Executes one MCP tool call and returns the compact evidence block.
@@ -764,5 +782,49 @@ mod tests {
         server.join().unwrap();
         assert!(summary.contains("Found src/main.rs"), "{summary}");
         assert!(summary.contains("paths:") && summary.contains("urls:"));
+    }
+
+    #[test]
+    fn plan_task_requests_and_returns_a_raw_spec() {
+        use std::net::TcpListener;
+        assert!(plan_task(&BrokerConfig::default(), "rename x").is_err());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut bytes = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                let read = std::io::Read::read(&mut stream, &mut buffer).unwrap_or(0);
+                bytes.extend_from_slice(&buffer[..read]);
+                let complete = String::from_utf8_lossy(&bytes).split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                    let length = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+                    body.len() >= length.unwrap_or(0)
+                });
+                if complete || read == 0 {
+                    break;
+                }
+            }
+            let request = String::from_utf8_lossy(&bytes).into_owned();
+            let body = json!({"choices":[{"message":{"content":"  Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test  \n"}}]}).to_string();
+            let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", body.len(), body);
+            std::io::Write::write_all(&mut stream, reply.as_bytes()).unwrap();
+            request
+        });
+        let mut config = BrokerConfig::default();
+        config.roles.insert(
+            "plan".into(),
+            RoleTarget { model: "ollama/plan-9b".into(), base_url: Some(format!("http://127.0.0.1:{port}")), ..Default::default() },
+        );
+        let message = format!("rename the helper x to y {}", "a".repeat(7_000));
+        let spec = plan_task(&config, &message).unwrap();
+        let request = server.join().unwrap();
+        assert_eq!(
+            spec,
+            "Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test"
+        );
+        assert!(request.contains("rename the helper x to y"), "{}", request);
+        assert!(!request.contains(&"a".repeat(6_001)), "user message was not clipped");
+        assert!(request.contains("Read ONLY: file:start-end"), "{}", request);
     }
 }

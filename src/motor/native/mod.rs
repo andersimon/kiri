@@ -26,7 +26,20 @@ use tools::{NativeTools, ToolOutput};
 
 pub const ENGINE_ID: &str = "kiri-agent";
 pub const ENGINE_NAME: &str = "Kiri Agent";
-const MAX_REQUESTS_PER_TURN: usize = 40;
+const MAX_REQUESTS_PER_TURN: usize = 80;
+
+/// Decides whether a user turn is a real coding request worth planning before acting.
+fn substantive_coding_turn(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.chars().count() < 24 {
+        return false;
+    }
+    let single_line = !trimmed.contains('\n');
+    if single_line && trimmed.ends_with('?') && trimmed.split_whitespace().count() <= 12 {
+        return false;
+    }
+    true
+}
 
 /// Everything a native engine needs. `broker` is constructed from kiri settings, not from an external process.
 #[derive(Debug, Clone)]
@@ -222,6 +235,26 @@ fn worker(
             }
             Command::Prompt(text) => {
                 cancel.reset();
+                let mut text = text;
+                if substantive_coding_turn(&text)
+                    && specialists.roles.get("plan").is_some_and(|target| !target.model.trim().is_empty())
+                {
+                    if cancel.is_stopped() {
+                        emit(Suceso::FinTurno { error: None });
+                        continue;
+                    }
+                    emit(Suceso::Texto("Planning with @plan...\n".into()));
+                    emit(Suceso::FinTexto);
+                    match broker::plan_task(&specialists, &text) {
+                        Ok(spec) if !spec.trim().is_empty() => {
+                            text = format!("<kiri_plan>\n{}\n</kiri_plan>\n\n{}", spec.trim(), text);
+                        }
+                        _ => {
+                            emit(Suceso::Texto("Plan unavailable; continuing without a spec.\n".into()));
+                            emit(Suceso::FinTexto);
+                        }
+                    }
+                }
                 history.push(json!({"role":"user","content":text}));
                 let result = run_turn(
                     &mut client,
@@ -567,6 +600,73 @@ mod tests {
         assert!(seen.iter().any(|event| matches!(event, Suceso::Pensando(text) if text == "thinking")));
         assert!(seen.iter().any(|event| matches!(event, Suceso::Output(4))));
         assert!(seen.iter().any(|event| matches!(event, Suceso::Cache(read) if read.cached == 6 && read.fresh == 3)));
+        drop(agent);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn substantive_coding_turns_are_classified() {
+        assert!(!substantive_coding_turn("  hello  "));
+        assert!(!substantive_coding_turn("Why does this build fail?"));
+        assert!(substantive_coding_turn("rename the helper x to y in src/main.rs and rebuild"));
+    }
+
+    #[test]
+    fn substantive_turn_plans_once_and_prepends_spec() {
+        let root = std::env::temp_dir().join(format!("kiri-native-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let spec = "Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test";
+        let plan_reply = json!({"choices":[{"message":{"content": spec}}]}).to_string();
+        let plan_reply: &'static str = Box::leak(plan_reply.into_boxed_str());
+        let (plan_address, _plan_requests) = crate::claves::red::de_mentira::servidor(vec![(200, plan_reply)]);
+        let response = "data: {\"choices\":[{\"delta\":{\"content\":\"native answer\"}}]}\n\ndata: [DONE]".to_string();
+        let (port, server) = sse_server(vec![response]);
+        let mut config = local_config(root.clone(), port);
+        config.specialists.roles.insert(
+            "plan".into(),
+            broker::RoleTarget { model: "ollama/plan-9b".into(), base_url: Some(plan_address), ..Default::default() },
+        );
+        let (agent, heard) = KiriAgent::start(config);
+        let mut seen = Vec::new();
+        until(&heard, |event| matches!(event, Suceso::Sesion(_)), &mut seen);
+        agent.dice(Orden::Mensaje { texto: "rename the helper x to y in src/main.rs and rebuild".into(), imagenes: vec![] });
+        until(&heard, |event| matches!(event, Suceso::FinTurno { .. }), &mut seen);
+        let asked = server.join().unwrap();
+        assert!(seen.iter().any(|event| matches!(event, Suceso::Texto(text) if text == "Planning with @plan...\n")), "{seen:?}");
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].contains("<kiri_plan>"), "{}", asked[0]);
+        assert!(asked[0].contains("rename x"), "{}", asked[0]);
+        assert!(asked[0].contains("rename the helper x to y in src/main.rs and rebuild"), "{}", asked[0]);
+        drop(agent);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn trivial_hello_turn_makes_no_plan_request() {
+        let root = std::env::temp_dir().join(format!("kiri-native-noplan-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let plan_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        plan_listener.set_nonblocking(true).unwrap();
+        let plan_port = plan_listener.local_addr().unwrap().port();
+        let response = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]".to_string();
+        let (port, server) = sse_server(vec![response]);
+        let mut config = local_config(root.clone(), port);
+        config.specialists.roles.insert(
+            "plan".into(),
+            broker::RoleTarget {
+                model: "ollama/plan-9b".into(),
+                base_url: Some(format!("http://127.0.0.1:{plan_port}")),
+                ..Default::default()
+            },
+        );
+        let (agent, heard) = KiriAgent::start(config);
+        let mut seen = Vec::new();
+        until(&heard, |event| matches!(event, Suceso::Sesion(_)), &mut seen);
+        agent.dice(Orden::Mensaje { texto: "hello".into(), imagenes: vec![] });
+        until(&heard, |event| matches!(event, Suceso::FinTurno { .. }), &mut seen);
+        server.join().unwrap();
+        assert!(plan_listener.accept().is_err(), "plan specialist was called for a trivial turn");
+        assert!(!seen.iter().any(|event| matches!(event, Suceso::Texto(text) if text.starts_with("Planning with @plan"))), "{seen:?}");
         drop(agent);
         std::fs::remove_dir_all(root).ok();
     }
