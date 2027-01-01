@@ -125,7 +125,7 @@ fn fuentes(ia: Ia, donde: Donde, sitios: &Sitios) -> Vec<Fuente> {
         (Ia::Gemini, Donde::Proyecto) => vec![en_json(en(".gemini/settings.json"), &[DE_TODAS])],
         (Ia::Antigravity, Donde::ParaTodo) => vec![en_json(sitios.gemini.join("config/mcp_config.json"), &[DE_TODAS])],
         (Ia::Antigravity, Donde::Proyecto) => vec![en_json(en(".agents/mcp_config.json"), &[DE_TODAS])],
-        (Ia::Terminal, _) => vec![],
+        (Ia::KiriAgent | Ia::Terminal, _) => vec![],
     }
 }
 

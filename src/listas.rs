@@ -16,7 +16,7 @@ use crate::ias::{Habla, Ia, Instaladas};
 use crate::motor::acp::Acp;
 use crate::motor::claude::{self, Claude};
 use crate::motor::codex::Codex;
-use crate::motor::{Arranque, Capacidades, FALTA_ENTRAR, Lengua, Motor, Suceso};
+use crate::motor::{Arranque, Capacidades, FALTA_ENTRAR, Lengua, Motor, Suceso, native};
 use crate::piezas::ahora;
 
 /// Lo que se espera a que una IA diga lo suyo. Suele tardar un segundo.
@@ -44,7 +44,20 @@ impl Global for Listas {}
 impl Listas {
     /// Lo último que se sabe. `None` si esa IA aún no ha dicho nada en esa carpeta.
     pub fn de(ia: Ia, carpeta: &Path, cx: &App) -> Option<Arc<Capacidades>> {
+        if ia == Ia::KiriAgent {
+            return Some(Self::kiri_agent(cx));
+        }
         cx.try_global::<Self>()?.sabidas.get(&quien(ia, carpeta, cx)).cloned()
+    }
+
+    /// Kiri Agent's model list is always known: Vercel Token Pass plus local Ollama models.
+    pub fn kiri_agent(cx: &App) -> Arc<Capacidades> {
+        let local: Vec<String> = Claves::puestos(cx)
+            .iter()
+            .filter(|puesto| puesto.proveedor.id == "ollama")
+            .flat_map(|puesto| puesto.modelos.iter().map(|modelo| modelo.id.clone()))
+            .collect();
+        Arc::new(native::capabilities_with_local(&local))
     }
 
     /// Lo que acaba de decir un hilo. Se guarda para la próxima vez.
@@ -77,6 +90,11 @@ impl Listas {
     /// Trae lo que dijo la última vez y, si no hay, ya es viejo o su programa ha cambiado, se le pregunta por detrás. A
     /// las que no son Claude, solo si se está mirando su lista: preguntarles es abrirlas en esa carpeta.
     pub fn pide(ia: Ia, carpeta: &Path, mirando: bool, cx: &mut App) {
+        // Kiri Agent knows its models without opening a program or waiting for discovery.
+        if ia == Ia::KiriAgent {
+            Self::trae(quien(ia, carpeta, cx), true, cx);
+            return;
+        }
         // Mientras no se sepa dónde está el programa no se puede preguntar: ya se pedirá otra vez.
         if Instaladas::se_sabe(cx) {
             Self::trae(quien(ia, carpeta, cx), ia == Ia::Claude || mirando, cx);
@@ -109,6 +127,11 @@ impl Listas {
     }
 
     fn trae(quien: Quien, preguntando: bool, cx: &mut App) {
+        if quien.0 == Ia::KiriAgent {
+            let sabe = Self::kiri_agent(cx);
+            cx.default_global::<Self>().sabidas.insert(quien, sabe);
+            return;
+        }
         let antes = cx.try_global::<Self>().and_then(|listas| listas.pedidas.get(&quien).copied());
         if antes.is_some_and(|preguntada| preguntada || !preguntando) {
             return;
@@ -182,6 +205,7 @@ async fn pregunta(
             (argumentos, Box::new(Claude::default()))
         }
         Habla::Codex => (vec!["app-server".into()], Box::new(Codex::nueva(&donde, None, None, "default"))),
+        Habla::Native => return None,
         Habla::Comun(suyos) => (suyos.iter().map(ToString::to_string).collect(), Box::new(Acp::nueva(&donde, None))),
         Habla::SoloTerminal => return None,
     };

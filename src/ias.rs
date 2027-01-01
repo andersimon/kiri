@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 pub enum Ia {
     Claude,
     Codex,
+    KiriAgent,
     Antigravity,
     Copilot,
     OpenCode,
@@ -26,6 +27,8 @@ pub enum Ia {
 pub enum Habla {
     Claude,
     Codex,
+    /// Native in-process engine: no external program or protocol adapter.
+    Native,
     /// El protocolo común, con lo que hay que añadir al programa para que lo hable.
     Comun(&'static [&'static str]),
     /// No es una IA: es un terminal.
@@ -55,9 +58,10 @@ pub struct Ficha {
 }
 
 impl Ia {
-    pub const TODAS: [Ia; 8] = [
+    pub const TODAS: [Ia; 9] = [
         Ia::Claude,
         Ia::Codex,
+        Ia::KiriAgent,
         Ia::Antigravity,
         Ia::Copilot,
         Ia::OpenCode,
@@ -85,6 +89,15 @@ impl Ia {
                 instala: Some("winget install --id OpenAI.Codex -e"),
                 entra: Entra::Con { orden: &["login"], codigo: Some(&["login", "--device-auth"]) },
                 cuenta: "ai.account.codex",
+            },
+            Ia::KiriAgent => Ficha {
+                nombre: "Kiri Agent",
+                de: "kiri",
+                programa: "kiri-agent",
+                habla: Habla::Native,
+                instala: None,
+                entra: Entra::SinCuenta,
+                cuenta: "",
             },
             Ia::Antigravity => Ficha {
                 nombre: "Antigravity",
@@ -294,10 +307,11 @@ impl Instaladas {
     /// Mira el disco y el registro: fuera del hilo de la ventana.
     pub fn mira() -> Self {
         let sitios = sitios();
-        Self {
-            ias: Ia::TODAS.into_iter().filter_map(|ia| Some((ia, busca(ia, &sitios)?))).collect(),
-            npm: sitios.iter().map(|sitio| sitio.join("npm.cmd")).find(|npm| npm.is_file()),
-        }
+        let mut ias: HashMap<Ia, Encontrada> =
+            Ia::TODAS.into_iter().filter_map(|ia| Some((ia, busca(ia, &sitios)?))).collect();
+        // Kiri Agent runs in-process: there is no program to look for and it is always available.
+        ias.insert(Ia::KiriAgent, Encontrada { programa: PathBuf::from("kiri-agent"), prestada: false });
+        Self { ias, npm: sitios.iter().map(|sitio| sitio.join("npm.cmd")).find(|npm| npm.is_file()) }
     }
 
     pub fn programa(&self, ia: Ia) -> Option<PathBuf> {
@@ -365,6 +379,7 @@ mod pruebas {
         let en_un_terminal: Vec<&str> = Ia::TODAS.into_iter().filter(|ia| !ia.conversa()).map(Ia::nombre).collect();
         assert_eq!(en_un_terminal, ["Terminal"]);
         assert_eq!(Ia::Antigravity.ficha().habla, Habla::Comun(&["acp"]));
+        assert_eq!(Ia::KiriAgent.ficha().habla, Habla::Native);
     }
 
     #[test]

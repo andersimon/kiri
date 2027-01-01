@@ -30,7 +30,7 @@ fn su_guia(clase: Clase, ia: Ia) -> &'static str {
         (Ia::Grok, _) => {
             "https://github.com/xai-org/grok-build/tree/main/crates/codegen/xai-grok-pager/docs/user-guide"
         }
-        (Ia::Terminal, _) => "",
+        (Ia::KiriAgent | Ia::Terminal, _) => "",
     }
 }
 

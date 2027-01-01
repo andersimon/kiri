@@ -81,6 +81,18 @@ impl Taller {
         slot.and_then(|slot| Uso::sin_empezar(slot.clone()).nombre(&known))
     }
 
+    /// The real supported effort levels for the slot's chosen model.
+    fn crew_efforts(&self, slot: Option<&Gusto>, cx: &App) -> Vec<&'static str> {
+        let Some(slot) = slot else { return vec![] };
+        let folder = self.memoria.proyecto.clone().unwrap_or_default();
+        let own = Listas::de(slot.ia, &folder, cx).unwrap_or_default();
+        let known = Claves::sabe(slot.ia, slot.clave_de.as_deref(), own, cx);
+        Uso::sin_empezar(slot.clone())
+            .regla(&known)
+            .map(|rule| rule.pasos.into_iter().map(|step| step.valor).collect())
+            .unwrap_or_default()
+    }
+
     /// Claude's models, if there is an account of Claude's here to suggest them for.
     fn crew_suggestion(&self, cx: &App) -> std::collections::BTreeMap<Role, Gusto> {
         let here = Instaladas::cuales(cx).contains(&Ia::Claude) && Cuentas::como_esta(Ia::Claude, cx) != Situacion::FaltaEntrar;
@@ -170,13 +182,8 @@ impl Taller {
         let panel = self.crew_panel.as_ref();
         let draft = panel.map(|panel| &panel.draft);
         let slot = draft.and_then(|crew| crew.slots.get(&role)).cloned();
-        let effort = draft.and_then(|crew| crew.shown_effort(role)).unwrap_or_else(|| "off".into());
-        let level = match effort.as_str() {
-            "low" => "low",
-            "medium" => "medium",
-            "high" | "xhigh" | "max" => "high",
-            _ => "off",
-        };
+        let effort = draft.and_then(|crew| crew.shown_effort(role));
+        let levels = self.crew_efforts(slot.as_ref(), cx);
         let label = match &slot {
             None => t!("crew.same").into_owned(),
             Some(slot) => {
@@ -201,7 +208,23 @@ impl Taller {
             .on_click(cx.listener(move |this, _, window, cx| this.crew_chooses(role, window, cx)));
         button.style().flex_shrink = Some(1.);
         let picker = colgador(percha, button).flex().flex_1().min_w_0();
-        let effort_keys = [("off", None, "crew.effort.off"), ("low", Some("low"), "crew.effort.low"), ("medium", Some("medium"), "crew.effort.medium"), ("high", Some("high"), "crew.effort.high")];
+        let off_on = effort.is_none();
+        let off_button = Button::new(SharedString::from(format!("crew-effort-{}-off", role as usize)))
+            .xsmall()
+            .when(off_on, |button| button.primary())
+            .when(!off_on, |button| button.ghost())
+            .label(t!("crew.effort.off"))
+            .on_click(cx.listener(move |this, _, _, cx| this.crew_effort(role, None, cx)));
+        let level_buttons = levels.into_iter().map(|level| {
+            let on = effort.as_deref() == Some(level);
+            let label = crate::modelos::nombre_del_nivel(level).unwrap_or(level);
+            Button::new(SharedString::from(format!("crew-effort-{}-{level}", role as usize)))
+                .xsmall()
+                .when(on, |button| button.primary())
+                .when(!on, |button| button.ghost())
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| this.crew_effort(role, Some(level), cx)))
+        });
         let effort_pill = div()
             .h_flex()
             .flex_none()
@@ -211,15 +234,8 @@ impl Taller {
             .rounded(px(9.))
             .border_1()
             .border_color(t.line())
-            .children(effort_keys.into_iter().map(|(valor, guardar, key)| {
-                let on = level == valor;
-                Button::new(SharedString::from(format!("crew-effort-{}-{valor}", role as usize)))
-                    .xsmall()
-                    .when(on, |button| button.primary())
-                    .when(!on, |button| button.ghost())
-                    .label(t!(key))
-                    .on_click(cx.listener(move |this, _, _, cx| this.crew_effort(role, guardar, cx)))
-            }));
+            .child(off_button)
+            .children(level_buttons);
         let paid = slot.as_ref().is_some_and(|slot| slot.clave_de.is_some());
         let unguarded = slot.as_ref().is_some_and(|slot| !crate::conversacion::guards(role, slot.ia));
         // The limits are kept when the AI asks. These have not been seen to ask before everything.

@@ -159,6 +159,7 @@ impl Casa {
             _ if modelo.is_some_and(|modelo| !modelo.is_empty()) && matches!(ia, Ia::Copilot | Ia::OpenCode) => Self::Otra,
             Ia::Copilot => Self::GitHub,
             Ia::OpenCode => Self::OpenCode,
+            Ia::KiriAgent => Self::Otra,
             Ia::Grok => Self::Xai,
             Ia::Terminal => Self::Otra,
         })

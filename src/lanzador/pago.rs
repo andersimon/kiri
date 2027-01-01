@@ -25,7 +25,11 @@ fn para_guardar(gustos: &[Gusto], antes: &[Gusto]) -> Vec<Gusto> {
 /// Cómo se paga lo que se empiece así en esa carpeta.
 pub fn cobro_de(gusto: &Gusto, carpeta: Option<&Path>, cx: &App) -> Cobro {
     let (ia, clave_de) = (gusto.ia, gusto.clave_de.as_deref());
-    let propias = carpeta.and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default();
+    let propias = if ia == Ia::KiriAgent {
+        Listas::kiri_agent(cx)
+    } else {
+        carpeta.and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default()
+    };
     let sabe = Claves::sabe(ia, clave_de, propias, cx);
     let modelo = Uso::sin_empezar(gusto.clone()).va(&sabe).map(|(modelo, _)| modelo).or(gusto.modelo.clone());
     Claves::cobro(ia, clave_de, modelo.as_deref(), &sabe, cx)
@@ -56,7 +60,11 @@ impl Lanzador {
     pub(super) fn por_uso(&self, ia: Ia, cx: &App) -> Option<String> {
         let (uso, sabe) = (self.uso(ia), self.sabe(ia, cx));
         let modelo = uso.va(&sabe).map(|(modelo, _)| modelo).or(uso.gusto.modelo.clone());
-        let propias = self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default();
+        let propias = if ia == Ia::KiriAgent {
+            Listas::kiri_agent(cx)
+        } else {
+            self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default()
+        };
         Claves::por_uso(&crate::i18n::current(), ia, uso.gusto.clave_de.as_deref(), modelo.as_deref(), &propias, cx)
     }
 

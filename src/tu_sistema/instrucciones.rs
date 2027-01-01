@@ -89,6 +89,7 @@ fn lo_que_lee(ia: Ia, donde: Donde, sitios: &Sitios) -> (Vec<PathBuf>, PathBuf) 
                 let own = if older.is_file() { older } else { rules.join("instructions.md") };
                 (los_md_de(&rules), own)
             }
+            Ia::KiriAgent => (vec![], sitios.proyecto.join("AGENTS.md")),
             Ia::Claude | Ia::Terminal => (hay(std::slice::from_ref(&de_claude)), de_claude),
         };
     }
@@ -100,6 +101,7 @@ fn lo_que_lee(ia: Ia, donde: Donde, sitios: &Sitios) -> (Vec<PathBuf>, PathBuf) 
             (if suyas.is_empty() { hay(&[comun]) } else { suyas }, sitios.proyecto.join("CLAUDE.md"))
         }
         Ia::Codex => (uno(&en(&["AGENTS.override.md", "AGENTS.md"])), comun),
+        Ia::KiriAgent => (hay(&[comun.clone()]), comun),
         Ia::OpenCode => (uno(&en(&["AGENTS.md", "CLAUDE.md"])), comun),
         Ia::Copilot => (hay(&en(&[".github/copilot-instructions.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md"])), comun),
         Ia::Antigravity => (hay(&en(&["AGENTS.md", "GEMINI.md", ".agents/AGENTS.md", ".agents/GEMINI.md"])), comun),

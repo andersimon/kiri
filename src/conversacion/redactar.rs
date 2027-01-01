@@ -66,6 +66,7 @@ pub fn modos(ia: Ia) -> &'static [Modo] {
         // Habla la lengua común, y además tiene los mismos modos con casi los mismos nombres.
         Habla::Comun(_) if ia == Ia::Antigravity => &MODOS,
         Habla::Comun(_) => &SI_PREGUNTA_O_NO,
+        Habla::Native => &SI_PREGUNTA_O_NO,
         Habla::SoloTerminal => &[],
     }
 }

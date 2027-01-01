@@ -689,6 +689,25 @@ impl Conversacion {
         if aside && self.hilo.ia != Ia::Claude {
             return None;
         }
+        if self.hilo.ia == Ia::KiriAgent {
+            let chosen = modelo.unwrap_or_else(|| crate::motor::native::client::default_model());
+            let arranque = Arranque {
+                programa: PathBuf::from("kiri-agent"),
+                argumentos: vec![],
+                entorno: vec![],
+                paga: Default::default(),
+                carpeta: self.hilo.proyecto.clone(),
+            };
+            return Some(match Motor::arranca_native(&arranque, chosen) {
+                Ok((motor, sucesos)) => {
+                    if let Some(effort) = self.hilo.esfuerzo.clone() {
+                        motor.dice(Orden::Esfuerzo(effort));
+                    }
+                    Ok((motor, sucesos))
+                }
+                Err(error) => Err(t!("chat.failed_to_open", error = error).into_owned()),
+            });
+        }
         let esfuerzo = self.hilo.esfuerzo.as_deref();
         let (proyecto, modo) = (self.hilo.proyecto.to_string_lossy().into_owned(), self.hilo.modo.as_str());
         let mut away_held = false;
@@ -712,6 +731,7 @@ impl Conversacion {
                 let argumentos = delante.into_iter().chain(["app-server".into()]).collect();
                 (argumentos, Box::new(Codex::nueva(&proyecto, retoma, modelo.map(Into::into), modo).with_memory(memory)))
             }
+            Habla::Native => return None,
             Habla::Comun(argumentos) => {
                 let mut acp = Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into())).with_memory(memory);
                 // Of these, only OpenCode can be opened to ask kiri about everything, for `/away`.

@@ -307,6 +307,10 @@ impl Claves {
     pub fn que_lleva(ia: Ia, clave_de: Option<&str>, modelo: Option<&str>, cx: &App) -> Result<Lleva, String> {
         let modelo = modelo.map(String::from);
         let con = |paga| Lleva { paga, delante: vec![], modelo: modelo.clone() };
+        // Kiri Agent runs in-process and reads its own gateway key directly from the credential store.
+        if ia == Ia::KiriAgent {
+            return Ok(Lleva { paga: Entorno::default(), delante: vec![], modelo });
+        }
         let Some(id) = clave_de else {
             return Ok(match ia {
                 Ia::Claude => con(Self::solo_con_la_cuenta()),
@@ -403,7 +407,12 @@ impl Claves {
     /// Qué claves se le darían ahora a esa IA, sin decirlas: si cambia, lo que está abierto ya no vale. A OpenCode se le dan
     /// todas; a las demás, la del hilo.
     pub fn huella(ia: Ia, clave_de: Option<&str>, cx: &App) -> String {
-        let le_toca = |puesto: &&Puesto| puesto.listo() && (ia == Ia::OpenCode || Some(puesto.proveedor.id.as_str()) == clave_de);
+        let le_toca = |puesto: &&Puesto| {
+            puesto.listo()
+                && (ia == Ia::OpenCode
+                    || (ia == Ia::KiriAgent && puesto.proveedor.id == "vercel")
+                    || Some(puesto.proveedor.id.as_str()) == clave_de)
+        };
         let suyas = Self::puestos(cx).iter().filter(le_toca);
         suyas.map(|puesto| format!("{}{}", puesto.proveedor.id, puesto.tapada.as_deref().unwrap_or_default())).collect::<Vec<_>>().join(" ")
     }
@@ -495,6 +504,16 @@ fn cobro(
 ) -> Cobro {
     if ia == Ia::OpenCode && clave_de.is_none() && modelo.is_some_and(es_token_pass) {
         return Cobro::TokenPass;
+    }
+    if ia == Ia::KiriAgent && clave_de.is_none() {
+        let Some(modelo) = modelo else { return Cobro::TokenPass };
+        let bare = modelo.strip_prefix("vercel/").unwrap_or(modelo);
+        if bare.starts_with("ollama/") || bare.starts_with("local/") || bare.starts_with("llama") {
+            return if corre_fuera(bare) { Cobro::PuedeCobrar } else { Cobro::EnCasa };
+        }
+        if TOKEN_PASS_MODELS.iter().any(|(id, _)| *id == bare) {
+            return Cobro::TokenPass;
+        }
     }
     let en_casa = |id: &str| match puestos.iter().find(|puesto| puesto.proveedor.id == id) {
         Some(puesto) => puesto.listo() && !puesto.cobra(),

@@ -54,7 +54,8 @@ pub fn is_native_default_model(model: &str) -> bool {
 }
 
 /// The models the native engine presents to kiri's model picker. Token Pass slugs speak directly
-/// to the gateway; no OpenCode adapter is used. OpenCode/Claude/Codex adapters remain untouched.
+/// to the gateway; local Ollama models run on the same machine. No OpenCode adapter is used.
+/// OpenCode/Claude/Codex adapters remain untouched.
 pub fn models() -> Vec<Modelo> {
     TOKEN_PASS_MODELS
         .iter()
@@ -69,12 +70,34 @@ pub fn models() -> Vec<Modelo> {
         .collect()
 }
 
-pub fn capabilities() -> Capacidades {
+/// Local Ollama models discovered by kiri, presented as Kiri Agent's own local models.
+pub fn local_models(names: &[String]) -> Vec<Modelo> {
+    names
+        .iter()
+        .filter(|name| !name.trim().is_empty())
+        .map(|name| Modelo {
+            valor: format!("ollama/{name}"),
+            nombre: name.clone(),
+            detalle: "Kiri Agent · local Ollama".into(),
+            esfuerzos: client::supported_efforts(name).iter().map(|level| (*level).into()).collect(),
+            antiguo: false,
+            sin_abrir: false,
+        })
+        .collect()
+}
+
+pub fn capabilities_with_local(local: &[String]) -> Capacidades {
+    let mut list = models();
+    list.extend(local_models(local));
     Capacidades {
-        modelos: models(),
+        modelos: list,
         de_siempre: Some(DeSiempre { modelo: client::default_model().into(), esfuerzo: None }),
         ..Default::default()
     }
+}
+
+pub fn capabilities() -> Capacidades {
+    capabilities_with_local(&[])
 }
 
 #[derive(Default)]
@@ -417,6 +440,8 @@ mod tests {
         assert!(is_native_default_model("ollama/ajax-9b"));
         assert!(!is_native_default_model("anthropic/claude-opus-5-6"));
         assert_eq!(capabilities().de_siempre.unwrap().modelo, client::default_model());
+        let with_local = capabilities_with_local(&["ajax-9b".into()]);
+        assert!(with_local.modelos.iter().any(|model| model.valor == "ollama/ajax-9b" && model.detalle.contains("local Ollama")));
     }
 
     #[test]

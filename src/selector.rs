@@ -384,7 +384,7 @@ fn si_no_esta(hay_alguno: bool, filas: Vec<Fila>, nota: Option<String>) -> Grupo
 fn con_lo_que_se_paga(mut grupos: Vec<Grupo>, uso: &Uso, formas: Vec<Forma>) -> Vec<Grupo> {
     // Lo del día a día no cambia para quien no tiene ninguna clave: solo se dice dónde se pone.
     if formas.is_empty() {
-        if let (Some(suyos), Ia::Claude | Ia::Codex | Ia::OpenCode) = (grupos.first_mut(), uso.gusto.ia) {
+        if let (Some(suyos), Ia::Claude | Ia::Codex | Ia::OpenCode | Ia::KiriAgent) = (grupos.first_mut(), uso.gusto.ia) {
             suyos.filas.push(usar_tu_clave());
         }
         return grupos;
@@ -990,6 +990,9 @@ fn al_escribir(solo: Option<logos::Casa>, pide: &str) -> Option<logos::Casa> {
 }
 
 fn propias_de(ia: Ia, carpeta: Option<&Path>, cx: &App) -> Arc<Capacidades> {
+    if ia == Ia::KiriAgent {
+        return Listas::kiri_agent(cx);
+    }
     carpeta.and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default()
 }
 

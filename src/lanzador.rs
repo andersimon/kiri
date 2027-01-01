@@ -551,7 +551,11 @@ impl Lanzador {
     }
 
     fn sabe(&self, ia: Ia, cx: &App) -> Arc<Capacidades> {
-        let propias = self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default();
+        let propias = if ia == Ia::KiriAgent {
+            Listas::kiri_agent(cx)
+        } else {
+            self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default()
+        };
         Claves::sabe(ia, Gusto::de(ia, &self.gustos).clave_de.as_deref(), propias, cx)
     }
 
@@ -732,6 +736,8 @@ impl Lanzador {
         let uso = self.uso(ia);
         let letrero = self.letrero_de(ia, cx);
         let casa = Casa::de(ia, uso.va(&sabe).map(|(modelo, _)| modelo).or(uso.gusto.modelo.clone()).as_deref());
+        let rule = uso.regla(&sabe).filter(|rule| !rule.pasos.is_empty());
+        let has_effort = rule.is_some();
         let explica = por_uso.or_else(puede).unwrap_or_else(|| t!("start.goes_with", ai = ia.nombre()).into_owned());
         let modelo = Button::new(("modelo-de", n))
             .primary()
@@ -740,7 +746,7 @@ impl Lanzador {
             .min_w_0()
             .rounded(ButtonRounded::None)
             .rounded_l(ESQUINA)
-            .when(!varios, |boton| boton.rounded_r(ESQUINA))
+            .when(!varios && !has_effort, |boton| boton.rounded_r(ESQUINA))
             .child(casa.logo(14., cx.t().de_marca_en_macizo(casa, cx.t().base())))
             .child(div().min_w_0().truncate().child(letrero.clone()))
             .children(uso.nivel(&sabe).map(|nivel| div().flex_none().opacity(0.6).child(nivel)))
@@ -754,6 +760,32 @@ impl Lanzador {
             .tooltip_placement(Placement::Bottom)
             .disabled(self.proyecto.is_none())
             .on_click(cx.listener(move |este, _, window, cx| este.abre(Some(ia), "", window, cx)));
+        let line_color = cx.t().line();
+        let effort_pill = rule.map(|rule| {
+            let current = rule.en.map(|index| rule.pasos[index].valor);
+            div()
+                .h_flex()
+                .flex_none()
+                .items_center()
+                .gap(px(1.))
+                .p(px(2.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(line_color)
+                .children(rule.pasos.into_iter().map(|step| {
+                    let on = current == Some(step.valor);
+                    Button::new(SharedString::from(format!("start-effort-{n}-{}", step.valor)))
+                        .xsmall()
+                        .when(on, |boton| boton.primary())
+                        .when(!on, |boton| boton.ghost())
+                        .label(step.corto)
+                        .tooltip(t!(step.explica))
+                        .on_click(cx.listener(move |este, _, _, cx| {
+                            let gusto = Gusto { esfuerzo: Some(step.valor.to_string()), ..este.uso(ia).gusto };
+                            este.elige_gusto(&gusto, cx);
+                        }))
+                }))
+        });
         let quita = varios.then(|| {
             Button::new(("quita", n))
                 .primary()
@@ -765,7 +797,10 @@ impl Lanzador {
                 .tooltip_placement(Placement::Bottom)
                 .on_click(cx.listener(move |este, _, window, cx| este.elige(ia, window, cx)))
         });
-        colgador(percha, div().h_flex().gap(px(1.)).child(modelo).children(quita)).min_w_0().max_w_full().into_any_element()
+        colgador(percha, div().h_flex().gap(px(1.)).child(modelo).children(effort_pill).children(quita))
+            .min_w_0()
+            .max_w_full()
+            .into_any_element()
     }
 
     /// Con qué modelos se empieza, y el botón de añadir otro o, sin ninguno, el de elegir el primero.
