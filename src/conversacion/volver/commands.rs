@@ -458,4 +458,37 @@ mod tests {
         assert_eq!((undone.archivos, undone.tocados.len(), undone.no.len()), (4, 0, 0));
         assert_eq!(all.map(says), [None, Some("the recipe\n".into()), None, Some("a folder now\n".into()), Some("I wrote this\n".into())]);
     }
+
+    #[test]
+    fn command_deleting_untracked_renaming_tracked_and_modifying_preserves_unchecked_user_edit() {
+        let base = repo_de_usar_y_tirar("turn-cmd-combo");
+        pon(&base, "tracked.md", "v1\n");
+        pon(&base, "to-mod.md", "orig\n");
+        pon(&base, "user.md", "before user\n");
+        guarda_todo(&base, "first");
+        pon(&base, "untracked.txt", "temp note\n");
+        let data = Carpeta::nueva("turn-cmd-combo-data");
+        turns::remember(&data, 7, "m1", turns::snapshot(&base, 7, TAKES, None).unwrap().unwrap());
+        // Console command deletes untracked file, renames tracked file, and modifies another.
+        fs::remove_file(base.join("untracked.txt")).unwrap();
+        fs::rename(base.join("tracked.md"), base.join("renamed.md")).unwrap();
+        pon(&base, "to-mod.md", "modified by cmd\n");
+        // Concurrent user edit left unchecked.
+        pon(&base, "user.md", "concurrent user edit\n");
+        let found = turns::changed(&base, 7, &data, "m1", &[], LOOKS).unwrap().unwrap();
+        let ticked: BTreeSet<usize> = (0..found.rows.len()).filter(|ix| found.rows[*ix].path != "user.md").collect();
+        assert!(ticked.len() >= 3, "expected command rows for untracked, rename, and modified: {:?}", found.rows);
+        let chat: crate::guardado::HiloGuardado =
+            serde_json::from_value(serde_json::json!({"id": 7, "ia": "Claude", "proyecto": base.0, "titulo": "", "modo": "", "cuando": 0})).unwrap();
+        let mut plan = Plan::sin_archivos("m1".into(), "go".into(), 1, Corte::default(), &chat);
+        plan.commands = ByCommand::Found(Box::new(found), ticked);
+        let recycle = |path: &Path, _| fs::remove_file(path).map_err(|error| error.to_string());
+        let (_back, failed) = files_back(&plan, data.join("copy"), &recycle).unwrap();
+        assert!(failed.is_none());
+        assert_eq!(fs::read_to_string(base.join("untracked.txt")).unwrap(), "temp note\n");
+        assert_eq!(fs::read_to_string(base.join("tracked.md")).unwrap(), "v1\n");
+        assert!(!base.join("renamed.md").exists());
+        assert_eq!(fs::read_to_string(base.join("to-mod.md")).unwrap(), "orig\n");
+        assert_eq!(fs::read_to_string(base.join("user.md")).unwrap(), "concurrent user edit\n");
+    }
 }
