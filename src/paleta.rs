@@ -35,16 +35,26 @@ pub enum Mando {
     TusIas,
     Claves,
     Ayuda,
+    /// "Agent crew": who does each role.
+    Crew,
     TuSistema,
     Movil,
     Lateral,
+    ThemeAtlantic,
     TemaNegro,
     TemaBlanco,
     TemaSistema,
+    FinishSilk,
+    FinishGrain,
+    FinishClean,
     TextSize,
     FocusView,
     CierraHueco,
     Split,
+    /// The main button of the update's card (`taller/updates.rs`).
+    UpdateNow,
+    LookForUpdates,
+    Updates(crate::updates::Mode),
 }
 
 #[derive(Debug, Clone, PartialEq)]

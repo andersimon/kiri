@@ -148,7 +148,7 @@ impl Uso {
         let suyo = sabe.de_siempre.as_ref().filter(|suyo| busca(&suyo.modelo, sabe) == Some(modelo));
         let nivel = self.esfuerzo.as_deref().or(self.gusto.esfuerzo.as_deref());
         let nivel = nivel.or_else(|| suyo?.esfuerzo.as_deref());
-        let pasos: Vec<_> = NIVELES.iter().filter(|paso| modelo.esfuerzos.iter().any(|n| n == paso.valor)).collect();
+        let pasos: Vec<&'static Nivel> = NIVELES.iter().filter(|paso| modelo.esfuerzos.iter().any(|n| n == paso.valor)).collect();
         let en = pasos.iter().position(|paso| Some(paso.valor) == nivel);
         Some(Regla { modelo: modelo.nombre.clone(), pasos, en, a_mano: self.gusto.esfuerzo.is_some() })
     }
@@ -272,7 +272,10 @@ mod pruebas {
         };
         let mut sabe = Capacidades { modelos: vec![modelo("grande", &["low", "high"], false), modelo("rapido", &[], true)], ..Default::default() };
         let con = |cual: &str| Uso::sin_empezar(Gusto { modelo: Some(cual.into()), ..Gusto::de_serie(Ia::OpenCode) });
-        assert_eq!(con("grande").regla(&sabe).unwrap().pasos.len(), 2);
+        // Only the model's real effort levels are exposed; medium is never synthesized.
+        let regla = con("grande").regla(&sabe).unwrap();
+        assert_eq!(regla.pasos.iter().map(|paso| paso.valor).collect::<Vec<_>>(), ["low", "high"]);
+        assert_eq!(regla.en, None);
         assert_eq!(con("rapido").regla(&sabe), None, "ni que se elige ni que no");
         // Pero si la persona ya le ha dicho cuánto, se le va a pedir, y eso sí se dice.
         let mut a_mano = con("rapido");
@@ -382,7 +385,7 @@ mod pruebas {
         assert_eq!(piensa(&elige(None, None)), Some(("Extra high", false)));
         assert_eq!(piensa(&elige(Some("opus"), None)), Some(("Extra high", false)));
         assert_eq!(piensa(&elige(None, Some("low"))), Some(("Low", true)));
-        // De otro modelo no se sabe cuánto piensa hasta que lo dice.
+        // Another model's default effort is not assumed until the provider reports it.
         let otro = elige(Some("claude-opus-4-6"), None);
         assert_eq!(piensa(&otro), None);
         assert_eq!(piensa(&Uso { esfuerzo: Some("high".into()), ..otro }), Some(("High", false)));

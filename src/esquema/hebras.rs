@@ -97,7 +97,7 @@ pub fn hebras(suyas: Vec<Hebra>, luz: &Entity<Luz>, con_punta: bool, t: Tintes, 
             let color = match una.como {
                 Como::Quieta => t.line_strong().opacity(0.75),
                 Como::Corre => t.line_strong(),
-                Como::TeEspera => t.accent(),
+                Como::TeEspera => t.waits(),
             };
             let mut trazo = Trazo::nuevo();
             trazo.tira(&una.curva.en(zona.origin), |_| GRUESO);

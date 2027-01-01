@@ -9,7 +9,7 @@ use rust_i18n::t;
 use super::elegir::lo_elegido;
 use super::{Conversacion, Toque};
 use crate::charla::Pieza;
-use crate::claves::{Claves, LA_DE_WINDOWS};
+use crate::claves::{Claves, Cobro, LA_DE_WINDOWS};
 use crate::guardado::Gusto;
 use crate::ias::Ia;
 use crate::listas::Listas;
@@ -65,6 +65,17 @@ impl Conversacion {
         either_costs(goes.as_deref(), self.hilo.modelo.as_deref(), |model| {
             Claves::cobro(self.hilo.ia, self.hilo.clave_de.as_deref(), model, &said, cx).puede_costar()
         })
+    }
+
+    /// Whether the model this chat goes with is covered by a Vercel AI Gateway Token Pass in OpenCode.
+    pub(super) fn token_pass(&self, cx: &App) -> bool {
+        let said = Listas::de(self.hilo.ia, &self.hilo.proyecto, cx).unwrap_or_default();
+        let goes = self
+            .modelo_en_uso
+            .clone()
+            .or_else(|| self.uso().va(&self.sabe(cx)).map(|(model, _)| model))
+            .or_else(|| self.hilo.modelo.clone());
+        Claves::cobro(self.hilo.ia, self.hilo.clave_de.as_deref(), goes.as_deref(), &said, cx) == Cobro::TokenPass
     }
 
     /// As `is_paid_per_use`, but going by the model chosen when there is one: an engine that opens says its usual one

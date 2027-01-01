@@ -96,9 +96,8 @@ impl Codex {
         if let Some(modelo) = &self.modelo {
             datos["model"] = json!(modelo);
         }
-        if let Some(memory) = &self.memory {
-            datos["config"] = memory.for_codex();
-        }
+        let existing = self.memory.as_ref().map(Tools::for_codex);
+        datos["config"] = crate::motor::harness::HarnessConfig::from_saved().merge_codex_config(existing);
         match self.retoma.clone() {
             Some(hilo) => {
                 datos["threadId"] = json!(hilo);
@@ -469,7 +468,8 @@ impl Lengua for Codex {
             // Los ayudantes van en su propio hilo, con su propio sitio.
             "thread/tokenUsage/updated" if self.es_su_hilo(texto(datos, "threadId")) => {
                 let read = super::cache::from_codex(&datos["tokenUsage"]["last"]).map(Suceso::Cache);
-                lleno(&datos["tokenUsage"]).into_iter().chain(read).collect()
+                let output = datos["tokenUsage"]["last"]["outputTokens"].as_u64().map(Suceso::Output);
+                lleno(&datos["tokenUsage"]).into_iter().chain(read).chain(output).collect()
             }
             "turn/completed" => {
                 self.turno = None;
@@ -692,8 +692,19 @@ mod pruebas {
         };
         let (old, cut) = (Retoma { sesion: "h1", hasta: None }, Retoma { sesion: "h1", hasta: Some("t1") });
         for (resumes, method) in [(None, "thread/start"), (Some(old), "thread/resume"), (Some(cut), "thread/fork")] {
-            assert_eq!(opens(resumes, Some(tools())), (method.into(), tools().for_codex()));
-            assert_eq!(opens(resumes, None), (method.into(), Value::Null));
+            let (opened, with_memory) = opens(resumes.clone(), Some(tools()));
+            assert_eq!(opened, method);
+            assert_eq!(with_memory["mcp_servers"]["kiri_crew"]["args"][0], "--config");
+            // The memory tools remain beside kiri's broker.
+            let memory_config = tools().for_codex();
+            if let Some(memory_servers) = memory_config["mcp_servers"].as_object() {
+                for name in memory_servers.keys() {
+                    assert!(with_memory["mcp_servers"].get(name).is_some(), "missing memory server {name}");
+                }
+            }
+            let (opened, without_memory) = opens(resumes, None);
+            assert_eq!(opened, method);
+            assert_eq!(without_memory["mcp_servers"]["kiri_crew"]["args"][0], "--config");
         }
     }
 
@@ -941,7 +952,7 @@ mod pruebas {
         // And what the last one read, for the cache readout.
         let lleno = |lleva: u64| {
             let read = crate::motor::cache::Read { cached: 0, written: 0, fresh: lleva - 100 };
-            [Suceso::Lleno(Lleno::nuevo(lleva, 258_400, true).unwrap()), Suceso::Cache(read)]
+            [Suceso::Lleno(Lleno::nuevo(lleva, 258_400, true).unwrap()), Suceso::Cache(read), Suceso::Output(100)]
         };
         assert_eq!(c.oye(&gasta("h1", 64_600, json!(258_400))).0, lleno(64_600));
         assert!(!c.oye(&gasta("h1", 64_600, Value::Null)).0.iter().any(|one| matches!(one, Suceso::Lleno(_))), "se inventa cuánto cabe");

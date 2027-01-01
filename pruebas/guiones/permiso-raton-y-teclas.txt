@@ -5,12 +5,12 @@ conversaciones {}
 pausa 1500
 click 100 186
 pausa 2500
-click 700 876
+click 700 905
 type delicado
 key enter
 hasta label:"No"
 screenshot 01-delicado.png
-drag 560 866 to 640 866 duration=2500
+drag 560 842 to 640 842 duration=2500
 pausa 700
 screenshot 02-tras-mantener.png
 type permiso

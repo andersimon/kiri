@@ -1,0 +1,58 @@
+# The redesign in one go: a chat at work, one that waits and one that hibernates, side by side; a gap dragged to resize;
+# the three finishes and the three themes. All of it with a fake Claude. TAM=3200x2000 with Windows at 200%.
+memoria {"english":true,"mesa":[[1],[2],[3]],"piezas":3,"ias":{"1":"Claude","2":"Claude","3":"Claude"},"nuevos":[1,2,3]}
+entorno {"USERPROFILE":"{datos}/home","CLAUDE_CASA":"{datos}/home","KIRI_REST":"3,3"}
+cuentas {"puestas":["claude","opencode"],"dentro":["claude","opencode"]}
+claude de mentira
+pausa 2500
+key ctrl-3
+type cache 74500 5600
+key enter
+pausa 9000
+key ctrl-2
+type permiso
+key enter
+pausa 1500
+key ctrl-1
+type trabaja 30
+key enter
+pausa 2500
+screenshot 01-silk.png
+drag 720 500 to 840 500 duration=400
+pausa 600
+screenshot 02-resized.png
+key ctrl-k
+pausa 400
+type clean
+pausa 400
+key enter
+pausa 700
+screenshot 03-clean.png
+key ctrl-k
+pausa 400
+type grain
+pausa 400
+key enter
+pausa 700
+screenshot 04-grain.png
+key ctrl-k
+pausa 400
+type tetsu
+pausa 400
+key enter
+pausa 700
+screenshot 05-tetsu.png
+key ctrl-k
+pausa 400
+type washi
+pausa 400
+key enter
+pausa 700
+screenshot 06-washi.png
+key ctrl-k
+pausa 400
+type new chat
+pausa 400
+key enter
+pausa 900
+screenshot 07-washi-start.png

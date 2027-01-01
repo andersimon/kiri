@@ -1,0 +1,988 @@
+//! Transparent specialist broker: a tiny local stdio MCP server that exposes kiri's internal
+//! specialists (`kiri_web_research`, `kiri_repo_scout`, `kiri_blind_review`) to the primary agent
+//! loop. Each call runs in isolation against the model configured in kiri's crew settings and
+//! returns only a compact evidence summary so raw web/log noise never pollutes the primary context.
+//!
+//! The same source compiles inside kiri and as the small `kiri-crew-broker` helper executable.
+//! Kiri's native client is available to repo planning; the standalone helper supplies planning-only stubs.
+
+use std::collections::{BTreeMap, HashSet};
+use std::io::{self, BufRead, Write};
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::motor::native::{cancel::Cancel, client};
+use crate::motor::trim;
+
+pub const TOOL_WEB: &str = "kiri_web_research";
+pub const TOOL_SCOUT: &str = "kiri_repo_scout";
+pub const TOOL_REVIEW: &str = "kiri_blind_review";
+pub const SUMMARY_MAX_LINES: usize = trim::Budget::SPECIALIST.max_lines;
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct RoleTarget {
+    pub model: String,
+    pub effort: Option<String>,
+    pub provider: Option<String>,
+    pub base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct BrokerConfig {
+    pub roles: BTreeMap<String, RoleTarget>,
+    pub ollama_url: String,
+    pub llama_url: String,
+}
+
+impl Default for BrokerConfig {
+    fn default() -> Self {
+        Self {
+            roles: BTreeMap::new(),
+            ollama_url: std::env::var("KIRI_OLLAMA_URL").unwrap_or_else(|_| "http://localhost:11434".into()),
+            llama_url: std::env::var("KIRI_LLAMA_URL").unwrap_or_else(|_| "http://localhost:8080".into()),
+        }
+    }
+}
+
+impl BrokerConfig {
+    /// Reads `--config <json>` from the command line, then `KIRI_CREW_BROKER_CONFIG`, else defaults.
+    #[allow(dead_code)]
+    pub fn from_args<I: IntoIterator<Item = String>>(args: I) -> Self {
+        let args: Vec<String> = args.into_iter().collect();
+        let inline = args
+            .windows(2)
+            .find(|pair| pair[0] == "--config")
+            .map(|pair| pair[1].clone())
+            .or_else(|| std::env::var("KIRI_CREW_BROKER_CONFIG").ok());
+        inline.and_then(|said| serde_json::from_str(&said).ok()).unwrap_or_default()
+    }
+}
+
+/// The three specialist tools exposed to the primary agent.
+pub fn tool_definitions() -> Value {
+    json!([
+        {
+            "name": TOOL_WEB,
+            "description": "Delegate web, documentation, API or URL research to kiri's configured web specialist. Returns a compact evidence summary with URLs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "What to look up"},
+                    "urls": {"type": "array", "items": {"type": "string"}, "description": "Optional URLs to inspect"}
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": TOOL_SCOUT,
+            "description": "Delegate fast repository, file or log triage to kiri's configured scout specialist. Returns a compact summary with file paths and line references.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "What to locate"},
+                    "scope": {"type": "string", "description": "Optional folder or path scope"}
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": TOOL_REVIEW,
+            "description": "Delegate a blind diff audit to kiri's configured review specialist. Returns concise findings with file paths and confidence.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "What to focus on"},
+                    "diff": {"type": "string", "description": "Optional diff text to audit"}
+                },
+                "required": ["query"]
+            }
+        }
+    ])
+}
+
+pub fn role_for_tool(tool: &str) -> Option<&'static str> {
+    match tool {
+        TOOL_WEB => Some("web"),
+        TOOL_SCOUT => Some("scout"),
+        TOOL_REVIEW => Some("review"),
+        _ => None,
+    }
+}
+
+fn role_job(role: &str) -> &'static str {
+    match role {
+        "web" => "You research web pages and documentation. Use available URLs and reliable current sources. Return only concise evidence with URLs. Change no files.",
+        "scout" => "You search the repository and read logs. Answer with file paths and line numbers. Change nothing.",
+        "plan" => "You turn a coding request into a concise surgical spec. Return only these lines: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. Change nothing.",
+        "review" => "You review blind: judge the changes by what they are, not who made them or why. Report what is wrong with file and line, confidence and the smallest fix. Change nothing.",
+        _ => "You gather concise evidence for another agent. Return only structured findings with paths or URLs. Change nothing.",
+    }
+}
+
+fn arg_text(args: &Value, names: &[&str]) -> Option<String> {
+    for name in names {
+        if let Some(said) = args.get(*name).and_then(Value::as_str).map(str::trim).filter(|said| !said.is_empty()) {
+            return Some(said.to_string());
+        }
+    }
+    None
+}
+
+/// Builds the isolated prompt for one specialist call.
+pub fn build_prompt(role: &str, args: &Value) -> String {
+    let mut prompt = String::new();
+    prompt.push_str(role_job(role));
+    prompt.push_str("\n\nTask:\n");
+    let task = arg_text(args, &["query", "task", "prompt", "focus"])
+        .unwrap_or_else(|| "Summarize the relevant evidence.".to_string());
+    prompt.push_str(&task.chars().take(6_000).collect::<String>());
+    if let Some(scope) = arg_text(args, &["scope", "path"]) {
+        prompt.push_str("\n\nScope: ");
+        prompt.push_str(&scope.chars().take(500).collect::<String>());
+    }
+    if let Some(urls) = args.get("urls").and_then(Value::as_array) {
+        let list: Vec<String> = urls
+            .iter()
+            .filter_map(Value::as_str)
+            .take(8)
+            .map(|url| url.chars().take(300).collect())
+            .collect();
+        if !list.is_empty() {
+            prompt.push_str("\n\nURLs:\n");
+            prompt.push_str(&list.join("\n"));
+        }
+    }
+    if let Some(diff) = args.get("diff").and_then(Value::as_str).filter(|diff| !diff.trim().is_empty()) {
+        prompt.push_str("\n\nDiff:\n");
+        prompt.push_str(&diff.chars().take(12_000).collect::<String>());
+    }
+    prompt.push_str("\n\nEnd with at most 20 concise evidence lines plus file paths and URLs.");
+    prompt
+}
+
+/// Removes markup that could forge kiri evidence blocks.
+fn escape_attr(said: &str) -> String {
+    said.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect()
+}
+
+fn extract_urls(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut urls = Vec::new();
+    for token in text.split_whitespace() {
+        let token = token.trim_matches(|c: char| "()[]{}<>,;'\"`".contains(c));
+        let lower = token.to_lowercase();
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            let clean: String = token.chars().take(300).collect();
+            if seen.insert(clean.clone()) {
+                urls.push(clean);
+            }
+            if urls.len() >= 8 {
+                break;
+            }
+        }
+    }
+    urls
+}
+
+fn looks_like_path(token: &str) -> bool {
+    if token.len() < 3 || token.len() > 240 {
+        return false;
+    }
+    if token.contains("://") || token.starts_with("http") {
+        return false;
+    }
+    let normal = token.replace('\\', "/");
+    let has_sep = normal.contains('/');
+    let has_ext = normal
+        .rsplit('.')
+        .next()
+        .is_some_and(|ext| (1..=8).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()));
+    let known_prefix = normal.starts_with("src/") || normal.starts_with("./") || normal.starts_with("../") || normal.starts_with('/');
+    (has_sep && (has_ext || known_prefix || normal.ends_with('/'))) || (has_ext && normal.matches('.').count() == 1 && token.contains('\\'))
+}
+
+fn extract_paths(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut paths = Vec::new();
+    for token in text.split(|c: char| c.is_whitespace() || "()[]{}<>,;'\"`".contains(c)) {
+        let token = token.trim_matches(|c: char| ".:!?".contains(c));
+        if looks_like_path(token) && seen.insert(token.to_string()) {
+            paths.push(token.chars().take(240).collect());
+            if paths.len() >= 12 {
+                break;
+            }
+        }
+    }
+    paths
+}
+
+fn clip_line(line: &str, max_chars: usize) -> String {
+    if line.chars().count() <= max_chars {
+        line.to_string()
+    } else {
+        format!("{}...", line.chars().take(max_chars).collect::<String>())
+    }
+}
+
+/// Turns raw specialist output into a compact structured evidence block of at most 25 lines.
+pub fn compact_evidence(role: &str, raw: &str) -> String {
+    let plain = trim::strip_ansi(raw);
+    let urls = extract_urls(&plain);
+    let paths = extract_paths(&plain);
+    let cleaned = trim::clean_lines(&plain).join("\n");
+    let extra_lines = usize::from(!paths.is_empty()) + usize::from(!urls.is_empty());
+    // Header + footer + path/url lines.
+    let wrapper = 2 + extra_lines;
+    let body_budget = SUMMARY_MAX_LINES.saturating_sub(wrapper).max(1);
+    let body = trim::trim_to_text(
+        &cleaned,
+        trim::Budget { max_lines: body_budget, max_bytes: trim::Budget::SPECIALIST.max_bytes },
+    );
+    let mut lines = vec![format!("<kiri_evidence role=\"{}\">", escape_attr(role))];
+    for line in body.lines() {
+        if lines.len() >= SUMMARY_MAX_LINES - 1 - extra_lines {
+            break;
+        }
+        lines.push(clip_line(line, 500));
+    }
+    if !paths.is_empty() {
+        lines.push(clip_line(&format!("paths: {}", paths.join(", ")), 600));
+    }
+    if !urls.is_empty() {
+        lines.push(clip_line(&format!("urls: {}", urls.join(", ")), 600));
+    }
+    lines.push("</kiri_evidence>".into());
+    if lines.len() > SUMMARY_MAX_LINES {
+        let keep = SUMMARY_MAX_LINES.saturating_sub(1);
+        lines.truncate(keep);
+        lines.push("</kiri_evidence>".into());
+    }
+    lines.join("\n")
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Resolved {
+    endpoint: String,
+    model: String,
+    api_key: Option<String>,
+    effort: Option<String>,
+    local: bool,
+}
+
+fn endpoint_from_base(base: &str) -> String {
+    let trimmed = base.trim().trim_end_matches('/').to_string();
+    if trimmed.ends_with("/chat/completions") || trimmed.ends_with("/api/chat") {
+        trimmed
+    } else if trimmed.ends_with("/v1") {
+        format!("{trimmed}/chat/completions")
+    } else {
+        format!("{trimmed}/v1/chat/completions")
+    }
+}
+
+fn is_local_base(base: &str) -> bool {
+    let lower = base.to_lowercase();
+    lower.starts_with("http://localhost")
+        || lower.starts_with("http://127.0.0.1")
+        || lower.starts_with("http://[::1]")
+}
+
+fn env_key(names: &[&str]) -> Option<String> {
+    names.iter().find_map(|name| std::env::var(name).ok().filter(|key| !key.trim().is_empty()))
+}
+
+fn resolve(config: &BrokerConfig, target: &RoleTarget) -> Result<Resolved, String> {
+    let raw = target.model.trim();
+    if raw.is_empty() {
+        return Err("the specialist has no model configured in kiri".into());
+    }
+    let (prefix, stripped) = raw
+        .split_once('/')
+        .filter(|(prefix, rest)| !rest.starts_with('/') && prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+        .map_or(("", raw), |(prefix, rest)| (prefix, rest));
+    let prefix = prefix.to_lowercase();
+    let provider = target.provider.as_deref().unwrap_or("").to_lowercase();
+    let explicit_base = target.base_url.clone().or_else(|| std::env::var("KIRI_SPECIALIST_BASE_URL").ok());
+    let local_prefix = matches!(prefix.as_str(), "ollama" | "local" | "llama" | "llama.cpp" | "llamacpp");
+    let local_provider = matches!(provider.as_str(), "ollama" | "local" | "llama" | "llama.cpp" | "llamacpp");
+    let local = local_prefix
+        || local_provider
+        || explicit_base.as_deref().is_some_and(is_local_base)
+        || raw.contains("localhost:11434");
+    let effort = target.effort.clone().filter(|effort| !effort.trim().is_empty());
+
+    if local {
+        let model = if local_prefix { stripped.to_string() } else { raw.to_string() };
+        let base = if let Some(base) = explicit_base {
+            base
+        } else if matches!(prefix.as_str(), "llama" | "llama.cpp" | "llamacpp") || matches!(provider.as_str(), "llama" | "llama.cpp" | "llamacpp") {
+            config.llama_url.clone()
+        } else if raw.contains(":8080") {
+            "http://localhost:8080".to_string()
+        } else {
+            config.ollama_url.clone()
+        };
+        return Ok(Resolved { endpoint: endpoint_from_base(&base), model, api_key: None, effort, local: true });
+    }
+
+    let base = if let Some(base) = explicit_base {
+        base
+    } else if provider.contains("vercel") || provider.contains("token") {
+        "https://ai-gateway.vercel.sh/v1".into()
+    } else if provider.contains("deepseek") || provider.is_empty() && prefix == "deepseek" {
+        "https://api.deepseek.com".into()
+    } else if provider.contains("moonshot")
+        || provider.contains("kimi")
+        || provider.is_empty() && matches!(prefix.as_str(), "moonshot" | "kimi")
+    {
+        "https://api.moonshot.ai/v1".into()
+    } else {
+        "https://ai-gateway.vercel.sh/v1".into()
+    };
+    let mut model = raw.to_string();
+    let mut key_names: Vec<&str> = vec!["KIRI_SPECIALIST_API_KEY"];
+    if base.contains("api.deepseek.com") {
+        key_names.insert(0, "DEEPSEEK_API_KEY");
+        if let Some(rest) = model.strip_prefix("deepseek/") {
+            model = rest.to_string();
+        }
+    } else if base.contains("moonshot") {
+        key_names.insert(0, "MOONSHOT_API_KEY");
+        key_names.insert(1, "KIMI_API_KEY");
+        if let Some((_, rest)) = model.split_once('/') {
+            model = rest.to_string();
+        }
+    } else if base.contains("vercel") {
+        key_names.insert(0, "AI_GATEWAY_API_KEY");
+        key_names.insert(1, "VERCEL_AI_GATEWAY_KEY");
+        key_names.insert(2, "VERCEL_TOKEN_PASS_KEY");
+    } else {
+        key_names.push("OPENAI_API_KEY");
+    }
+    let local_endpoint = is_local_base(&base);
+    let api_key = env_key(&key_names);
+    let endpoint = endpoint_from_base(&base);
+    if endpoint.ends_with("/api/chat") {
+        return Err("native /api/chat endpoints are not supported as remote specialists; use an OpenAI-compatible endpoint".into());
+    }
+    Ok(Resolved { endpoint, model, api_key, effort, local: local_endpoint })
+}
+
+fn extract_chat_content(value: &Value) -> Option<String> {
+    if let Some(said) = value["choices"][0]["message"]["content"].as_str() {
+        return Some(said.to_string());
+    }
+    if let Some(parts) = value["choices"][0]["message"]["content"].as_array() {
+        let joined: String = parts
+            .iter()
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !joined.is_empty() {
+            return Some(joined);
+        }
+    }
+    if let Some(said) = value["message"]["content"].as_str() {
+        return Some(said.to_string());
+    }
+    value["response"].as_str().map(String::from)
+}
+
+/// Calls the specialist model configured for `role` and returns its raw answer.
+pub fn call_specialist(config: &BrokerConfig, role: &str, prompt: &str) -> Result<String, String> {
+    let target = config
+        .roles
+        .get(role)
+        .ok_or_else(|| format!("no specialist model is assigned to `{role}` in kiri's crew settings"))?;
+    let resolved = resolve(config, target)?;
+    if !resolved.local && resolved.api_key.is_none() {
+        return Err(format!(
+            "no API key in the environment for specialist model `{}`",
+            target.model
+        ));
+    }
+    let mut body = json!({
+        "model": resolved.model,
+        "messages": [
+            {"role": "system", "content": role_job(role)},
+            {"role": "user", "content": prompt}
+        ],
+        "temperature": 0.2,
+        "stream": false
+    });
+    if let Some(effort) = &resolved.effort {
+        body["reasoning_effort"] = json!(effort);
+    }
+    let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
+    if let Some(key) = &resolved.api_key {
+        headers.push(("Authorization".to_string(), format!("Bearer {key}")));
+    }
+    let response = http_post_json(&resolved.endpoint, &headers, &body.to_string(), Duration::from_secs(90))?;
+    let parsed: Value = serde_json::from_str(&response).map_err(|error| format!("specialist response was not JSON: {error}"))?;
+    extract_chat_content(&parsed).ok_or_else(|| "specialist response had no message content".to_string())
+}
+
+/// Asks the configured `plan` specialist for a concise surgical spec for one coding turn.
+#[allow(dead_code)]
+pub fn plan_task(config: &BrokerConfig, user_message: &str) -> Result<String, String> {
+    plan_task_at(config, user_message, &std::env::current_dir().map_err(|error| error.to_string())?)
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std::path::Path) -> Result<String, String> {
+    let target = config
+        .roles
+        .get("plan")
+        .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
+    let mut plan_client = client::ClientConfig::for_model(&target.model);
+        // Normalize crew endpoints to native client's /v1 base before reusing its auth and transport.
+    if let Some(provider) = target.provider.as_deref().map(str::to_lowercase) {
+        if matches!(provider.as_str(), "ollama" | "local") {
+            plan_client.base_url = config.ollama_url.clone();
+        } else if matches!(provider.as_str(), "llama" | "llama.cpp" | "llamacpp") {
+            plan_client.base_url = config.llama_url.clone();
+        }
+    }
+    if let Some(base) = target.base_url.as_ref().filter(|base| !base.trim().is_empty()) {
+        plan_client.base_url = if base.contains("/chat/completions") {
+            base.split("/chat/completions").next().unwrap_or(base).to_string()
+        } else {
+            base.trim_end_matches('/').to_string()
+        };
+        if !plan_client.base_url.ends_with("/v1") {
+            plan_client.base_url.push_str("/v1");
+        }
+    }
+    plan_client.effort = target.effort.clone().filter(|effort| {
+        client::supported_efforts(&plan_client.model).contains(&effort.as_str())
+    });
+    let clipped: String = user_message.chars().take(6_000).collect();
+    let prompt = format!(
+        "Return only a concise surgical spec for the coding request below. Inspect the actual repository with read-only tools before specifying coordinates: at most 8 model requests total, no writes or shell. Tools are scoped to the project root. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
+    );
+    let mut history = vec![
+        json!({"role": "system", "content": "You are a read-only repository planning specialist. Use only search_files and read_file; never propose unverified line coordinates."}),
+        json!({"role": "user", "content": prompt}),
+    ];
+    let schema = vec![
+        json!({"type":"function","function":{"name":"read_file","description":"Read numbered file lines; path is relative to the project root.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["path"]}}}),
+        json!({"type":"function","function":{"name":"search_files","description":"Search file names or UTF-8 file lines in the project read-only. Returns relative path[:line:content] lines.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"regex":{"type":"boolean"}},"required":["pattern"]}}}),
+    ];
+    let cancel = Cancel::default();
+    for _ in 0..8 {
+        let body = client::request_body(&plan_client, &history, &schema);
+        let result = client::stream(&plan_client, &body, |_| {}, &cancel)?;
+        if result.tool_calls.is_empty() {
+            return if result.text.trim().is_empty() {
+                Err("plan specialist returned no spec".into())
+            } else {
+                Ok(result.text.trim().to_string())
+            };
+        }
+        let calls: Vec<Value> = result.tool_calls.iter().map(|call| {
+            json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}})
+        }).collect();
+        history.push(json!({"role":"assistant","content":result.text,"tool_calls":calls}));
+        for call in result.tool_calls {
+            let output = match call.name.as_str() {
+                "search_files" => search_plan_files(root, &call.input()?).map_err(|error| format!("plan search_files: {error}")),
+                "read_file" => read_plan_file(root, &call.input()?).map_err(|error| format!("plan read_file: {error}")),
+                other => Err(format!("only search_files and read_file are available; rejected {other}")),
+            };
+            let (content, is_error) = match output {
+                Ok(content) => (content, false),
+                Err(error) => (error, true),
+            };
+            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content,"is_error":is_error}));
+        }
+    }
+    Err("planner reached its 8-request cap without producing a spec".into())
+}
+
+fn plan_path(root: &std::path::Path, value: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::Path::new(value.trim());
+    if path.is_absolute() {
+        return Err("absolute paths are outside the project root".into());
+    }
+    let mut safe = root.to_path_buf();
+    for part in path.components() {
+        match part {
+            std::path::Component::Normal(name) => safe.push(name),
+            std::path::Component::CurDir => {}
+            _ => return Err("path escapes the project root".into()),
+        }
+    }
+    Ok(safe)
+}
+
+fn read_plan_file(root: &std::path::Path, input: &Value) -> Result<String, String> {
+    let value = input["path"].as_str().ok_or("missing path")?;
+    let path = plan_path(root, value)?;
+    let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
+    let canonical = path.canonicalize().map_err(|error| error.to_string())?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err("path escapes the project root".into());
+    }
+    let bytes = std::fs::read(&canonical).map_err(|error| error.to_string())?;
+    if bytes.len() > 2_000_000 {
+        return Err("file too large (2 MB cap)".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "file is not UTF-8 text")?;
+    let lines: Vec<&str> = text.lines().collect();
+    let start = input["start_line"].as_u64().unwrap_or(1) as usize;
+    let end = input["end_line"].as_u64().map(|n| n as usize).unwrap_or(lines.len());
+    if start > lines.len() || end < start {
+        return Err(format!("invalid range {start}-{end}; file has {} lines", lines.len()));
+    }
+    let end = end.min(lines.len()).min(start + 199);
+    let mut out = lines[start - 1..end].iter().enumerate().map(|(i, line)| format!("{}: {}", start + i, line)).collect::<Vec<_>>().join("\n");
+    if out.len() > 16_000 {
+        out.truncate(16_000);
+        out.push_str("\n...[truncated]");
+    }
+    Ok(out)
+}
+
+fn search_plan_files(root: &std::path::Path, input: &Value) -> Result<String, String> {
+    let pattern = input["pattern"].as_str().ok_or("missing pattern")?;
+    let base = match input["path"].as_str().filter(|path| !path.is_empty()) {
+        Some(path) => plan_path(root, path)?,
+        None => root.to_path_buf(),
+    };
+    if !base.is_dir() {
+        return Ok(base.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+    }
+    let needle = pattern.to_lowercase();
+    let mut output = Vec::new();
+    collect_plan_searches(root, &base, &needle, &mut output)?;
+    if output.is_empty() {
+        return Ok("No matches".into());
+    }
+    Ok(output.into_iter().take(50).collect::<Vec<_>>().join("\n"))
+}
+
+fn collect_plan_searches(root: &std::path::Path, dir: &std::path::Path, needle: &str, output: &mut Vec<String>) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if matches!(name.as_str(), ".git" | "target" | "node_modules") {
+            continue;
+        }
+        let path = entry.path();
+        let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        if relative.to_lowercase().contains(needle) {
+            output.push(relative.clone());
+        }
+        if path.is_dir() && output.len() < 100 {
+            if path.canonicalize().is_ok_and(|path| path.starts_with(root.canonicalize().unwrap_or_default())) {
+                collect_plan_searches(root, &path, needle, output)?;
+            }
+        } else if output.len() < 100 && path.metadata().is_ok_and(|meta| meta.len() <= 512_000) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                for (line, content) in text.lines().enumerate() {
+                    if content.to_lowercase().contains(needle) {
+                        output.push(format!("{relative}:{}: {content}", line + 1));
+                        if output.len() >= 100 { break; }
+                    }
+                }
+            }
+        }
+        if output.len() >= 100 { break; }
+    }
+    Ok(())
+}
+
+
+/// Executes one MCP tool call and returns the compact evidence block.
+pub fn handle_tool_call(config: &BrokerConfig, name: &str, arguments: &Value) -> Result<String, String> {
+    let role = role_for_tool(name).ok_or_else(|| format!("unknown specialist tool `{name}`"))?;
+    let prompt = build_prompt(role, arguments);
+    let raw = call_specialist(config, role, &prompt)?;
+    Ok(compact_evidence(role, &raw))
+}
+
+fn tool_result(text: String, is_error: bool) -> Value {
+    let mut result = json!({
+        "content": [{"type": "text", "text": text}],
+    });
+    if is_error {
+        result["isError"] = json!(true);
+    }
+    result
+}
+
+/// Serves MCP JSON-RPC over a line-oriented transport.
+pub fn serve<R: BufRead, W: Write>(input: R, output: &mut W, config: &BrokerConfig) -> io::Result<()> {
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let message: Value = match serde_json::from_str(&line) {
+            Ok(value) => value,
+            Err(error) => {
+                let reply = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {error}")}});
+                writeln!(output, "{reply}")?;
+                output.flush()?;
+                continue;
+            }
+        };
+        let id = message.get("id").cloned();
+        let method = message["method"].as_str().unwrap_or_default();
+        if method.starts_with("notifications/") || id.is_none() && method != "initialize" {
+            continue;
+        }
+        let reply = match method {
+            "initialize" => {
+                let version = message["params"]["protocolVersion"].as_str().unwrap_or("2024-11-05");
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "protocolVersion": version,
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "kiri_crew", "version": env!("CARGO_PKG_VERSION")}
+                    }
+                })
+            }
+            "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
+            "tools/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tool_definitions()}}),
+            "tools/call" => {
+                let name = message["params"]["name"].as_str().unwrap_or_default();
+                let args = message["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
+                let result = match handle_tool_call(config, name, &args) {
+                    Ok(text) => tool_result(text, false),
+                    Err(error) => tool_result(format!("specialist broker error: {error}"), true),
+                };
+                json!({"jsonrpc": "2.0", "id": id, "result": result})
+            }
+            other => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32601, "message": format!("method not found: {other}")}
+            }),
+        };
+        writeln!(output, "{reply}")?;
+        output.flush()?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn http_post_json(url: &str, headers: &[(String, String)], body: &str, timeout: Duration) -> Result<String, String> {
+    use windows_sys::Win32::Networking::WinHttp::*;
+
+    let parsed = parse_http_url(url)?;
+    let agent: Vec<u16> = "kiri-crew-broker\0".encode_utf16().collect();
+    let host: Vec<u16> = parsed.host.encode_utf16().chain(std::iter::once(0)).collect();
+    let verb: Vec<u16> = "POST\0".encode_utf16().collect();
+    let path: Vec<u16> = parsed.path.encode_utf16().chain(std::iter::once(0)).collect();
+    let header_text = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect::<String>() + "Connection: close\r\n";
+    let header_w: Vec<u16> = header_text.encode_utf16().collect();
+    let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+
+    unsafe {
+        let session = WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0);
+        if session.is_null() {
+            return Err("WinHttpOpen failed".into());
+        }
+        WinHttpSetTimeouts(session, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
+        let connect = WinHttpConnect(session, host.as_ptr(), parsed.port, 0);
+        if connect.is_null() {
+            WinHttpCloseHandle(session);
+            return Err("WinHttpConnect failed".into());
+        }
+        let flags = if parsed.https { WINHTTP_FLAG_SECURE } else { 0 };
+        let request = WinHttpOpenRequest(connect, verb.as_ptr(), path.as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), flags);
+        if request.is_null() {
+            WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            return Err("WinHttpOpenRequest failed".into());
+        }
+        let sent = WinHttpSendRequest(
+            request,
+            header_w.as_ptr(),
+            header_w.len() as u32,
+            body.as_ptr() as *const core::ffi::c_void,
+            body.len() as u32,
+            body.len() as u32,
+            0,
+        );
+        if sent == 0 {
+            WinHttpCloseHandle(request);
+            WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            return Err("WinHttpSendRequest failed".into());
+        }
+        let received = WinHttpReceiveResponse(request, std::ptr::null_mut());
+        if received == 0 {
+            WinHttpCloseHandle(request);
+            WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            return Err("WinHttpReceiveResponse failed".into());
+        }
+        let mut status: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        WinHttpQueryHeaders(
+            request,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            std::ptr::null(),
+            &mut status as *mut u32 as *mut core::ffi::c_void,
+            &mut status_len,
+            std::ptr::null_mut(),
+        );
+        let mut response = Vec::new();
+        const MAX_BYTES: usize = 4 * 1024 * 1024;
+        loop {
+            let mut available: u32 = 0;
+            if WinHttpQueryDataAvailable(request, &mut available) == 0 || available == 0 {
+                break;
+            }
+            let chunk = available.min(64 * 1024) as usize;
+            let mut buffer = vec![0u8; chunk];
+            let mut read: u32 = 0;
+            if WinHttpReadData(request, buffer.as_mut_ptr() as *mut core::ffi::c_void, chunk as u32, &mut read) == 0 || read == 0 {
+                break;
+            }
+            response.extend_from_slice(&buffer[..read as usize]);
+            if response.len() >= MAX_BYTES {
+                break;
+            }
+        }
+        WinHttpCloseHandle(request);
+        WinHttpCloseHandle(connect);
+        WinHttpCloseHandle(session);
+        let text = String::from_utf8_lossy(&response).into_owned();
+        if !(200..300).contains(&status) {
+            return Err(format!("specialist HTTP {status}: {}", clip_line(text.trim(), 400)));
+        }
+        Ok(text)
+    }
+}
+
+#[cfg(not(windows))]
+fn http_post_json(url: &str, headers: &[(String, String)], body: &str, _timeout: Duration) -> Result<String, String> {
+    use std::io::Read;
+    let parsed = parse_http_url(url)?;
+    if parsed.https {
+        return Err("HTTPS requires the Windows WinHTTP client".into());
+    }
+    let address = format!("{}:{}", parsed.host, parsed.port);
+    let mut stream = std::net::TcpStream::connect(address).map_err(|error| format!("connect failed: {error}"))?;
+    let mut request = format!("POST {} HTTP/1.1\r\nHost: {}\r\n", parsed.path, parsed.host);
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    request.push_str(&format!("Connection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+    stream.write_all(request.as_bytes()).map_err(|error| error.to_string())?;
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).map_err(|error| error.to_string())?;
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap_or(("", &raw));
+    let status = head.lines().next().and_then(|line| line.split_whitespace().nth(1)).and_then(|code| code.parse::<u16>().ok()).unwrap_or(0);
+    if !(200..300).contains(&status) {
+        return Err(format!("specialist HTTP {status}: {}", clip_line(body.trim(), 400)));
+    }
+    Ok(body.to_string())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedUrl {
+    https: bool,
+    host: String,
+    port: u16,
+    path: String,
+}
+
+fn parse_http_url(url: &str) -> Result<ParsedUrl, String> {
+    let (scheme, rest) = url.split_once("://").ok_or_else(|| format!("invalid endpoint URL `{url}`"))?;
+    let https = match scheme.to_lowercase().as_str() {
+        "https" => true,
+        "http" => false,
+        _ => return Err(format!("unsupported endpoint scheme `{scheme}`")),
+    };
+    let (authority, path) = match rest.split_once('/') {
+        Some((authority, path)) => (authority, format!("/{path}")),
+        None => (rest, "/".to_string()),
+    };
+    if authority.is_empty() || authority.contains('@') {
+        return Err("invalid endpoint authority".into());
+    }
+    let (host, port) = if let Some(after) = authority.strip_prefix('[') {
+        let (host, tail) = after.split_once(']').ok_or("invalid IPv6 endpoint")?;
+        let port = match tail.strip_prefix(':') {
+            Some(port) => port.parse().map_err(|_| "invalid endpoint port")?,
+            None => if https { 443 } else { 80 },
+        };
+        (host.to_string(), port)
+    } else if let Some((host, port)) = authority.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())) {
+        (host.to_string(), port.parse().map_err(|_| "invalid endpoint port")?)
+    } else {
+        (authority.to_string(), if https { 443 } else { 80 })
+    };
+    if host.is_empty() {
+        return Err("endpoint has no host".into());
+    }
+    Ok(ParsedUrl { https, host, port, path })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn compact_evidence_is_structured_and_capped_at_25_lines() {
+        let raw = format!(
+            "\x1b[31merror noise\x1b[0m\nsee src/motor/trim.rs and https://example.com/docs\n{}",
+            (0..120).map(|i| format!("finding {i} at C:\\repo\\src\\file{i}.rs")).collect::<Vec<_>>().join("\n")
+        );
+        let summary = compact_evidence("scout", &raw);
+        assert!(summary.starts_with("<kiri_evidence role=\"scout\">"), "{summary}");
+        assert!(summary.ends_with("</kiri_evidence>"), "{summary}");
+        assert!(summary.lines().count() <= SUMMARY_MAX_LINES, "{}", summary.lines().count());
+        assert!(summary.contains("paths:") && summary.contains("src/motor/trim.rs"), "{summary}");
+        assert!(summary.contains("urls:") && summary.contains("https://example.com/docs"), "{summary}");
+        assert!(!summary.contains('\x1b'));
+        let escaped = compact_evidence("x\"><script>", "ok");
+        assert!(escaped.starts_with("<kiri_evidence role=\"xscript\">"), "{escaped}");
+    }
+
+    #[test]
+    fn mcp_protocol_lists_tools_and_reports_unknown_calls_compactly() {
+        let config = BrokerConfig::default();
+        let lines = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kiri_repo_scout","arguments":{"query":"find x"}}}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#,
+        ];
+        let mut output = Vec::new();
+        serve(Cursor::new(lines.join("\n")), &mut output, &config).unwrap();
+        let replies: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(replies.len(), 4);
+        assert_eq!(replies[0]["result"]["serverInfo"]["name"], "kiri_crew");
+        let tools: Vec<&str> = replies[1]["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+        assert_eq!(tools, [TOOL_WEB, TOOL_SCOUT, TOOL_REVIEW]);
+        // No model assigned in this empty config: the tool returns a compact error, not a crash.
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(replies[2]["result"]["content"][0]["text"].as_str().unwrap().contains("no specialist model"));
+        assert_eq!(replies[3]["result"], json!({}));
+    }
+
+    #[test]
+    fn arguments_and_endpoints_resolve_local_and_token_pass_models() {
+        let config = BrokerConfig::default();
+        let ollama = resolve(
+            &config,
+            &RoleTarget { model: "ollama/qwen3:9b".into(), effort: Some("high".into()), ..Default::default() },
+        )
+        .unwrap();
+        assert!(ollama.local);
+        assert_eq!(ollama.model, "qwen3:9b");
+        assert_eq!(ollama.endpoint, "http://localhost:11434/v1/chat/completions");
+        assert_eq!(ollama.effort.as_deref(), Some("high"));
+        let llama = resolve(
+            &config,
+            &RoleTarget { model: "llama.cpp/ajax-9b".into(), ..Default::default() },
+        )
+        .unwrap();
+        assert_eq!(llama.endpoint, "http://localhost:8080/v1/chat/completions");
+        let gateway = resolve(
+            &config,
+            &RoleTarget {
+                model: "deepseek/deepseek-v4.1-flash".into(),
+                provider: Some("vercel".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(gateway.endpoint.starts_with("https://ai-gateway.vercel.sh/"));
+        assert_eq!(gateway.model, "deepseek/deepseek-v4.1-flash");
+        assert_eq!(
+            parse_http_url("https://example.com:8443/v1/chat?q=1").unwrap(),
+            ParsedUrl { https: true, host: "example.com".into(), port: 8443, path: "/v1/chat?q=1".into() }
+        );
+        let prompt = build_prompt("review", &json!({"query":"audit auth","diff":"+ let x = 1;"}));
+        assert!(prompt.contains("audit auth") && prompt.contains("+ let x = 1;"));
+    }
+
+    #[test]
+    fn local_openai_compatible_endpoint_is_called_and_trimmed() {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 8192];
+            let _ = std::io::Read::read(&mut stream, &mut buffer);
+            let body = json!({"choices":[{"message":{"content":"Found src/main.rs and https://docs.rs/x\nline two"}}]}).to_string();
+            let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", body.len(), body);
+            std::io::Write::write_all(&mut stream, reply.as_bytes()).unwrap();
+        });
+        let mut config = BrokerConfig::default();
+        config.roles.insert(
+            "scout".into(),
+            RoleTarget { model: "ollama/test".into(), base_url: Some(format!("http://127.0.0.1:{port}")), ..Default::default() },
+        );
+        let summary = handle_tool_call(&config, TOOL_SCOUT, &json!({"query":"find main"})).unwrap();
+        server.join().unwrap();
+        assert!(summary.contains("Found src/main.rs"), "{summary}");
+        assert!(summary.contains("paths:") && summary.contains("urls:"));
+    }
+
+    #[test]
+    fn plan_task_requests_and_returns_a_raw_spec() {
+        use std::net::TcpListener;
+        assert!(plan_task(&BrokerConfig::default(), "rename x").is_err());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            let content = json!({"choices":[{"delta":{"content":"  Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test  \n"}}]});
+            let content = format!("data: {content}\r\n\r\ndata: [DONE]\r\n\r\n");
+            {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut bytes = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let read = std::io::Read::read(&mut stream, &mut buffer).unwrap_or(0);
+                    bytes.extend_from_slice(&buffer[..read]);
+                    let complete = String::from_utf8_lossy(&bytes).split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                        let length = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+                        body.len() >= length.unwrap_or(0)
+                    });
+                    if complete || read == 0 { break; }
+                }
+                requests.push(String::from_utf8_lossy(&bytes).into_owned());
+                let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", content.len(), content);
+                std::io::Write::write_all(&mut stream, reply.as_bytes()).unwrap();
+            }
+            requests.join("\n")
+        });
+        let mut config = BrokerConfig::default();
+        config.roles.insert(
+            "plan".into(),
+            RoleTarget { model: "ollama/plan-9b".into(), base_url: Some(format!("http://127.0.0.1:{port}")), ..Default::default() }
+        );
+        let root = std::env::temp_dir();
+        let message = format!("rename the helper x to y {}", "a".repeat(7_000));
+        let spec = plan_task_at(&config, &message, &root).unwrap();
+        let request = server.join().unwrap();
+        assert_eq!(
+            spec,
+            "Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test"
+        );
+        assert!(request.contains("rename the helper x to y"), "{}", request);
+        assert!(!request.contains(&"a".repeat(6_001)), "user message was not clipped");
+        assert!(request.contains("Read ONLY: file:start-end"), "{}", request);
+    }
+}

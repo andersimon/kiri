@@ -174,7 +174,10 @@ mod tests {
     /// Files that hold lists of words to recognise things by, which are never shown: Claude's English for its helpers and
     /// skills, the words that sort agents and the keywords of each language of code. There, a text in lowercase with no
     /// Spanish letter is one of those.
-    const WORD_LISTS: [&str; 5] = [
+    const WORD_LISTS: [&str; 7] = [
+        // The programs a role may not run, and what kiri tells an AI when it says no.
+        "crew/guard.rs",
+        "crew/mod.rs",
         "motor/asks_first.rs",
         "motor/en_llano.rs",
         "esquema/clases.rs",
@@ -198,7 +201,8 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 16] = [
+    const FOR_AN_AI: [&str; 17] = [
+        "crew/tell.rs",
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
@@ -246,6 +250,17 @@ mod tests {
 
     /// Texts in the code that are not translated, and why.
     const ALLOWED: &[&str] = &[
+        // kiri's updates: variables only a driven build reads, the marks of a program and of a zip, the headers of a
+        // request, and what GitHub writes at the end of a release's notes.
+        "KIRI_UPDATE_KEY",
+        "KIRI_UPDATE_IDLE",
+        "KIRI_UPDATE_BROKEN",
+        "MZ",
+        "PKx05x06",
+        "PKx01x02",
+        "PKx03x04",
+        "User-Agent",
+        "Accept",
         // What Claude says of its models: it is matched, not shown.
         "For complex work and everyday tasks",
         "For your toughest challenges",
@@ -265,6 +280,16 @@ mod tests {
         "PowerShell",
         "GitHub Copilot",
         "OpenCode",
+        // Vercel AI Gateway Token Pass models, named as their maker does in every language.
+        "DeepSeek V4.1 Flash 1214",
+        "DeepSeek V4.1 Flash 1017",
+        "DeepSeek V4.1 Flash",
+        "GLM 5.3",
+        "GLM 5.3 Flash",
+        "GLM 5.4",
+        "Kimi K3",
+        "Kimi K3.1 Pro",
+        "Amazon Ergo 1.0",
         "Ctrl K",
         "Ctrl W",
         "Ctrl B",
@@ -293,6 +318,8 @@ mod tests {
         "kiri does not know how to do \"{otro}\"",
         // The version kiri gives those programs.
         "CARGO_PKG_VERSION",
+        // Where the build writes what is taken in from there.
+        "OUT_DIR",
         // The words for an unnamed answer of an AI, translated when shown.
         "always allow",
         "reject always",

@@ -28,7 +28,7 @@ impl Taller {
 
     /// Esc, cuando no es de nadie más: deja como estaba el nombre que se estaba cambiando, o sale del principio.
     pub(super) fn al_escapar(&mut self, _: &Escapa, window: &mut Window, cx: &mut Context<Self>) {
-        let hay_ventana = [self.tus_ias.is_some(), self.ayuda.is_some(), self.tu_sistema.is_some()].contains(&true);
+        let hay_ventana = [self.tus_ias.is_some(), self.ayuda.is_some(), self.tu_sistema.is_some(), self.crew_panel.is_some()].contains(&true);
         if self.paleta.is_some() || hay_ventana || self.movil.con_panel() {
             // El buscador la oye y la deja seguir, pero era para cerrarlo a él.
             return;
@@ -56,10 +56,10 @@ impl Taller {
     /// No se pinta lo de debajo: así tampoco se le puede dar con el ratón ni llegar con el tabulador.
     pub(super) fn pinta_el_principio(&self, lanzador: Entity<Lanzador>, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.t();
+        // No ground of its own: it stands on the chassis.
         div()
             .relative()
             .size_full()
-            .bg(t.base())
             .child(lanzador)
             .child(
                 Button::new("vuelve")

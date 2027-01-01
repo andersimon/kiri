@@ -7,6 +7,11 @@ description = "kiri: one place to work with many AIs at once"
 publish = false
 license = "Apache-2.0"
 
+[[bin]]
+# Local stdio MCP bridge that exposes kiri's specialist tools to the primary agent.
+name = "kiri-crew-broker"
+path = "src/crew/broker_main.rs"
+
 [features]
 # The studio: `/video`, its pane and its film. Off in what is given out: `--features studio` builds it in.
 studio = []
@@ -19,6 +24,10 @@ measure = ["manejo", "gpui-kit/driver-in-release"]
 gpui-kit = { version = "=1.1.0", features = ["syntect"] }
 alacritty_terminal = "=0.26.0"
 qrcodegen = "=1.8.0"
+# What unpacks the program from a release's zip (`src/updates/zip.rs`). It already comes with gpui-kit.
+flate2 = "1"
+# The spring of what changes once (`src/motion/spring.rs`, the only place that uses it).
+gpui-animation = "=0.3.2"
 # Already comes with gpui-kit: the texts in `locales/`, in the language both of them are set to.
 rust-i18n = "=4.2.4"
 # Las dos ya vienen con gpui-kit, que no deja usarlas desde fuera: los colores del código en las diferencias.
@@ -34,7 +43,7 @@ base64 = "0.22"
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 raw-window-handle = "0.6"
 image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
-windows-sys = { version = "0.61", features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinHttp", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinHttp", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 embed-resource = "3"

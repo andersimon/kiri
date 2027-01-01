@@ -12,7 +12,6 @@ macro_rules! texto {
 }
 
 const JS: &str = "text/javascript; charset=utf-8";
-const SVG: &str = "image/svg+xml";
 const LETRA: &str = "font/ttf";
 
 /// Texts the page shares with the rest of the app. Its own are the ones under `phone_page.`.
@@ -105,8 +104,8 @@ fn fixed(ruta: &str) -> Option<(&'static str, &'static [u8])> {
         "/noble-hashes/hmac.js" => js!("noble-hashes/hmac.js"),
         "/noble-hashes/hkdf.js" => js!("noble-hashes/hkdf.js"),
         "/noble-hashes/utils.js" => js!("noble-hashes/utils.js"),
-        "/mark-night.svg" => (SVG, include_bytes!("../../assets/brand/icon.svg")),
-        "/mark-day.svg" => (SVG, include_bytes!("../../assets/brand/icon.svg")),
+        // `icon.png` when there is one (`build.rs`): the type says which it is, whatever the name ends in.
+        "/mark-night.svg" | "/mark-day.svg" => include!(concat!(env!("OUT_DIR"), "/phone_mark.rs")),
         "/letra.ttf" => (LETRA, include_bytes!("../../recursos/letras/WixMadeforText-normal-400.ttf")),
         "/letra-fuerte.ttf" => (LETRA, include_bytes!("../../recursos/letras/WixMadeforText-normal-600.ttf")),
         _ => return None,

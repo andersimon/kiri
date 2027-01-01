@@ -115,6 +115,7 @@ fn casa_de(ia: Ia) -> &'static str {
     match ia {
         Ia::Copilot => "GitHub Copilot",
         Ia::OpenCode => "OpenCode",
+        Ia::KiriAgent => "Kiri Agent",
         _ => ia.ficha().de,
     }
 }

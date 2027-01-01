@@ -336,6 +336,8 @@ impl Taller {
             .gap(px(6.))
             .text_size(rems(0.94))
             .cursor_pointer()
+            // Any of them can be the one in the plate's corner.
+            .rounded_t(crate::chassis::INSIDE)
             .when(!se_ve, |caja| caja.hover(|caja| caja.bg(t.raised())))
             .child(
                 div()

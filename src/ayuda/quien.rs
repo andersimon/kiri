@@ -17,6 +17,7 @@ use crate::modelos;
 pub enum Quien {
     Claude { programa: PathBuf, modelo: String },
     Otro(Box<Elegido>),
+    OpenCode { programa: PathBuf, modelo: String },
 }
 
 impl Quien {
@@ -27,32 +28,51 @@ impl Quien {
                 recado::manda(programa, &guardado::sitio().join("recados"), modelo, encargo, dice, quick)
             }
             Self::Otro(elegido) => claves::pregunta(elegido, encargo, dice),
+            Self::OpenCode { programa, modelo } => {
+                recado::manda_opencode(programa, &guardado::sitio().join("recados"), modelo, encargo, dice)
+            }
         }
     }
 }
 
 impl Ayuda {
-    /// Con quién iría ahora. Si lo que se eligió ya no está, no se cambia por otro: ni lee los chats quien no se ha
-    /// dicho, ni se gasta de donde no se esperaba.
+    /// With whom it would go now. If what was chosen is gone, it is not swapped silently: no one who has not been
+    /// told reads the chats, and nothing is spent where it was not expected. Without Claude signed in, an OpenCode
+    /// model (Vercel AI Gateway Token Pass first) can title the chats instead of asking for an Anthropic key.
     pub fn quien(cx: &App) -> Result<Quien, String> {
         let ayuda = Self::puesta(cx);
-        let Some(elegido) = ayuda.con else {
-            let claude = Instaladas::de(Ia::Claude, cx).ok_or_else(|| t!("helper.needs_claude").into_owned())?;
-            return Ok(Quien::Claude { programa: claude.programa, modelo: ayuda.modelo });
-        };
-        let nombre = shown_name(&elegido.proveedor.nombre);
-        let puesto = Claves::de(&elegido.proveedor.id, cx).filter(|puesto| puesto.listo());
-        let puesto = puesto.ok_or_else(|| t!("helper.key_gone", name = nombre).into_owned())?;
-        // Si ha cambiado de precio desde que se eligió, vale el de ahora.
-        let modelo = puesto.modelos.iter().find(|uno| uno.id == elegido.modelo.id).cloned().unwrap_or(elegido.modelo);
-        Ok(Quien::Otro(Box::new(Elegido { proveedor: puesto.proveedor.clone(), modelo })))
+        if let Some(modelo) = ayuda.opencode.clone() {
+            let opencode = Instaladas::de(Ia::OpenCode, cx).ok_or_else(|| t!("helper.needs_opencode").into_owned())?;
+            return Ok(Quien::OpenCode { programa: opencode.programa, modelo });
+        }
+        if let Some(elegido) = ayuda.con {
+            let nombre = shown_name(&elegido.proveedor.nombre);
+            let puesto = Claves::de(&elegido.proveedor.id, cx).filter(|puesto| puesto.listo());
+            let puesto = puesto.ok_or_else(|| t!("helper.key_gone", name = nombre).into_owned())?;
+            // Si ha cambiado de precio desde que se eligió, vale el de ahora.
+            let modelo = puesto.modelos.iter().find(|uno| uno.id == elegido.modelo.id).cloned().unwrap_or(elegido.modelo);
+            return Ok(Quien::Otro(Box::new(Elegido { proveedor: puesto.proveedor.clone(), modelo })));
+        }
+        let claude = Instaladas::de(Ia::Claude, cx);
+        let claude_ready = claude.is_some() && Cuentas::como_esta(Ia::Claude, cx) == Situacion::Lista;
+        if !claude_ready
+            && let Some(opencode) = Instaladas::de(Ia::OpenCode, cx)
+        {
+            return Ok(Quien::OpenCode { programa: opencode.programa, modelo: claves::TOKEN_PASS_HELPER.to_string() });
+        }
+        let claude = claude.ok_or_else(|| t!("helper.needs_claude").into_owned())?;
+        Ok(Quien::Claude { programa: claude.programa, modelo: ayuda.modelo })
     }
 
     pub fn se_puede(cx: &App) -> bool {
-        match Self::puesta(cx).con {
-            None => Cuentas::como_esta(Ia::Claude, cx) == Situacion::Lista,
-            Some(_) => Self::quien(cx).is_ok(),
+        let ayuda = Self::puesta(cx);
+        if ayuda.con.is_some() || ayuda.opencode.is_some() {
+            return Self::quien(cx).is_ok();
         }
+        if Cuentas::como_esta(Ia::Claude, cx) == Situacion::Lista && Instaladas::de(Ia::Claude, cx).is_some() {
+            return true;
+        }
+        Instaladas::de(Ia::OpenCode, cx).is_some()
     }
 
     /// Lo que se hace sin que nadie esté mirando también dice por qué no ha salido, pero una vez.
@@ -67,6 +87,9 @@ impl Ayuda {
         if let Some(elegido) = &self.con {
             return elegido.modelo.nombre.clone();
         }
+        if let Some(modelo) = &self.opencode {
+            return claves::token_pass_name(modelo).map(str::to_string).unwrap_or_else(|| modelo.clone());
+        }
         let de_siempre = LOS_DE_SIEMPRE.iter().find(|(valor, _)| *valor == self.modelo);
         de_siempre.map_or_else(|| modelos::nombre(&self.modelo, &Default::default()), |(_, nombre)| nombre.to_string())
     }
@@ -75,10 +98,14 @@ impl Ayuda {
     pub fn de_quien(&self, locale: &str) -> String {
         let model = self.su_modelo();
         match &self.con {
-            None => t!("helper.from_your_claude", locale = locale, model = model),
-            Some(elegido) => t!("helper.from", locale = locale, model = model, provider = elegido.proveedor.nombre),
+            None if self.opencode.is_some() => {
+                t!("helper.from", locale = locale, model = model, provider = Ia::OpenCode.nombre()).into_owned()
+            }
+            None => t!("helper.from_your_claude", locale = locale, model = model).into_owned(),
+            Some(elegido) => {
+                t!("helper.from", locale = locale, model = model, provider = elegido.proveedor.nombre).into_owned()
+            }
         }
-        .into_owned()
     }
 
     /// Lo que costaría algo de esas fichas, si va por uso y se sabe su precio. Casi todo es leer.
@@ -111,6 +138,10 @@ mod pruebas {
         assert_eq!(Ayuda::default().de_quien("es"), "Haiku, de tu Claude");
         assert_eq!(Ayuda { modelo: "claude-opus-5-6".into(), ..Ayuda::default() }.su_modelo(), "Opus 5.6");
         assert_eq!(con(None).de_quien("es"), "GPT-6 Luna, de OpenAI");
+        let vercel = Ayuda { opencode: Some(crate::claves::TOKEN_PASS_HELPER.into()), ..Ayuda::default() };
+        assert_eq!(vercel.su_modelo(), "DeepSeek V4.1 Flash 1214");
+        assert_eq!(vercel.de_quien("en"), "DeepSeek V4.1 Flash 1214 from OpenCode");
+        assert!(!vercel.de_quien("en").contains("Claude"));
     }
 
     #[test]

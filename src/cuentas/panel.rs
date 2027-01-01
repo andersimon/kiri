@@ -143,7 +143,13 @@ impl Panel {
                 cx.emit(AvisoPanel::Pide(ia, paso));
             }))
         });
-        let color = if mal { t.error() } else if lista { t.ink_soft() } else { t.accent_ink() };
+        let te_toca = matches!(como, Situacion::EnMarcha(Paso::Entra) | Situacion::FaltaEntrar);
+        let color = match () {
+            _ if mal => t.error(),
+            _ if lista => t.ink_soft(),
+            _ if te_toca => t.waits(),
+            _ => t.accent_ink(),
+        };
         // "Ready" also beside "Update": nothing else in the row would say that it is signed in.
         let dice = (siguiente.is_none() || lista).then(|| div().flex_none().text_sm().text_color(color).child(palabra(como)));
         // El botón va al lado, y no dentro: son dos cosas que se pueden pulsar.

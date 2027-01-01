@@ -524,6 +524,14 @@ fn sin_notas(texto: &str) -> String {
             limpio.replace_range(inicio..fin, "");
         }
     }
+    // What kiri brought back from its agent crew, outside its note: from the line in front to the last block's end.
+    let brought = format!("{}\n\n<kiri_crew_result ", crate::crew::tell::REPORTS);
+    const END: &str = "</kiri_crew_result>";
+    if let Some(from) = limpio.find(&brought)
+        && let Some(to) = limpio.rfind(END).filter(|to| *to > from)
+    {
+        limpio.replace_range(from..to + END.len(), "");
+    }
     como_se_escribe(limpio.replace("<command-name>", "").replace("</command-name>", "").trim())
 }
 

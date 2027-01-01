@@ -239,12 +239,18 @@ impl Conversacion {
             .children(acabada.then(|| self.named_frames(ix, &texto, cx)).flatten())
             .when(cierra_el_turno, |caja| {
                 caja.child(
-                    div().h_flex().ml(px(-6.)).child(
-                        self.marcado
-                            .boton(format!("copia-{ix}"), t!("chat.copy.answer"), texto)
-                            .xsmall()
-                            .text_color(cx.t().ink_muted()),
-                    ),
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_3()
+                        .ml(px(-6.))
+                        .child(
+                            self.marcado
+                                .boton(format!("copia-{ix}"), t!("chat.copy.answer"), texto)
+                                .xsmall()
+                                .text_color(cx.t().ink_muted()),
+                        )
+                        .children(self.turn_metrics_footer(ix, cx)),
                 )
             })
             .into_any_element()

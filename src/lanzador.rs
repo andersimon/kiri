@@ -6,11 +6,14 @@ mod pago;
 mod trust;
 mod under_way;
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Instant, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::input::{
     Enter, Escape, IndentInline, InputEvent, MoveDown, MoveToNextWord, MoveUp, Textarea, TextareaState,
@@ -22,6 +25,7 @@ use rust_i18n::t;
 
 use crate::ayuda::{Tidy, Ayuda, Preparador};
 use crate::brand;
+use crate::chassis;
 use crate::claves::{Claves, Cobro};
 use crate::conversacion::video_order;
 use crate::conversacion::{
@@ -29,22 +33,23 @@ use crate::conversacion::{
 };
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::flotante::{Junto, ancho_en_un_cuadro};
-use crate::guardado::Gusto;
+use crate::guardado::{Finish, Gusto};
 use crate::historial::{self, Vieja};
 use crate::ias::{Ia, Instaladas};
 use crate::listas::Listas;
 use crate::logos::Casa;
+use crate::mascot::{self, MascotStatus};
 use crate::modelos::{Uso, default_label, el_de_siempre_de, quien_y_cual};
-use crate::motion::{self, Entrance, smoke};
+use crate::motion::{self, Entrance, smoke, spring};
 use crate::conversacion::FocusView;
 use crate::own_commands::Own;
 use crate::motor::Capacidades;
-use crate::piezas::{Pulsable as _, hace_en, nombre_de};
+use crate::piezas::{Pulsable as _, hace_en, key_action, nombre_de};
 use crate::selector::{AvisoSelector, Cual, Para, Percha, Selector, colgador};
 use crate::sugerencias::ahead::{Sent, first_word};
 use crate::sugerencias::typed::{self, Typed};
 use crate::sugerencias::{Contexto, Elegido, Gris, Sugerencias, named, nombra, nombrado, pon_aparte};
-use crate::tema::ConTintes as _;
+use crate::tema::{ATLANTIC, ConTintes as _};
 use crate::under_way::UnderWay;
 use crate::viewer::{Viewer, ViewerEvent};
 use copias::AlEmpezar;
@@ -84,6 +89,8 @@ pub struct Lanzador {
     pub gustos: Vec<Gusto>,
     pub modo: String,
     pub copias: AlEmpezar,
+    /// What is chosen about the ground: with a clean one, nothing is painted behind the name either.
+    pub finish: Finish,
     proyectos: Vec<PathBuf>,
     entrada: Entity<TextareaState>,
     /// Lo que dice el cuadro cuando está vacío.
@@ -113,6 +120,8 @@ pub struct Lanzador {
     /// What its git settings would run, while the person has not said that it is fine.
     runs: Vec<crate::trust::Runs>,
     entrance: Entrance,
+    /// How tall the panel it is in came out, once it has been painted.
+    tall: Rc<Cell<Option<Pixels>>>,
     /// It has to make its entrance: it is the first thing seen of kiri, or one has just come back to the start.
     estreno: bool,
     /// Cuándo han llegado las conversaciones de otros días.
@@ -133,11 +142,56 @@ impl Focusable for Lanzador {
 
 const VIEJAS: usize = 7;
 
-/// The name over the title and the smoke behind it. In a window lower than `NAME_NEEDS` they give way: what is needed is
-/// the box.
+/// The emblem and the name over the title, and what is behind them: the glass in Atlantic Night, behind both; the smoke
+/// in the other themes, behind the name. In a short window, as on a laptop with its screen at 150%, both are smaller, and
+/// in a shorter one they give way: what is needed is the box.
 const SEAL: f32 = 112.;
 const NAME: f32 = 44.;
-const NAME_NEEDS: Pixels = px(720.);
+const MASCOT: f32 = 144.;
+/// How far it rises into its place as the screen comes in.
+const RISE: f32 = 8.;
+/// Between the mascot and the name.
+const BREATH: f32 = 16.;
+/// The block that holds the two, and the glass behind them: wider and taller than what it takes up, so that its light
+/// reaches past them before it is gone, and taller than the block by the gap under it on each side, so that it stays
+/// inside the panel and never runs under the title.
+const PAIR_BLOCK: f32 = 248.;
+const PAIR_GLASS: (f32, f32) = (340., PAIR_BLOCK + 32.);
+/// The window, and the panel, which may be one over another, have to be tall enough for the box to stay in sight.
+const MASCOT_NEEDS: Pixels = px(856.);
+const MASCOT_ROOM: Pixels = px(648.);
+/// The two in a window that is not as tall.
+const MIDDLE: Pair = Pair { mascot: 108., name: 38., gap: 12., block: 200., glass: (270., 232.) };
+const MIDDLE_NEEDS: Pixels = px(808.);
+const MIDDLE_ROOM: Pixels = px(600.);
+/// The two in a short window or panel, and the least that each of those can measure.
+const SMALL: Pair = Pair { mascot: 68., name: 28., gap: 8., block: 112., glass: (190., 144.) };
+const SMALL_NEEDS: Pixels = px(600.);
+const SMALL_ROOM: Pixels = px(440.);
+
+/// How large the mascot and the name are, what is between them, the block that holds them and the glass behind.
+#[derive(Clone, Copy)]
+struct Pair {
+    mascot: f32,
+    name: f32,
+    gap: f32,
+    block: f32,
+    glass: (f32, f32),
+}
+
+impl Pair {
+    /// What fits in a window and in a panel of those heights; that of the panel is not known until it is first placed.
+    fn that_fits(window: Pixels, panel: Option<Pixels>) -> Option<Self> {
+        let fits = |needs, room| window >= needs && panel.is_none_or(|tall| tall >= room);
+        let full = Self { mascot: MASCOT, name: NAME, gap: BREATH, block: PAIR_BLOCK, glass: PAIR_GLASS };
+        match () {
+            _ if fits(MASCOT_NEEDS, MASCOT_ROOM) => Some(full),
+            _ if fits(MIDDLE_NEEDS, MIDDLE_ROOM) => Some(MIDDLE),
+            _ if fits(SMALL_NEEDS, SMALL_ROOM) => Some(SMALL),
+            _ => None,
+        }
+    }
+}
 
 /// Lo que tarda en aparecer cada conversación de otro día, y lo que espera a la de encima, en segundos.
 const FILA: f32 = 0.22;
@@ -195,6 +249,7 @@ impl Lanzador {
             gustos,
             modo,
             copias: AlEmpezar::default(),
+            finish: Finish::default(),
             proyectos: vec![],
             entrada,
             dice: "".into(),
@@ -209,6 +264,7 @@ impl Lanzador {
             under_way: None,
             runs: vec![],
             entrance: Entrance::default(),
+            tall: Rc::default(),
             estreno: true,
             llegaron: None,
             _oye,
@@ -336,6 +392,7 @@ impl Lanzador {
             modo: self.modo.clone(),
             modos: modos_de(&con),
             modelo: self.la_que_elige_modelo(cx).map(|ia| (ia, self.modelo_de(ia, cx))),
+            crew: self.proyecto.is_some(),
             con,
         }
     }
@@ -494,7 +551,11 @@ impl Lanzador {
     }
 
     fn sabe(&self, ia: Ia, cx: &App) -> Arc<Capacidades> {
-        let propias = self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default();
+        let propias = if ia == Ia::KiriAgent {
+            Listas::kiri_agent(cx)
+        } else {
+            self.proyecto.as_deref().and_then(|carpeta| Listas::de(ia, carpeta, cx)).unwrap_or_default()
+        };
         Claves::sabe(ia, Gusto::de(ia, &self.gustos).clave_de.as_deref(), propias, cx)
     }
 
@@ -523,7 +584,7 @@ impl Lanzador {
             Cual::Modo => Para::Modo { puesto: self.modo.clone(), entre: modos_de(&self.quienes(cx)) },
             Cual::Carpeta => Para::Carpeta { entre: self.proyectos.clone(), esta: self.proyecto.clone() },
             // Eso es seguir un chat, y aquí aún no hay ninguno.
-            Cual::Otras => return None,
+            Cual::Otras | Cual::Rol => return None,
         })
     }
 
@@ -541,7 +602,7 @@ impl Lanzador {
             Cual::Modelo(ia) => self.elegidas.contains(&ia),
             Cual::Modo => !modos_de(&self.quienes(cx)).is_empty(),
             Cual::Quien | Cual::Carpeta => true,
-            Cual::Otras => false,
+            Cual::Otras | Cual::Rol => false,
         }
     }
 
@@ -603,8 +664,8 @@ impl Lanzador {
             AvisoSelector::Modo(modo) => self.pon_modo(modo, cx),
             AvisoSelector::Carpeta(ruta) => cx.emit(AvisoLanzador::Proyecto(ruta.clone())),
             AvisoSelector::OtraCarpeta => cx.emit(AvisoLanzador::OtraCarpeta),
-            // Seguir con otra solo se ofrece en un chat.
-            AvisoSelector::SigueCon(_) | AvisoSelector::Pregunta(_) | AvisoSelector::Cierra => {}
+            // Seguir con otra y elegir un papel solo se ofrecen en un chat.
+            AvisoSelector::SigueCon(_) | AvisoSelector::Rol(_) | AvisoSelector::Pregunta(_) | AvisoSelector::Cierra => {}
         }
         self.cierra(window, cx);
     }
@@ -675,17 +736,23 @@ impl Lanzador {
         let uso = self.uso(ia);
         let letrero = self.letrero_de(ia, cx);
         let casa = Casa::de(ia, uso.va(&sabe).map(|(modelo, _)| modelo).or(uso.gusto.modelo.clone()).as_deref());
+        let rule = uso.regla(&sabe).filter(|rule| !rule.pasos.is_empty());
+        let has_effort = rule.is_some();
         let explica = por_uso.or_else(puede).unwrap_or_else(|| t!("start.goes_with", ai = ia.nombre()).into_owned());
         let modelo = Button::new(("modelo-de", n))
             .primary()
+            // In a narrow column the name is cut: what it may cost, never.
+            .flex_shrink_1()
+            .min_w_0()
             .rounded(ButtonRounded::None)
             .rounded_l(ESQUINA)
-            .when(!varios, |boton| boton.rounded_r(ESQUINA))
+            .when(!varios && !has_effort, |boton| boton.rounded_r(ESQUINA))
             .child(casa.logo(14., cx.t().de_marca_en_macizo(casa, cx.t().base())))
-            .child(letrero.clone())
-            .children(uso.nivel(&sabe).map(|nivel| div().opacity(0.6).child(nivel)))
+            .child(div().min_w_0().truncate().child(letrero.clone()))
+            .children(uso.nivel(&sabe).map(|nivel| div().flex_none().opacity(0.6).child(nivel)))
             .children(cobro.puede_costar().then(|| en_macizo(cobro.dicho(), cx)))
-            .child(Icon::new(IconName::ChevronDown).size(px(13.)))
+            .children((cobro == Cobro::TokenPass).then(|| en_macizo(cobro.dicho(), cx)))
+            .child(Icon::new(IconName::ChevronDown).size(px(13.)).flex_none())
             .accessibility_label(letrero.clone())
             .aria_expanded(percha.is_some())
             .when(percha.is_none(), |boton| boton.tooltip(explica))
@@ -693,6 +760,32 @@ impl Lanzador {
             .tooltip_placement(Placement::Bottom)
             .disabled(self.proyecto.is_none())
             .on_click(cx.listener(move |este, _, window, cx| este.abre(Some(ia), "", window, cx)));
+        let line_color = cx.t().line();
+        let effort_pill = rule.map(|rule| {
+            let current = rule.en.map(|index| rule.pasos[index].valor);
+            div()
+                .h_flex()
+                .flex_none()
+                .items_center()
+                .gap(px(1.))
+                .p(px(2.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(line_color)
+                .children(rule.pasos.into_iter().map(|step| {
+                    let on = current == Some(step.valor);
+                    Button::new(SharedString::from(format!("start-effort-{n}-{}", step.valor)))
+                        .xsmall()
+                        .when(on, |boton| boton.primary())
+                        .when(!on, |boton| boton.ghost())
+                        .label(step.corto)
+                        .tooltip(t!(step.explica))
+                        .on_click(cx.listener(move |este, _, _, cx| {
+                            let gusto = Gusto { esfuerzo: Some(step.valor.to_string()), ..este.uso(ia).gusto };
+                            este.elige_gusto(&gusto, cx);
+                        }))
+                }))
+        });
         let quita = varios.then(|| {
             Button::new(("quita", n))
                 .primary()
@@ -704,7 +797,10 @@ impl Lanzador {
                 .tooltip_placement(Placement::Bottom)
                 .on_click(cx.listener(move |este, _, window, cx| este.elige(ia, window, cx)))
         });
-        colgador(percha, div().h_flex().gap(px(1.)).child(modelo).children(quita)).flex_none().into_any_element()
+        colgador(percha, div().h_flex().gap(px(1.)).child(modelo).children(effort_pill).children(quita))
+            .min_w_0()
+            .max_w_full()
+            .into_any_element()
     }
 
     /// Con qué modelos se empieza, y el botón de añadir otro o, sin ninguno, el de elegir el primero.
@@ -802,10 +898,9 @@ impl Lanzador {
                     .child(a_la_izquierda().child(self.donde(cx)).children(modo))
                     .children(self.boton_de_ordenar(cx))
                     .child(
-                        Button::new("empieza").primary()
+                        key_action(Button::new("empieza"), self.puede(cx), cx)
                             .small()
                             .label(letrero)
-                            .disabled(!self.puede(cx))
                             .on_click(cx.listener(|este, _, window, cx| este.empieza(window, cx))),
                     ),
             )
@@ -991,11 +1086,26 @@ impl Render for Lanzador {
             window.request_animation_frame();
         }
         let entered = self.entrance.entered();
-        let roomy = window.viewport_size().height >= NAME_NEEDS;
-        let name = roomy.then(|| {
-            let behind = div().absolute().inset_0().flex().justify_center().opacity(0.7).child(smoke::seal(SEAL));
-            let name = div().relative().h(px(SEAL)).flex().justify_center().items_center();
-            name.opacity(entered).child(behind).child(brand::wordmark(NAME, cx))
+        let pair = Pair::that_fits(window.viewport_size().height, self.tall.get());
+        let roomy = pair.is_some();
+        let name = pair.map(|Pair { mascot, name, gap, block, glass: (glass_wide, glass_tall) }| {
+            // With the finish clean there is nothing behind it: no gradients there either.
+            let (mut glass, mut seal) = (None, None);
+            if self.finish != Finish::Clean {
+                let centered = |top: f32| div().absolute().left_0().right_0().top(px(top)).flex().justify_center();
+                if cx.t() == ATLANTIC {
+                    glass = Some(centered((block - glass_tall) / 2.).child(chassis::glass(glass_wide, glass_tall)));
+                } else {
+                    // Centered on the name, which is below the middle of the block, and painted before the mascot.
+                    let top = (block + mascot + gap - SEAL) / 2.;
+                    seal = Some(centered(top).opacity(0.7).child(smoke::seal(SEAL)));
+                }
+            }
+            let risen = spring::comes_in("start-mascot-rise", self.entrance.entering(), window, cx);
+            let mascot = MascotStatus::new("start-mascot", mascot::told(cx), px(mascot)).seen(entered);
+            let mascot = div().flex_none().relative().top(px(RISE * (1. - risen))).child(mascot);
+            let pair = div().relative().h(px(block)).v_flex().justify_center().items_center().gap(px(gap));
+            pair.opacity(entered).children(glass).children(seal).child(mascot).child(brand::wordmark(name, cx))
         });
         let selector = self.selector_abierto(cx);
         self.pon_la_invitacion(window, cx);
@@ -1005,6 +1115,14 @@ impl Render for Lanzador {
             .key_context("Lanzador")
             .size_full()
             .overflow_y_scroll()
+            .on_prepaint({
+                let tall = self.tall.clone();
+                move |zone, window, _| {
+                    if tall.replace(Some(zone.size.height)) != Some(zone.size.height) {
+                        window.request_animation_frame();
+                    }
+                }
+            })
             .on_action(cx.listener(|este, PonIa(n): &PonIa, window, cx| este.pon_la_numero(*n, window, cx)))
             .on_drop(cx.listener(Self::suelta))
             .capture_action(cx.listener(|este, _: &MoveUp, window, cx| este.mueve_la_eleccion(-1, window, cx)))
@@ -1035,7 +1153,7 @@ impl Render for Lanzador {
                             .opacity(entered)
                             .child(t!("start.title").into_owned()),
                     )
-                    .child(div().pr(px(124.)).child(self.quien(cx)))
+                    .child(self.quien(cx))
                     .children(self.asks_for_trust(cx))
                     .child(colgador(borde, self.cuadro(window, cx)))
                     .children(self.tarjeta_de_ordenar(cx))
@@ -1052,7 +1170,9 @@ impl Render for Lanzador {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{no_lo_siguen, pon_en_su_sitio};
+    use gpui_kit::px;
+
+    use super::{Pair, no_lo_siguen, pon_en_su_sitio};
     use crate::ias::Ia;
 
     #[test]
@@ -1069,6 +1189,19 @@ mod pruebas {
         assert_eq!(con(Some(Ia::Claude), Ia::Codex), [Ia::Claude, Ia::Codex]);
     }
 
+
+    #[test]
+    fn less_room_never_gives_a_larger_block_over_the_title() {
+        let block = |window: u16, panel: u16| {
+            Pair::that_fits(px(window.into()), Some(px(panel.into()))).map_or(0., |pair| pair.block)
+        };
+        for window in (400..1100).step_by(3) {
+            for panel in (200..1000).step_by(3) {
+                let here = block(window, panel);
+                assert!(here <= block(window + 3, panel) && here <= block(window, panel + 3), "{window} by {panel}");
+            }
+        }
+    }
 
     #[test]
     fn se_dice_quien_no_sigue_lo_que_se_ha_elegido() {

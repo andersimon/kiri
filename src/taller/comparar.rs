@@ -14,8 +14,9 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 use super::copias::{Dicho, EnMarcha, Unread, no_se_lee};
-use super::{Anterior, Hueco, Siguiente, Taller, VeCambios, enumera};
+use super::{Anterior, Hueco, SIDE_BAR, Siguiente, Taller, VeCambios, enumera};
 use crate::cambios::{AvisoCambios, Cambios, archivos};
+use crate::chassis;
 use crate::copias::{Copia, Copias};
 use crate::hilo::{Estado, glifo};
 use crate::piezas::{cuantas, nombre_de};
@@ -128,7 +129,9 @@ impl Taller {
     /// Si no, hay que verlas de una en una.
     fn caben(&self, comparar: &Comparar, window: &Window, cx: &App) -> bool {
         let lateral = if self.memoria.lateral { self.ancho_del_lateral(cx) } else { 0. };
-        (f32::from(window.viewport_size().width) - lateral) / comparar.columnas.len() as f32 >= COLUMNA
+        // Around its plate, a whole gap on each side.
+        let room = f32::from(window.viewport_size().width) - lateral - 2. * f32::from(chassis::GAP);
+        room / comparar.columnas.len() as f32 >= COLUMNA
     }
 
     pub(super) fn olvida_lo_dicho(&mut self, raiz: &Path) {
@@ -210,10 +213,9 @@ impl Taller {
                     .into_any_element()
             })
             .collect();
-        div()
+        let all = div()
             .v_flex()
             .size_full()
-            .bg(t.base())
             .key_context("Comparar")
             .track_focus(&comparar.foco)
             .on_action(cx.listener(|este, _: &Siguiente, _, cx| este.pasa_a_la_de_al_lado(1, cx)))
@@ -221,8 +223,8 @@ impl Taller {
             .on_action(cx.listener(|este, Hueco(cual): &Hueco, _, cx| este.pasa_a_la(*cual, cx)))
             .child(self.cabeza_de_comparar(comparar.encargo, &copias, cx))
             .children(pestanas)
-            .child(div().flex().flex_1().min_h_0().w_full().border_t_1().border_color(t.line()).children(vistas))
-            .into_any_element()
+            .child(div().flex().flex_1().min_h_0().w_full().border_t_1().border_color(t.line()).children(vistas));
+        div().size_full().p(chassis::HALF_GAP).child(chassis::plate(all, t.line(), &t)).into_any_element()
     }
 
     fn pasa_a_la_de_al_lado(&mut self, paso: isize, cx: &mut Context<Self>) {
@@ -379,7 +381,8 @@ impl Taller {
                             })
                     })),
             )
-            .child(div().flex_1().min_h_0().child(cambios.clone()))
+            // What scrolls stops short of the plate's corners: it is cut square.
+            .child(div().flex_1().min_h_0().pb(px(6.)).child(cambios.clone()))
     }
 
     fn que_hacer_con_ella(
@@ -468,6 +471,7 @@ impl Taller {
     }
 
     fn ancho_del_lateral(&self, cx: &App) -> f32 {
-        self.cuerpo.read(cx).sizes().first().map_or(270., |ancho| f32::from(*ancho))
+        let started = SIDE_BAR + f32::from(chassis::GAP);
+        self.cuerpo.read(cx).sizes().first().map_or(started, |ancho| f32::from(*ancho))
     }
 }

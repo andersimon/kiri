@@ -19,7 +19,7 @@ use crate::conversacion::FocusView;
 use crate::copias::{Copia, Copias};
 use crate::disco::Clase;
 use crate::discord::Discord;
-use crate::guardado::{HiloGuardado, Tema};
+use crate::guardado::{Finish, HiloGuardado, Tema};
 use crate::hilo::{Estado, glifo};
 use crate::gasto;
 use crate::ias::Ia;
@@ -28,6 +28,7 @@ use crate::piezas::{Pulsable as _, boton, hace_en, nombre_de};
 use crate::selector::colgador;
 use crate::tema::ConTintes as _;
 use crate::tray::OnClose;
+use crate::updates::Mode;
 
 /// Los hilos que se ven de cada carpeta antes de pedir más.
 const DE_ENTRADA: usize = 9;
@@ -59,7 +60,6 @@ impl Taller {
         div()
             .v_flex()
             .size_full()
-            .bg(t.chrome())
             .child(
                 div()
                     .h_flex()
@@ -140,6 +140,9 @@ impl Taller {
         let suyo = |hilo: &&HiloGuardado| Copias::proyecto_de(&hilo.proyecto, cx) == proyecto;
         let mut hilos: Vec<&HiloGuardado> = self.memoria.hilos.iter().filter(suyo).collect();
         hilos.sort_by_key(|hilo| std::cmp::Reverse((hilo.cuando, hilo.id)));
+        let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.as_ref().map(|hang| hang.of))).collect();
+        let order = crate::crew::under_their_callers(&hung);
+        hilos.sort_by_key(|hilo| order.iter().position(|id| *id == hilo.id));
         let total = hilos.len();
         if !self.enteros.contains(proyecto) {
             hilos.truncate(DE_ENTRADA);
@@ -320,6 +323,8 @@ impl Taller {
             .gap_2()
             .px_2()
             .py(px(7.))
+            // A role's chat hangs from the one above.
+            .when(hilo.crew.is_some(), |row| row.ml(px(16.)))
             .rounded(px(7.))
             .cursor_pointer()
             .when(activo, |fila| fila.bg(t.selected()))
@@ -438,6 +443,8 @@ impl Taller {
         let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.show_in_discord);
         let focus = self.memoria.focus_view;
         let on_close = self.memoria.on_close;
+        let updates = self.memoria.updates.mode;
+        let finish = self.memoria.finish();
         div()
             .h_flex()
             .flex_none()
@@ -448,14 +455,15 @@ impl Taller {
             .border_color(t.line())
             .child(self.lo_gastado(cx))
             .child(
-                boton("ajustes", IconName::Settings, t!("sidebar.settings")).dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+                boton("ajustes", IconName::Settings, t!("sidebar.settings")).dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, cx| {
                     let temas = [
+                        (t!("sidebar.theme_atlantic"), Tema::Atlantic),
                         (t!("sidebar.theme_black"), Tema::Negro),
                         (t!("sidebar.theme_white"), Tema::Blanco),
                         (t!("sidebar.theme_system"), Tema::Sistema),
                     ];
                     let (ias, claves, ayuda) = (este.clone(), este.clone(), este.clone());
-                    let (sistema, movil) = (este.clone(), este.clone());
+                    let (sistema, movil, crew) = (este.clone(), este.clone(), este.clone());
                     let menu = menu
                         .item(PopupMenuItem::new(t!("sidebar.your_ais")).icon(Icon::new(IconName::Bot)).on_click(move |_, window, cx| {
                             ias.update(cx, |este, cx| este.abre_tus_ias(None, None, window, cx)).ok();
@@ -463,6 +471,11 @@ impl Taller {
                         .item(PopupMenuItem::new(t!("sidebar.keys")).icon(Icon::new(IconName::KeyRound)).on_click(
                             move |_, window, cx| {
                                 claves.update(cx, |este, cx| este.abre_las_claves(window, cx)).ok();
+                            },
+                        ))
+                        .item(PopupMenuItem::new(t!("sidebar.crew")).icon(Icon::new(IconName::Bot)).on_click(
+                            move |_, window, cx| {
+                                crew.update(cx, |este, cx| este.open_crew(window, cx)).ok();
                             },
                         ))
                         .item(PopupMenuItem::new(t!("sidebar.writing_help")).icon(Icon::new(IconName::Sparkles)).on_click(
@@ -485,6 +498,38 @@ impl Taller {
                         let este = este.clone();
                         menu.item(PopupMenuItem::new(nombre).checked(tema == cual).on_click(move |_, window, cx| {
                             este.update(cx, |este, cx| este.cambia_tema(cual, window, cx)).ok();
+                        }))
+                    });
+                    let finishes = este.clone();
+                    let menu = menu.submenu(t!("sidebar.finish"), window, cx, move |menu, _, _| {
+                        let ways = [
+                            (t!("sidebar.finish_silk"), Finish::Silk),
+                            (t!("sidebar.finish_grain"), Finish::Grain),
+                            (t!("sidebar.finish_clean"), Finish::Clean),
+                        ];
+                        ways.into_iter().fold(menu, |menu, (name, how)| {
+                            let este = finishes.clone();
+                            menu.item(PopupMenuItem::new(name).checked(finish == how).on_click(move |_, _, cx| {
+                                este.update(cx, |este, cx| este.sets_finish(how, cx)).ok();
+                            }))
+                        })
+                    });
+                    let kept = este.clone();
+                    let menu = menu.submenu(t!("sidebar.updates"), window, cx, move |menu, _, _| {
+                        let ways = [
+                            (t!("sidebar.updates_tell"), Mode::Tell),
+                            (t!("sidebar.updates_itself"), Mode::Itself),
+                            (t!("sidebar.updates_never"), Mode::Never),
+                        ];
+                        let menu = ways.into_iter().fold(menu, |menu, (name, how)| {
+                            let este = kept.clone();
+                            menu.item(PopupMenuItem::new(name).checked(updates == how).on_click(move |_, window, cx| {
+                                este.update(cx, |este, cx| este.sets_updates(how, window, cx)).ok();
+                            }))
+                        });
+                        let este = kept.clone();
+                        menu.separator().item(PopupMenuItem::new(t!("sidebar.updates_look")).on_click(move |_, window, cx| {
+                            este.update(cx, |este, cx| este.looks_for_updates(true, window, cx)).ok();
                         }))
                     });
                     let ways = [(t!("sidebar.keep_in_tray"), OnClose::Tray), (t!("sidebar.close_asking"), OnClose::Ask)];
@@ -628,6 +673,9 @@ impl Taller {
             })
             .collect();
         let (copias, mut mandos) = (las_copias(Copias::todas(cx)), mandos(self.mesa.tapada()));
+        // With no new version there is nothing to update to.
+        let found = self.memoria.updates.found.is_some();
+        mandos.retain(|cosa| found || cosa.eleccion != Eleccion::Mando(Mando::UpdateNow));
         // Sin agentes no hay nada que enseñar.
         let con_agentes = self.quien_tiene_agentes(cx).is_some();
         mandos.retain(|cosa| con_agentes || cosa.eleccion != Eleccion::Mando(Mando::Esquema));
@@ -700,16 +748,26 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
         mando(IconName::Bot, "ais", none(), Mando::TusIas),
         mando(IconName::KeyRound, "keys", none(), Mando::Claves),
         mando(IconName::Sparkles, "helper", none(), Mando::Ayuda),
+        mando(IconName::Bot, "crew", none(), Mando::Crew),
         mando(IconName::SlidersHorizontal, "setup", none(), Mando::TuSistema),
         mando(IconName::Smartphone, "phone", none(), Mando::Movil),
         mando(IconName::PanelLeft, "sidebar", "Ctrl B".into(), Mando::Lateral),
         mando(IconName::Columns2, "split", none(), Mando::Split),
         mando(IconName::X, "close_panel", "Ctrl W".into(), Mando::CierraHueco),
+        mando(IconName::MoonStar, "theme_atlantic", none(), Mando::ThemeAtlantic),
         mando(IconName::Moon, "theme_black", none(), Mando::TemaNegro),
         mando(IconName::Sun, "theme_white", none(), Mando::TemaBlanco),
         mando(IconName::Monitor, "theme_system", none(), Mando::TemaSistema),
+        mando(IconName::Layers, "finish_silk", none(), Mando::FinishSilk),
+        mando(IconName::Layers, "finish_grain", none(), Mando::FinishGrain),
+        mando(IconName::Layers, "finish_clean", none(), Mando::FinishClean),
         mando(IconName::AArrowUp, "text_size", "Ctrl +/−".into(), Mando::TextSize),
         mando(IconName::Eye, "focus_view", none(), Mando::FocusView),
+        mando(IconName::Download, "update_now", none(), Mando::UpdateNow),
+        mando(IconName::RefreshCw, "update_look", none(), Mando::LookForUpdates),
+        mando(IconName::Bell, "update_tell", none(), Mando::Updates(Mode::Tell)),
+        mando(IconName::Download, "update_itself", none(), Mando::Updates(Mode::Itself)),
+        mando(IconName::BellOff, "update_never", none(), Mando::Updates(Mode::Never)),
     ];
     mandos.retain(|cosa| !en_el_principio || !matches!(cosa.eleccion, Eleccion::Mando(Mando::CierraHueco | Mando::Split)));
     mandos.retain(|cosa| cfg!(feature = "studio") || cosa.eleccion != Eleccion::Mando(Mando::Studio));

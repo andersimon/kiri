@@ -427,6 +427,7 @@ impl Conversacion {
             }
         }
         (self.hilo.sesion, self.hilo.corte, self.hilo.lleno) = (None, None, None);
+        self.hilo.forgets_job();
         let copy = Copias::de(&self.hilo.proyecto, cx).map(nota::al_empezar_en);
         self.hilo.mudado = juntas([copy, self.hilo.mudado.take(), Some(prepared.note)]);
         self.hilo.remind_of_lock();
@@ -564,7 +565,7 @@ impl Conversacion {
             .ghost()
             .small()
             .label(t!("handoff.word"))
-            .text_color(t.accent_ink())
+            .text_color(t.waits())
             .tooltip(t!("handoff.detail"))
             .on_click(cx.listener(|this, _, _, cx| this.refresh_by_hand(cx)));
         Some(div().flex_none().child(word).into_any_element())

@@ -53,6 +53,11 @@ impl ConElMovil {
         self.panel.is_some()
     }
 
+    /// Whether kiri is open to phones.
+    pub(super) fn is_on(&self) -> bool {
+        self.servidor.is_some()
+    }
+
     /// Whether someone has that chat in front of them on a phone.
     pub(super) fn follows(&self, chat: u64) -> bool {
         self.mirados.contains_key(&chat)
@@ -418,7 +423,7 @@ impl Taller {
             n => t!("phone.inside", count = n),
         }
         .into_owned();
-        let icono = Icon::new(IconName::Smartphone).text_color(if dentro > 0 { t.accent_ink() } else { t.ink_soft() });
+        let icono = Icon::new(IconName::Smartphone).text_color(if dentro > 0 { t.good() } else { t.ink_soft() });
         let abre = Button::new("movil-encendido")
             .ghost()
             .small()

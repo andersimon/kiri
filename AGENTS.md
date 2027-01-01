@@ -37,26 +37,30 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `src/conversacion/`, `src/lanzador.rs`: the chat and the start of a thread
 - `src/memory/`: what the AIs of a project have found out, shared by its chats and its isolated copies
 - `src/sugerencias/`, `src/paleta.rs`: the `/` and `@` lists, and `Ctrl K`
+- `src/crew/`: the agent crew (`@plan`, `@code`, `@web`, `@scout`, `@review`): roles, what is said to them and `guard.rs`, their limits, which only ever says no. The handoff is in `taller/crew.rs` and `conversacion/crew.rs`
 - `src/studio/`: `/video`, the shots of a project and their film. Only built with `--features studio`: without it, the `no_studio.rs` and `no_shot.rs` files stand in. `queue.rs` is the order that keeps a shot from being paid twice: read its first lines before touching it
 - `src/terminal.rs`: the terminal, on Alacritty's engine
+- `src/updates/`: kiri updating itself from its signed GitHub releases; `replace.rs` says the order in which the files change, and `src/taller/updates.rs` is the card. `repartir/key.mjs` keeps the signing key; `node pruebas/updates.mjs` runs a real update in a throwaway folder
 - `src/trust.rs`: whether a folder may run things: before git or an AI starts in it, its git settings are read, and if they run programs the person is asked
 - `src/copias.rs`, `src/cambios.rs`, `src/volver/`: copies of the project, reviewing changes and going back
-- `src/tema.rs`: the only place with colors. Tetsu (dark, default) and Washi (light); `docs/brand/TOKENS.json` mirrors it
+- `src/tema.rs`: the only place with colors. Atlantic Night (dark, default), Tetsu (dark) and Washi (light); `docs/brand/TOKENS.json` mirrors it
+- `src/chassis.rs`: the ground behind the panels, in the finish chosen (Silk, Grain or Clean)
 - `src/brand.rs`, `src/motion/`: the name and the mark, and what moves
-- `assets/brand/`: the name and a placeholder monogram; to change them, see the top of `make.mjs` there. `docs/brand/`: the brand book
+- `assets/brand/`: the name, and the crow that is the mark; to change them, see the top of `make.mjs` there. `docs/brand/`: the brand book
 - `poner-al-dia.sh` builds `kiri.exe` (`kiri-studio.exe` with `--features studio`); `repartir/hacer.mjs` packs the zip
 - `pruebas/guiones/`: scripts that drive the window. `pruebas/ia-de-mentira/`: fake AIs, which cost nothing
 
 ## Rules
-- **Everything new is in plain English** since December 28, 2026: names, comments, texts, commits, descriptions. What is still in Spanish is translated apart, not in passing.
+- **100% English-only code**: every new or modified identifier, function, struct, variable, comment, doc-comment, log and commit message must be strictly in English, with zero Spanish. Legacy Spanish filenames and symbols may only be referenced when importing existing modules, never expanded or renamed in Spanish in passing. Everything new is in plain English: names, comments, texts, commits, descriptions; what is still in Spanish is translated apart.
 - A text people see goes in `locales/`, never in the code. Texts sent to an AI, and anything saved or used to find things, are not visible texts: translating them can break something.
 - Nobody pays by accident: the subscription is the normal way, and a key is only used if the person chooses it.
 - Keys go to the Windows Credential Manager. Never to a file, a log or a program's arguments.
 - kiri does not touch passwords or account sign-ins: each AI opens its own with its own program.
+- What installs a program is only `src/updates/`, and only one signed with the maker's key and of a higher version. A change there starts with its test.
 - What pays for a video is sent from one place, `studio/queue.rs`, once, after being written on the disk. An unclear answer is `Unknown` and is never repeated.
 - `.kiri/studio/manifest.json` may come from someone else's project: nothing in it is taken as an address for a key, nor as a file outside its folder.
 - In `copias/`, `cambios/`, `volver/`, `rastreo/` and `papelera.rs`, a bug deletes someone's work: the test comes first.
-- Persimmon only to point at something; rose only if something failed; brass only to measure; texture on at most 5% of the surface: seal, pill, 2px meter. The brands' logos are the one exception.
+- Color by meaning: `live()` an AI at work, `waits()` it waits for you, `good()` added or cached, rose only if something failed. Depth is wanted but cheap: nothing textured behind a chat, code or a file, no texture as big as the window, and the smoke stays small (seal, pill, 2px meter). The brands' logos keep their own color.
 - Tests marked `#[ignore]` can use real accounts and spend money: they are not run without permission.
 
 ## Which model does what

@@ -27,6 +27,8 @@ use crate::lleno::{Lleno, Tope};
 use crate::pestanas::Juntos;
 use crate::sistema;
 use crate::tray::OnClose;
+use crate::crew;
+use crate::updates;
 use crate::ventana::Ventana;
 use crate::volver::{Corte, Tramo, Vuelta, los_de_antes};
 
@@ -35,6 +37,10 @@ use crate::volver::{Corte, Tramo, Vuelta, los_de_antes};
 pub struct Memoria {
     #[serde(deserialize_with = "si_se_conoce")]
     pub tema: Tema,
+    /// How the chassis behind the plates is finished. Only a file from before there was one to choose lacks it: that is
+    /// how `open_in_atlantic` knows it.
+    #[serde(default, deserialize_with = "a_finish", skip_serializing_if = "Option::is_none")]
+    pub finish: Option<Finish>,
     pub letra: f32,
     #[serde(deserialize_with = "los_conocidos")]
     pub proyectos: Vec<PathBuf>,
@@ -84,11 +90,21 @@ pub struct Memoria {
     pub on_close: OnClose,
     /// Whether it has been said once that kiri goes on in the notification area.
     pub told_of_tray: bool,
+    /// How kiri is kept up to date, and what it has found.
+    #[serde(deserialize_with = "si_se_conoce")]
+    pub updates: updates::Saved,
     #[serde(deserialize_with = "si_se_conoce")]
     pub ventana: Option<Ventana>,
+    /// The agent crew: who does each role.
+    #[serde(deserialize_with = "si_se_conoce")]
+    pub crew: crew::Crew,
 }
 
 impl Memoria {
+    pub fn finish(&self) -> Finish {
+        self.finish.unwrap_or_default()
+    }
+
     /// A number no thread has or has had. `saved` is the highest with a saved chat.
     pub fn next_thread(&self, saved: u64) -> u64 {
         let open = self.hilos.iter().map(|hilo| hilo.id).max().unwrap_or(0);
@@ -104,7 +120,8 @@ impl Memoria {
 impl Default for Memoria {
     fn default() -> Self {
         Self {
-            tema: Tema::Negro,
+            tema: Tema::Atlantic,
+            finish: Some(Finish::Silk),
             letra: 15.,
             proyectos: vec![],
             proyecto: None,
@@ -128,17 +145,50 @@ impl Default for Memoria {
             con_claves: vec![],
             on_close: OnClose::default(),
             told_of_tray: false,
+            updates: updates::Saved::default(),
             ventana: None,
+            crew: Default::default(),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tema {
+    /// Atlantic Night.
     #[default]
+    Atlantic,
+    /// Tetsu. It is saved by the name it had when it was the only dark theme.
     Negro,
+    /// Washi.
     Blanco,
     Sistema,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Finish {
+    /// A gradient, a soft light and a grain.
+    #[default]
+    Silk,
+    /// Only the grain.
+    Grain,
+    /// The flat color.
+    Clean,
+}
+
+/// One that is there and is not understood is still there: it counts as the usual one.
+fn a_finish<'de, D: Deserializer<'de>>(lee: D) -> Result<Option<Finish>, D::Error> {
+    Ok(Some(si_se_conoce(lee)?))
+}
+
+/// A file from before there was a finish to choose says `Negro` for everyone, also for who never chose a theme: it opens
+/// in Atlantic, once. With a finish written, `Negro` is Tetsu, chosen.
+fn open_in_atlantic(memoria: &mut Memoria) {
+    if memoria.finish.is_none() {
+        if memoria.tema == Tema::Negro {
+            memoria.tema = Tema::Atlantic;
+        }
+        memoria.finish = Some(Finish::default());
+    }
 }
 
 /// Con qué modelo se usa una IA y cuánto piensa. Lo que va vacío es lo suyo de siempre.
@@ -218,6 +268,15 @@ pub struct HiloGuardado {
     /// slashes, so that it holds when the chat moves to a copy of it.
     #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
     pub lock: Option<String>,
+    /// For the chat of a role of the crew: whom it hangs from.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
+    pub crew: Option<crew::Hang>,
+    /// What roles this chat asked have answered, waiting to go in front of the person's next message.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Vec::is_empty")]
+    pub crew_results: Vec<String>,
+    /// The role picked in the composer, or Auto when absent.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
+    pub route: Option<crew::Role>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -284,6 +343,7 @@ impl Cuaderno {
         };
         let letra = memoria.letra.clamp(12., 20.);
         let mut memoria = Memoria { letra, ..memoria };
+        open_in_atlantic(&mut memoria);
         undo_copies_from_here(&mut memoria, &sitio);
         (Self { sitio, aviso, avisado }, memoria)
     }
@@ -329,6 +389,58 @@ fn undo_copies_from_here(memoria: &mut Memoria, sitio: &Path) {
 
 fn ruta_memoria(sitio: &Path) -> PathBuf {
     sitio.join("memoria.json")
+}
+
+/// `memoria.json` as it was before an update, to go back to.
+const BEFORE_UPDATE: &str = "memoria.before-update.json";
+
+/// Whole and on the disk before it has its name.
+fn writes_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let part = path.with_extension("copy-part");
+    let mut file = insiste(5, || File::create(&part))?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    insiste(5, || fs::rename(&part, path))
+}
+
+/// Copies the settings aside, over the copy from before. With none to copy, an old copy goes: it is from another time.
+pub fn keeps_aside(site: &Path) -> io::Result<()> {
+    let before = site.join(BEFORE_UPDATE);
+    match insiste(5, || fs::read(ruta_memoria(site))) {
+        Ok(bytes) => writes_whole(&before, &bytes),
+        Err(error) if error.kind() == ErrorKind::NotFound => match fs::remove_file(before) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+/// Going back to the version before: if the settings are not as they were copied, the copy goes back, and what the new one
+/// left is kept beside it.
+pub fn takes_back(site: &Path, version: &str) -> io::Result<()> {
+    let before = match insiste(5, || fs::read(site.join(BEFORE_UPDATE))) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        read => read?,
+    };
+    let settings = ruta_memoria(site);
+    match insiste(5, || fs::read(&settings)) {
+        Ok(now) if now == before => return Ok(()),
+        Ok(now) => {
+            let mut kept = site.join(format!("memoria.from-{version}.json"));
+            // Never over one from another time.
+            let mut other = 1;
+            while kept.exists() {
+                other += 1;
+                kept = site.join(format!("memoria.from-{version}-{other}.json"));
+            }
+            writes_whole(&kept, &now)?;
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    writes_whole(&settings, &before)
 }
 
 pub fn ruta_charla(sitio: &Path, hilo: u64) -> PathBuf {
@@ -457,6 +569,22 @@ mod pruebas {
         sitio
     }
 
+    #[test]
+    fn going_back_from_an_update_keeps_both_the_old_settings_and_the_new_ones() {
+        let site = con_memoria("before-update", "old");
+        let read = |name: &str| fs::read_to_string(site.join(name)).unwrap();
+        keeps_aside(&site).unwrap();
+        takes_back(&site, "0.6.0").unwrap();
+        assert!(!site.join("memoria.from-0.6.0.json").exists(), "nothing changed, nothing to keep");
+        for (new, kept) in [("new", "memoria.from-0.6.0.json"), ("newer", "memoria.from-0.6.0-2.json")] {
+            fs::write(site.join("memoria.json"), new).unwrap();
+            takes_back(&site, "0.6.0").unwrap();
+            assert_eq!((read("memoria.json").as_str(), read(kept).as_str()), ("old", new));
+        }
+        assert_eq!(read("memoria.from-0.6.0.json"), "new", "written over");
+        fs::remove_dir_all(site).ok();
+    }
+
     /// Lo deja cogido, como un antivirus: mientras viva lo que devuelve, nadie más puede tocarlo.
     fn coge(ruta: PathBuf) -> File {
         File::options().read(true).share_mode(0).open(ruta).unwrap()
@@ -501,9 +629,10 @@ mod pruebas {
             clave_de: Some("openrouter".into()), modo: "plan".into(), cuando: 9, borrador: "Y también".into(),
             antes: vec![Tramo::entero("r")], lleno: Lleno::nuevo(76_000, 200_000, true),
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
-            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None,
+            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None, crew: None, crew_results: vec![], route: None,
             lock: Some("src/studio".into()),
         });
+        memoria.finish = Some(Finish::Grain);
         memoria.avisa_al = Tope(None);
         memoria.ayuda = Ayuda { pasos: true, encargo: Some("En verso".into()), veces: 3, ..Ayuda::default() };
         memoria.borrador = "Una carta\nnueva".into();
@@ -696,6 +825,26 @@ mod pruebas {
     }
 
     #[test]
+    fn a_black_nobody_chose_opens_in_atlantic_once_and_a_chosen_one_stays() {
+        for (saved, theme) in [
+            (r#"{"tema":"Negro"}"#, Tema::Atlantic),
+            (r#"{"tema":"Blanco"}"#, Tema::Blanco),
+            (r#"{"tema":"Sistema"}"#, Tema::Sistema),
+            (r#"{"tema":"Negro","finish":"Clean"}"#, Tema::Negro),
+            // A finish of a later kiri: the theme was still chosen.
+            (r#"{"tema":"Negro","finish":"Marble"}"#, Tema::Negro),
+        ] {
+            let sitio = con_memoria("atlantic", saved);
+            let (mut book, memory) = Cuaderno::abre(sitio.clone());
+            assert_eq!(memory.tema, theme, "{saved}");
+            // Tetsu chosen now stays Tetsu.
+            book.guarda(&Memoria { tema: Tema::Negro, ..memory });
+            assert_eq!(Cuaderno::abre(sitio.clone()).1.tema, Tema::Negro, "{saved}");
+            fs::remove_dir_all(sitio).ok();
+        }
+    }
+
+    #[test]
     fn closing_goes_to_the_tray_unless_the_person_has_said_otherwise() {
         for (saved, on_close, told) in [
             ("{}", OnClose::Tray, false),
@@ -706,6 +855,25 @@ mod pruebas {
             let memoria: Memoria = serde_json::from_str(saved).unwrap();
             assert_eq!((memoria.on_close, memoria.told_of_tray), (on_close, told), "{saved}");
             // And what is written is read back.
+            let again: Memoria = serde_json::from_str(&serde_json::to_string(&memoria).unwrap()).unwrap();
+            assert_eq!(again, memoria);
+        }
+    }
+
+    #[test]
+    fn a_memory_from_before_updates_says_to_tell_and_what_is_chosen_is_kept() {
+        use updates::Mode;
+        for (saved, mode) in [
+            ("{}", Mode::Tell),
+            (r#"{"updates":{}}"#, Mode::Tell),
+            (r#"{"updates":{"mode":"Itself"}}"#, Mode::Itself),
+            (r#"{"updates":{"mode":"Never","found":"odd"}}"#, Mode::Never),
+            // A later kiri with something else to choose, or something else altogether.
+            (r#"{"updates":{"mode":"Weekly","looked":5}}"#, Mode::Tell),
+            (r#"{"updates":"odd"}"#, Mode::Tell),
+        ] {
+            let memoria: Memoria = serde_json::from_str(saved).unwrap();
+            assert_eq!(memoria.updates.mode, mode, "{saved}");
             let again: Memoria = serde_json::from_str(&serde_json::to_string(&memoria).unwrap()).unwrap();
             assert_eq!(again, memoria);
         }
@@ -734,7 +902,7 @@ mod pruebas {
         let sitio = con_memoria("futura", &texto);
         let (mut cuaderno, memoria) = Cuaderno::abre(sitio.clone());
         assert_eq!((cuaderno.aviso(), apartados(&sitio)), (None, vec![]));
-        assert_eq!((memoria.tema, memoria.letra, memoria.ventana), (Tema::Negro, 17., None));
+        assert_eq!((memoria.tema, memoria.letra, memoria.ventana), (Tema::Atlantic, 17., None));
         assert_eq!(memoria.hilos.iter().map(|hilo| hilo.id).collect::<Vec<_>>(), [2]);
         assert_eq!((memoria.proyectos, memoria.preferidas), (vec!["C:\\ñu".into()], vec![Ia::Codex]));
         assert_eq!(memoria.gustos, [Gusto { modelo: Some("gpt-6".into()), ..Gusto::de_serie(Ia::Codex) }]);
@@ -746,7 +914,7 @@ mod pruebas {
     fn what_an_older_kiri_saved_about_its_workflows_is_passed_over() {
         let old = r#"{"letra":17,"flows":[{"project":"C:\\one","task":"Web","way":"Everything","changed":[]}]}"#;
         let memory: Memoria = serde_json::from_str(old).unwrap();
-        assert_eq!(memory, Memoria { letra: 17., ..Memoria::default() });
+        assert_eq!(memory, Memoria { letra: 17., finish: None, ..Memoria::default() });
     }
 
     #[test]

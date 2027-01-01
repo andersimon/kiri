@@ -11,6 +11,7 @@ mod cache_readout;
 mod conectar;
 mod conexiones;
 mod copiar;
+mod crew;
 mod desde_fuera;
 mod elegir;
 mod en_marcha;
@@ -23,6 +24,7 @@ mod ir;
 mod limit;
 mod lock;
 mod medidor;
+mod metrics;
 mod movil;
 mod nota;
 mod own;
@@ -140,6 +142,8 @@ enum Opens {
     Aside,
 }
 
+pub use crew::{Ask, CardState, CrewNote, guards};
+
 /// Lo que la conversación le cuenta al taller.
 pub enum AvisoHilo {
     /// Ha cambiado algo de lo que se guarda o se ve en la lista.
@@ -166,6 +170,8 @@ pub enum AvisoHilo {
     VeCambios,
     /// Abrir al lado otro hilo que sigue desde un mensaje de este.
     Aparte(Box<Aparte>),
+    /// Something of the agent crew.
+    Crew(CrewNote),
     /// The project's shots, on this one if it says which.
     #[cfg_attr(not(feature = "studio"), allow(dead_code))]
     Studio(Option<String>),
@@ -222,6 +228,10 @@ pub struct Conversacion {
     /// Lo último que se mandó, para devolverlo si no llegó a nada.
     enviado: Recado,
     nota: Nota,
+    /// What has been handed to the agent crew from here.
+    crew: crew::Cards,
+    /// The next message is a shared start to several chats and must not auto-route away from them.
+    skip_auto_route: bool,
     /// The context refresh: when it happens and the wait for the fresh session.
     refresh: Refresh,
     /// The plan's limit, and the wait until it resets.
@@ -275,6 +285,8 @@ pub struct Conversacion {
     selector: Option<(Entity<Selector>, Subscription)>,
     medidor: Medidor,
     cache: crate::motor::cache::Readout,
+    /// End-of-turn metrics by closing answer piece.
+    turn_metrics: metrics::Metrics,
     movil: movil::ConElMovil,
     conexiones: conexiones::Conexiones,
     /// Con cuál dice que está y cuánto dice que piensa: puede no ser lo que se le ha pedido.
@@ -368,6 +380,7 @@ impl Conversacion {
         Listas::recuerda(hilo.ia, &hilo.proyecto, cx);
         let lista = cx.new(|cx| MessageScrollerState::new(0, cx));
         cx.observe(&lista, |_, _, cx| cx.notify()).detach();
+        cx.observe_self(Self::crew_settles).detach();
         let mut este = Self {
             estado: if de_antes { Estado::Duerme } else { Estado::Quieta },
             charla: Charla::default(),
@@ -392,6 +405,8 @@ impl Conversacion {
             line_waits: false,
             enviado: Recado::default(),
             nota: Nota::default(),
+            crew: Default::default(),
+            skip_auto_route: false,
             refresh: Refresh::default(),
             limit: Default::default(),
             rest: Default::default(),
@@ -424,6 +439,7 @@ impl Conversacion {
             selector: None,
             medidor: Medidor::de(hilo.lleno, cx),
             cache: Default::default(),
+            turn_metrics: Default::default(),
             movil: movil::ConElMovil::default(),
             conexiones: conexiones::Conexiones::default(),
             modelo_en_uso: None,
@@ -673,6 +689,26 @@ impl Conversacion {
         if aside && self.hilo.ia != Ia::Claude {
             return None;
         }
+        if self.hilo.ia == Ia::KiriAgent {
+            let chosen = modelo.unwrap_or_else(|| crate::motor::native::client::default_model());
+            let arranque = Arranque {
+                programa: PathBuf::from("kiri-agent"),
+                argumentos: vec![],
+                entorno: vec![],
+                paga: Default::default(),
+                carpeta: self.hilo.proyecto.clone(),
+            };
+            return Some(match Motor::arranca_native(&arranque, chosen) {
+                Ok((motor, sucesos)) => {
+                    if let Some(effort) = self.hilo.esfuerzo.clone() {
+                        motor.dice(Orden::Esfuerzo(effort));
+                    }
+                    motor.dice(Orden::Modo(self.hilo.modo.clone()));
+                    Ok((motor, sucesos))
+                }
+                Err(error) => Err(t!("chat.failed_to_open", error = error).into_owned()),
+            });
+        }
         let esfuerzo = self.hilo.esfuerzo.as_deref();
         let (proyecto, modo) = (self.hilo.proyecto.to_string_lossy().into_owned(), self.hilo.modo.as_str());
         let mut away_held = false;
@@ -696,12 +732,22 @@ impl Conversacion {
                 let argumentos = delante.into_iter().chain(["app-server".into()]).collect();
                 (argumentos, Box::new(Codex::nueva(&proyecto, retoma, modelo.map(Into::into), modo).with_memory(memory)))
             }
+            Habla::Native => return None,
             Habla::Comun(argumentos) => {
                 let mut acp = Acp::nueva(&proyecto, retoma.map(|retoma| retoma.sesion.into())).with_memory(memory);
                 // Of these, only OpenCode can be opened to ask kiri about everything, for `/away`.
                 if ia == Ia::OpenCode {
                     let (limits, asks) = self.holds_opencode(&mut paga);
-                    (acp, away_held) = (acp.held_to(limits, asks).in_company(), asks);
+                    // A role that changes nothing is opened the same way: or else it would act without being asked about.
+                    let role = self.crew_reads_only();
+                    if role && !asks && !away_limits::hold_for_role(&mut paga) {
+                        return Some(Err(t!("crew.unguarded").into_owned()));
+                    }
+                    (acp, away_held) = (acp.held_to(limits, asks), asks);
+                    // And then with a process to itself: a shared one was opened with something else.
+                    if !role {
+                        acp = acp.in_company();
+                    }
                 }
                 (argumentos.iter().map(|a| a.to_string()).collect(), Box::new(acp))
             }
@@ -806,6 +852,12 @@ impl Conversacion {
                     cx.emit(AvisoHilo::Cambia);
                 }
             }
+            // Its AI may move itself out of asking, as after a plan: a role that changes nothing is put back.
+            Suceso::Modo(modo) if self.crew_reads_only() && !matches!(modo.as_str(), "default" | "plan") => {
+                if crew::puts_back(self.hilo.ia, &modo, &mut self.crew.put_back) {
+                    self.manda_al_motor(Some(Orden::Modo("default".into())), cx);
+                }
+            }
             Suceso::Modo(modo) if self.hace_caso_al_modo(&modo) => {
                 self.hilo.modo = modo;
                 self.away_checks_folder(cx);
@@ -825,9 +877,13 @@ impl Conversacion {
             Suceso::Credits => self.spends_credits(cx),
             Suceso::Lleno(lleno) => self.se_llena(lleno, cx),
             Suceso::Cache(read) => self.cache.request(read),
+            Suceso::Output(tokens) => self.turn_metrics.hears_output(tokens),
+            Suceso::Texto(chunk) => self.turn_metrics.hears_text(&chunk, Instant::now()),
+            Suceso::Pensando(chunk) => self.turn_metrics.hears_text(&chunk, Instant::now()),
             Suceso::Tools(tools) => self.cache.tools(&tools),
             Suceso::DeNuevo => {
                 self.cache.forget();
+                self.turn_metrics.forget_output();
                 self.suggestion.forget();
                 self.se_ha_vaciado(cx);
                 self.empieza_otro_archivo();
@@ -920,6 +976,7 @@ impl Conversacion {
             modo: self.hilo.modo.clone(),
             modos: modos(ia),
             modelo: Some((ia, self.uso().nombre(&self.sabe(cx)).unwrap_or_else(|| default_label().into_owned()))),
+            crew: self.hilo.crew.is_none(),
         }
     }
 
@@ -930,10 +987,22 @@ impl Conversacion {
 
     fn acaba(&mut self, error: Option<String>, cerrado: bool, cx: &mut Context<Self>) {
         let closed_halfway = cerrado;
-        let segundos = self.desde.take().map(|desde| desde.elapsed().as_secs());
+        let stopped = self.stopped_by_the_person;
+        let lasted = self.desde.take().map(|desde| desde.elapsed());
+        let segundos = lasted.map(|lasted| lasted.as_secs());
         self.tardo = segundos.filter(|segundos| error.is_none() && *segundos >= 5);
         self.hilo.cuando = ahora();
         self.acaba_su_turno(cx);
+        let last_answer = self.charla.piezas.iter().rposition(|pieza| matches!(pieza, Pieza::Respuesta { .. }));
+        let after_person = self.charla.piezas.iter().rposition(|pieza| matches!(pieza, Pieza::Persona { .. }));
+        let closing = last_answer.filter(|ix| after_person.is_none_or(|person| *ix > person));
+        if error.is_none() && !cerrado
+            && let (Some(duration), Some(ix)) = (lasted, closing)
+        {
+            self.turn_metrics.finish(ix, duration, self.cache.shown.map(|turn| turn.read));
+        } else {
+            self.turn_metrics.forget_output();
+        }
         let falta_entrar = error.as_deref() == Some(FALTA_ENTRAR);
         let ya_no_esta = error.as_deref() == Some(YA_NO_ESTA);
         if falta_entrar || ya_no_esta {
@@ -1033,6 +1102,7 @@ impl Conversacion {
         }
         self.maybe_refresh(cx);
         self.notes_the_turn_over(error.is_none() && !closed_halfway, closed_halfway, cx);
+        self.crew_turn_ends(error.is_none() && !closed_halfway && !stopped, stopped, cx);
     }
 
     /// Lo que no guarda Claude lo guarda kiri. Si no puede, se dice aquí mismo una vez, no en cada turno.
@@ -1124,6 +1194,8 @@ impl Conversacion {
             return self.run_own(own, cx);
         }
         if !recado.vacio() {
+            let Some(recado) = self.hands_off(recado, cx) else { return };
+            self.crew_person_writes();
             self.away_hears(&recado.texto, !recado.adjuntos.is_empty());
             self.manda(recado, cx);
         }
@@ -1164,6 +1236,11 @@ impl Conversacion {
 
     /// Venga de donde venga: del cuadro o del móvil.
     fn entrega(&mut self, recado: Recado, ya: bool, cx: &mut Context<Self>) {
+        // First, so that one handed to a role is offered again too.
+        self.remembers_sent(&recado.texto, cx);
+        let Some(recado) = self.hands_off(recado, cx) else { return };
+        self.crew_person_writes();
+        self.crew_wait_over(cx);
         self.the_person_is_here(cx);
         self.refresh.midway.person_writes();
         self.limit.person_writes();
@@ -1174,7 +1251,6 @@ impl Conversacion {
         }
         self.stops_writing(cx);
         self.suggestion.forget();
-        self.remembers_sent(&recado.texto, cx);
         let Some(recado) = self.waits_for_the_copy(recado, ya, false, cx) else { return };
         self.delivers(recado, ya, cx);
     }
@@ -1184,6 +1260,7 @@ impl Conversacion {
         // Lo que se le escriba a mitad lo pagaría lo de antes: si se ha elegido otra cosa, espera a que acabe.
         let unheld = self.locked_otherwise() || self.lacks_away_limits();
         if self.trabaja() && !self.la_estan_cambiando(cx) && !self.paga_de_otra_manera(cx) && !unheld {
+            self.nota.crew_goes = false;
             self.le_escribe(recado, ya, cx);
             return self.away_tells_folders(cx);
         }
@@ -1221,7 +1298,10 @@ impl Conversacion {
         self.drop_if_locked_otherwise();
         self.suggestion.forget();
         self.empieza_su_turno(cx);
-        self.brings_what_is_known(&recado.texto);
+        // The project's memory says who did what and why: a blind review goes without it.
+        if self.hilo.crew.as_ref().is_none_or(|hang| hang.role != crate::crew::Role::Review) {
+            self.brings_what_is_known(&recado.texto);
+        }
         self.cuenta_un_mensaje(&recado.texto);
         self.hilo.cuando = ahora();
         let toque = self.charla.persona(recado.texto.clone(), recado.adjuntos.len());
@@ -1363,6 +1443,10 @@ impl Conversacion {
     }
 
     pub fn pon_modo(&mut self, modo: &str, cx: &mut Context<Self>) {
+        // A role that changes nothing never goes without asking: there would be nothing to guard.
+        if self.crew_reads_only() && !matches!(modo, "default" | "plan") {
+            return;
+        }
         if self.hilo.modo == modo {
             return;
         }

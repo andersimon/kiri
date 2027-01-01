@@ -126,7 +126,7 @@ impl RenderOnce for Conexion {
             .child(div().max_w(px(420.)).child(camino))
             .child(div().min_w_0().line_height(rems(1.4)).when(mal, |frase| frase.text_color(t.error())).child(dicho))
             .children(codigo.filter(|_| en_marcha).map(|codigo| {
-                div().font_family(FIJA).text_size(rems(1.7)).line_height(rems(2.1)).text_color(t.accent_ink()).child(codigo)
+                div().font_family(FIJA).text_size(rems(1.7)).line_height(rems(2.1)).text_color(t.waits()).child(codigo)
             }))
             .when(hay_botones, |caja| {
                 let botones = div().h_flex().flex_wrap().gap_2().children(siguiente).children(copia_el_codigo).children(abre);

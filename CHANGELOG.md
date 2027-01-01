@@ -8,6 +8,18 @@ The latest one is on top. The number is the one in `Cargo.toml`, and has three p
 
 Changing it means editing `Cargo.toml`, `Cargo.lock` and `recursos/kiri.rc`.
 
+## Unreleased
+
+- **An agent crew.** Start a message with `@plan`, `@code`, `@web`, `@scout` or `@review` to hand that work to a role, which has its own chat, AI and model; only its summary comes back, in front of your next message. "Agent crew" in `Ctrl K` and the settings menu chooses them. Roles that change nothing are told no when they ask to.
+- **kiri updates itself.** A card in the bottom right says there is a new version; "Update" downloads it and "Restart now" or "When I close kiri" puts it in place, with your chats, table and drafts as they were. In Settings, "Updates": tell me, update by itself or never look, and "Look now". It never restarts in the middle of work, installs only releases signed by their maker and of a higher version, and goes back to the one before if the new one does not open. With 0.5.0, this one is downloaded by hand.
+- **A new default theme, Atlantic Night:** a deep navy with coral for an AI at work, butter for what waits for you and mint for what is added. Tetsu and Washi stay. If you had never chosen a theme, kiri now opens in Atlantic Night.
+- **Finish,** under the themes and in `Ctrl K`: Silk, Grain or Clean, for the ground behind the panels.
+- **Panels are plates,** with gaps between them that resize them. The one whose AI works is lit in coral (the accent of the theme), and a panel you add comes in with a short spring.
+- **The header of a chat** says its state in a word and how much of the last answer came out of the cache.
+- **A strip at the bottom** says how many AIs are working, how many chats hibernate and how much memory that gave back.
+- **A crow** is kiri's mark, in the strip at the bottom and large on the start screen. A hairline of light along its edge breathes while an AI works and stands still when one needs you; with all the chats resting, it is dimmed.
+- **The start screen** has it over the name, with ribbed glass behind them in Atlantic Night, and "Start" and the send button are in the accent color.
+
 ## 0.5.0 — kiri
 
 2026-12-31. The first version of kiri, an independent derivative of [Lup](https://github.com/imdaricky/LUP).

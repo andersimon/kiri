@@ -386,7 +386,8 @@ function compacta() {
 
 async function turno(todo) {
   // Lo que kiri le cuenta va delante, y no es de la persona.
-  const texto = todo.replace(/^(?:<system-reminder>[^]*?<\/system-reminder>\s*)+/, '')
+  // Neither kiri's note nor what its agent crew brought back is what the person wrote.
+  const texto = todo.replace(/^(?:<system-reminder>[^]*?<\/system-reminder>\s*)+/, '').replace(/^What follows, up to the last kiri_crew_result block[^]*<\/kiri_crew_result>\s*/, '')
   const id = `m${++turnos}`
   const [que, cuanto, mas] = texto.trim().split(/\s+/)
   const tools = que === 'cache' ? texto.trim().split(/\s+/)[3]?.split(',') ?? ['Bash', 'Read'] : undefined

@@ -11,10 +11,18 @@ pub mod claude;
 pub mod codex;
 pub mod conexiones;
 pub mod en_llano;
+pub mod harness;
 pub mod herramienta;
 pub mod permisos_claude;
 pub mod shared;
+pub use shared::Program;
 pub mod told;
+#[allow(dead_code)]
+pub mod trim;
+
+/// The pure-Rust direct HTTP/SSE engine, with no external CLI process or Node.js.
+#[allow(dead_code)]
+pub mod native;
 
 use crate::kept::Picture;
 use std::collections::VecDeque;
@@ -124,6 +132,8 @@ pub enum Suceso {
     Lleno(Lleno),
     /// What one request read, and how much of it from the cache.
     Cache(cache::Read),
+    /// How many tokens one request wrote out, when the AI reports it.
+    Output(u64),
     /// The names of the tools and connections it has this turn, in its order.
     Tools(Vec<String>),
     /// Ha empezado de nuevo: de lo anterior ya no se acuerda.
@@ -430,6 +440,8 @@ pub enum Respuesta {
     Respuestas(Vec<String>),
     /// Que no, y por qué.
     No(String),
+    /// kiri's own no, for a role of the crew: the sentence is the whole of it, and not something the person said.
+    Refused(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -477,6 +489,14 @@ pub trait Lengua: Send {
     }
 }
 
+/// What closing an engine gave back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub bytes: u64,
+    /// It is the whole of a shared program, and this one: not to be counted while another like it runs.
+    pub program: Option<Program>,
+}
+
 /// Cómo se arranca un motor.
 #[derive(Debug, Clone)]
 pub struct Arranque {
@@ -496,6 +516,8 @@ pub struct Motor {
     /// esta no basta para que se cierre.
     salida: mpsc::Sender<Option<Value>>,
     runs: Runs,
+    /// Present for the in-process Kiri Agent engine, which has no external program.
+    native: Option<Arc<Mutex<native::KiriAgent>>>,
     /// When the first thing its AI ran was heard of, as `sistema::now_as_windows` counts. Zero until then.
     first_tool: Arc<AtomicU64>,
     /// It was opened with the hook that refuses things for `/away`. A hook can only be put on opening.
@@ -514,6 +536,8 @@ enum Runs {
     },
     /// One it may share with other chats (`shared.rs`).
     Shared(shared::Seat),
+    /// The pure-Rust engine runs inside this process.
+    Native,
 }
 
 impl Motor {
@@ -541,6 +565,25 @@ impl Motor {
             Some(why_closed(ends.upgrade().as_deref(), words))
         };
         Self::listens(lengua, entrada, lines, ended, Runs::Own { hijo, atadura: Arc::new(atadura), pid })
+    }
+
+    /// Starts the pure-Rust Kiri Agent engine in this process, with no external CLI.
+    pub fn arranca_native(arranque: &Arranque, model: &str) -> anyhow::Result<(Self, smol::channel::Receiver<Suceso>)> {
+        anyhow::ensure!(crate::trust::asks(&arranque.carpeta).is_empty(), "{}", rust_i18n::t!("trust.blocked"));
+        let config = native::AgentConfig::for_model(&arranque.carpeta, model);
+        let (agent, sucesos) = native::KiriAgent::start(config);
+        let (salida, _unused) = mpsc::channel();
+        Ok((
+            Self {
+                lengua: Arc::new(Mutex::new(Box::new(NativeIdle))),
+                salida,
+                runs: Runs::Native,
+                native: Some(Arc::new(Mutex::new(agent))),
+                first_tool: Arc::new(AtomicU64::new(0)),
+                away_held: false,
+            },
+            sucesos,
+        ))
     }
 
     /// The same, for one that has its place in a program others may be in.
@@ -600,10 +643,32 @@ impl Motor {
             let a_escribir = a_escribir.clone();
             move || {
                 let mut contesta = Some(a_escribir);
+                let mut breaker = trim::LoopBreaker::default();
+                let mut pending: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
                 for valor in lines {
                     // Sin soltarla: lo que pida la persona a la vez tiene que salir detrás.
                     let mut lengua = lengua.lock().unwrap();
-                    let (nuevos, respuestas) = lengua.oye(&valor);
+                    let (mut nuevos, mut respuestas) = lengua.oye(&valor);
+                    let mut hints = Vec::new();
+                    for suceso in &nuevos {
+                        match suceso {
+                            Suceso::Herramienta { id, nombre, entrada } => {
+                                pending.insert(id.clone(), (nombre.clone(), entrada.to_string()));
+                            }
+                            Suceso::Resultado { id, error, .. } => {
+                                if let Some((nombre, entrada)) = pending.remove(id)
+                                    && let Some(hint) = breaker.observe(&nombre, &entrada, *error)
+                                {
+                                    hints.push(hint);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    for hint in hints {
+                        respuestas.extend(lengua.dice(Orden::Mensaje { texto: hint.clone(), imagenes: vec![] }));
+                        nuevos.push(Suceso::Aviso(hint));
+                    }
                     // Here, as soon as it is heard, and before anything is answered: the screen may hear of it late.
                     if nuevos.iter().any(runs_something) {
                         first_tool.compare_exchange(0, sistema::now_as_windows(), Ordering::SeqCst, Ordering::SeqCst).ok();
@@ -630,21 +695,25 @@ impl Motor {
             }
         })?;
 
-        Ok((Self { lengua, salida: a_escribir, runs, first_tool, away_held: false }, sucesos))
+        Ok((Self { lengua, salida: a_escribir, runs, native: None, first_tool, away_held: false }, sucesos))
     }
 
     pub fn dice(&self, orden: Orden) {
+        if let Some(native) = &self.native {
+            native.lock().unwrap_or_else(|broken| broken.into_inner()).dice(orden);
+            return;
+        }
         for valor in self.lengua.lock().unwrap().dice(orden) {
             self.salida.send(Some(valor)).ok();
         }
     }
 
     pub fn abierta(&self) -> bool {
-        self.lengua.lock().unwrap().abierta()
+        self.native.is_some() || self.lengua.lock().unwrap().abierta()
     }
 
     pub fn resumes(&self) -> bool {
-        self.lengua.lock().unwrap().resumes()
+        self.native.is_some() || self.lengua.lock().unwrap().resumes()
     }
 
     /// When the first thing its AI ran was announced, if anything: nothing it runs is older than that.
@@ -652,6 +721,7 @@ impl Motor {
         match &self.runs {
             Runs::Own { .. } => self.own_first_tool(),
             Runs::Shared(seat) => seat.first_tool(self.own_first_tool()),
+            Runs::Native => None,
         }
     }
 
@@ -664,6 +734,30 @@ impl Motor {
         match &self.runs {
             Runs::Own { atadura, pid, .. } => sistema::running(atadura, *pid),
             Runs::Shared(seat) => seat.running(self.own_first_tool()),
+            Runs::Native => Some(vec![]),
+        }
+    }
+
+    /// The memory that closing it gives back: the private working set of every process that ends with it, added up. It
+    /// is what Task Manager calls "Memory"; what they share with other programs is left out. A chat alone in its program
+    /// ends the whole of it; one of several in a shared program ends only what that program closes for it
+    /// (`Seat::ends`). `None` if Windows does not say, or nothing ends.
+    pub fn holds(&self) -> Option<Held> {
+        let (ending, program) = match &self.runs {
+            Runs::Own { .. } => (self.running()?, None),
+            Runs::Shared(seat) => seat.ends()?,
+            Runs::Native => return Some(Held { bytes: 0, program: None }),
+        };
+        let bytes = sistema::private_memory(ending.iter().map(|one| one.pid))?;
+        Some(Held { bytes, program })
+    }
+
+    /// The shared program its AI runs in, if it runs in one.
+    pub fn program(&self) -> Option<Program> {
+        match &self.runs {
+            Runs::Own { .. } => None,
+            Runs::Shared(seat) => seat.program(),
+            Runs::Native => None,
         }
     }
 
@@ -673,7 +767,29 @@ impl Motor {
         match &self.runs {
             Runs::Own { pid, .. } => *pid,
             Runs::Shared(seat) => seat.pid(),
+            Runs::Native => 0,
         }
+    }
+}
+
+/// A placeholder language for an engine that speaks through its own channel instead of a subprocess.
+struct NativeIdle;
+
+impl Lengua for NativeIdle {
+    fn saludo(&mut self) -> Vec<Value> {
+        vec![]
+    }
+
+    fn oye(&mut self, _: &Value) -> (Vec<Suceso>, Vec<Value>) {
+        (vec![], vec![])
+    }
+
+    fn dice(&mut self, _: Orden) -> Vec<Value> {
+        vec![]
+    }
+
+    fn abierta(&self) -> bool {
+        true
     }
 }
 
@@ -691,12 +807,18 @@ fn runs_something(event: &Suceso) -> bool {
 
 impl Drop for Motor {
     fn drop(&mut self) {
+        // The in-process engine is stopped by dropping its handle, which interrupts it.
+        if matches!(self.runs, Runs::Native) {
+            self.native.take();
+            return;
+        }
         // Quedarse sin entrada es su forma de saber que ha acabado. Si no se va por su pie, se le cierra.
         self.salida.send(None).ok();
         let (hijo, atadura) = match &self.runs {
             Runs::Own { hijo, atadura, .. } => (hijo.clone(), atadura.clone()),
             // Its program goes on while others are in it.
             Runs::Shared(seat) => return seat.leaves(self.own_first_tool()),
+            Runs::Native => return,
         };
         std::thread::spawn(move || {
             for _ in 0..20 {
@@ -715,13 +837,17 @@ impl Drop for Motor {
 /// The program of an engine as a process of its own is opened: in the folder of its project, with its environment.
 fn order(arranque: &Arranque) -> Command {
     let mut orden = orden_sin_ventana(&arranque.programa);
+    let harness = harness::HarnessConfig::from_saved();
+    let mut argumentos = arranque.argumentos.clone();
+    harness.augment_args(&arranque.programa, &mut argumentos);
     orden
-        .args(&arranque.argumentos)
+        .args(&argumentos)
         .envs(arranque.entorno.iter().copied())
         .current_dir(&arranque.carpeta)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    harness.apply_env(&mut orden, &arranque.programa, &arranque.entorno);
     // In a copy of the project, a port of its own for what it starts there.
     orden.envs(crate::copias::port::env(&arranque.carpeta));
     arranque.paga.viste(&mut orden);

@@ -28,7 +28,8 @@ pub enum Shape {
 
 /// The colors of the smoke in a theme.
 pub fn stops(t: &Tintes) -> [u32; 3] {
-    [t.accent, t.brass, t.line]
+    // A hairline that lets through has no color of its own to end on.
+    [t.accent, t.brass, if t.line_alpha == 0xFF { t.line } else { t.line_strong }]
 }
 
 /// The pixels of a shape, four bytes each: red, green, blue and alpha, not premultiplied. The same asked for, the same
@@ -76,7 +77,7 @@ fn gradient(stops: [u32; 3], along: f32) -> [f32; 3] {
 }
 
 /// A number from 0 to 1 that looks random and is always the same for the same place.
-fn hash(x: u32, y: u32, seed: u32) -> f32 {
+pub(crate) fn hash(x: u32, y: u32, seed: u32) -> f32 {
     let mixed = x.wrapping_mul(0x8DA6_B343) ^ y.wrapping_mul(0xD816_3841) ^ seed.wrapping_mul(0xCB1A_B31F);
     let mixed = (mixed ^ (mixed >> 13)).wrapping_mul(0x5BD1_E995);
     ((mixed ^ (mixed >> 15)) >> 8) as f32 / (1u32 << 24) as f32

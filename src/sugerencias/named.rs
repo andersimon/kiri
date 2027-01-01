@@ -96,7 +96,7 @@ pub fn label(token: &InlineTokenContext) -> impl IntoElement + use<> {
 pub fn standing_out(text: &str, t: &Tintes) -> Vec<Resalte> {
     let style = HighlightStyle {
         font_weight: Some(FontWeight::BOLD),
-        background_color: Some(t.line()),
+        background_color: Some(t.line_fill()),
         ..HighlightStyle::default()
     };
     names(text).into_iter().filter(|(_, path)| like_a_file(path)).map(|(range, _)| (range, style)).collect()

@@ -67,7 +67,7 @@ static CHATS: AtomicU32 = AtomicU32::new(1);
 /// A program with chats in it. Locks are taken in this order: where a chat sits, the pool, a process's state.
 struct Process {
     /// What a chat has to have alike to sit here. `None`: it is one chat's alone.
-    key: Option<Key>,
+    key: Option<Arc<Key>>,
     out: mpsc::Sender<Option<Value>>,
     child: Mutex<Child>,
     knot: Atadura,
@@ -132,6 +132,17 @@ impl Key {
     }
 }
 
+/// Which shared program: two are the same if a chat of one could have sat in the other. It can only be compared, as
+/// what it is made of has the keys in it.
+#[derive(Clone, PartialEq)]
+pub struct Program(Arc<Key>);
+
+impl std::fmt::Debug for Program {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("..")
+    }
+}
+
 /// A seat for that chat, in a process others are in or in a new one that others may join. `None`: it is to have a
 /// process of its own, as a chat that does not share.
 pub fn sit(arranque: &Arranque, wants: Wants) -> Option<(Seat, mpsc::Receiver<Heard>)> {
@@ -149,7 +160,7 @@ pub fn sit(arranque: &Arranque, wants: Wants) -> Option<(Seat, mpsc::Receiver<He
     let (hears, heard) = mpsc::channel();
     // Held until it is seated: two that open at once end in one, and nobody sits down in one the last is leaving.
     let mut pool = POOL.lock().unwrap();
-    let free = pool.iter().find(|one| one.key.as_ref() == Some(&key) && one.state.lock().unwrap().takes(&folder, &wants));
+    let free = pool.iter().find(|one| one.key.as_deref() == Some(&key) && one.state.lock().unwrap().takes(&folder, &wants));
     let process = match free.cloned() {
         Some(process) => process,
         None => {
@@ -245,6 +256,31 @@ impl Seat {
         }
     }
 
+    /// Every process that really ends if this chat closes, for adding up what that gives back. Alone in its program,
+    /// the whole of it, its servers too, and which program that is if others could have sat in it. With others, only what
+    /// `sweeps` will close: not what cannot be told.
+    pub fn ends(&self) -> Option<(Vec<Running>, Option<Program>)> {
+        let process = self.0.process.lock().unwrap().clone();
+        if process.state.lock().unwrap().chats.len() <= 1 {
+            let all = sistema::running(&process.knot, process.pid)?;
+            return Some((all, process.key.clone().map(Program)));
+        }
+        let all = process.seen()?;
+        let state = process.state.lock().unwrap();
+        let mine = state.chats.get(&self.0.number)?;
+        let others = state.chats.iter().filter(|(number, _)| **number != self.0.number);
+        let sessions = state.router.sessions_of(self.0.number);
+        let others = others.map(|(_, one)| one.folder.as_str()).collect();
+        let going = Going { sessions: &sessions, folder: &mine.folder, others };
+        let ends = reached(&all, process.pid).into_iter().filter(|one| goes_with(&all, one, &going));
+        Some((ends.map(|one| one.running.clone()).collect(), None))
+    }
+
+    /// The shared program it sits in, if it sits in one.
+    pub fn program(&self) -> Option<Program> {
+        self.0.process.lock().unwrap().key.clone().map(Program)
+    }
+
     /// What closing this chat may end (`may_end`). `own` is when it first ran something.
     pub fn running(&self, own: Option<u64>) -> Option<Vec<Running>> {
         let process = self.0.process.lock().unwrap().clone();
@@ -300,7 +336,7 @@ impl Process {
         let key = shared.map(|(key, neutral, config)| {
             // Not in a project's folder, which it would hold.
             order.current_dir(neutral).env(CONFIG, config);
-            key
+            Arc::new(key)
         });
         let (mut child, knot) = sistema::abre_atado(&mut order)?;
         let mut input = child.stdin.take().expect("piped");
@@ -605,7 +641,9 @@ fn watched(folder: &Path) -> bool {
 fn config(arranque: &Arranque) -> Option<String> {
     let paid = arranque.paga.pon.iter().find(|(name, _)| name == CONFIG).map(|(_, value)| value.clone());
     let set = arranque.entorno.iter().find(|(name, _)| *name == CONFIG).map(|(_, value)| value.to_string());
-    leaving_git(paid.or(set).or_else(|| std::env::var(CONFIG).ok()))
+    let base = leaving_git(paid.or(set).or_else(|| std::env::var(CONFIG).ok()))?;
+    let harness = crate::motor::harness::HarnessConfig::from_saved();
+    Some(harness.merge_opencode(Some(&base)))
 }
 
 fn leaving_git(given: Option<String>) -> Option<String> {
@@ -1009,6 +1047,28 @@ mod with_a_fake {
         let program = b.motor.pid();
         drop(b);
         assert!(gone(left_by_b) && gone(program));
+    }
+
+    #[test]
+    fn only_the_last_chat_of_a_shared_program_gives_the_program_back() {
+        let lab = Lab::new("holds");
+        let (mut a, mut b) = (lab.opens("a", "1"), lab.opens("b", "2"));
+        a.is_open();
+        b.is_open();
+        a.writes("behind 40");
+        a.hears(|event| matches!(event, Suceso::DeFondo(left) if !left.is_empty()));
+        assert!(until(|| a.leftover().len() == 1));
+        // With another in it, what was a's and nothing of the program.
+        let share = a.motor.holds().unwrap();
+        assert_eq!(share.program, None);
+        drop(a);
+        // The last one: all of it, and which program that was, the one the next to open sits in.
+        let whole = b.motor.holds().unwrap();
+        assert!(whole.bytes > share.bytes, "{whole:?} {share:?}");
+        assert!(whole.program.is_some() && whole.program == b.motor.program());
+        let mut c = lab.opens("c", "3");
+        c.is_open();
+        assert_eq!(c.motor.program(), whole.program);
     }
 
     #[test]

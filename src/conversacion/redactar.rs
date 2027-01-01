@@ -13,7 +13,7 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
@@ -34,7 +34,7 @@ use crate::listas::Listas;
 use crate::marcar::CONTEXTO;
 use crate::motion::working;
 use crate::motor::{ClasePermiso, Imagen, ONLY_IF_RISKY, VACIA, lee_a_mitad};
-use crate::piezas::{boton, duracion};
+use crate::piezas::{boton, duracion, key_action};
 use crate::sugerencias::ahead::{first_word, to_walk};
 use crate::sugerencias::{Gris, named, nombrado, typed};
 use crate::tema::ConTintes as _;
@@ -57,6 +57,8 @@ const MODOS: [Modo; 4] = [PREGUNTA_ANTES, EDITS, PLAN, NO_PREGUNTA];
 const CLAUDES: [Modo; 5] = [PREGUNTA_ANTES, EDITS, RISKY, PLAN, NO_PREGUNTA];
 /// De las demás no se sabe si entienden esas palabras. Lo que sí se puede es contestarles que sí a todo.
 const SI_PREGUNTA_O_NO: [Modo; 2] = [PREGUNTA_ANTES, NO_PREGUNTA];
+/// Kiri Agent honors permission decisions itself: ask first, only allow safe read-only commands in auto, never ask.
+const KIRI_AGENT: [Modo; 3] = [PREGUNTA_ANTES, RISKY, NO_PREGUNTA];
 
 /// Entre cuáles se elige con esa IA.
 pub fn modos(ia: Ia) -> &'static [Modo] {
@@ -66,6 +68,7 @@ pub fn modos(ia: Ia) -> &'static [Modo] {
         // Habla la lengua común, y además tiene los mismos modos con casi los mismos nombres.
         Habla::Comun(_) if ia == Ia::Antigravity => &MODOS,
         Habla::Comun(_) => &SI_PREGUNTA_O_NO,
+        Habla::Native => &KIRI_AGENT,
         Habla::SoloTerminal => &[],
     }
 }
@@ -607,6 +610,7 @@ impl Conversacion {
             .on_drop(cx.listener(Self::suelta))
             .children(self.hay_que_decir(cx))
             .children(self.lo_que_ha_cambiado(cx))
+            .children(self.crew_cards(cx))
             .children(self.tarjeta_al_dia(cx))
             .children(self.barra_de_agentes(cx))
             .children(tarjeta)
@@ -782,10 +786,10 @@ impl Conversacion {
                     .flex_initial()
                     .child(self.which_folder(cx))
                     .children(self.lock_label(cx))
+                    .children(self.role_pill(cx))
                     .children(self.cuanta_mano(cx))
                     .child(self.con_quien(cx))
-                    .children(self.cuanto_lleva(cx))
-                    .children(self.cache_readout(cx)),
+                    .children(self.cuanto_lleva(cx)),
             )
             .child(self.junto_a_los_botones(window, cx))
             .children(self.boton_de_ordenar(cx))
@@ -804,13 +808,11 @@ impl Conversacion {
                     true => t!("chat.box.send_hint", send = nombre),
                     false => nombre.clone(),
                 };
-                Button::new("manda")
-                    .primary()
+                key_action(Button::new("manda"), !vacio && self.abierta_en.is_none(), cx)
                     .small()
                     .icon(Icon::new(IconName::ArrowUp))
                     .tooltip(explica)
                     .accessibility_label(nombre)
-                    .disabled(vacio || self.abierta_en.is_some())
                     .on_click(cx.listener(|este, _, window, cx| este.envia(false, window, cx)))
             })
     }

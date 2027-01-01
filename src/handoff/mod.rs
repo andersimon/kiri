@@ -132,6 +132,7 @@ impl HiloGuardado {
     /// be taken up as it was, and `line` what is said of it in the chat. `copy` is what one that starts in a copy of the
     /// project is told, and `told` what this one is told of having gone back.
     pub fn take_up(&mut self, back: Before, until: Option<String>, line: &Line, copy: Option<String>, told: String) {
+        self.forgets_job();
         // What the fresh one never read was for it: what was waiting before it goes again. Once read, what waits since
         // then is for this one too.
         let waiting = match self.note_unread() {

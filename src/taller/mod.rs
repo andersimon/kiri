@@ -10,6 +10,8 @@ mod carry;
 mod choose;
 mod comparar;
 mod copias;
+mod crew;
+mod crew_panel;
 mod cuentas;
 mod discord;
 mod esquema;
@@ -19,6 +21,7 @@ mod lo_dicho;
 mod movil;
 mod pestanas;
 mod preguntar;
+mod rail;
 mod principio;
 mod rastreo;
 mod repetidas;
@@ -29,6 +32,7 @@ mod studio;
 mod text_size;
 mod tray;
 mod tu_sistema;
+mod updates;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -49,6 +53,7 @@ use crate::arbol::{Arbol, Renglon};
 use crate::archivo::{Archivo, AvisoArchivo, Punto};
 use crate::ayuda::{Ayuda, PanelAyuda};
 use crate::cambios::{AvisoCambios, Cambios, Revision};
+use crate::chassis;
 use crate::claves::Claves;
 use crate::capas;
 use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
@@ -58,7 +63,7 @@ use crate::dicho::Leido;
 use crate::discord::Discord;
 use crate::esquema::Esquema;
 use crate::gasto;
-use crate::guardado::{self, Cuaderno, Gusto, HiloGuardado, HuecoGuardado, Memoria, Tema};
+use crate::guardado::{self, Cuaderno, Finish, Gusto, HiloGuardado, HuecoGuardado, Memoria, Tema};
 use crate::hilo::Estado;
 use crate::historial::Vieja;
 use crate::ias::{Ia, Instaladas};
@@ -85,6 +90,7 @@ use comparar::Comparar;
 use copias::EnMarcha;
 use pestanas::{PestanaAnterior, PestanaSiguiente, Tira};
 use repetidas::Repetidas;
+pub use updates::CameBack;
 
 actions!(
     kiri,
@@ -193,6 +199,11 @@ enum Vista {
 }
 
 pub struct Taller {
+    /// The handoffs of the agent crew under way, and those that wait to start, each with who asked.
+    crew_pending: HashMap<u64, crew::Pending>,
+    crew_waiting: Vec<(u64, crate::conversacion::Ask)>,
+    /// "Agent crew", while it is open.
+    crew_panel: Option<crew_panel::CrewPanel>,
     memoria: Memoria,
     cuaderno: Cuaderno,
     vivos: HashMap<u64, Vivo>,
@@ -208,6 +219,8 @@ pub struct Taller {
     corre: ScrollHandle,
     a_la_vista: bool,
     altos: HashMap<u64, Entity<ResizableState>>,
+    /// The panels just added to the table, until they are first drawn: those come in moving.
+    coming: HashSet<u64>,
     vista: Vista,
     arbol: Arbol,
     archivos: Arc<Vec<String>>,
@@ -260,6 +273,8 @@ pub struct Taller {
     tray: tray::InTray,
     /// Where what is carried with the mouse would land, if it is over a panel.
     landing: Option<carry::Landing>,
+    /// A new version of kiri: looked for, offered, downloaded.
+    updater: updates::Updater,
 }
 
 /// Si la ventana es la que tiene delante la persona. En las pruebas va fuera de la pantalla, y el guion puede decir que sí.
@@ -313,6 +328,7 @@ impl Taller {
             corre: ScrollHandle::new(),
             a_la_vista: true,
             altos: HashMap::new(),
+            coming: HashSet::new(),
             vista: Vista::Hilos,
             arbol: Arbol::default(),
             archivos: Arc::default(),
@@ -330,6 +346,9 @@ impl Taller {
             text_size: None,
             tus_ias: None,
             ayuda: None,
+            crew_pending: Default::default(),
+            crew_waiting: vec![],
+            crew_panel: None,
             tu_sistema: None,
             movil: movil::ConElMovil::default(),
             titula: Task::ready(()),
@@ -348,6 +367,7 @@ impl Taller {
             suscripciones: vec![],
             tray: Default::default(),
             landing: None,
+            updater: Default::default(),
         };
         este.pon_tema(window, cx);
         este.wakes_the_shots(cx);
@@ -425,6 +445,9 @@ impl Taller {
         // With the chats on the table back. What was asked for goes first: those it names get nothing else.
         let named = este.picks_up_after_restart(window, cx);
         este.picks_up_what_was_cut(&named, window, cx);
+        este.starts_updating(window, cx);
+        // What kiri opens with is simply there: nothing moves.
+        este.coming.clear();
         este
     }
 
@@ -609,6 +632,7 @@ impl Taller {
                 if !charla.read(cx).trabaja() {
                     self.refresca(window, cx);
                 }
+                self.crew_hears(id, *estado, window, cx);
             }
             AvisoHilo::Limites(limites) => {
                 let ia = charla.read(cx).hilo.ia;
@@ -634,6 +658,7 @@ impl Taller {
                 self.avisa(Notification::warning(t!("panel.message_gone")), cx);
             }
             AvisoHilo::VeCambios => self.ensena_lo_ultimo(id, window, cx),
+            AvisoHilo::Crew(note) => self.crew_note(id, note, window, cx),
             AvisoHilo::Studio(shot) => self.studio_from_a_chat(id, shot.as_deref(), window, cx),
         }
     }
@@ -828,6 +853,9 @@ impl Taller {
             handoff: Default::default(),
             shown_from: None,
             lock: None,
+            crew: None,
+            crew_results: vec![],
+            route: None,
         });
         id
     }
@@ -854,6 +882,7 @@ impl Taller {
 
     fn quita_de_verdad(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.vivos.remove(&id);
+        self.crew_forgets(id, cx);
         self.memoria.forget_thread(id);
         if cx.has_global::<Book>() {
             cx.update_global::<Book, _>(|book, _| book.forget(id));
@@ -885,6 +914,10 @@ impl Taller {
     fn pone(&mut self, puesto: Puesto, donde: Donde, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         let antes = self.mesa.columnas().len();
         let (id, replaced) = self.mesa.pone(puesto, donde);
+        // One that takes the place of another is not added: it is simply there.
+        if replaced.is_none() {
+            self.coming.insert(id);
+        }
         self.left_the_table(replaced, cx);
         if self.mesa.columnas().len() != antes {
             self.iguala(cx);
@@ -1027,6 +1060,7 @@ impl Taller {
         let lanzador = cx.new(|cx| Lanzador::nuevo(preferidas, gustos, modo, &borrador, window, cx));
         let (proyecto, proyectos) = (self.memoria.proyecto.clone(), self.memoria.proyectos.clone());
         lanzador.update(cx, |lanzador, cx| {
+            lanzador.finish = self.memoria.finish();
             lanzador.copias.sin_ellas = self.memoria.sin_copias;
             lanzador.copias.con_claves = self.memoria.con_claves.clone();
             lanzador.pon_proyecto(proyecto, proyectos, cx);
@@ -1095,11 +1129,13 @@ impl Taller {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ancho = f32::from(window.viewport_size().width) - if self.memoria.lateral { 270. } else { 0. };
+        let lateral = if self.memoria.lateral { SIDE_BAR + f32::from(chassis::GAP) } else { 0. };
+        let ancho = f32::from(window.viewport_size().width) - lateral - f32::from(chassis::GAP);
         // Lo que ya hay en la mesa también ocupa, menos lo que deja su sitio.
         let primer_sitio = self.sitio_para_un_hilo();
         let ocupadas = self.mesa.columnas().len() - usize::from(primer_sitio == Donde::Aqui);
-        let caben = ((ancho / ANCHO_COMODO) as usize).saturating_sub(ocupadas);
+        let caben = ((ancho / (ANCHO_COMODO + f32::from(chassis::GAP))) as usize).saturating_sub(ocupadas);
+        let several = ias.len() > 1;
         let reparto = reparte(ias.len(), caben);
         let mut quedan = ias.into_iter();
         let mut primero = None;
@@ -1116,9 +1152,16 @@ impl Taller {
                     _ => Donde::Debajo,
                 };
                 let hueco = self.pone(Puesto::Hilo(id), donde, window, cx);
+                let first = primero.is_none();
                 primero.get_or_insert(hueco);
-                if let Some(Vivo::Charla(charla)) = self.vivos.get(&id) {
-                    charla.clone().update(cx, |charla, cx| charla.encarga(recado.clone(), cx));
+                let chat = self.vivos.get(&id).filter(|_| crate::crew::typed::reaches(&recado.texto, first));
+                if let Some(Vivo::Charla(charla)) = chat {
+                    charla.clone().update(cx, |charla, cx| {
+                        if several {
+                            charla.skip_auto_route_once();
+                        }
+                        charla.encarga(recado.clone(), cx);
+                    });
                 }
             }
         }
@@ -1497,6 +1540,18 @@ impl Taller {
         self.guarda(cx);
     }
 
+    fn sets_finish(&mut self, finish: Finish, cx: &mut Context<Self>) {
+        self.memoria.finish = Some(finish);
+        if let Some(lanzador) = &self.lanzador {
+            lanzador.update(cx, |lanzador, cx| {
+                lanzador.finish = finish;
+                cx.notify();
+            });
+        }
+        self.guarda(cx);
+        cx.notify();
+    }
+
     fn lo_que_se_corta(&self, cx: &App) -> Option<String> {
         let (hilos, terminales) = self.a_medias(|_| true, cx);
         let archivos = self.sin_guardar_donde(|_| true, cx);
@@ -1538,6 +1593,8 @@ impl Taller {
             return self.enfoca(hueco, window, cx);
         }
         let lanzador = self.el_lanzador(window, cx);
+        // It comes in with its panel, so that the light of the crow, painted on top of everything, fades in with it.
+        lanzador.update(cx, |lanzador, cx| lanzador.entra(cx));
         let donde = if asking.is_some() { Donde::Aqui } else { Donde::AlLado };
         self.pone(Puesto::Lanzador(lanzador), donde, window, cx);
     }
@@ -1672,16 +1729,24 @@ impl Taller {
                 Mando::TusIas => self.abre_tus_ias(None, None, window, cx),
                 Mando::Claves => self.abre_las_claves(window, cx),
                 Mando::Ayuda => self.abre_la_ayuda(window, cx),
+                Mando::Crew => self.open_crew(window, cx),
                 Mando::FocusView => FocusView::switch(cx),
                 Mando::TuSistema => self.abre_tu_sistema(window, cx),
                 Mando::Movil => self.abre_el_movil(window, cx),
                 Mando::Lateral => self.al_lateral(&MuestraLateral, window, cx),
+                Mando::ThemeAtlantic => self.cambia_tema(Tema::Atlantic, window, cx),
                 Mando::TemaNegro => self.cambia_tema(Tema::Negro, window, cx),
                 Mando::TemaBlanco => self.cambia_tema(Tema::Blanco, window, cx),
                 Mando::TemaSistema => self.cambia_tema(Tema::Sistema, window, cx),
+                Mando::FinishSilk => self.sets_finish(Finish::Silk, cx),
+                Mando::FinishGrain => self.sets_finish(Finish::Grain, cx),
+                Mando::FinishClean => self.sets_finish(Finish::Clean, cx),
                 Mando::TextSize => self.open_text_size(window, cx),
                 Mando::CierraHueco => self.al_cerrar_hueco(&CierraHueco, window, cx),
                 Mando::Split => self.split(window, cx),
+                Mando::UpdateNow => self.acts_on_update(window, cx),
+                Mando::LookForUpdates => self.looks_for_updates(true, window, cx),
+                Mando::Updates(mode) => self.sets_updates(mode, window, cx),
             },
         }
     }
@@ -1701,6 +1766,9 @@ fn para_guardar(puesto: &Puesto, cx: &App) -> Option<HuecoGuardado> {
 
 /// Lo estrecha que puede quedar una columna sin que moleste leer en ella.
 const ANCHO_COMODO: f32 = 440.;
+/// How wide the side bar's plate is to begin with, and as narrow and as wide as it can be made.
+const SIDE_BAR: f32 = 270.;
+const SIDE_BAR_RANGE: (f32, f32) = (210., 460.);
 
 /// Lo que se corta si se cierra kiri, con su nombre y cada cosa en su línea. `None`: no se corta nada.
 fn que_se_corta(hilos: &[String], archivos: &[String], imagenes: usize, terminales: &[String]) -> Option<String> {
@@ -1774,17 +1842,30 @@ impl Render for Taller {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         capas::empieza(cx);
         let t = cx.t();
+        // The card of an update, where there is one: under the last column of the table, or under what is there instead.
+        let mut shelf = self.update_shelf(window, cx);
         let delante = match (&self.comparando, self.lanzador.clone()) {
             (Some(comparar), _) if self.mesa.tapada() => self.pinta_lo_comparado(comparar, window, cx),
             (_, Some(lanzador)) if self.mesa.tapada() => self.pinta_el_principio(lanzador, cx),
-            _ => self.pinta_la_mesa(window, cx),
+            _ => self.pinta_la_mesa(&mut shelf, window, cx),
         };
-        let lateral = self.memoria.lateral.then(|| self.lateral(cx).into_any_element());
+        let delante = match shelf {
+            Some(shelf) => {
+                let above = div().flex_1().min_h_0().child(delante);
+                div().v_flex().size_full().child(above).child(shelf).into_any_element()
+            }
+            None => delante,
+        };
+        // The panel of the side bar holds its plate and the room around it.
+        let lateral = self.memoria.lateral.then(|| {
+            let plate = chassis::plate(self.lateral(cx), t.line(), &t);
+            div().size_full().p(chassis::HALF_GAP).child(plate).into_any_element()
+        });
+        let gap = f32::from(chassis::GAP);
         div()
             .v_flex()
             .relative()
             .size_full()
-            .bg(t.base())
             .text_color(t.ink())
             .key_context("kiri")
             .track_focus(&self.foco)
@@ -1815,19 +1896,25 @@ impl Render for Taller {
             .on_action(cx.listener(|este, _: &TextNormal, window, cx| este.text_size_to(text_size::NORMAL, window, cx)))
             .on_action(cx.listener(|este, _: &MueveDerecha, _, cx| este.al_mover(true, cx)))
             .on_action(cx.listener(|este, _: &MueveIzquierda, _, cx| este.al_mover(false, cx)))
+            // Behind all of it: it is seen around the plates and through the title bar.
+            .child(chassis::chassis(self.memoria.finish()))
             .child(self.barra(window, cx))
+            // Half a gap here and half in each panel: a whole one around the plates and between them, and the middle of
+            // each is where it is taken hold of. Above, the title bar has room of its own. The status rail goes under it.
             .child(
-                div().flex_1().min_h_0().child(
+                div().flex_1().min_h_0().px(chassis::HALF_GAP).pb(chassis::HALF_GAP).child(
                     h_resizable("cuerpo")
+                        .with_handle_appearance(chassis::handle())
                         .with_state(&self.cuerpo)
                         .when_some(lateral, |cuerpo, lateral| {
-                            cuerpo.child(
-                                resizable_panel().size(px(270.)).size_range(px(210.)..px(460.)).fixed().child(lateral),
-                            )
+                            let range = px(SIDE_BAR_RANGE.0 + gap)..px(SIDE_BAR_RANGE.1 + gap);
+                            let side = resizable_panel().size(px(SIDE_BAR + gap)).size_range(range).fixed();
+                            cuerpo.child(side.child(lateral))
                         })
                         .child(resizable_panel().child(delante)),
                 ),
             )
+            .child(self.rail(window, cx))
             .children(self.las_carpetas_abiertas(cx))
             .children(self.el_gasto_abierto(cx))
             .children(self.text_size_panel(cx))
@@ -1837,6 +1924,8 @@ impl Render for Taller {
             .children(self.paleta.as_ref().map(|(paleta, _)| deferred(paleta.clone()).with_priority(1)))
             .children(self.ayuda.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
             .children(self.el_panel_del_movil())
+            .children(self.crew_panel_shown(cx).map(|panel| deferred(panel).with_priority(1)))
+            .children(self.crew_list_shown(cx))
             // Also opened from the writing help: over it.
             .children(self.tus_ias.as_ref().map(|(panel, _)| deferred(panel.clone()).with_priority(1)))
     }
