@@ -469,7 +469,8 @@ impl Lengua for Codex {
             // Los ayudantes van en su propio hilo, con su propio sitio.
             "thread/tokenUsage/updated" if self.es_su_hilo(texto(datos, "threadId")) => {
                 let read = super::cache::from_codex(&datos["tokenUsage"]["last"]).map(Suceso::Cache);
-                lleno(&datos["tokenUsage"]).into_iter().chain(read).collect()
+                let output = datos["tokenUsage"]["last"]["outputTokens"].as_u64().map(Suceso::Output);
+                lleno(&datos["tokenUsage"]).into_iter().chain(read).chain(output).collect()
             }
             "turn/completed" => {
                 self.turno = None;
@@ -941,7 +942,7 @@ mod pruebas {
         // And what the last one read, for the cache readout.
         let lleno = |lleva: u64| {
             let read = crate::motor::cache::Read { cached: 0, written: 0, fresh: lleva - 100 };
-            [Suceso::Lleno(Lleno::nuevo(lleva, 258_400, true).unwrap()), Suceso::Cache(read)]
+            [Suceso::Lleno(Lleno::nuevo(lleva, 258_400, true).unwrap()), Suceso::Cache(read), Suceso::Output(100)]
         };
         assert_eq!(c.oye(&gasta("h1", 64_600, json!(258_400))).0, lleno(64_600));
         assert!(!c.oye(&gasta("h1", 64_600, Value::Null)).0.iter().any(|one| matches!(one, Suceso::Lleno(_))), "se inventa cuánto cabe");

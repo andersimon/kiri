@@ -24,6 +24,7 @@ mod ir;
 mod limit;
 mod lock;
 mod medidor;
+mod metrics;
 mod movil;
 mod nota;
 mod own;
@@ -284,6 +285,8 @@ pub struct Conversacion {
     selector: Option<(Entity<Selector>, Subscription)>,
     medidor: Medidor,
     cache: crate::motor::cache::Readout,
+    /// End-of-turn metrics by closing answer piece.
+    turn_metrics: metrics::Metrics,
     movil: movil::ConElMovil,
     conexiones: conexiones::Conexiones,
     /// Con cuál dice que está y cuánto dice que piensa: puede no ser lo que se le ha pedido.
@@ -436,6 +439,7 @@ impl Conversacion {
             selector: None,
             medidor: Medidor::de(hilo.lleno, cx),
             cache: Default::default(),
+            turn_metrics: Default::default(),
             movil: movil::ConElMovil::default(),
             conexiones: conexiones::Conexiones::default(),
             modelo_en_uso: None,
@@ -852,9 +856,11 @@ impl Conversacion {
             Suceso::Credits => self.spends_credits(cx),
             Suceso::Lleno(lleno) => self.se_llena(lleno, cx),
             Suceso::Cache(read) => self.cache.request(read),
+            Suceso::Output(tokens) => self.turn_metrics.hears_output(tokens),
             Suceso::Tools(tools) => self.cache.tools(&tools),
             Suceso::DeNuevo => {
                 self.cache.forget();
+                self.turn_metrics.forget_output();
                 self.suggestion.forget();
                 self.se_ha_vaciado(cx);
                 self.empieza_otro_archivo();
@@ -959,10 +965,21 @@ impl Conversacion {
     fn acaba(&mut self, error: Option<String>, cerrado: bool, cx: &mut Context<Self>) {
         let closed_halfway = cerrado;
         let stopped = self.stopped_by_the_person;
-        let segundos = self.desde.take().map(|desde| desde.elapsed().as_secs());
+        let lasted = self.desde.take().map(|desde| desde.elapsed());
+        let segundos = lasted.map(|lasted| lasted.as_secs());
         self.tardo = segundos.filter(|segundos| error.is_none() && *segundos >= 5);
         self.hilo.cuando = ahora();
         self.acaba_su_turno(cx);
+        let last_answer = self.charla.piezas.iter().rposition(|pieza| matches!(pieza, Pieza::Respuesta { .. }));
+        let after_person = self.charla.piezas.iter().rposition(|pieza| matches!(pieza, Pieza::Persona { .. }));
+        let closing = last_answer.filter(|ix| after_person.is_none_or(|person| *ix > person));
+        if error.is_none() && !cerrado
+            && let (Some(duration), Some(ix)) = (lasted, closing)
+        {
+            self.turn_metrics.finish(ix, duration, self.cache.shown.map(|turn| turn.read));
+        } else {
+            self.turn_metrics.forget_output();
+        }
         let falta_entrar = error.as_deref() == Some(FALTA_ENTRAR);
         let ya_no_esta = error.as_deref() == Some(YA_NO_ESTA);
         if falta_entrar || ya_no_esta {

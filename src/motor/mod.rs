@@ -125,6 +125,8 @@ pub enum Suceso {
     Lleno(Lleno),
     /// What one request read, and how much of it from the cache.
     Cache(cache::Read),
+    /// How many tokens one request wrote out, when the AI reports it.
+    Output(u64),
     /// The names of the tools and connections it has this turn, in its order.
     Tools(Vec<String>),
     /// Ha empezado de nuevo: de lo anterior ya no se acuerda.

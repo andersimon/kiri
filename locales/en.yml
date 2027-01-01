@@ -1236,6 +1236,12 @@ handoff:
   room: "Claude's room in OpenCode"
   whole_room: "All of it"
   room_explained: "With all of it the context refreshes later, and with a paid key each step costs more. It goes over a smaller limit in OpenCode's own files. From the next refresh, or on opening kiri again."
+metrics:
+  seconds: "%{value}s"
+  minutes: "%{minutes}m %{seconds}s"
+  tokens_per_second: "%{value} tok/s"
+  output_tokens: "%{tokens} out"
+  cache_percent: "%{percent}% cache"
 cache:
   rate: "Cache %{percent}"
   tokens: "Read from the cache: %{cached} · Not from the cache: %{fresh}"

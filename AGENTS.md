@@ -51,7 +51,7 @@ Every file in `src/` starts by saying what it is about: read that before changin
 - `pruebas/guiones/`: scripts that drive the window. `pruebas/ia-de-mentira/`: fake AIs, which cost nothing
 
 ## Rules
-- **Everything new is in plain English** since December 28, 2026: names, comments, texts, commits, descriptions. What is still in Spanish is translated apart, not in passing.
+- **100% English-only code**: every new or modified identifier, function, struct, variable, comment, doc-comment, log and commit message must be strictly in English, with zero Spanish. Legacy Spanish filenames and symbols may only be referenced when importing existing modules, never expanded or renamed in Spanish in passing. Everything new is in plain English: names, comments, texts, commits, descriptions; what is still in Spanish is translated apart.
 - A text people see goes in `locales/`, never in the code. Texts sent to an AI, and anything saved or used to find things, are not visible texts: translating them can break something.
 - Nobody pays by accident: the subscription is the normal way, and a key is only used if the person chooses it.
 - Keys go to the Windows Credential Manager. Never to a file, a log or a program's arguments.

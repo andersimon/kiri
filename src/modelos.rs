@@ -135,7 +135,9 @@ impl Uso {
     /// Con ese modelo y, si se dice cuánto tiene que pensar y él lo admite, con eso.
     pub fn con_los_dos(&self, modelo: &str, esfuerzo: Option<&str>, sabe: &Capacidades) -> Gusto {
         let gusto = self.con_modelo(Some(modelo.to_string()), sabe);
-        let admite = |nivel: &&str| busca(modelo, sabe).is_some_and(|suyo| suyo.esfuerzos.iter().any(|uno| uno == nivel));
+        let admite = |nivel: &&str| {
+            busca(modelo, sabe).is_some_and(|suyo| niveles_ofrecidos(&suyo.esfuerzos).iter().any(|paso| paso.valor == *nivel))
+        };
         match esfuerzo.filter(admite) {
             Some(nivel) => Gusto { esfuerzo: Some(nivel.to_string()), ..gusto },
             None => gusto,
@@ -148,8 +150,11 @@ impl Uso {
         let suyo = sabe.de_siempre.as_ref().filter(|suyo| busca(&suyo.modelo, sabe) == Some(modelo));
         let nivel = self.esfuerzo.as_deref().or(self.gusto.esfuerzo.as_deref());
         let nivel = nivel.or_else(|| suyo?.esfuerzo.as_deref());
-        let pasos: Vec<_> = NIVELES.iter().filter(|paso| modelo.esfuerzos.iter().any(|n| n == paso.valor)).collect();
-        let en = pasos.iter().position(|paso| Some(paso.valor) == nivel);
+        let pasos = niveles_ofrecidos(&modelo.esfuerzos);
+        let en = match nivel {
+            Some(nivel) => pasos.iter().position(|paso| paso.valor == nivel),
+            None => pasos.iter().position(|paso| paso.valor == "medium"),
+        };
         Some(Regla { modelo: modelo.nombre.clone(), pasos, en, a_mano: self.gusto.esfuerzo.is_some() })
     }
 
@@ -204,10 +209,28 @@ pub fn para_pedir(gusto: &Gusto, sabe: &Capacidades) -> (Option<String>, Option<
     (modelo, gusto.esfuerzo.clone().or_else(|| suyo?.esfuerzo.clone()))
 }
 
+/// The levels a model offers, in order. When a model reports low and high but leaves medium out
+/// (OpenCode, Vercel AI Gateway and open-source models), medium sits between them so it can be chosen.
+fn niveles_ofrecidos(esfuerzos: &[String]) -> Vec<&'static Nivel> {
+    let mut pasos: Vec<&'static Nivel> = NIVELES.iter().filter(|paso| esfuerzos.iter().any(|n| n == paso.valor)).collect();
+    let has = |valor: &str| pasos.iter().any(|paso| paso.valor == valor);
+    if has("low") && has("high") && !has("medium")
+        && let Some(high) = pasos.iter().position(|paso| paso.valor == "high")
+        && let Some(medium) = NIVELES.iter().find(|paso| paso.valor == "medium")
+    {
+        pasos.insert(high, medium);
+    }
+    pasos
+}
+
 /// El nivel más alto que haya sin pasarse del que se pide.
 fn hasta(pide: &str, hay: &[String]) -> Option<String> {
     let tope = puesto(pide)?;
-    hay.iter().filter(|nivel| puesto(nivel).is_some_and(|n| n <= tope)).max_by_key(|nivel| puesto(nivel)).cloned()
+    niveles_ofrecidos(hay)
+        .into_iter()
+        .filter(|nivel| puesto(nivel.valor).is_some_and(|n| n <= tope))
+        .max_by_key(|nivel| puesto(nivel.valor))
+        .map(|nivel| nivel.valor.to_string())
 }
 
 /// El que se llama así. Claude lo elige con un nombre corto y luego dice el largo: «opus», «claude-opus-5-6».
@@ -272,7 +295,10 @@ mod pruebas {
         };
         let mut sabe = Capacidades { modelos: vec![modelo("grande", &["low", "high"], false), modelo("rapido", &[], true)], ..Default::default() };
         let con = |cual: &str| Uso::sin_empezar(Gusto { modelo: Some(cual.into()), ..Gusto::de_serie(Ia::OpenCode) });
-        assert_eq!(con("grande").regla(&sabe).unwrap().pasos.len(), 2);
+        // Low and high gain medium in between; the picker starts there instead of jumping from low to high.
+        let regla = con("grande").regla(&sabe).unwrap();
+        assert_eq!(regla.pasos.iter().map(|paso| paso.valor).collect::<Vec<_>>(), ["low", "medium", "high"]);
+        assert_eq!(regla.pasos[regla.en.unwrap()].valor, "medium");
         assert_eq!(con("rapido").regla(&sabe), None, "ni que se elige ni que no");
         // Pero si la persona ya le ha dicho cuánto, se le va a pedir, y eso sí se dice.
         let mut a_mano = con("rapido");
@@ -282,7 +308,7 @@ mod pruebas {
         // Al ponerlo lo dice, y al volver al otro no se olvida.
         sabe.junta(Capacidades { modelos: vec![modelo("grande", &[], true), modelo("rapido", &["max"], false)], ..Default::default() });
         assert_eq!(con("rapido").regla(&sabe).unwrap().pasos.len(), 1);
-        assert_eq!(con("grande").regla(&sabe).unwrap().pasos.len(), 2);
+        assert_eq!(con("grande").regla(&sabe).unwrap().pasos.len(), 3);
     }
 
     /// Tres de los que dice la 2.1.358, y con qué va si no se le elige nada.
@@ -382,9 +408,9 @@ mod pruebas {
         assert_eq!(piensa(&elige(None, None)), Some(("Extra high", false)));
         assert_eq!(piensa(&elige(Some("opus"), None)), Some(("Extra high", false)));
         assert_eq!(piensa(&elige(None, Some("low"))), Some(("Low", true)));
-        // De otro modelo no se sabe cuánto piensa hasta que lo dice.
+        // Another model starts at Medium when it has it, instead of landing on the lowest level.
         let otro = elige(Some("claude-opus-4-6"), None);
-        assert_eq!(piensa(&otro), None);
+        assert_eq!(piensa(&otro), Some(("Medium", false)));
         assert_eq!(piensa(&Uso { esfuerzo: Some("high".into()), ..otro }), Some(("High", false)));
         // Con este no se elige; y de uno que no está en la lista no se sabe nada.
         let sin_pasos = elige(Some("claude-haiku-4-5-20251001"), None).regla(&sabe());

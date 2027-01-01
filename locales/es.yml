@@ -1235,6 +1235,12 @@ handoff:
   room: "Lo que le cabe a Claude en OpenCode"
   whole_room: "Todo"
   room_explained: "Con todo, el contexto se renueva más tarde y, con una clave de pago, cada paso cuesta más. Va por delante de un límite menor de los archivos de OpenCode. Desde la próxima vez que se renueve o al volver a abrir kiri."
+metrics:
+  seconds: "%{value} s"
+  minutes: "%{minutes} min %{seconds} s"
+  tokens_per_second: "%{value} tok/s"
+  output_tokens: "%{tokens} sal."
+  cache_percent: "%{percent}% caché"
 cache:
   rate: "Caché %{percent}"
   tokens: "Leído de la caché: %{cached} · No de la caché: %{fresh}"

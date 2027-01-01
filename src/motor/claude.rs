@@ -474,7 +474,8 @@ impl Claude {
                 [Suceso::Empieza].into_iter().chain(lleno).chain(read).collect()
             }
             "message_delta" => {
-                ocupa(&evento["usage"]).and_then(|lleva| self.lleno(lleva)).into_iter().collect()
+                let output = evento["usage"]["output_tokens"].as_u64().map(super::Suceso::Output);
+                ocupa(&evento["usage"]).and_then(|lleva| self.lleno(lleva)).into_iter().chain(output).collect()
             }
             "content_block_start" if texto(&evento["content_block"], "type") == "thinking" => {
                 vec![Suceso::Pensando(String::new())]
@@ -2202,7 +2203,7 @@ mod pruebas {
         assert_eq!(oye(&mut c, empieza(gasto, json!("t1"))), []);
         let acaba = json!({"input_tokens":2,"cache_creation_input_tokens":566,"cache_read_input_tokens":35441,"output_tokens":25});
         let s = oye(&mut c, json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":acaba}}));
-        assert_eq!(s, [lleno(36_034, 400_000)]);
+        assert_eq!(s, [lleno(36_034, 400_000), Suceso::Output(25)]);
         // Al acabar se le pregunta otra vez, y le sale lo mismo.
         let (_, pide) = c.oye(&json!({"type":"result","subtype":"success","is_error":false,"modelUsage":{"claude-haiku-4-5":{"contextWindow":1000000}}}));
         assert_eq!(pide.iter().map(|linea| &linea["request"]).collect::<Vec<_>>(), [&json!({"subtype":"get_context_usage"})]);
