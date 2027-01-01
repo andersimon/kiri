@@ -641,7 +641,9 @@ fn watched(folder: &Path) -> bool {
 fn config(arranque: &Arranque) -> Option<String> {
     let paid = arranque.paga.pon.iter().find(|(name, _)| name == CONFIG).map(|(_, value)| value.clone());
     let set = arranque.entorno.iter().find(|(name, _)| *name == CONFIG).map(|(_, value)| value.to_string());
-    leaving_git(paid.or(set).or_else(|| std::env::var(CONFIG).ok()))
+    let base = leaving_git(paid.or(set).or_else(|| std::env::var(CONFIG).ok()))?;
+    let harness = crate::motor::harness::HarnessConfig::from_saved();
+    Some(harness.merge_opencode(Some(&base)))
 }
 
 fn leaving_git(given: Option<String>) -> Option<String> {

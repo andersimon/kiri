@@ -11,11 +11,14 @@ pub mod claude;
 pub mod codex;
 pub mod conexiones;
 pub mod en_llano;
+pub mod harness;
 pub mod herramienta;
 pub mod permisos_claude;
 pub mod shared;
 pub use shared::Program;
 pub mod told;
+#[allow(dead_code)]
+pub mod trim;
 
 use crate::kept::Picture;
 use std::collections::VecDeque;
@@ -613,10 +616,32 @@ impl Motor {
             let a_escribir = a_escribir.clone();
             move || {
                 let mut contesta = Some(a_escribir);
+                let mut breaker = trim::LoopBreaker::default();
+                let mut pending: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
                 for valor in lines {
                     // Sin soltarla: lo que pida la persona a la vez tiene que salir detrás.
                     let mut lengua = lengua.lock().unwrap();
-                    let (nuevos, respuestas) = lengua.oye(&valor);
+                    let (mut nuevos, mut respuestas) = lengua.oye(&valor);
+                    let mut hints = Vec::new();
+                    for suceso in &nuevos {
+                        match suceso {
+                            Suceso::Herramienta { id, nombre, entrada } => {
+                                pending.insert(id.clone(), (nombre.clone(), entrada.to_string()));
+                            }
+                            Suceso::Resultado { id, error, .. } => {
+                                if let Some((nombre, entrada)) = pending.remove(id)
+                                    && let Some(hint) = breaker.observe(&nombre, &entrada, *error)
+                                {
+                                    hints.push(hint);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    for hint in hints {
+                        respuestas.extend(lengua.dice(Orden::Mensaje { texto: hint.clone(), imagenes: vec![] }));
+                        nuevos.push(Suceso::Aviso(hint));
+                    }
                     // Here, as soon as it is heard, and before anything is answered: the screen may hear of it late.
                     if nuevos.iter().any(runs_something) {
                         first_tool.compare_exchange(0, sistema::now_as_windows(), Ordering::SeqCst, Ordering::SeqCst).ok();
@@ -749,13 +774,17 @@ impl Drop for Motor {
 /// The program of an engine as a process of its own is opened: in the folder of its project, with its environment.
 fn order(arranque: &Arranque) -> Command {
     let mut orden = orden_sin_ventana(&arranque.programa);
+    let harness = harness::HarnessConfig::from_saved();
+    let mut argumentos = arranque.argumentos.clone();
+    harness.augment_args(&arranque.programa, &mut argumentos);
     orden
-        .args(&arranque.argumentos)
+        .args(&argumentos)
         .envs(arranque.entorno.iter().copied())
         .current_dir(&arranque.carpeta)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    harness.apply_env(&mut orden, &arranque.programa, &arranque.entorno);
     // In a copy of the project, a port of its own for what it starts there.
     orden.envs(crate::copias::port::env(&arranque.carpeta));
     arranque.paga.viste(&mut orden);

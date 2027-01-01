@@ -444,6 +444,7 @@ impl Acp {
                 self.loads = sabe_retomar;
                 let carpeta = self.carpeta.clone();
                 let servers = self.memory.as_ref().map_or_else(|| json!([]), Tools::for_the_rest);
+                let servers = crate::motor::harness::HarnessConfig::from_saved().merge_acp_servers(servers);
                 let pedido = match self.retoma.clone().filter(|_| sabe_retomar) {
                     Some(sesion) => {
                         self.sesion = Some(sesion.clone());
@@ -1526,7 +1527,12 @@ mod pruebas {
                 let mut acp = Acp::nueva("C:\\x", resumes.clone()).with_memory(memory);
                 acp.saludo();
                 let (_, asks) = acp.oye(&hello);
-                assert_eq!((&asks[0]["method"], &asks[0]["params"]["mcpServers"]), (&json!(method), &servers));
+                assert_eq!(asks[0]["method"], json!(method));
+                let sent = asks[0]["params"]["mcpServers"].as_array().unwrap();
+                // Memory tools stay, and kiri's specialist broker is appended once.
+                let previous = servers.as_array().cloned().unwrap_or_default();
+                assert_eq!(&sent[..previous.len()], &previous[..]);
+                assert_eq!(sent.iter().filter(|server| server["name"] == "kiri_crew").count(), 1);
             }
         }
     }

@@ -7,6 +7,11 @@ description = "kiri: one place to work with many AIs at once"
 publish = false
 license = "Apache-2.0"
 
+[[bin]]
+# Local stdio MCP bridge that exposes kiri's specialist tools to the primary agent.
+name = "kiri-crew-broker"
+path = "src/crew/broker_main.rs"
+
 [features]
 # The studio: `/video`, its pane and its film. Off in what is given out: `--features studio` builds it in.
 studio = []

@@ -2,6 +2,8 @@
 //! for it. Here is what needs no window: who the roles are, what is saved, and what is said and allowed (`typed`, `tell`,
 //! `guard`). The handoff is in `taller/crew.rs` and `conversacion/crew.rs`, and the panel in `taller/crew_panel.rs`.
 
+#[allow(dead_code)]
+pub mod broker;
 pub mod guard;
 pub mod route;
 pub mod tell;
