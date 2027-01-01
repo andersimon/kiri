@@ -350,7 +350,7 @@ sidebar:
   your_ais: "Agentes"
   keys: "Claves API y modelos locales"
   writing_help: "Ayuda para escribir y títulos"
-  crew: "Equipo de agentes"
+  crew: "Enrutamiento y segunda opinión"
   your_setup: "Tu sistema"
   phone: "kiri en el móvil"
   theme_atlantic: "Atlantic Night"
@@ -543,7 +543,7 @@ palette:
       name: "Ayuda para escribir y títulos"
       words: "ordenar mejorar pulir petición prompt sugerir siguiente mensaje tidy improve enhance suggest next message titles catch up titulos claros nombres chats pasos lista modelo barato haiku automatico ajustes"
     crew:
-      name: "Equipo de agentes"
+      name: "Enrutamiento y segunda opinión"
       words: "roles plan code web scout review delegar encargar subagentes modelos quien hace que seguridad diseño"
     setup:
       name: "Tu sistema"
@@ -3153,7 +3153,7 @@ tray:
   keep_working: "Seguir trabajando"
   first_time: "kiri sigue trabajando en el área de notificación, junto al reloj: para salir, pulsa su icono con el botón derecho y elige Salir."
 crew:
-  title: "Equipo de agentes"
+  title: "Enrutamiento y segunda opinión"
   how: "Empieza un mensaje con @ y un papel para encargarle ese trabajo. Cada papel tiene su chat, y de él solo vuelve el resumen."
   close: "Cerrar"
   save: "Guardar"

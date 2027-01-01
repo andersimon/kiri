@@ -277,6 +277,9 @@ pub struct HiloGuardado {
     /// The role picked in the composer, or Auto when absent.
     #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
     pub route: Option<crew::Role>,
+    /// Whether an AI turn finished while this thread was not actively viewed at the bottom.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -596,6 +599,26 @@ mod pruebas {
     }
 
     #[test]
+    fn default_config_keeps_discord_off_and_refresh_ask_me() {
+        let memory = Memoria::default();
+        assert!(!memory.show_in_discord);
+        assert_eq!(memory.refresh.mode, crate::handoff::when::Mode::AskMe);
+    }
+
+    #[test]
+    fn unread_defaults_false_for_old_threads_and_persists_when_true() {
+        let before = json!({"id": 9, "ia": "Claude", "proyecto": "C:\\proj", "titulo": "Old", "modo": "", "cuando": 0});
+        let old: HiloGuardado = serde_json::from_value(before).unwrap();
+        assert!(!old.unread);
+        assert!(serde_json::to_value(&old).unwrap().get("unread").is_none());
+        let mut marked = old;
+        marked.unread = true;
+        let saved = serde_json::to_string(&marked).unwrap();
+        let reloaded: HiloGuardado = serde_json::from_str(&saved).unwrap();
+        assert!(reloaded.unread);
+    }
+
+    #[test]
     fn discord_starts_off_and_a_yes_of_before_does_not_count() {
         assert!(!Memoria::default().show_in_discord);
         assert!(!Memoria::default().studio_gateway);
@@ -631,6 +654,7 @@ mod pruebas {
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
             mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None, crew: None, crew_results: vec![], route: None,
             lock: Some("src/studio".into()),
+            unread: true,
         });
         memoria.finish = Some(Finish::Grain);
         memoria.avisa_al = Tope(None);

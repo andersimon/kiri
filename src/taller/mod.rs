@@ -856,6 +856,7 @@ impl Taller {
             crew: None,
             crew_results: vec![],
             route: None,
+            unread: false,
         });
         id
     }

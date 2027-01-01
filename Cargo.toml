@@ -13,6 +13,8 @@ name = "kiri-crew-broker"
 path = "src/crew/broker_main.rs"
 
 [features]
+# Public builds omit the video studio; opt in with `--features studio` for personal builds.
+default = []
 # The studio: `/video`, its pane and its film. Off in what is given out: `--features studio` builds it in.
 studio = []
 # Solo para las pruebas: deja manejar la ventana desde un programa y sacarle fotos.

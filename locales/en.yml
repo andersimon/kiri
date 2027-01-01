@@ -351,7 +351,7 @@ sidebar:
   your_ais: "Agents"
   keys: "API keys & local models"
   writing_help: "Writing help and titles"
-  crew: "Agent crew"
+  crew: "Routing & second opinion"
   your_setup: "Your setup"
   phone: "kiri on your phone"
   theme_atlantic: "Atlantic Night"
@@ -544,7 +544,7 @@ palette:
       name: "Writing help and titles"
       words: "helper tidy up improve enhance prompt suggest next message titles catch up ordenar mejorar clear names chats steps list cheap model haiku automatic settings"
     crew:
-      name: "Agent crew"
+      name: "Routing & second opinion"
       words: "roles plan code web scout review delegate hand off subagents models who does what security design"
     setup:
       name: "Your setup"
@@ -3154,7 +3154,7 @@ tray:
   keep_working: "Keep working"
   first_time: "kiri goes on working in the notification area, by the clock: to quit it, right-click its icon there and choose Quit."
 crew:
-  title: "Agent crew"
+  title: "Routing & second opinion"
   how: "Start a message with @ and a role to hand it that work. Each role has its own chat, and only its summary comes back."
   close: "Close"
   save: "Save"

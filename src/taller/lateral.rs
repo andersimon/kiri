@@ -137,12 +137,7 @@ impl Taller {
         let t = cx.t();
         let ruta: PathBuf = proyecto.to_path_buf();
         let plegado = self.plegados.contains(proyecto);
-        let suyo = |hilo: &&HiloGuardado| Copias::proyecto_de(&hilo.proyecto, cx) == proyecto;
-        let mut hilos: Vec<&HiloGuardado> = self.memoria.hilos.iter().filter(suyo).collect();
-        hilos.sort_by_key(|hilo| std::cmp::Reverse((hilo.cuando, hilo.id)));
-        let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.as_ref().map(|hang| hang.of))).collect();
-        let order = crate::crew::under_their_callers(&hung);
-        hilos.sort_by_key(|hilo| order.iter().position(|id| *id == hilo.id));
+        let mut hilos = group_threads_for_project(&self.memoria.hilos, |path| Copias::proyecto_de(path, cx) == proyecto);
         let total = hilos.len();
         if !self.enteros.contains(proyecto) {
             hilos.truncate(DE_ENTRADA);
@@ -269,6 +264,7 @@ impl Taller {
         let t = cx.t();
         let id = hilo.id;
         let estado = self.estado(id, cx);
+        let unread = hilo.unread || estado == Estado::Lista;
         let color = estado.color(&t);
         let activo = self.mesa.delante().is_some_and(|hueco| Some(hueco.id) == self.hueco_de(id));
         let en_la_mesa = self.hueco_de(id).is_some();
@@ -337,11 +333,23 @@ impl Taller {
                     .min_w_0()
                     .child(
                         div()
-                            .truncate()
-                            .line_height(px(20.))
-                            .text_size(rems(0.94))
-                            .text_color(if en_la_mesa || estado.te_llama() { t.ink() } else { t.ink_soft() })
-                            .child(titulo.clone()),
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .line_height(px(20.))
+                                    .text_size(rems(0.94))
+                                    .text_color(if en_la_mesa || estado.te_llama() || unread { t.ink() } else { t.ink_soft() })
+                                    .child(titulo.clone()),
+                            )
+                            .when(unread && !activo, |row| {
+                                row.child(div().flex_none().size(px(6.)).rounded_full().bg(t.ink()))
+                            }),
                     )
                     .child(
                         div()
@@ -774,9 +782,22 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
     mandos
 }
 
+/// Groups and orders threads matching `belongs`, newest first, with delegated crew chats tucked under their caller.
+pub(super) fn group_threads_for_project<'a>(
+    threads: &'a [HiloGuardado],
+    belongs: impl Fn(&Path) -> bool,
+) -> Vec<&'a HiloGuardado> {
+    let mut hilos: Vec<&HiloGuardado> = threads.iter().filter(|hilo| belongs(&hilo.proyecto)).collect();
+    hilos.sort_by_key(|hilo| std::cmp::Reverse((hilo.cuando, hilo.id)));
+    let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.as_ref().map(|hang| hang.of))).collect();
+    let order = crate::crew::under_their_callers(&hung);
+    hilos.sort_by_key(|hilo| order.iter().position(|id| *id == hilo.id));
+    hilos
+}
+
 #[cfg(test)]
 mod pruebas {
-    use super::{las_copias, mandos};
+    use super::{group_threads_for_project, las_copias, mandos};
     use crate::copias::Copia;
     use crate::copias::pruebas::de_mentira;
     use crate::paleta::{Eleccion, Mando};
@@ -829,5 +850,29 @@ mod pruebas {
         for asked in [Mando::CierraHueco, Mando::Split] {
             assert!(offered(false, asked) && !offered(true, asked));
         }
+    }
+
+    #[test]
+    fn project_grouping_filters_and_orders_newest_first() {
+        let mk = |id: u64, proj: &str, when: u64| -> crate::guardado::HiloGuardado {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "ia": "Claude",
+                "proyecto": proj,
+                "titulo": format!("t{id}"),
+                "modo": "",
+                "cuando": when
+            }))
+            .unwrap()
+        };
+        let threads = vec![
+            mk(1, "C:\\alpha", 10),
+            mk(2, "C:\\beta", 50),
+            mk(3, "C:\\alpha", 30),
+            mk(4, "C:\\alpha", 20),
+        ];
+        let grouped = group_threads_for_project(&threads, |p| p == std::path::Path::new("C:\\alpha"));
+        let ids: Vec<u64> = grouped.iter().map(|h| h.id).collect();
+        assert_eq!(ids, vec![3, 4, 1]);
     }
 }
