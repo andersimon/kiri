@@ -1,7 +1,7 @@
 //! Quiet end-of-turn metrics under a completed answer: elapsed time, output speed, tokens and cache.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::*;
@@ -14,6 +14,8 @@ use crate::tema::{ConTintes as _, FIJA};
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TurnMetrics {
     pub duration: Duration,
+    /// How long it was writing: from the first streamed chunk to the last. Falls back to the whole turn.
+    pub generation: Option<Duration>,
     pub output_tokens: Option<u64>,
     pub cache: Option<crate::motor::cache::Read>,
 }
@@ -21,7 +23,12 @@ pub(super) struct TurnMetrics {
 /// Output tokens heard during the turn going on, and the finished turns by answer piece index.
 #[derive(Default)]
 pub(super) struct Metrics {
+    /// Exact output tokens reported by Claude and Codex usage events.
     output_tokens: Option<u64>,
+    /// Characters streamed by engines that do not report output tokens, such as OpenCode / Vercel AI Gateway.
+    streamed_chars: u64,
+    generation_from: Option<Instant>,
+    generation_to: Option<Instant>,
     by_piece: HashMap<usize, TurnMetrics>,
 }
 
@@ -31,14 +38,38 @@ impl Metrics {
         self.output_tokens = Some(self.output_tokens.unwrap_or(0).saturating_add(tokens));
     }
 
+    /// Counts streamed text and thinking so OpenCode and Vercel AI Gateway turns still get output tokens and speed.
+    pub fn hears_text(&mut self, text: &str, now: Instant) {
+        if text.is_empty() {
+            return;
+        }
+        self.streamed_chars = self.streamed_chars.saturating_add(text.chars().count() as u64);
+        self.generation_from.get_or_insert(now);
+        self.generation_to = Some(now);
+    }
+
     /// Stores the finished turn on its closing answer and clears what was heard for the next one.
     pub fn finish(&mut self, ix: usize, duration: Duration, cache: Option<crate::motor::cache::Read>) {
-        let output_tokens = self.output_tokens.take();
-        self.by_piece.insert(ix, TurnMetrics { duration, output_tokens, cache });
+        // Exact usage wins; otherwise estimate tokens from streamed characters (~4 chars per token).
+        let output_tokens = self.output_tokens.take().or_else(|| {
+            (self.streamed_chars > 0).then(|| self.streamed_chars.div_ceil(4))
+        });
+        let generation = self
+            .generation_from
+            .zip(self.generation_to)
+            .map(|(from, to)| to.duration_since(from))
+            .filter(|span| span.as_secs_f64() >= 0.05);
+        self.streamed_chars = 0;
+        self.generation_from = None;
+        self.generation_to = None;
+        self.by_piece.insert(ix, TurnMetrics { duration, generation, output_tokens, cache });
     }
 
     pub fn forget_output(&mut self) {
         self.output_tokens = None;
+        self.streamed_chars = 0;
+        self.generation_from = None;
+        self.generation_to = None;
     }
 
     pub fn of(&self, ix: usize) -> Option<TurnMetrics> {
@@ -81,7 +112,7 @@ impl Conversacion {
         let t = cx.t();
         let mut parts: Vec<(String, Hsla)> = vec![(duration_text(metrics.duration), t.ink_soft())];
         if let Some(tokens) = metrics.output_tokens.filter(|tokens| *tokens > 0) {
-            let secs = metrics.duration.as_secs_f64();
+            let secs = metrics.generation.unwrap_or(metrics.duration).as_secs_f64();
             if secs > 0.0 {
                 let rate = (tokens as f64 / secs).round() as u64;
                 if rate > 0 {
@@ -135,5 +166,19 @@ mod tests {
         assert_eq!(metrics.of(2).unwrap().output_tokens, Some(68));
         metrics.finish(3, Duration::from_secs(1), None);
         assert_eq!(metrics.of(3).unwrap().output_tokens, None);
+    }
+
+    #[test]
+    fn streamed_text_gives_output_tokens_and_speed_when_the_engine_does_not_report_usage() {
+        use std::time::Instant;
+        let mut metrics = Metrics::default();
+        let start = Instant::now();
+        // 400 characters = ~100 estimated output tokens over one second.
+        metrics.hears_text(&"a".repeat(200), start);
+        metrics.hears_text(&"b".repeat(200), start + Duration::from_secs(1));
+        metrics.finish(4, Duration::from_secs(3), None);
+        let turn = metrics.of(4).unwrap();
+        assert_eq!(turn.output_tokens, Some(100));
+        assert_eq!(turn.generation, Some(Duration::from_secs(1)));
     }
 }

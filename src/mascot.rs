@@ -1,6 +1,6 @@
-//! kiri's emblem as a sign of how all the chats are doing together: small in the strip at the bottom and large over the
-//! name on the start screen. It is one drawing, the mark (`src/brand.rs`), and it never changes: no faces and nothing of it
-//! moves. What tells the state is around it, traced from its own edge, so that any mark put in its place has it too:
+//! kiri's emblem as a sign of how all the chats are doing together: the spirit from `assets/mascot/idle.png`, small in
+//! the strip at the bottom and large over the name on the start screen. It never changes: no faces and nothing of it
+//! moves. What tells the state is around it, traced from its own edge, so that any emblem put in its place has it too:
 //!
 //! - an AI at work: a hairline of light along its edge, that comes and goes slowly (`motion/breath.rs`);
 //! - something asks for the person: the same hairline in the color of what waits, still;
@@ -10,10 +10,12 @@
 
 use gpui_kit::*;
 
-use crate::brand;
 use crate::motion::{breath, spring};
 use crate::picture::{self, Picture};
 use crate::tema::{ConTintes as _, Tintes};
+
+/// The spirit emblem shown on the start screen and in the rail.
+const EMBLEM: &[u8] = include_bytes!("../assets/mascot/idle.png");
 
 /// How much of it is seen while all the chats rest.
 const DIMMED: f32 = 0.45;
@@ -108,16 +110,16 @@ impl RenderOnce for MascotStatus {
             MascotState::Working if !cx.reduce_motion() => breathing(color, side, self.seen * shown),
             _ => Some(layer().opacity(shown).children(still(color, side)).into_any_element()),
         });
-        let emblem = layer().opacity(strength).child(brand::mark(f32::from(side), cx));
+        let emblem = layer().opacity(strength).child(picture::picture(Picture::Whole(EMBLEM), side));
         div().flex_none().relative().size(side).child(emblem).children(old).children(new)
     }
 }
 
-/// The hairline along the edge of the mark. A mark that is not a picture has none.
+/// The hairline along the edge of the emblem.
 fn rim(color: Hsla) -> Option<Picture> {
     let Rgba { r, g, b, .. } = color.into();
     let color = [r, g, b].map(|part| (part * 255.).round() as u8);
-    brand::picture().map(|png| Picture::Rim { png, color })
+    Some(Picture::Rim { png: EMBLEM, color })
 }
 
 fn still(color: Hsla, side: Pixels) -> Option<Canvas<()>> {
@@ -146,7 +148,16 @@ fn before(id: ElementId, state: MascotState, window: &mut Window) -> MascotState
 
 #[cfg(test)]
 mod tests {
-    use super::MascotState::{self, Alert, Hibernating, Idle, Working};
+    use super::{EMBLEM, MascotState::{self, Alert, Hibernating, Idle, Working}};
+
+    #[test]
+    fn the_spirit_emblem_is_a_clean_256_square_png() {
+        let emblem = image::load_from_memory_with_format(EMBLEM, image::ImageFormat::Png).expect("a PNG").into_rgba8();
+        assert_eq!(emblem.dimensions(), (256, 256));
+        for corner in [emblem.get_pixel(0, 0), emblem.get_pixel(255, 0), emblem.get_pixel(0, 255), emblem.get_pixel(255, 255)] {
+            assert_eq!(corner[3], 0, "transparent corner");
+        }
+    }
 
     #[test]
     fn what_asks_for_the_person_comes_before_what_works_and_rests() {

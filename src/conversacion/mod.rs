@@ -857,6 +857,8 @@ impl Conversacion {
             Suceso::Lleno(lleno) => self.se_llena(lleno, cx),
             Suceso::Cache(read) => self.cache.request(read),
             Suceso::Output(tokens) => self.turn_metrics.hears_output(tokens),
+            Suceso::Texto(chunk) => self.turn_metrics.hears_text(&chunk, Instant::now()),
+            Suceso::Pensando(chunk) => self.turn_metrics.hears_text(&chunk, Instant::now()),
             Suceso::Tools(tools) => self.cache.tools(&tools),
             Suceso::DeNuevo => {
                 self.cache.forget();
