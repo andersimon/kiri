@@ -24,6 +24,9 @@ pub(super) struct CrewPanel {
     /// The list of models, while it is open, and whose slot it is for.
     selector: Option<(Role, Entity<Selector>, Subscription)>,
     decepticon: bool,
+    /// What the modal is editing. Saving copies it to the project's memory.
+    draft: crew::Crew,
+    dirty: bool,
 }
 
 impl Taller {
@@ -37,13 +40,37 @@ impl Taller {
         let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
         let files = [home.map(|home| home.join(".claude.json")), folder.map(|folder| folder.join(".mcp.json"))];
         let decepticon = files.into_iter().flatten().any(|file| std::fs::read_to_string(file).is_ok_and(|read| crew::has_decepticon(&read)));
-        self.crew_panel = Some(CrewPanel { foco, selector: None, decepticon });
+        let draft = self.memoria.crew.clone();
+        self.crew_panel = Some(CrewPanel { foco, selector: None, decepticon, draft, dirty: false });
         cx.notify();
     }
 
     pub(super) fn close_crew(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What was changed is kept, as it was before the Save button existed.
+        self.crew_commit(cx);
         self.crew_panel = None;
         self.vuelve(window, cx);
+        cx.notify();
+    }
+
+    fn crew_commit(&mut self, cx: &mut Context<Self>) {
+        let Some(panel) = &mut self.crew_panel else { return };
+        if !panel.dirty {
+            return;
+        }
+        self.memoria.crew = panel.draft.clone();
+        panel.dirty = false;
+        self.guarda(cx);
+        cx.notify();
+    }
+
+    fn crew_edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut crew::Crew)) {
+        let Some(panel) = &mut self.crew_panel else { return };
+        let before = panel.draft.clone();
+        change(&mut panel.draft);
+        if panel.draft != before {
+            panel.dirty = true;
+        }
         cx.notify();
     }
 
@@ -63,7 +90,7 @@ impl Taller {
     }
 
     fn crew_list(&self, role: Role, cx: &App) -> Para {
-        let slot = self.memoria.crew.slots.get(&role);
+        let slot = self.crew_panel.as_ref().and_then(|panel| panel.draft.slots.get(&role));
         let usos: Vec<Uso> = Instaladas::cuales(cx)
             .into_iter()
             .filter(|ia| ia.conversa())
@@ -77,11 +104,22 @@ impl Taller {
     }
 
     fn crew_slot(&mut self, role: Role, gusto: Option<Gusto>, cx: &mut Context<Self>) {
-        match gusto {
-            Some(gusto) => self.memoria.crew.slots.insert(role, gusto),
-            None => self.memoria.crew.slots.remove(&role),
-        };
-        self.guarda(cx);
+        self.crew_edit(cx, |crew| {
+            match gusto {
+                Some(gusto) => crew.slots.insert(role, gusto),
+                None => crew.slots.remove(&role),
+            };
+        });
+    }
+
+    fn crew_effort(&mut self, role: Role, effort: Option<&str>, cx: &mut Context<Self>) {
+        self.crew_edit(cx, |crew| {
+            crew.efforts.insert(role, effort.map(String::from));
+        });
+    }
+
+    fn crew_profile(&mut self, profile: Profile, cx: &mut Context<Self>) {
+        self.crew_edit(cx, |crew| crew.profile = profile);
     }
 
     fn crew_chooses(&mut self, role: Role, window: &mut Window, cx: &mut Context<Self>) {
@@ -129,27 +167,59 @@ impl Taller {
 
     fn crew_row(&self, role: Role, cx: &mut Context<Self>) -> Div {
         let t = cx.t();
-        let slot = self.memoria.crew.slots.get(&role).cloned();
+        let panel = self.crew_panel.as_ref();
+        let draft = panel.map(|panel| &panel.draft);
+        let slot = draft.and_then(|crew| crew.slots.get(&role)).cloned();
+        let effort = draft.and_then(|crew| crew.shown_effort(role)).unwrap_or_else(|| "off".into());
+        let level = match effort.as_str() {
+            "low" => "low",
+            "medium" => "medium",
+            "high" | "xhigh" | "max" => "high",
+            _ => "off",
+        };
         let label = match &slot {
             None => t!("crew.same").into_owned(),
             Some(slot) => {
                 let mut said = slot.ia.nombre().to_string();
-                for more in [self.crew_models(slot.ia, Some(slot), cx), slot.esfuerzo.clone()].into_iter().flatten() {
+                let shown = draft.and_then(|crew| crew.shown_effort(role));
+                for more in [self.crew_models(slot.ia, Some(slot), cx), shown].into_iter().flatten() {
                     said = format!("{said} · {more}");
                 }
                 said
             }
         };
-        let percha = self.crew_panel.as_ref().and_then(|panel| panel.selector.as_ref()).and_then(|(open, selector, _)| {
+        let percha = panel.and_then(|panel| panel.selector.as_ref()).and_then(|(open, selector, _)| {
             let selector = selector.read(cx);
             let cual: Cual = selector.cual();
             selector.percha(cual).filter(|_| *open == role)
         });
-        let button = Button::new(("crew-model", role as usize))
+        let mut button = Button::new(("crew-model", role as usize))
             .outline()
             .small()
-            .label(label)
+            .min_w_0()
+            .child(div().min_w_0().truncate().child(label))
             .on_click(cx.listener(move |this, _, window, cx| this.crew_chooses(role, window, cx)));
+        button.style().flex_shrink = Some(1.);
+        let picker = colgador(percha, button).flex().flex_1().min_w_0();
+        let effort_keys = [("off", None, "crew.effort.off"), ("low", Some("low"), "crew.effort.low"), ("medium", Some("medium"), "crew.effort.medium"), ("high", Some("high"), "crew.effort.high")];
+        let effort_pill = div()
+            .h_flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(t.line())
+            .children(effort_keys.into_iter().map(|(valor, guardar, key)| {
+                let on = level == valor;
+                Button::new(SharedString::from(format!("crew-effort-{}-{valor}", role as usize)))
+                    .xsmall()
+                    .when(on, |button| button.primary())
+                    .when(!on, |button| button.ghost())
+                    .label(t!(key))
+                    .on_click(cx.listener(move |this, _, _, cx| this.crew_effort(role, guardar, cx)))
+            }));
         let paid = slot.as_ref().is_some_and(|slot| slot.clave_de.is_some());
         let unguarded = slot.as_ref().is_some_and(|slot| !crate::conversacion::guards(role, slot.ia));
         // The limits are kept when the AI asks. These have not been seen to ask before everything.
@@ -165,16 +235,13 @@ impl Taller {
         });
         let profiles = (role == Role::Review).then(|| {
             div().h_flex().gap(px(2.)).p(px(2.)).rounded(px(9.)).border_1().border_color(t.line()).children(Profile::ALL.map(|profile| {
-                let on = self.memoria.crew.profile == profile;
+                let on = draft.is_some_and(|crew| crew.profile == profile);
                 Button::new(("crew-profile", profile as usize))
                     .xsmall()
                     .when(on, |button| button.primary())
                     .when(!on, |button| button.ghost())
                     .label(t!(format!("crew.profile.{}", profile.name())))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.memoria.crew.profile = profile;
-                        this.guarda(cx);
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.crew_profile(profile, cx)))
             }))
         });
         div()
@@ -186,17 +253,19 @@ impl Taller {
             .child(
                 div()
                     .h_flex()
-                    .items_start()
-                    .gap(px(12.))
-                    .child(div().w(px(70.)).flex_none().font_weight(FontWeight::SEMIBOLD).child(role.sign()))
-                    .child(div().flex_1().min_w_0().text_sm().text_color(t.ink_muted()).child(t!(role.does())))
-                    .child(colgador(percha, button))
+                    .w_full()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().w(px(58.)).flex_none().font_weight(FontWeight::SEMIBOLD).child(role.sign()))
+                    .child(picker)
+                    .child(effort_pill)
                     .children(clear),
             )
-            .children(paid.then(|| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.paid_row"))))
-            .children(unguarded.then(|| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.unguarded"))))
-            .children(trusted.map(|ai| div().pl(px(82.)).text_xs().text_color(t.waits()).child(t!("crew.as_it_asks", ai = ai))))
-            .children(profiles.map(|profiles| div().h_flex().pl(px(82.)).child(profiles)))
+            .child(div().w_full().text_sm().text_color(t.ink_muted()).child(t!(role.does())))
+            .children(paid.then(|| div().text_xs().text_color(t.waits()).child(t!("crew.paid_row"))))
+            .children(unguarded.then(|| div().text_xs().text_color(t.waits()).child(t!("crew.unguarded"))))
+            .children(trusted.map(|ai| div().text_xs().text_color(t.waits()).child(t!("crew.as_it_asks", ai = ai))))
+            .children(profiles.map(|profiles| div().h_flex().child(profiles)))
     }
 
     pub(super) fn crew_panel_shown(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -227,6 +296,7 @@ impl Taller {
             );
         let foot = div()
             .h_flex()
+            .items_center()
             .gap(px(12.))
             .pt(px(12.))
             .child(
@@ -237,9 +307,27 @@ impl Taller {
                     .tooltip(t!("crew.suggested_help"))
                     .disabled(suggestion.is_empty())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.memoria.crew.slots.extend(suggestion.clone());
-                        this.guarda(cx);
+                        this.crew_edit(cx, |crew| {
+                            crew.slots.extend(suggestion.clone());
+                            crew.efforts.clear();
+                        });
                     })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(if panel.dirty { t.waits() } else { t.good() })
+                    .child(if panel.dirty { t!("crew.unsaved").into_owned() } else { t!("crew.saved").into_owned() }),
+            )
+            .child(
+                Button::new("crew-save")
+                    .small()
+                    .primary()
+                    .label(t!("crew.save"))
+                    .disabled(!panel.dirty)
+                    .on_click(cx.listener(|this, _, _, cx| this.crew_commit(cx))),
             )
             .children(panel.decepticon.then(|| div().text_sm().text_color(t.ink_muted()).child(t!("crew.decepticon"))));
         let veil = div()

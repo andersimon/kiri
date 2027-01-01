@@ -88,6 +88,39 @@ pub struct Forma {
     pub cobra: bool,
 }
 
+/// The Vercel AI Gateway models covered by a Token Pass in OpenCode, as OpenCode names them.
+pub const TOKEN_PASS_MODELS: [(&str, &str); 9] = [
+    ("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash 1214"),
+    ("deepseek/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash 1017"),
+    ("deepseek/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"),
+    ("zai/glm-5.3", "GLM 5.3"),
+    ("zai/glm-5.3-flash", "GLM 5.3 Flash"),
+    ("zai/glm-5.4", "GLM 5.4"),
+    ("moonshotai/kimi-k3", "Kimi K3"),
+    ("moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro"),
+    ("amazon/ergo-1.0", "Amazon Ergo 1.0"),
+];
+
+/// The OpenCode model kiri picks for titles and help when no other is chosen.
+pub const TOKEN_PASS_HELPER: &str = "vercel/deepseek/deepseek-v4.1-flash-1214";
+
+/// Whether OpenCode's model id is a Vercel AI Gateway Token Pass model.
+pub fn es_token_pass(modelo: &str) -> bool {
+    let Some(suyo) = modelo.strip_prefix("vercel/") else { return false };
+    TOKEN_PASS_MODELS.iter().any(|(id, _)| *id == suyo)
+}
+
+/// The Vercel Token Pass models OpenCode offers, with their readable names, for the help picker.
+pub fn token_pass_models() -> Vec<(String, String)> {
+    TOKEN_PASS_MODELS.iter().map(|(id, nombre)| (format!("vercel/{id}"), (*nombre).to_string())).collect()
+}
+
+/// How a Token Pass model is called in a list.
+pub fn token_pass_name(modelo: &str) -> Option<&'static str> {
+    let suyo = modelo.strip_prefix("vercel/")?;
+    TOKEN_PASS_MODELS.iter().find(|(id, _)| *id == suyo).map(|(_, nombre)| *nombre)
+}
+
 /// Quién cobra lo que se le pida a un modelo, para decirlo donde se elige.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cobro {
@@ -99,6 +132,8 @@ pub enum Cobro {
     EnCasa,
     /// Va con algo que se puso fuera de kiri, y no se sabe con qué. Mejor avisar de más.
     PuedeCobrar,
+    /// Covered by a Vercel AI Gateway Token Pass in OpenCode: not charged per use.
+    TokenPass,
     /// Su IA lo dirá al contestar, y aún no ha contestado.
     NoSeSabe,
 }
@@ -111,7 +146,11 @@ impl Cobro {
 
     /// «OpenCode · Por uso»: con quién se empieza donde no se ve el modelo. Que cobra se sabe antes de mandar nada.
     pub fn con_quien(self, ia: Ia) -> String {
-        if self.puede_costar() { format!("{} · {}", ia.nombre(), self.dicho()) } else { ia.nombre().into() }
+        if self.puede_costar() || self == Self::TokenPass {
+            format!("{} · {}", ia.nombre(), self.dicho())
+        } else {
+            ia.nombre().into()
+        }
     }
 
     /// Lo que se lee a la derecha. De lo que corre en casa no hay nada que decir.
@@ -122,6 +161,7 @@ impl Cobro {
             Self::Gratis => t!("payment.free"),
             Self::EnCasa | Self::NoSeSabe => "".into(),
             Self::PuedeCobrar => t!("payment.may_cost"),
+            Self::TokenPass => t!("payment.token_pass"),
         }
     }
 }
@@ -453,6 +493,9 @@ fn cobro(
     puestos: &[Puesto],
     en_windows: impl Fn(&str) -> bool,
 ) -> Cobro {
+    if ia == Ia::OpenCode && clave_de.is_none() && modelo.is_some_and(es_token_pass) {
+        return Cobro::TokenPass;
+    }
     let en_casa = |id: &str| match puestos.iter().find(|puesto| puesto.proveedor.id == id) {
         Some(puesto) => puesto.listo() && !puesto.cobra(),
         None => ia == Ia::OpenCode && DE_CASA.contains(&id),
@@ -512,7 +555,7 @@ fn por_uso(
                 return puede.then(|| t!("payment.maybe_yours", locale = locale).into_owned());
             };
             let id = modelo.split_once('/')?.0;
-            if es_gratis(modelo) {
+            if es_gratis(modelo) || es_token_pass(modelo) {
                 return None;
             }
             if let Some(puesto) = con(id) {
@@ -562,7 +605,9 @@ mod pruebas {
     #[test]
     fn se_dice_cuando_se_paga_por_uso_y_cuando_no() {
         let puestos = [puesto("openrouter", Some("••••1234")), puesto("ollama", None)];
-        let con = |ia, clave_de, modelo| por_uso("en", ia, clave_de, modelo, false, &puestos, |una| una == "GROQ_API_KEY");
+        let con = |ia, clave_de, modelo| {
+            por_uso("en", ia, clave_de, modelo, false, &puestos, |una| matches!(una, "GROQ_API_KEY" | "AI_GATEWAY_API_KEY"))
+        };
         assert_eq!(con(Ia::Claude, None, Some("opus")), None);
         assert_eq!(con(Ia::Claude, Some("openrouter"), None).unwrap(), "With your OpenRouter key (••••1234): pay per use");
         assert_eq!(con(Ia::Claude, Some("ollama"), None), None, "lo que corre aquí no lo cobra nadie");
@@ -571,6 +616,9 @@ mod pruebas {
         assert!(con(Ia::OpenCode, None, Some("openrouter/z-ai/glm")).unwrap().contains("OpenRouter"));
         assert!(con(Ia::OpenCode, None, Some("groq/pan")).unwrap().contains("Groq"));
         assert_eq!(con(Ia::OpenCode, None, Some("opencode/gratis")), None);
+        // Token Pass is not pay per use, even if a Vercel key is in Windows: it is covered by the pass.
+        assert_eq!(con(Ia::OpenCode, None, Some("vercel/deepseek/deepseek-v4.1-flash-1214")), None);
+        assert!(con(Ia::OpenCode, None, Some("vercel/openai/gpt-6")).is_some());
         // Con una clave de ellos puesta, los gratis siguen siéndolo.
         let zen = Proveedor::del_catalogo("opencode", "OpenCode Zen", None, Some("OPENCODE_API_KEY".into()), None);
         let zen = [Puesto { proveedor: zen, tapada: Some("••••1111".into()), modelos: Arc::default() }];
@@ -610,6 +658,15 @@ mod pruebas {
             ("opencode/big-pickle", Cobro::Gratis),
             ("opencode/gpt-6", Cobro::PuedeCobrar),
             ("opencode/freedom", Cobro::PuedeCobrar),
+            // Vercel AI Gateway Token Pass models included in the pass, not charged per use.
+            ("vercel/deepseek/deepseek-v4.1-flash-1214", Cobro::TokenPass),
+            ("vercel/zai/glm-5.3-flash", Cobro::TokenPass),
+            ("vercel/zai/glm-5.3", Cobro::TokenPass),
+            ("vercel/moonshotai/kimi-k3", Cobro::TokenPass),
+            ("vercel/amazon/ergo-1.0", Cobro::TokenPass),
+            // Other Vercel AI Gateway models are not part of Token Pass.
+            ("vercel/openai/gpt-6", Cobro::PuedeCobrar),
+            ("vercel/deepseek/deepseek-v4.1-flash-1214-fast", Cobro::PuedeCobrar),
             // Que se llame así en otro sitio no quiere decir que sea gratis.
             ("mistral/pan-free", Cobro::PuedeCobrar),
             ("openrouter/z-ai/glm:free", Cobro::PorUso),
@@ -634,6 +691,9 @@ mod pruebas {
     fn donde_no_se_ve_el_modelo_se_dice_si_se_paga_por_uso() {
         assert_eq!(Cobro::PorUso.con_quien(Ia::OpenCode), "OpenCode · Pay per use");
         assert_eq!(Cobro::PuedeCobrar.con_quien(Ia::OpenCode), "OpenCode · May cost money");
+        assert_eq!(Cobro::TokenPass.con_quien(Ia::OpenCode), "OpenCode · Token Pass");
+        assert_eq!(Cobro::TokenPass.dicho(), "Token Pass");
+        assert!(!Cobro::TokenPass.puede_costar());
         for cobro in [Cobro::Cuenta, Cobro::Gratis, Cobro::EnCasa, Cobro::NoSeSabe] {
             assert_eq!(cobro.con_quien(Ia::Claude), "Claude");
         }

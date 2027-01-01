@@ -580,7 +580,7 @@ impl Lanzador {
             Cual::Modo => Para::Modo { puesto: self.modo.clone(), entre: modos_de(&self.quienes(cx)) },
             Cual::Carpeta => Para::Carpeta { entre: self.proyectos.clone(), esta: self.proyecto.clone() },
             // Eso es seguir un chat, y aquí aún no hay ninguno.
-            Cual::Otras => return None,
+            Cual::Otras | Cual::Rol => return None,
         })
     }
 
@@ -598,7 +598,7 @@ impl Lanzador {
             Cual::Modelo(ia) => self.elegidas.contains(&ia),
             Cual::Modo => !modos_de(&self.quienes(cx)).is_empty(),
             Cual::Quien | Cual::Carpeta => true,
-            Cual::Otras => false,
+            Cual::Otras | Cual::Rol => false,
         }
     }
 
@@ -660,8 +660,8 @@ impl Lanzador {
             AvisoSelector::Modo(modo) => self.pon_modo(modo, cx),
             AvisoSelector::Carpeta(ruta) => cx.emit(AvisoLanzador::Proyecto(ruta.clone())),
             AvisoSelector::OtraCarpeta => cx.emit(AvisoLanzador::OtraCarpeta),
-            // Seguir con otra solo se ofrece en un chat.
-            AvisoSelector::SigueCon(_) | AvisoSelector::Pregunta(_) | AvisoSelector::Cierra => {}
+            // Seguir con otra y elegir un papel solo se ofrecen en un chat.
+            AvisoSelector::SigueCon(_) | AvisoSelector::Rol(_) | AvisoSelector::Pregunta(_) | AvisoSelector::Cierra => {}
         }
         self.cierra(window, cx);
     }
@@ -745,6 +745,7 @@ impl Lanzador {
             .child(div().min_w_0().truncate().child(letrero.clone()))
             .children(uso.nivel(&sabe).map(|nivel| div().flex_none().opacity(0.6).child(nivel)))
             .children(cobro.puede_costar().then(|| en_macizo(cobro.dicho(), cx)))
+            .children((cobro == Cobro::TokenPass).then(|| en_macizo(cobro.dicho(), cx)))
             .child(Icon::new(IconName::ChevronDown).size(px(13.)).flex_none())
             .accessibility_label(letrero.clone())
             .aria_expanded(percha.is_some())

@@ -24,6 +24,7 @@ use rust_i18n::t;
 
 use crate::claves::{Claves, Cobro, Forma, Puesto, trae_los_suyos, unos_cuantos};
 use crate::conversacion::{Modo, modo_con};
+use crate::crew::Role;
 use crate::cuentas::{Cuentas, Paso, Situacion};
 use crate::esfuerzo::{self, Esfuerzo};
 use crate::flotante::{Encaje, Junto, Renglon, cabecera, encaja, hoja, llano};
@@ -51,6 +52,8 @@ pub enum Para {
     Carpeta { entre: Vec<PathBuf>, esta: Option<PathBuf> },
     /// Con quién se sigue, en un chat con esa: cualquiera de las demás.
     Otras(Ia),
+    /// Auto or one of the crew's roles, for the next message.
+    Rol { puesto: Option<Role> },
 }
 
 /// Qué lista es: cada una tiene su botón.
@@ -62,6 +65,7 @@ pub enum Cual {
     Modo,
     Carpeta,
     Otras,
+    Rol,
 }
 
 /// La de cambiarle el modelo a una IA o, si no se dice a cuál, la de añadir otro.
@@ -79,6 +83,7 @@ impl Para {
             Para::Modo { .. } => Cual::Modo,
             Para::Carpeta { .. } => Cual::Carpeta,
             Para::Otras(_) => Cual::Otras,
+            Para::Rol { .. } => Cual::Rol,
         }
     }
 
@@ -89,7 +94,7 @@ impl Para {
             Para::Modelo { .. } => t!("selector.search_model"),
             Para::Otras(_) => t!("selector.search_ai"),
             Para::Carpeta { .. } => t!("selector.search_folder"),
-            Para::Modo { .. } => return None,
+            Para::Modo { .. } | Para::Rol { .. } => return None,
         };
         Some(hint.into())
     }
@@ -113,6 +118,8 @@ pub enum AvisoSelector {
     /// Abrir al lado otro hilo con esa IA.
     SigueCon(Ia),
     Modo(&'static str),
+    /// Pick a crew role, or `None` for Auto.
+    Rol(Option<Role>),
     Carpeta(PathBuf),
     OtraCarpeta,
     /// Preguntarle a esa qué modelos tiene. Lo hace la lista misma: a quien la ha abierto no le llega.
@@ -286,6 +293,7 @@ fn grupos(para: &Para, sabe: &Capacidades, hay: &[Ia], pide: &str, todos: bool) 
             grupo("connectable", &t!("selector.connectable"), las_que_faltan(hay)),
         ],
         Para::Modo { puesto, entre } => vec![grupo("mode", &t!("mode.how_much"), cuanta_mano(puesto, entre))],
+        Para::Rol { puesto } => vec![grupo("role", &t!("crew.route.label"), los_papeles(*puesto))],
         Para::Carpeta { entre, esta } => {
             let mut carpetas = grupo("folders", &t!("selector.your_folders"), las_carpetas(entre, esta.as_deref()));
             // Sale aunque no case con lo escrito: es lo que se hace si la que se busca no está.
@@ -513,6 +521,20 @@ fn cuanta_mano(puesto: &str, entre: &'static [Modo]) -> Vec<Fila> {
         Fila::nueva(*icono, t!(*nombre), t!(*detalle), Some(AvisoSelector::Modo(valor))).marcada(*valor == puesto)
     });
     filas.collect()
+}
+
+fn los_papeles(puesto: Option<Role>) -> Vec<Fila> {
+    let auto = Fila::nueva(
+        IconName::Sparkles,
+        t!("crew.route.auto"),
+        t!("crew.route.auto_detail"),
+        Some(AvisoSelector::Rol(None)),
+    )
+    .marcada(puesto.is_none());
+    let roles = Role::ALL.into_iter().map(|role| {
+        Fila::nueva(IconName::Bot, role.sign(), t!(role.does()), Some(AvisoSelector::Rol(Some(role)))).marcada(puesto == Some(role))
+    });
+    std::iter::once(auto).chain(roles).collect()
 }
 
 fn las_carpetas(entre: &[PathBuf], esta: Option<&Path>) -> Vec<Fila> {
@@ -1128,7 +1150,7 @@ impl Selector {
         let renglon = match fila.pide {
             _ if matches!(self.para, Para::Todos { .. } | Para::Modelo { .. }) => dibujo::renglon(fila, elegida, cx),
             // Lo que se le permite hay que leerlo entero antes de elegir.
-            Some(AvisoSelector::Modo(_)) => fila.renglon.pinta_explicado(elegida, cx),
+            Some(AvisoSelector::Modo(_) | AvisoSelector::Rol(_)) => fila.renglon.pinta_explicado(elegida, cx),
             // Lo que distingue una ruta de otra es el final.
             Some(AvisoSelector::Carpeta(_)) => fila.renglon.pinta(elegida, cx).text_ellipsis_start(),
             _ => fila.renglon.pinta(elegida, cx),
@@ -1181,6 +1203,7 @@ mod pruebas {
     };
     use crate::claves::Forma;
     use crate::conversacion::modos;
+    use crate::crew::Role;
     use crate::cuentas::Paso;
     use crate::guardado::Gusto;
     use crate::ias::Ia;
@@ -1386,6 +1409,17 @@ mod pruebas {
         // Las que solo saben preguntar: o se les contesta a mano, o lo hace kiri.
         let vistos = de(Ia::Copilot, "bypassPermissions");
         assert_eq!(se_ve(&vistos), ["How much it can do on its own: Ask first, Never ask*"]);
+    }
+
+    #[test]
+    fn el_boton_de_papel_ofrece_auto_y_los_cinco_papeles() {
+        let para = Para::Rol { puesto: None };
+        let vistos = grupos(&para, &Capacidades::default(), &[], "", false);
+        assert_eq!(se_ve(&vistos), ["Role: Auto*, @plan, @code, @web, @scout, @review"]);
+        assert_eq!(vistos[0].filas[0].pide, Some(AvisoSelector::Rol(None)));
+        assert_eq!(vistos[0].filas[2].pide, Some(AvisoSelector::Rol(Some(Role::Code))));
+        let plan = grupos(&Para::Rol { puesto: Some(Role::Plan) }, &Capacidades::default(), &[], "", false);
+        assert_eq!(se_ve(&plan)[0], "Role: Auto, @plan*, @code, @web, @scout, @review");
     }
 
     #[test]

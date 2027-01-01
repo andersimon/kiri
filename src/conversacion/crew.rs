@@ -17,7 +17,7 @@ use super::redactar::{modo_para, se_le_dice_el_modo};
 use super::{AvisoHilo, Conversacion, Recado};
 use crate::charla::Pieza;
 use crate::copias::port;
-use crate::crew::{Profile, Role, guard, tell, typed};
+use crate::crew::{Profile, Role, guard, route, tell, typed};
 use crate::guardado::Gusto;
 use crate::hilo::{Estado, glifo};
 use crate::ias::Ia;
@@ -126,13 +126,24 @@ pub fn guards(role: Role, ia: Ia) -> bool {
 }
 
 impl Conversacion {
-    /// A message that starts with `@role` goes to the role and not to this chat's AI. Gives back what is this chat's.
+    /// A message that starts with `@role` goes to the role and not to this chat's AI. Without one, the role picked in
+    /// the composer is used, or in Auto the message is classified and handed to the matching role. Gives back what is this
+    /// chat's own.
     pub(super) fn hands_off(&mut self, recado: Recado, cx: &mut Context<Self>) -> Option<Recado> {
         // A role does not ask roles: nobody sets another going but the person, from their own chat.
-        let found = typed::typed(&recado.texto).filter(|_| self.hilo.crew.is_none());
-        let Some((role, words)) = found else { return Some(recado) };
+        let caller = self.hilo.crew.is_none();
+        let skip_auto = std::mem::replace(&mut self.skip_auto_route, false);
+        let found = typed::typed(&recado.texto).filter(|_| caller);
+        let (role, words) = match found {
+            Some((role, words)) => (role, words.to_string()),
+            None if caller && !skip_auto && !self.away.is_on() => {
+                let Some(role) = route::pick(self.hilo.route, &recado.texto) else { return Some(recado) };
+                (role, recado.texto.clone())
+            }
+            None => return Some(recado),
+        };
         let empty = words.is_empty() && role != Role::Review;
-        let words = match words {
+        let words = match words.as_str() {
             "" if role == Role::Review => tell::REVIEW_BY_ITSELF.to_string(),
             words => tell::escape(words),
         };
@@ -158,6 +169,11 @@ impl Conversacion {
         }
         cx.notify();
         None
+    }
+
+    /// This chat is one of several started with the same message: keep that first one in the chats themselves.
+    pub fn skip_auto_route_once(&mut self) {
+        self.skip_auto_route = true;
     }
 
     /// Whether that card is still there: one that waits can be taken away, and then nothing starts.
@@ -270,7 +286,7 @@ impl Conversacion {
     /// of it. Nothing it was opened with is touched.
     /// The folder its caller is locked to holds for it too.
     pub fn crew_readies(&mut self, gusto: &Gusto, mode: &str, profile: Profile, lock: Option<String>, cx: &mut Context<Self>) {
-        let Some(mut hang) = self.hilo.crew else { return };
+        let Some(mut hang) = self.hilo.crew.clone() else { return };
         self.hilo.lock = lock.or(self.hilo.lock.take());
         if (&self.hilo.modelo, &self.hilo.esfuerzo, &self.hilo.clave_de) != (&gusto.modelo, &gusto.esfuerzo, &gusto.clave_de) {
             self.pon_modelo(gusto, cx);
@@ -284,8 +300,16 @@ impl Conversacion {
         // One whose first turn never ended still has its job waiting.
         let waits = self.hilo.mudado.as_deref().is_some_and(|note| note.contains("<kiri_role "));
         let ported = port::of(&self.hilo.proyecto).is_some();
-        let block = tell::briefing(hang.role, profile, ported, told, waits);
+        let same_config = hang.config_told && hang.told_model == gusto.modelo && hang.told_effort == gusto.esfuerzo;
+        let block = if told.is_some() && told != Some(profile) {
+            Some(tell::update_block(hang.role, profile, ported))
+        } else if told.is_some() && !same_config && !waits {
+            Some(tell::config_block(hang.role, profile, ported, gusto.modelo.as_deref(), gusto.esfuerzo.as_deref()))
+        } else {
+            tell::briefing(hang.role, profile, ported, told, waits)
+        };
         (hang.told, hang.job_told) = (profile, true);
+        (hang.config_told, hang.told_model, hang.told_effort) = (true, gusto.modelo.clone(), gusto.esfuerzo.clone());
         self.hilo.crew = Some(hang);
         self.hilo.mudado = super::volver::juntas([self.hilo.mudado.take(), block]);
         cx.emit(AvisoHilo::Cambia);
@@ -310,13 +334,13 @@ impl Conversacion {
 
     /// The role of this chat, when it is kept from changing files.
     pub(super) fn crew_reads_only(&self) -> bool {
-        self.hilo.crew.is_some_and(|hang| hang.role != Role::Code)
+        self.hilo.crew.as_ref().is_some_and(|hang| hang.role != Role::Code)
     }
 
     /// The limits of its role, before anyone else is asked. What is left is the person's to answer, never answered here
     /// with a yes. Nothing of a read-only role can be allowed for good.
     pub(super) fn crew_guards(&mut self, mut permiso: Permiso, cx: &mut Context<Self>) -> Option<Permiso> {
-        let Some(hang) = self.hilo.crew else { return Some(permiso) };
+        let Some(hang) = self.hilo.crew.clone() else { return Some(permiso) };
         let port = port::of(&self.hilo.proyecto);
         if let Some(no) = guard::judge(hang.role, hang.told, port, &permiso.herramienta, &permiso.entrada) {
             let what = herramienta::describe(&permiso.herramienta, &permiso.entrada);

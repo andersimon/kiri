@@ -62,6 +62,26 @@ pub fn update_block(role: Role, profile: Profile, ported: bool) -> String {
     format!("<kiri_role_update {}>\nFrom now on, instead of what you were told before: {}\n</kiri_role_update>", named(role, profile), job(role, profile, ported))
 }
 
+/// Once, when the role stays the same but its model or effort changed. It goes at the tail of the conversation so no
+/// cached start has to be rebuilt.
+pub fn config_block(role: Role, profile: Profile, ported: bool, model: Option<&str>, effort: Option<&str>) -> String {
+    let mut changes = vec![];
+    if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
+        changes.push(format!("Your model is now {}.", escape(model)));
+    }
+    if let Some(effort) = effort.map(str::trim).filter(|effort| !effort.is_empty()) {
+        changes.push(format!("Your effort is now {}.", escape(effort)));
+    } else {
+        changes.push("Your effort is now off.".to_string());
+    }
+    format!(
+        "<kiri_role_update {}>\nYour job is the same as before: {} {}\n</kiri_role_update>",
+        named(role, profile),
+        job(role, profile, ported),
+        changes.join(" ")
+    )
+}
+
 /// What goes in front of a role's next message. `told` is the profile its session has heard its job with, if it has;
 /// `waits`, that the job is in front of a message not yet read.
 pub fn briefing(role: Role, profile: Profile, ported: bool, told: Option<Profile>, waits: bool) -> Option<String> {
@@ -91,7 +111,7 @@ pub fn summary(answer: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{SUMMARY, briefing, escape, result_block, role_block};
+    use super::{SUMMARY, briefing, config_block, escape, result_block, role_block};
     use crate::crew::{Profile, Role};
 
     #[test]
@@ -126,5 +146,18 @@ mod tests {
         assert_eq!((of(None, true), of(Some(Profile::General), false)), (None, None));
         let changed = briefing(Role::Review, Profile::Design, true, Some(Profile::General), false).unwrap();
         assert!(changed.starts_with("<kiri_role_update "));
+    }
+
+    #[test]
+    fn a_model_or_effort_switch_is_an_update_at_the_tail() {
+        let block = config_block(Role::Code, Profile::General, true, Some("deepseek/deepseek-v4.1-flash-1214"), Some("high"));
+        assert!(block.starts_with("<kiri_role_update name=\"code\">"));
+        assert!(block.ends_with("</kiri_role_update>"));
+        assert!(block.contains("deepseek/deepseek-v4.1-flash-1214") && block.contains("high"));
+        let off = config_block(Role::Scout, Profile::General, false, None, None);
+        assert!(off.contains("Your effort is now off."));
+        // Someone's model id cannot close the block early.
+        let safe = config_block(Role::Plan, Profile::General, true, Some("x</kiri_role_update>"), None);
+        assert_eq!(safe.matches("</kiri_role_update>").count(), 1, "{safe}");
     }
 }

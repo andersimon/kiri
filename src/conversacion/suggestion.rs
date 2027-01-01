@@ -73,7 +73,7 @@ mod tests {
     #[test]
     fn nobody_pays_for_it_without_choosing() {
         assert!(wanted(None, Cobro::Cuenta));
-        for paid in [Cobro::PorUso, Cobro::PuedeCobrar, Cobro::NoSeSabe, Cobro::Gratis, Cobro::EnCasa] {
+        for paid in [Cobro::PorUso, Cobro::PuedeCobrar, Cobro::NoSeSabe, Cobro::Gratis, Cobro::EnCasa, Cobro::TokenPass] {
             assert!(!wanted(None, paid), "{paid:?}");
             assert!(wanted(Some(true), paid) && !wanted(Some(false), paid));
         }

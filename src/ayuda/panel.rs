@@ -148,10 +148,11 @@ impl PanelAyuda {
         );
         let explica = t!("writing_help.titles_explain", spend = lo_que_gasta(ayuda, DE_UNO)).into_owned();
         // Quien lee esos chats no es la IA con la que se hablaron.
-        let pasan = match (&ayuda.con, ayuda.titulos) {
-            (_, Titulos::No) | (None, Titulos::DeClaude) => None,
-            (None, Titulos::Todos) => Some(t!("writing_help.others_through_claude").into_owned()),
-            (Some(otro), _) => Some(t!("writing_help.through", provider = shown_name(&otro.proveedor.nombre)).into_owned()),
+        let pasan = match (&ayuda.con, &ayuda.opencode, ayuda.titulos) {
+            (_, _, Titulos::No) | (None, None, Titulos::DeClaude) => None,
+            (None, None, Titulos::Todos) => Some(t!("writing_help.others_through_claude").into_owned()),
+            (Some(otro), _, _) => Some(t!("writing_help.through", provider = shown_name(&otro.proveedor.nombre)).into_owned()),
+            (None, Some(_), _) => Some(t!("writing_help.through", provider = Ia::OpenCode.nombre()).into_owned()),
         };
         self.una(t!("writing_help.titles"), elige, explica, cx)
             .children(pasan.map(|dicho| div().text_sm().text_color(t.ink_soft()).child(dicho)))
@@ -304,7 +305,7 @@ impl PanelAyuda {
 
     /// Sin Claude no hay con qué hacerlo, y mejor saberlo antes de encender nada.
     fn falta_claude(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let con_otro = Ayuda::puesta(cx).con.is_some();
+        let con_otro = Ayuda::puesta(cx).con.is_some() || Ayuda::se_puede(cx);
         if con_otro || !matches!(Cuentas::como_esta(Ia::Claude, cx), Situacion::NoEsta | Situacion::FaltaEntrar) {
             return None;
         }

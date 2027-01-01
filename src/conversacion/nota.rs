@@ -206,6 +206,27 @@ mod pruebas {
     }
 
     #[test]
+    fn a_role_update_only_adds_to_the_tail_of_the_next_message() {
+        let mut chat = hilo(Ia::Claude, None);
+        let opening = serde_json::to_value(&chat).unwrap();
+        let update = crate::crew::tell::config_block(
+            crate::crew::Role::Code,
+            Default::default(),
+            true,
+            Some("vercel/deepseek/deepseek-v4.1-flash-1214"),
+            Some("high"),
+        );
+        chat.mudado = Some(update.clone());
+        let sent = Nota::default().delante_de("fix it", &chat);
+        assert!(sent.contains("<kiri_role_update name=\"code\">"), "{sent}");
+        assert!(sent.ends_with("\n\nfix it"), "{sent}");
+        // The chat's opening is untouched: only the next message grew at the front, in the tail.
+        let after = serde_json::to_value(&chat).unwrap();
+        assert_eq!(after["sesion"], opening["sesion"]);
+        assert_eq!(after["ia"], opening["ia"]);
+    }
+
+    #[test]
     fn what_comes_to_wait_while_it_answers_goes_with_the_next_message() {
         let (mut note, mut chat) = (Nota::default(), hilo(Ia::Claude, Some("you moved")));
         note.delante_de("go on", &chat);

@@ -229,6 +229,8 @@ pub struct Conversacion {
     nota: Nota,
     /// What has been handed to the agent crew from here.
     crew: crew::Cards,
+    /// The next message is a shared start to several chats and must not auto-route away from them.
+    skip_auto_route: bool,
     /// The context refresh: when it happens and the wait for the fresh session.
     refresh: Refresh,
     /// The plan's limit, and the wait until it resets.
@@ -401,6 +403,7 @@ impl Conversacion {
             enviado: Recado::default(),
             nota: Nota::default(),
             crew: Default::default(),
+            skip_auto_route: false,
             refresh: Refresh::default(),
             limit: Default::default(),
             rest: Default::default(),
@@ -1256,7 +1259,7 @@ impl Conversacion {
         self.suggestion.forget();
         self.empieza_su_turno(cx);
         // The project's memory says who did what and why: a blind review goes without it.
-        if self.hilo.crew.is_none_or(|hang| hang.role != crate::crew::Role::Review) {
+        if self.hilo.crew.as_ref().is_none_or(|hang| hang.role != crate::crew::Role::Review) {
             self.brings_what_is_known(&recado.texto);
         }
         self.cuenta_un_mensaje(&recado.texto);

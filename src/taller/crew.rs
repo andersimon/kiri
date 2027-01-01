@@ -61,9 +61,9 @@ impl Taller {
             let halfway = |id: u64| self.chat(id).is_some_and(|chat| chat.read(cx).is_halfway());
             let at_work = ask.role == Role::Code && halfway(*caller);
             // Its chat may be at work on something the person asked of it by hand.
-            let hung = |hang: Hang| hang.of == *caller && hang.role == ask.role;
+            let hung = |hang: &Hang| hang.of == *caller && hang.role == ask.role;
             let busy = self.crew_pending.values().any(|one| one.caller == *caller && one.role == ask.role)
-                || self.memoria.hilos.iter().any(|hilo| hilo.crew.is_some_and(hung) && halfway(hilo.id));
+                || self.memoria.hilos.iter().any(|hilo| hilo.crew.as_ref().is_some_and(hung) && halfway(hilo.id));
             if at_work || busy {
                 at += 1;
                 continue;
@@ -108,7 +108,7 @@ impl Taller {
             return self.crew_gives_back(caller, card, window, cx);
         }
         let mode = if role == Role::Code { asking.modo.clone() } else { "default".to_string() };
-        let had = self.memoria.hilos.iter().find(|hilo| hilo.crew.is_some_and(|hang| hang.of == caller && hang.role == role));
+        let had = self.memoria.hilos.iter().find(|hilo| hilo.crew.as_ref().is_some_and(|hang| hang.of == caller && hang.role == role));
         let had = had.map(|hilo| (hilo.id, hilo.ia == gusto.ia && hilo.proyecto == asking.proyecto));
         let id = match had {
             Some((id, true)) => id,
@@ -119,7 +119,15 @@ impl Taller {
                 }
                 let id = self.apunta(gusto.clone(), asking.proyecto.clone(), mode.clone());
                 if let Some(hilo) = self.guardado_mut(id) {
-                    hilo.crew = Some(Hang { of: caller, role, told: profile, job_told: false });
+                    hilo.crew = Some(Hang {
+                        of: caller,
+                        role,
+                        told: profile,
+                        job_told: false,
+                        config_told: false,
+                        told_model: None,
+                        told_effort: None,
+                    });
                     (hilo.titulo, hilo.titulo_a_mano) = (role.sign(), true);
                 }
                 id
@@ -257,7 +265,7 @@ impl Taller {
         }
         self.crew_waiting.retain(|(caller, _)| *caller != id);
         self.crew_pending.retain(|_, one| one.caller != id);
-        let hung = self.memoria.hilos.iter().filter(|hilo| hilo.crew.is_some_and(|hang| hang.of == id));
+        let hung = self.memoria.hilos.iter().filter(|hilo| hilo.crew.as_ref().is_some_and(|hang| hang.of == id));
         for role in hung.map(|hilo| hilo.id).collect::<Vec<_>>() {
             // Its limits are about to come off: nothing of it goes on without them.
             if let Some(chat) = self.chat(role) {

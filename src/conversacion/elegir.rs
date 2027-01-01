@@ -11,6 +11,7 @@ use rust_i18n::t;
 
 use super::{AvisoHilo, Conversacion, Recado, boton_de_modo, modos};
 use crate::copias::Copias;
+use crate::crew::Role;
 use crate::flotante::Junto;
 use crate::guardado::{Gusto, HiloGuardado};
 use crate::ias::{Ia, Instaladas};
@@ -44,6 +45,11 @@ fn lo_que_quepa(ia: &'static str, modelo: Option<String>) -> Div {
 
 /// Que se ve que cobra, sin gritarlo: no es un fallo ni espera a nadie.
 pub(super) fn por_uso_dicho(cx: &App) -> Div {
+    etiqueta_dicho(t!("payment.per_use"), cx)
+}
+
+/// A neutral small badge for how a model is paid for.
+pub(super) fn etiqueta_dicho(texto: impl Into<SharedString>, cx: &App) -> Div {
     let t = cx.t();
     div()
         .flex_none()
@@ -54,7 +60,7 @@ pub(super) fn por_uso_dicho(cx: &App) -> Div {
         .text_xs()
         .line_height(rems(1.05))
         .text_color(t.ink_soft())
-        .child(t!("payment.per_use"))
+        .child(texto.into())
 }
 
 impl Conversacion {
@@ -71,6 +77,7 @@ impl Conversacion {
         match cual {
             Cual::Modo => Para::Modo { puesto: self.hilo.modo.clone(), entre: modos(self.hilo.ia) },
             Cual::Otras => Para::Otras(self.hilo.ia),
+            Cual::Rol => Para::Rol { puesto: self.hilo.route },
             _ => Para::Modelo { uso: self.uso(), carpeta: self.hilo.proyecto.clone() },
         }
     }
@@ -119,6 +126,28 @@ impl Conversacion {
         self.with_lock_menu(wrapper, cx)
     }
 
+    /// Auto or one role: where this chat's next messages go. A role's own chat has one fixed job and no picker.
+    pub(super) fn role_pill(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if self.hilo.crew.is_some() {
+            return None;
+        }
+        let (nombre, icono) = match self.hilo.route {
+            None => (t!("crew.route.auto").into_owned(), IconName::Sparkles),
+            Some(role) => (role.sign(), IconName::Bot),
+        };
+        let percha = self.percha(Cual::Rol, cx);
+        let boton = Button::new("role-pill")
+            .ghost()
+            .small()
+            .flex_none()
+            .icon(Icon::new(icono))
+            .label(nombre)
+            .aria_expanded(percha.is_some())
+            .when(percha.is_none(), |boton| boton.tooltip(t!("crew.route.pill_tip")))
+            .on_click(cx.listener(|este, _, window, cx| este.abre_o_cierra(Cual::Rol, window, cx)));
+        Some(colgador(percha, boton).flex_none())
+    }
+
     /// «Pregunta antes», si es de las que se dejan decir cuánto pueden hacer solas.
     pub(super) fn cuanta_mano(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         (!modos(self.hilo.ia).is_empty()).then(|| {
@@ -138,6 +167,7 @@ impl Conversacion {
         let cabe = self.hueco.is_none_or(|hueco| hueco.size.width > px(560.));
         let nivel = uso.nivel(&sabe).filter(|_| cabe && modelo.is_some());
         let por_uso = self.por_uso(cx);
+        let token_pass = por_uso.is_none() && self.token_pass(cx);
         let explica = match (uso.dicho(&sabe), &por_uso) {
             (Some(dicho), Some(cobra)) => format!("{dicho}. {cobra}"),
             (Some(dicho), None) => t!("chat.model.change_here", said = dicho).into_owned(),
@@ -161,6 +191,7 @@ impl Conversacion {
             .children(nivel.map(|nivel| div().flex_none().text_color(cx.t().ink_muted()).child(nivel)))
             // También en una columna estrecha: es dinero.
             .children(por_uso.map(|_| por_uso_dicho(cx)))
+            .children(token_pass.then(|| etiqueta_dicho(t!("payment.token_pass"), cx)))
             .aria_expanded(percha.is_some())
             .when(percha.is_none(), |boton| boton.tooltip(explica))
             .on_click(cx.listener(move |este, _, window, cx| este.abre_o_cierra(cual, window, cx)));
@@ -223,6 +254,7 @@ impl Conversacion {
             AvisoSelector::Paga(gusto) => return self.pon_modelo(gusto, cx),
             AvisoSelector::Claves => cx.emit(AvisoHilo::Claves),
             AvisoSelector::Modo(modo) => self.pon_modo(modo, cx),
+            AvisoSelector::Rol(role) => self.pon_role(*role, cx),
             AvisoSelector::SigueCon(ia) => self.sigue_con(*ia, cx),
             AvisoSelector::Conecta(ia, paso) => cx.emit(AvisoHilo::Conecta(*ia, *paso)),
             // Lo demás solo se ofrece al empezar.
@@ -239,6 +271,15 @@ impl Conversacion {
     pub(super) fn sigue_con(&self, ia: Ia, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().to_string();
         cx.emit(AvisoHilo::SigueCon(ia, Recado { texto, adjuntos: self.adjuntos.clone() }));
+    }
+
+    /// Which role takes the next messages from here, or Auto.
+    pub(super) fn pon_role(&mut self, role: Option<Role>, cx: &mut Context<Self>) {
+        if self.hilo.route != role {
+            self.hilo.route = role;
+            cx.emit(AvisoHilo::Cambia);
+            cx.notify();
+        }
     }
 
     /// Vale desde el próximo mensaje.

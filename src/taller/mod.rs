@@ -855,6 +855,7 @@ impl Taller {
             lock: None,
             crew: None,
             crew_results: vec![],
+            route: None,
         });
         id
     }
@@ -1134,6 +1135,7 @@ impl Taller {
         let primer_sitio = self.sitio_para_un_hilo();
         let ocupadas = self.mesa.columnas().len() - usize::from(primer_sitio == Donde::Aqui);
         let caben = ((ancho / (ANCHO_COMODO + f32::from(chassis::GAP))) as usize).saturating_sub(ocupadas);
+        let several = ias.len() > 1;
         let reparto = reparte(ias.len(), caben);
         let mut quedan = ias.into_iter();
         let mut primero = None;
@@ -1154,7 +1156,12 @@ impl Taller {
                 primero.get_or_insert(hueco);
                 let chat = self.vivos.get(&id).filter(|_| crate::crew::typed::reaches(&recado.texto, first));
                 if let Some(Vivo::Charla(charla)) = chat {
-                    charla.clone().update(cx, |charla, cx| charla.encarga(recado.clone(), cx));
+                    charla.clone().update(cx, |charla, cx| {
+                        if several {
+                            charla.skip_auto_route_once();
+                        }
+                        charla.encarga(recado.clone(), cx);
+                    });
                 }
             }
         }

@@ -783,6 +783,7 @@ impl Conversacion {
                     .flex_initial()
                     .child(self.which_folder(cx))
                     .children(self.lock_label(cx))
+                    .children(self.role_pill(cx))
                     .children(self.cuanta_mano(cx))
                     .child(self.con_quien(cx))
                     .children(self.cuanto_lleva(cx)),

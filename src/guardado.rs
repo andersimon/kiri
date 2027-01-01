@@ -274,6 +274,9 @@ pub struct HiloGuardado {
     /// What roles this chat asked have answered, waiting to go in front of the person's next message.
     #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Vec::is_empty")]
     pub crew_results: Vec<String>,
+    /// The role picked in the composer, or Auto when absent.
+    #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
+    pub route: Option<crew::Role>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -626,7 +629,7 @@ mod pruebas {
             clave_de: Some("openrouter".into()), modo: "plan".into(), cuando: 9, borrador: "Y también".into(),
             antes: vec![Tramo::entero("r")], lleno: Lleno::nuevo(76_000, 200_000, true),
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
-            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None, crew: None, crew_results: vec![],
+            mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None, crew: None, crew_results: vec![], route: None,
             lock: Some("src/studio".into()),
         });
         memoria.finish = Some(Finish::Grain);

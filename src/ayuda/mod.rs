@@ -83,6 +83,9 @@ pub struct Ayuda {
     pub modelo: String,
     /// O con uno de otro proveedor, con la clave de la persona y pagando por uso.
     pub con: Option<Elegido>,
+    /// Or with an OpenCode model, such as a Vercel AI Gateway Token Pass one. `None` uses the fast default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opencode: Option<String>,
     #[serde(deserialize_with = "guardado::si_se_conoce")]
     pub titulos: Titulos,
     /// Lo que se le pide para un título, si la persona lo ha cambiado.
@@ -122,6 +125,7 @@ impl Default for Ayuda {
         Self {
             modelo: "haiku".into(),
             con: None,
+            opencode: None,
             titulos: Titulos::No,
             encargo: None,
             al_dia: false,

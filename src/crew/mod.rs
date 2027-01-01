@@ -3,6 +3,7 @@
 //! `guard`). The handoff is in `taller/crew.rs` and `conversacion/crew.rs`, and the panel in `taller/crew_panel.rs`.
 
 pub mod guard;
+pub mod route;
 pub mod tell;
 pub mod typed;
 
@@ -81,20 +82,40 @@ pub struct Crew {
     pub slots: BTreeMap<Role, Gusto>,
     /// The one of `@review`.
     pub profile: Profile,
+    /// A role's own effort, independent of its model. A key that is there wins even when its value is `None` (Off),
+    /// so a role on the chat's AI and model can still choose how much it thinks.
+    pub efforts: BTreeMap<Role, Option<String>>,
 }
 
 impl Crew {
     pub fn gusto(&self, role: Role, caller: Gusto) -> Gusto {
-        self.slots.get(&role).cloned().unwrap_or(caller)
+        let mut gusto = self.slots.get(&role).cloned().unwrap_or(caller);
+        if let Some(effort) = self.efforts.get(&role) {
+            gusto.esfuerzo = effort.clone();
+        }
+        gusto
     }
 
     pub fn profile_of(&self, role: Role) -> Profile {
         if role == Role::Review { self.profile } else { Profile::General }
     }
+
+    /// What the person set for that role's effort: absent when it is not overridden, `Some(None)` for Off.
+    pub fn effort_override(&self, role: Role) -> Option<Option<&str>> {
+        self.efforts.get(&role).map(|effort| effort.as_deref())
+    }
+
+    /// The effort shown for a role, taking the independent override before the model's own saved effort.
+    pub fn shown_effort(&self, role: Role) -> Option<String> {
+        match self.effort_override(role) {
+            Some(effort) => effort.map(String::from),
+            None => self.slots.get(&role).and_then(|slot| slot.esfuerzo.clone()),
+        }
+    }
 }
 
 /// What a role's chat hangs from, saved with it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hang {
     /// The chat that asks it.
     pub of: u64,
@@ -105,6 +126,13 @@ pub struct Hang {
     /// Whether its session has been told its job: a new session has not.
     #[serde(default)]
     pub job_told: bool,
+    /// The model and effort last said at the tail of its session, so a change is told with an update block.
+    #[serde(default)]
+    pub config_told: bool,
+    #[serde(default)]
+    pub told_model: Option<String>,
+    #[serde(default)]
+    pub told_effort: Option<String>,
 }
 
 /// A slot for each role among Claude's models, paid with the person's account and never with a key. A role whose model is
@@ -165,11 +193,18 @@ mod tests {
         let caller = Gusto { ia: Ia::Codex, modelo: Some("m".into()), esfuerzo: None, clave_de: None };
         assert_eq!(older.gusto(Role::Plan, caller.clone()), caller);
         let mut crew = Crew { profile: Profile::Security, ..Default::default() };
-        crew.slots.insert(Role::Review, Gusto { ia: Ia::Claude, ..caller.clone() });
+        crew.slots.insert(Role::Review, Gusto { ia: Ia::Claude, esfuerzo: Some("high".into()), ..caller.clone() });
+        crew.efforts.insert(Role::Plan, Some("low".into()));
+        crew.efforts.insert(Role::Scout, None);
         let back: Crew = serde_json::from_value(serde_json::to_value(&crew).unwrap()).unwrap();
         assert_eq!(back, crew);
         assert_eq!((back.profile_of(Role::Review), back.profile_of(Role::Code)), (Profile::Security, Profile::General));
-        assert_eq!(back.gusto(Role::Review, caller).ia, Ia::Claude);
+        assert_eq!(back.gusto(Role::Review, caller.clone()).ia, Ia::Claude);
+        // A role with no slot still takes its own effort, and Off clears what the chat would have used.
+        assert_eq!(back.gusto(Role::Plan, caller.clone()).esfuerzo.as_deref(), Some("low"));
+        assert_eq!(back.gusto(Role::Scout, Gusto { esfuerzo: Some("max".into()), ..caller.clone() }).esfuerzo, None);
+        assert_eq!(back.effort_override(Role::Scout), Some(None));
+        assert_eq!(back.shown_effort(Role::Review).as_deref(), Some("high"));
     }
 
     #[test]

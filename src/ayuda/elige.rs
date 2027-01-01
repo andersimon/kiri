@@ -12,6 +12,7 @@ use rust_i18n::t;
 use super::{Ayuda, AvisoAyuda, LOS_DE_SIEMPRE, PanelAyuda};
 use crate::claves::{Claves, Elegido, Puesto, for_the_help, precio_corto, shown_name};
 use crate::flotante::{Renglon, cabecera, llano};
+use crate::ias::Ia;
 use crate::modelos;
 use crate::piezas::Pulsable as _;
 use crate::tema::ConTintes as _;
@@ -33,6 +34,7 @@ pub(super) struct Eligiendo {
 enum Pone {
     DeClaude(String),
     De(Box<Elegido>),
+    OpenCode(String),
     /// Enseñar los demás de ese proveedor.
     LosDemas(String),
 }
@@ -48,15 +50,31 @@ fn renglon(icono: IconName, nombre: &str, detalle: &str, valor: String, marcado:
 }
 
 /// `claude` son los suyos, como los llama él y con su nombre. De los demás se ven unos cuantos: tienen cientos.
-fn grupos(claude: &[(String, String)], puestos: &[Puesto], ayuda: &Ayuda, pide: &str, todos_de: Option<&str>) -> Vec<Grupo> {
+fn grupos(
+    claude: &[(String, String)],
+    opencode: &[(String, String)],
+    puestos: &[Puesto],
+    ayuda: &Ayuda,
+    pide: &str,
+    todos_de: Option<&str>,
+) -> Vec<Grupo> {
     let pide = llano(pide.trim());
     let casa = |textos: [&str; 2]| textos.iter().any(|texto| llano(texto).contains(&pide));
     let suyos = claude.iter().filter(|(valor, nombre)| casa([valor, nombre])).map(|(valor, nombre)| {
         let detalle = if valor == "haiku" { t!("writing_help.spends_least") } else { "".into() };
-        let puesto = ayuda.con.is_none() && *valor == ayuda.modelo;
+        let puesto = ayuda.con.is_none() && ayuda.opencode.is_none() && *valor == ayuda.modelo;
         (renglon(IconName::Box, nombre, &detalle, String::new(), Some(puesto)), Pone::DeClaude(valor.clone()))
     });
     let mut grupos = vec![Grupo { nombre: t!("writing_help.from_claude").into_owned(), filas: suyos.collect() }];
+    let vercel = opencode.iter().filter(|(id, nombre)| casa([id, nombre])).map(|(id, nombre)| {
+        let puesto = ayuda.con.is_none() && ayuda.opencode.as_deref() == Some(id.as_str());
+        let fila = renglon(IconName::Box, nombre, "", t!("payment.token_pass").into_owned(), Some(puesto));
+        (fila, Pone::OpenCode(id.clone()))
+    });
+    let vercel: Vec<_> = vercel.collect();
+    if !vercel.is_empty() {
+        grupos.push(Grupo { nombre: t!("writing_help.from_opencode").into_owned(), filas: vercel });
+    }
     // Con los que hablan a su manera no se sabe pedir nada.
     for puesto in puestos.iter().filter(|puesto| puesto.listo() && puesto.proveedor.direccion().is_some()) {
         let quien = &puesto.proveedor;
@@ -141,8 +159,11 @@ impl PanelAyuda {
                 self.eligiendo.iter_mut().for_each(|una| una.todos_de = Some(de.clone()));
                 return cx.notify();
             }
-            Pone::DeClaude(modelo) => Ayuda::cambia(cx, |ayuda| (ayuda.con, ayuda.modelo) = (None, modelo)),
-            Pone::De(elegido) => Ayuda::cambia(cx, |ayuda| ayuda.con = Some(*elegido)),
+            Pone::DeClaude(modelo) => {
+                Ayuda::cambia(cx, |ayuda| (ayuda.con, ayuda.opencode, ayuda.modelo) = (None, None, modelo))
+            }
+            Pone::De(elegido) => Ayuda::cambia(cx, |ayuda| (ayuda.con, ayuda.opencode) = (Some(*elegido), None)),
+            Pone::OpenCode(modelo) => Ayuda::cambia(cx, |ayuda| (ayuda.con, ayuda.opencode) = (None, Some(modelo))),
         }
         // Lo que falló fue con el otro.
         Ayuda::cambia(cx, |ayuda| ayuda.fallo = None);
@@ -160,6 +181,7 @@ impl PanelAyuda {
     pub(super) fn el_modelo(&self, ayuda: &Ayuda, cx: &mut Context<Self>) -> Div {
         let nombre = match &ayuda.con {
             Some(elegido) => elegido.modelo.nombre.clone(),
+            None if ayuda.opencode.is_some() => ayuda.su_modelo(),
             None => {
                 let suyo = self.los_de_claude().into_iter().find(|(valor, _)| *valor == ayuda.modelo);
                 suyo.map_or_else(|| modelos::nombre(&ayuda.modelo, &self.sabe), |(_, nombre)| nombre)
@@ -183,6 +205,10 @@ impl PanelAyuda {
     /// Quién lee lo que se le manda y de dónde se paga.
     fn como_va(&self, ayuda: &Ayuda, cx: &App) -> String {
         let y_mas = t!("writing_help.reads_only");
+        if ayuda.opencode.is_some() {
+            return t!("writing_help.with_opencode", model = ayuda.su_modelo(), provider = Ia::OpenCode.nombre(), also = y_mas)
+                .into_owned();
+        }
         let Some(elegido) = &ayuda.con else {
             let paga = match self.sabe.cobra {
                 Some(true) => t!("writing_help.claude_has_key"),
@@ -202,7 +228,8 @@ impl PanelAyuda {
     fn los_grupos(&self, cx: &App) -> Vec<Grupo> {
         let Some(Eligiendo { busca, todos_de, .. }) = &self.eligiendo else { return vec![] };
         let pide = busca.read(cx).value().to_string();
-        grupos(&self.los_de_claude(), Claves::puestos(cx), &Ayuda::puesta(cx), &pide, todos_de.as_deref())
+        let opencode = crate::claves::token_pass_models();
+        grupos(&self.los_de_claude(), &opencode, Claves::puestos(cx), &Ayuda::puesta(cx), &pide, todos_de.as_deref())
     }
 
     /// Las flechas y el Intro son de la lista mientras está abierta, también escribiendo lo que se busca.
@@ -315,21 +342,35 @@ mod pruebas {
     #[test]
     fn delante_van_los_de_claude_y_de_cada_proveedor_unos_cuantos() {
         let puestos = [puesto("openai", &["gpt-6.3-astra", "gpt-6-luna"]), puesto("nearai", &["a", "b", "c", "d", "glm-flash", "e"])];
-        assert_eq!(se_ve(&grupos(&claude(), &puestos, &Ayuda::default(), "", None)), [
+        assert_eq!(se_ve(&grupos(&claude(), &[], &puestos, &Ayuda::default(), "", None)), [
             "Claude's, with your account: Haiku 5.5* (The one that spends least), Opus 5.6",
             "OpenAI, pay per use: gpt-6-luna ($0.10 and $0.50), gpt-6.3-astra ($0.10 and $0.50)",
             "NEAR AI, pay per use: glm-flash (Keeps nothing) ($0.10 and $0.50), a ($0.10 and $0.50), b ($0.10 and $0.50), \
              c ($0.10 and $0.50), More models (You can also search for them) (2)",
         ]);
-        let todos = grupos(&claude(), &puestos, &Ayuda::default(), "", Some("nearai"));
+        let todos = grupos(&claude(), &[], &puestos, &Ayuda::default(), "", Some("nearai"));
         assert_eq!(todos[2].filas.len(), 6);
+    }
+
+    #[test]
+    fn los_de_vercel_token_pass_salen_por_opencode_y_marcados_al_elegirlos() {
+        let opencode: Vec<(String, String)> = vec![(
+            "vercel/deepseek/deepseek-v4.1-flash-1214".into(),
+            "DeepSeek V4.1 Flash 1214".into(),
+        )];
+        let ayuda = Ayuda { opencode: Some(opencode[0].0.clone()), ..Ayuda::default() };
+        let vistos = se_ve(&grupos(&claude(), &opencode, &[], &ayuda, "", None));
+        assert_eq!(vistos[1], "Vercel AI Token Pass, with OpenCode: DeepSeek V4.1 Flash 1214* (Token Pass)");
+        let pide = grupos(&claude(), &opencode, &[], &ayuda, "deepseek", None);
+        assert_eq!(pide[0].filas.len(), 1);
+        assert!(matches!(pide[0].filas[0].1, Pone::OpenCode(_)));
     }
 
     #[test]
     fn el_elegido_se_ve_aunque_no_sea_de_los_primeros() {
         let puestos = [puesto("nearai", &["a", "b", "c", "d", "e", "f"])];
         let con = Elegido { proveedor: puestos[0].proveedor.clone(), modelo: Suyo::llamado("f") };
-        let vistos = se_ve(&grupos(&claude(), &puestos, &Ayuda { con: Some(con), ..Ayuda::default() }, "", None));
+        let vistos = se_ve(&grupos(&claude(), &[], &puestos, &Ayuda { con: Some(con), ..Ayuda::default() }, "", None));
         assert!(vistos[0].contains("Haiku 5.5 (") && vistos[1].contains("f*") && vistos[1].ends_with("(1)"), "{vistos:?}");
     }
 
@@ -342,10 +383,10 @@ mod pruebas {
     #[test]
     fn se_busca_entre_todos_y_sin_clave_no_salen() {
         let puestos = [puesto("openai", &["gpt-6.3-astra", "gpt-6-luna"]), puesto("nearai", &["a", "b"])];
-        let vistos = grupos(&claude(), &puestos, &Ayuda::default(), " LUNA", None);
+        let vistos = grupos(&claude(), &[], &puestos, &Ayuda::default(), " LUNA", None);
         assert_eq!(se_ve(&vistos), ["OpenAI, pay per use: gpt-6-luna ($0.10 and $0.50)"]);
         let sin_clave = Puesto { tapada: None, ..puesto("openai", &["gpt-6-luna"]) };
-        assert_eq!(grupos(&claude(), &[sin_clave], &Ayuda::default(), "", None).len(), 1);
-        assert!(grupos(&claude(), &puestos, &Ayuda::default(), "no hay tal", None).is_empty());
+        assert_eq!(grupos(&claude(), &[], &[sin_clave], &Ayuda::default(), "", None).len(), 1);
+        assert!(grupos(&claude(), &[], &puestos, &Ayuda::default(), "no hay tal", None).is_empty());
     }
 }

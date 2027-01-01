@@ -140,7 +140,7 @@ impl Taller {
         let suyo = |hilo: &&HiloGuardado| Copias::proyecto_de(&hilo.proyecto, cx) == proyecto;
         let mut hilos: Vec<&HiloGuardado> = self.memoria.hilos.iter().filter(suyo).collect();
         hilos.sort_by_key(|hilo| std::cmp::Reverse((hilo.cuando, hilo.id)));
-        let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.map(|hang| hang.of))).collect();
+        let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.as_ref().map(|hang| hang.of))).collect();
         let order = crate::crew::under_their_callers(&hung);
         hilos.sort_by_key(|hilo| order.iter().position(|id| *id == hilo.id));
         let total = hilos.len();

@@ -279,7 +279,7 @@ fn a_start_up_list_that_refuses_stops_nothing() {
 
 #[test]
 fn it_goes_on_alone_only_where_nothing_is_known_to_be_paid_for_each_use() {
-    for billed in [Cobro::Cuenta, Cobro::Gratis, Cobro::EnCasa] {
+    for billed in [Cobro::Cuenta, Cobro::Gratis, Cobro::EnCasa, Cobro::TokenPass] {
         assert!(may_go_on_alone(billed), "{billed:?}");
     }
     // What may charge, and what has not been said yet: the person is asked.
