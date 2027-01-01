@@ -432,14 +432,9 @@ pub fn plan_task(config: &BrokerConfig, user_message: &str) -> Result<String, St
     plan_task_at(config, user_message, &std::env::current_dir().map_err(|error| error.to_string())?)
 }
 
-#[allow(dead_code)]
-pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std::path::Path) -> Result<String, String> {
-    let target = config
-        .roles
-        .get("plan")
-        .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
+fn plan_client(config: &BrokerConfig, target: &RoleTarget) -> client::ClientConfig {
     let mut plan_client = client::ClientConfig::for_model(&target.model);
-        // Normalize crew endpoints to native client's /v1 base before reusing its auth and transport.
+    // Normalize only explicit crew endpoints; native streaming owns gateway authentication.
     if let Some(provider) = target.provider.as_deref().map(str::to_lowercase) {
         if matches!(provider.as_str(), "ollama" | "local") {
             plan_client.base_url = config.ollama_url.clone();
@@ -457,9 +452,17 @@ pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std
             plan_client.base_url.push_str("/v1");
         }
     }
-    plan_client.effort = target.effort.clone().filter(|effort| {
-        client::supported_efforts(&plan_client.model).contains(&effort.as_str())
-    });
+    plan_client.effort = target.effort.clone();
+    plan_client
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std::path::Path) -> Result<String, String> {
+    let target = config
+        .roles
+        .get("plan")
+        .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
+    let plan_client = plan_client(config, target);
     let clipped: String = user_message.chars().take(6_000).collect();
     let prompt = format!(
         "Return only a concise surgical spec for the coding request below. Inspect the actual repository with read-only tools before specifying coordinates: at most 8 model requests total, no writes or shell. Tools are scoped to the project root. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
@@ -937,6 +940,33 @@ mod tests {
         server.join().unwrap();
         assert!(summary.contains("Found src/main.rs"), "{summary}");
         assert!(summary.contains("paths:") && summary.contains("urls:"));
+    }
+
+    #[test]
+    fn plan_client_uses_gateway_defaults_and_checked_effort() {
+        let config = BrokerConfig::default();
+        let gateway = plan_client(
+            &config,
+            &RoleTarget {
+                model: "vercel/deepseek/deepseek-v4.1-flash".into(),
+                effort: Some("high".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(gateway.base_url, "https://ai-gateway.vercel.sh/v1");
+        assert_eq!(gateway.model, "deepseek/deepseek-v4.1-flash");
+        assert_eq!(gateway.effort.as_deref(), Some("high"));
+        let body = client::request_body(&gateway, &[], &[]);
+        assert_eq!(body["reasoning_effort"], "high");
+
+        let unsupported = plan_client(
+            &config,
+            &RoleTarget { model: "vercel/example/model".into(), effort: Some("high".into()), ..Default::default() },
+        );
+        assert_eq!(unsupported.base_url, "https://ai-gateway.vercel.sh/v1");
+        assert_eq!(unsupported.model, "example/model");
+        assert_eq!(unsupported.effort.as_deref(), Some("high"));
+        assert!(client::request_body(&unsupported, &[], &[]).get("reasoning_effort").is_none());
     }
 
     #[test]

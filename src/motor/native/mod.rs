@@ -26,7 +26,7 @@ use tools::{NativeTools, ToolOutput};
 
 pub const ENGINE_ID: &str = "kiri-agent";
 pub const ENGINE_NAME: &str = "Kiri Agent";
-const MAX_REQUESTS_PER_TURN: usize = 150;
+const MAX_REQUESTS_PER_TURN: usize = 250;
 const MAX_CONSECUTIVE_READS: usize = 10;
 
 /// Decides whether a user turn is a real coding request worth planning before acting.
@@ -253,10 +253,13 @@ fn worker(
                         }
                         result => {
                             let reason = match result {
-                                Err(error) => error,
+                                Err(error) => {
+                                    let reason: String = error.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(240).collect();
+                                    if reason.is_empty() { "planner failed without a reason".into() } else { reason }
+                                }
                                 Ok(_) => "planner returned an empty spec".into(),
                             };
-                            emit(Suceso::Texto(format!("Plan unavailable ({}); continuing without a spec.\n", reason.trim())));
+                            emit(Suceso::Texto(format!("Plan unavailable ({}); continuing without a spec.\n", reason)));
                             emit(Suceso::FinTexto);
                         }
                     }

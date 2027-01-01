@@ -512,7 +512,7 @@ fn las_que_faltan(hay: &[Ia]) -> Vec<Fila> {
         let pide = AvisoSelector::Conecta(Some(ia), Some(Paso::Instala));
         Fila::nueva(IconName::Download, ia.nombre(), detalle, Some(pide)).con_valor(t!("selector.connect"))
     };
-    Ia::TODAS.into_iter().filter(|ia| *ia != Ia::Terminal && !hay.contains(ia)).map(una).collect()
+    Ia::TODAS.into_iter().filter(|ia| !matches!(ia, Ia::Terminal | Ia::Gemini) && !hay.contains(ia)).map(una).collect()
 }
 
 fn cuanta_mano(puesto: &str, entre: &'static [Modo]) -> Vec<Fila> {
@@ -1383,8 +1383,7 @@ mod pruebas {
         let vistos = grupos(&anade(vec![Ia::Copilot]), &Capacidades::default(), &hay, "", false);
         assert_eq!(se_ve(&vistos), [
             "Programs: Claude (Alt 1), Copilot* (Alt 2)",
-            "You can connect: Codex (Connect), Antigravity (Connect), OpenCode (Connect), Grok (Connect), \
-             Gemini (Connect)",
+            "You can connect: Codex (Connect), Antigravity (Connect), OpenCode (Connect), Grok (Connect)",
         ]);
         assert_eq!(vistos[0].filas[1].pide, Some(AvisoSelector::Marca(Ia::Copilot)));
         assert_eq!(vistos[1].filas[0].pide, Some(AvisoSelector::Conecta(Some(Ia::Codex), Some(Paso::Instala))));

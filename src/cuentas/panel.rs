@@ -57,7 +57,7 @@ impl Focusable for Panel {
 }
 
 fn todas() -> impl Iterator<Item = Ia> {
-    Ia::TODAS.into_iter().filter(|ia| ia.conversa())
+    Ia::TODAS.into_iter().filter(|ia| *ia != Ia::Gemini && ia.conversa())
 }
 
 /// Lo que se dice de ella a la derecha, si no hay un botón.
