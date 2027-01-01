@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::motor::native::cancel::Cancel;
 use crate::motor::{orden_sin_ventana, trim};
 
 const MAX_FILE_READ: u64 = 2 * 1024 * 1024;
@@ -46,13 +47,19 @@ impl NativeTools {
         &self.root
     }
 
-    pub fn call(&self, name: &str, arguments: &Value, permit: &mut dyn FnMut(&str) -> bool) -> ToolOutput {
+    pub fn call(
+        &self,
+        name: &str,
+        arguments: &Value,
+        permit: &mut dyn FnMut(&str) -> bool,
+        cancel: &Cancel,
+    ) -> ToolOutput {
         match name {
             "read_file" => read_file_result(self, arguments),
             "write_file" => write_file(self, arguments),
             "edit_file" => edit_file(self, arguments),
             "search_files" => search_files(self, arguments),
-            "run_command" => run_command(self, arguments, permit),
+            "run_command" => run_command(self, arguments, permit, cancel),
             other => ToolOutput::failed(format!("unknown native tool: {other}")),
         }
     }
@@ -328,15 +335,18 @@ fn walk_files(path: &Path, visited: &mut usize, visit: &mut dyn FnMut(&Path) -> 
     Ok(())
 }
 
-fn run_command(tools: &NativeTools, arguments: &Value, permit: &mut dyn FnMut(&str) -> bool) -> ToolOutput {
+fn run_command(tools: &NativeTools, arguments: &Value, permit: &mut dyn FnMut(&str) -> bool, cancel: &Cancel) -> ToolOutput {
     let Some(command) = arguments["command"].as_str().map(str::trim).filter(|command| !command.is_empty()) else {
         return ToolOutput::failed("command must be a non-empty string");
     };
+    if cancel.is_stopped() {
+        return ToolOutput::failed(crate::motor::native::client::STOPPED);
+    }
     if !permit(command) {
         return ToolOutput::failed(crate::motor::DICHO_QUE_NO);
     }
     let timeout = Duration::from_secs(arguments["timeout_seconds"].as_u64().unwrap_or(30).clamp(1, 300));
-    match execute_project_command(tools, command, timeout) {
+    match execute_project_command(tools, command, timeout, cancel) {
         Ok((code, output)) => {
             let status = format!("exit_code: {}\n", code.map_or("terminated".to_string(), |code| code.to_string()));
             let trimmed = trim::trim_output(&format!("{status}{output}"), trim::Budget::DEFAULT, "native-run-command");
@@ -346,23 +356,69 @@ fn run_command(tools: &NativeTools, arguments: &Value, permit: &mut dyn FnMut(&s
     }
 }
 
-fn execute_project_command(tools: &NativeTools, command: &str, timeout: Duration) -> Result<(Option<i32>, String), String> {
-    let words: Vec<String> = command.split_whitespace().map(String::from).collect();
+pub(crate) fn split_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for character in command.chars() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some(_) => current.push(character),
+            None if character == '"' || character == '\'' => quote = Some(character),
+            None if character.is_whitespace() => {
+                if !current.is_empty() {
+                    words.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(character),
+        }
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
+}
+
+/// PowerShell with an encoded UTF-16 command string: Windows quoting and shell metacharacters never touch `$`,
+/// regex anchors or inner quotes.
+#[cfg(windows)]
+fn shell_invocation(command: &str) -> (PathBuf, Vec<String>) {
+    use base64::Engine as _;
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\ntry {{\n{command}\n}} catch {{\n  Write-Error $_\n  exit 1\n}}\nif ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}"
+    );
+    let mut utf16 = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        utf16.extend_from_slice(&unit.to_le_bytes());
+    }
+    let encoded = base64::prelude::BASE64_STANDARD.encode(utf16);
+    (
+        PathBuf::from("powershell.exe"),
+        vec!["-NoLogo".into(), "-NoProfile".into(), "-NonInteractive".into(), "-EncodedCommand".into(), encoded],
+    )
+}
+
+#[cfg(not(windows))]
+fn shell_invocation(command: &str) -> (PathBuf, Vec<String>) {
+    (PathBuf::from("sh"), vec!["-c".into(), command.to_string()])
+}
+
+fn execute_project_command(
+    tools: &NativeTools,
+    command: &str,
+    timeout: Duration,
+    cancel: &Cancel,
+) -> Result<(Option<i32>, String), String> {
+    if cancel.is_stopped() {
+        return Err(crate::motor::native::client::STOPPED.into());
+    }
+    let words = split_words(command);
     let first = words.first().map(String::as_str).unwrap_or_default();
-    let direct = ["cargo", "git"].contains(&first) && !command.contains(['|', '&', '<', '>']);
+    let direct = ["cargo", "git"].contains(&first) && !command.contains(['|', '&', '<', '>', ';', '\n', '\r']);
     let (program, args) = if direct {
-        let args = words[1..].to_vec();
-        trim::maybe_through_rtk(first, &args)
+        trim::maybe_through_rtk(first, &words[1..])
     } else {
-        #[cfg(windows)]
-        let program = PathBuf::from("cmd.exe");
-        #[cfg(not(windows))]
-        let program = PathBuf::from("sh");
-        #[cfg(windows)]
-        let args = vec!["/C".to_string(), command.to_string()];
-        #[cfg(not(windows))]
-        let args = vec!["-c".to_string(), command.to_string()];
-        (program, args)
+        shell_invocation(command)
     };
     let mut command = orden_sin_ventana(&program);
     let mut child = command
@@ -372,6 +428,22 @@ fn execute_project_command(tools: &NativeTools, command: &str, timeout: Duration
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot start command: {error}"))?;
+    let pid = child.id();
+    let mut job = create_job();
+    if job != 0 && !assign_job(job, &child) {
+        close_job(job);
+        job = 0;
+    }
+    let _process = match cancel.register_process(pid, job) {
+        Ok(guard) => guard,
+        Err(()) => {
+            terminate_job(job);
+            child.kill().ok();
+            child.wait().ok();
+            close_job(job);
+            return Err(crate::motor::native::client::STOPPED.into());
+        }
+    };
     let read_all = |mut pipe: Box<dyn Read + Send>| {
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -382,10 +454,19 @@ fn execute_project_command(tools: &NativeTools, command: &str, timeout: Duration
     let stdout = read_all(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>).unwrap_or_else(|| Box::new(std::io::empty())));
     let stderr = read_all(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>).unwrap_or_else(|| Box::new(std::io::empty())));
     let deadline = Instant::now() + timeout;
+    let mut stopped = false;
     let status = loop {
+        if cancel.is_stopped() {
+            stopped = true;
+            terminate_job(job);
+            child.kill().ok();
+            child.wait().ok();
+            break None;
+        }
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() >= deadline => {
+                terminate_job(job);
                 child.kill().ok();
                 child.wait().ok();
                 break None;
@@ -396,6 +477,9 @@ fn execute_project_command(tools: &NativeTools, command: &str, timeout: Duration
     };
     let (out_result, out) = stdout.join().map_err(|_| "command output thread failed")?;
     let (err_result, err) = stderr.join().map_err(|_| "command error thread failed")?;
+    if stopped {
+        return Err(crate::motor::native::client::STOPPED.into());
+    }
     out_result.map_err(|error| error.to_string())?;
     err_result.map_err(|error| error.to_string())?;
     if status.is_none() {
@@ -410,6 +494,72 @@ fn execute_project_command(tools: &NativeTools, command: &str, timeout: Duration
     }
     Ok((status.map(|status| status.code()).unwrap_or(Some(1)), combined))
 }
+
+#[cfg(windows)]
+fn create_job() -> usize {
+    use std::ffi::c_void;
+    use windows_sys::Win32::System::JobObjects::*;
+    // SAFETY: null attributes/name request an anonymous job owned by this process.
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return 0;
+    }
+    let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: info is a valid extended limit structure for the lifetime of the call.
+    unsafe {
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const info).cast::<c_void>(),
+            size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+    }
+    job as usize
+}
+
+#[cfg(not(windows))]
+fn create_job() -> usize {
+    0
+}
+
+#[cfg(windows)]
+fn assign_job(job: usize, child: &std::process::Child) -> bool {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+    // SAFETY: both handles are open for the duration of the call.
+    unsafe { AssignProcessToJobObject(job as *mut c_void, child.as_raw_handle() as *mut c_void) != 0 }
+}
+
+#[cfg(not(windows))]
+fn assign_job(_job: usize, _child: &std::process::Child) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn terminate_job(job: usize) {
+    use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+    if job != 0 {
+        // SAFETY: the job handle belongs to this command while the process guard is alive.
+        unsafe { TerminateJobObject(job as *mut std::ffi::c_void, 1) };
+    }
+}
+
+#[cfg(not(windows))]
+fn terminate_job(_job: usize) {}
+
+#[cfg(windows)]
+fn close_job(job: usize) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    if job != 0 {
+        // SAFETY: closes this command's job handle exactly once.
+        unsafe { CloseHandle(job as *mut std::ffi::c_void) };
+    }
+}
+
+#[cfg(not(windows))]
+fn close_job(_job: usize) {}
 
 #[cfg(test)]
 mod tests {
@@ -427,17 +577,18 @@ mod tests {
     #[test]
     fn file_tools_are_scoped_and_edit_is_exact() {
         let (root, tools) = project("files");
-        let writes = tools.call("write_file", &json!({"path":"src/a.txt","content":"alpha\nbeta\nalpha\n"}), &mut |_| false);
+        let cancel = Cancel::new();
+        let writes = tools.call("write_file", &json!({"path":"src/a.txt","content":"alpha\nbeta\nalpha\n"}), &mut |_| false, &cancel);
         assert!(!writes.error);
         assert_eq!(std::fs::read_to_string(root.join("src/a.txt")).unwrap(), "alpha\nbeta\nalpha\n");
-        let read = tools.call("read_file", &json!({"path":"src/a.txt","start_line":2,"end_line":2}), &mut |_| false);
+        let read = tools.call("read_file", &json!({"path":"src/a.txt","start_line":2,"end_line":2}), &mut |_| false, &cancel);
         assert_eq!(read.text, "2: beta");
-        let ambiguous = tools.call("edit_file", &json!({"path":"src/a.txt","old_string":"alpha","new_string":"x"}), &mut |_| false);
+        let ambiguous = tools.call("edit_file", &json!({"path":"src/a.txt","old_string":"alpha","new_string":"x"}), &mut |_| false, &cancel);
         assert!(ambiguous.error && ambiguous.text.contains("2 times"));
-        let edit = tools.call("edit_file", &json!({"path":"src/a.txt","old_string":"beta","new_string":"replaced"}), &mut |_| false);
+        let edit = tools.call("edit_file", &json!({"path":"src/a.txt","old_string":"beta","new_string":"replaced"}), &mut |_| false, &cancel);
         assert!(!edit.error);
         assert_eq!(std::fs::read_to_string(root.join("src/a.txt")).unwrap(), "alpha\nreplaced\nalpha\n");
-        let outside = tools.call("read_file", &json!({"path":"../outside.txt"}), &mut |_| false);
+        let outside = tools.call("read_file", &json!({"path":"../outside.txt"}), &mut |_| false, &cancel);
         assert!(outside.error && outside.text.contains("outside"));
         std::fs::remove_dir_all(root).ok();
     }
@@ -445,13 +596,14 @@ mod tests {
     #[test]
     fn search_finds_lines_without_leaving_the_worktree() {
         let (root, tools) = project("search");
+        let cancel = Cancel::new();
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("src/a.rs"), "fn alpha() {}\nconst NEEDLE: i32 = 1;\n").unwrap();
         std::fs::write(root.join("other.txt"), "nothing here").unwrap();
-        let found = tools.call("search_files", &json!({"pattern":"NEEDLE"}), &mut |_| false);
+        let found = tools.call("search_files", &json!({"pattern":"NEEDLE"}), &mut |_| false, &cancel);
         assert!(!found.error, "{}", found.text);
         assert!(found.text.contains("a.rs") && found.text.contains(":2:") && found.text.contains("NEEDLE"), "{}", found.text);
-        let none = tools.call("search_files", &json!({"pattern":"absent-token"}), &mut |_| false);
+        let none = tools.call("search_files", &json!({"pattern":"absent-token"}), &mut |_| false, &cancel);
         assert!(!none.error && none.text == "no matches");
         std::fs::remove_dir_all(root).ok();
     }
@@ -459,11 +611,47 @@ mod tests {
     #[test]
     fn commands_need_permission_and_output_is_bounded() {
         let (root, tools) = project("commands");
-        let denied = tools.call("run_command", &json!({"command":"echo should-not-run"}), &mut |_| false);
+        let cancel = Cancel::new();
+        let denied = tools.call("run_command", &json!({"command":"echo should-not-run"}), &mut |_| false, &cancel);
         assert!(denied.error && denied.text == crate::motor::DICHO_QUE_NO);
-        let allowed = tools.call("run_command", &json!({"command":"echo native-ok","timeout_seconds":10}), &mut |_| true);
+        let allowed = tools.call("run_command", &json!({"command":"echo native-ok","timeout_seconds":10}), &mut |_| true, &cancel);
         assert!(!allowed.error, "{}", allowed.text);
         assert!(allowed.text.contains("exit_code: 0") && allowed.text.contains("native-ok"), "{}", allowed.text);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn powershell_dollar_variables_and_regex_anchors_are_preserved() {
+        let (root, tools) = project("dollar");
+        let cancel = Cancel::new();
+        let script = "$value = 'dollar-kept'; if ('abc' -match '^abc$') { Write-Output $value }; Write-Output 'regex-kept$'";
+        let output = tools.call("run_command", &json!({"command":script,"timeout_seconds":20}), &mut |_| true, &cancel);
+        assert!(!output.error, "{}", output.text);
+        assert!(output.text.contains("dollar-kept") && output.text.contains("regex-kept$"), "{}", output.text);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn stop_kills_a_running_command_tree() {
+        let (root, tools) = project("cancel");
+        let cancel = std::sync::Arc::new(Cancel::new());
+        let started = Instant::now();
+        let output = std::thread::scope(|scope| {
+            let handle = scope.spawn(|| {
+                tools.call("run_command", &json!({"command":"Start-Sleep -Seconds 30","timeout_seconds":60}), &mut |_| true, &cancel)
+            });
+            for _ in 0..150 {
+                if cancel.has_active_process() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(cancel.has_active_process(), "command did not start");
+            cancel.stop();
+            handle.join().unwrap()
+        });
+        assert!(output.error && output.text == crate::motor::native::client::STOPPED, "{}", output.text);
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
         std::fs::remove_dir_all(root).ok();
     }
 }

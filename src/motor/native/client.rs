@@ -3,16 +3,14 @@
 //! via the caller, and usage retains the provider's exact prompt/output/cached token figures.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::claves::clave::Clave;
 use crate::claves::direccion::Direccion;
-use crate::claves::red;
 use crate::claves::{TOKEN_PASS_MODELS, almacen};
+use crate::motor::native::cancel::Cancel;
 use crate::motor::trim;
 
 pub const GATEWAY_BASE_URL: &str = "https://ai-gateway.vercel.sh/v1";
@@ -118,9 +116,9 @@ pub fn stream(
     config: &ClientConfig,
     body: &Value,
     mut on_delta: impl FnMut(StreamDelta),
-    interrupted: Arc<AtomicBool>,
+    cancel: &Cancel,
 ) -> Result<StreamResult, String> {
-    if interrupted.load(Ordering::SeqCst) {
+    if cancel.is_stopped() {
         return Err(STOPPED.into());
     }
     let base = Direccion::de(&config.base_url).map_err(|error| format!("invalid endpoint: {}", error.dicho()))?;
@@ -132,18 +130,11 @@ pub fn stream(
             .ok_or_else(|| "missing AI_GATEWAY_API_KEY in kiri's credential store or Windows".to_string())?;
         headers.push(("Authorization", format!("Bearer {}", key.entera())));
     }
-    let request = red::Peticion {
-        a: address,
-        cabeceras: headers,
-        cuerpo: Some(body.to_string()),
-        paciencia: Duration::from_secs(600),
-        tope: 64 * 1024 * 1024,
-    };
+    let payload = body.to_string();
     let mut parser = SseParser::default();
     let mut raw_error = Vec::new();
-    let interrupted_for_stream = interrupted.clone();
-    let response = red::streams(&request, Duration::from_secs(120), |bytes| {
-        if interrupted_for_stream.load(Ordering::SeqCst) {
+    let response = stream_http(&address, &headers, &payload, cancel, &mut |bytes| {
+        if cancel.is_stopped() {
             return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "stopped by the person"));
         }
         parser.push(bytes, &mut on_delta);
@@ -152,10 +143,10 @@ pub fn stream(
         }
         Ok(())
     });
-    if interrupted.load(Ordering::SeqCst) {
+    if cancel.is_stopped() {
         return Err(STOPPED.into());
     }
-    let (status, _) = response.map_err(|error| error.why.dicho("the model"))?;
+    let status = response?;
     if !(200..300).contains(&status) {
         let body = String::from_utf8_lossy(&raw_error);
         let compact = trim::trim_to_text(&body, trim::Budget { max_lines: 8, max_bytes: 1_000 });
@@ -163,6 +154,180 @@ pub fn stream(
     }
     parser.finish(&mut on_delta);
     Ok(parser.result())
+}
+
+#[cfg(windows)]
+fn stream_http(
+    address: &Direccion,
+    headers: &[(&'static str, String)],
+    body: &str,
+    cancel: &Cancel,
+    on_bytes: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+) -> Result<u16, String> {
+    use std::ffi::c_void;
+    use std::time::Instant;
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::Networking::WinHttp::*;
+
+    const COMPRESSION: u32 = 3;
+    const RESOLVE_TIMEOUT_MS: i32 = 10_000;
+    const CONNECT_TIMEOUT_MS: i32 = 15_000;
+    const SEND_TIMEOUT_MS: i32 = 30_000;
+    const RECEIVE_TIMEOUT_MS: i32 = 60_000;
+    const TOTAL_PATIENCE: Duration = Duration::from_secs(600);
+
+    struct Owned(*mut c_void);
+
+    impl Owned {
+        fn new(handle: *mut c_void) -> Result<Self, String> {
+            if handle.is_null() { Err(winhttp_failure()) } else { Ok(Self(handle)) }
+        }
+
+        fn set(&self, option: u32, value: u32) {
+            // SAFETY: the handle is open and the option value is a four-byte integer.
+            unsafe { WinHttpSetOption(self.0, option, (&raw const value).cast(), size_of::<u32>() as u32) };
+        }
+    }
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: owned exclusively by this guard.
+            unsafe { WinHttpCloseHandle(self.0) };
+        }
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    fn failure() -> String {
+        winhttp_failure()
+    }
+
+    let agent = wide("kiri");
+    let server = wide(address.servidor.trim_matches(['[', ']']));
+    let path = wide(&address.ruta);
+    let verb = wide("POST");
+    let null = std::ptr::null();
+    let access = if address.es_de_casa() { WINHTTP_ACCESS_TYPE_NO_PROXY } else { WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY };
+    // SAFETY: all UTF-16 buffers outlive the handles that reference them.
+    let session = Owned::new(unsafe { WinHttpOpen(agent.as_ptr(), access, null, null, 0) })?;
+    session.set(WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3);
+    let timed = unsafe {
+        WinHttpSetTimeouts(session.0, RESOLVE_TIMEOUT_MS, CONNECT_TIMEOUT_MS, SEND_TIMEOUT_MS, RECEIVE_TIMEOUT_MS)
+    };
+    if timed == 0 {
+        return Err(failure());
+    }
+    // SAFETY: the session is open and the server name is null-terminated.
+    let connection = Owned::new(unsafe { WinHttpConnect(session.0, server.as_ptr(), address.puerto, 0) })?;
+    let secure = if address.cifrada { WINHTTP_FLAG_SECURE } else { 0 };
+    // SAFETY: connection and path are valid for the duration of the request.
+    let request = unsafe { WinHttpOpenRequest(connection.0, verb.as_ptr(), path.as_ptr(), null, null, std::ptr::null(), secure) };
+    if request.is_null() {
+        return Err(failure());
+    }
+    let _guard = cancel.register_request(request as usize).map_err(|_| STOPPED.to_string())?;
+    let set_option = |option: u32, value: u32| {
+        // SAFETY: the request handle is kept open by the guard for the whole call.
+        unsafe { WinHttpSetOption(request, option, (&raw const value).cast(), size_of::<u32>() as u32) };
+    };
+    set_option(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER);
+    set_option(WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION);
+    set_option(WINHTTP_OPTION_DECOMPRESSION, COMPRESSION);
+
+    let mut header_text: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
+    header_text.push_str("Content-Type: application/json\r\n");
+    let header_wide = wide(&header_text);
+    let body_bytes = body.as_bytes();
+    let body_len = u32::try_from(body_bytes.len()).map_err(|_| "request body is too large".to_string())?;
+    let header_len = u32::try_from(header_wide.len().saturating_sub(1)).map_err(|_| "request headers are too large".to_string())?;
+    // SAFETY: header/body slices outlive the synchronous send call.
+    let sent = unsafe {
+        WinHttpSendRequest(request, header_wide.as_ptr(), header_len, body_bytes.as_ptr().cast(), body_len, body_len, 0)
+    };
+    if sent == 0 {
+        return Err(failure());
+    }
+    // SAFETY: request handle is valid and the call is synchronous.
+    if unsafe { WinHttpReceiveResponse(request, std::ptr::null_mut()) } == 0 {
+        return Err(failure());
+    }
+    let (mut status, mut status_len) = (0_u32, size_of::<u32>() as u32);
+    // SAFETY: status is a four-byte output buffer.
+    let queried = unsafe {
+        let level = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
+        WinHttpQueryHeaders(request, level, null, (&raw mut status).cast(), &raw mut status_len, std::ptr::null_mut())
+    };
+    if queried == 0 {
+        return Err(failure());
+    }
+
+    let started = Instant::now();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let mut read = 0_u32;
+        // SAFETY: buffer has room for the requested length and read receives the count.
+        let ok = unsafe { WinHttpReadData(request, buffer.as_mut_ptr().cast(), buffer.len() as u32, &raw mut read) };
+        if ok == 0 {
+            return Err(failure());
+        }
+        if read == 0 {
+            return Ok(status as u16);
+        }
+        if started.elapsed() > TOTAL_PATIENCE {
+            return Err(crate::claves::red::Fallo::Tarda.dicho("the model"));
+        }
+        if cancel.is_stopped() {
+            return Err(STOPPED.into());
+        }
+        on_bytes(&buffer[..read as usize]).map_err(|error| {
+            if cancel.is_stopped() { STOPPED.to_string() } else { error.to_string() }
+        })?;
+    }
+
+    fn winhttp_failure() -> String {
+        use crate::claves::red::Fallo;
+        // SAFETY: reads the calling thread's last WinHTTP error.
+        let failure = match unsafe { GetLastError() } {
+            ERROR_WINHTTP_TIMEOUT => Fallo::Tarda,
+            ERROR_WINHTTP_SECURE_FAILURE
+            | ERROR_WINHTTP_SECURE_CERT_CN_INVALID
+            | ERROR_WINHTTP_SECURE_CERT_DATE_INVALID
+            | ERROR_WINHTTP_SECURE_CERT_REVOKED
+            | ERROR_WINHTTP_SECURE_CERT_WRONG_USAGE => Fallo::NoSeFia,
+            _ => Fallo::NoLlega,
+        };
+        failure.dicho("the model")
+    }
+}
+
+#[cfg(not(windows))]
+fn stream_http(
+    address: &Direccion,
+    headers: &[(&'static str, String)],
+    body: &str,
+    cancel: &Cancel,
+    on_bytes: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+) -> Result<u16, String> {
+    use crate::claves::red;
+    let request = red::Peticion {
+        a: address.clone(),
+        cabeceras: headers.to_vec(),
+        cuerpo: Some(body.to_string()),
+        paciencia: Duration::from_secs(600),
+        tope: 64 * 1024 * 1024,
+    };
+    let response = red::streams(&request, Duration::from_secs(60), |bytes| {
+        if cancel.is_stopped() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "stopped by the person"));
+        }
+        on_bytes(bytes)
+    });
+    if cancel.is_stopped() {
+        return Err(STOPPED.into());
+    }
+    response.map(|(status, _)| status).map_err(|error| error.why.dicho("the model"))
 }
 
 #[derive(Default)]
@@ -355,11 +520,12 @@ mod tests {
         });
         let config = ClientConfig { base_url: format!("http://127.0.0.1:{port}/v1"), model: "ajax-9b".into(), effort: None };
         let mut deltas = Vec::new();
+        let cancel = Cancel::new();
         let result = stream(
             &config,
             &request_body(&config, &[json!({"role":"user","content":"hi"})], &[]),
             |delta| deltas.push(delta),
-            Arc::new(AtomicBool::new(false)),
+            &cancel,
         )
         .unwrap();
         server.join().unwrap();

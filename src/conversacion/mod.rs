@@ -703,6 +703,7 @@ impl Conversacion {
                     if let Some(effort) = self.hilo.esfuerzo.clone() {
                         motor.dice(Orden::Esfuerzo(effort));
                     }
+                    motor.dice(Orden::Modo(self.hilo.modo.clone()));
                     Ok((motor, sucesos))
                 }
                 Err(error) => Err(t!("chat.failed_to_open", error = error).into_owned()),

@@ -57,6 +57,8 @@ const MODOS: [Modo; 4] = [PREGUNTA_ANTES, EDITS, PLAN, NO_PREGUNTA];
 const CLAUDES: [Modo; 5] = [PREGUNTA_ANTES, EDITS, RISKY, PLAN, NO_PREGUNTA];
 /// De las demás no se sabe si entienden esas palabras. Lo que sí se puede es contestarles que sí a todo.
 const SI_PREGUNTA_O_NO: [Modo; 2] = [PREGUNTA_ANTES, NO_PREGUNTA];
+/// Kiri Agent honors permission decisions itself: ask first, only allow safe read-only commands in auto, never ask.
+const KIRI_AGENT: [Modo; 3] = [PREGUNTA_ANTES, RISKY, NO_PREGUNTA];
 
 /// Entre cuáles se elige con esa IA.
 pub fn modos(ia: Ia) -> &'static [Modo] {
@@ -66,7 +68,7 @@ pub fn modos(ia: Ia) -> &'static [Modo] {
         // Habla la lengua común, y además tiene los mismos modos con casi los mismos nombres.
         Habla::Comun(_) if ia == Ia::Antigravity => &MODOS,
         Habla::Comun(_) => &SI_PREGUNTA_O_NO,
-        Habla::Native => &SI_PREGUNTA_O_NO,
+        Habla::Native => &KIRI_AGENT,
         Habla::SoloTerminal => &[],
     }
 }

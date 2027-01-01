@@ -1,6 +1,7 @@
 //! Kiri Agent: a pure-Rust, zero-Node.js coding engine. It uses the direct client, the fixed five-tool
 //! schema, the same specialist broker as chat modes (in process), and kiri's ordinary permission/events.
 
+pub mod cancel;
 pub mod client;
 pub mod prompt;
 pub mod tools;
@@ -9,7 +10,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -20,6 +20,7 @@ use crate::claves::TOKEN_PASS_MODELS;
 use crate::motor::{
     Capacidades, ClasePermiso, DeSiempre, Modelo, OpcionPermiso, Orden, Permiso, Respuesta, Suceso,
 };
+use cancel::Cancel;
 use client::{ClientConfig, StreamDelta};
 use tools::{NativeTools, ToolOutput};
 
@@ -110,7 +111,7 @@ struct Answers {
 pub struct KiriAgent {
     commands: mpsc::Sender<Command>,
     answers: Arc<Answers>,
-    interrupted: Arc<AtomicBool>,
+    cancel: Arc<Cancel>,
     session: String,
 }
 
@@ -118,6 +119,7 @@ pub enum Command {
     Prompt(String),
     Model(String),
     Effort(Option<String>),
+    Mode(String),
 }
 
 impl KiriAgent {
@@ -125,13 +127,13 @@ impl KiriAgent {
     pub fn start(config: AgentConfig) -> (Self, Receiver<Suceso>) {
         let (commands, pending) = mpsc::channel();
         let (events, heard) = smol::channel::unbounded();
-        let interrupted = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(Cancel::new());
         let answers = Arc::new(Answers::default());
         let session = uuid::Uuid::new_v4().to_string();
-        let handle = Self { commands, answers: answers.clone(), interrupted: interrupted.clone(), session: session.clone() };
+        let handle = Self { commands, answers: answers.clone(), cancel: cancel.clone(), session: session.clone() };
         thread::Builder::new()
             .name("kiri-native-agent".into())
-            .spawn(move || worker(config, pending, events, answers, interrupted, session))
+            .spawn(move || worker(config, pending, events, answers, cancel, session))
             .expect("native agent worker can start");
         (handle, heard)
     }
@@ -151,22 +153,22 @@ impl KiriAgent {
             Orden::Esfuerzo(effort) => {
                 self.commands.send(Command::Effort((!effort.is_empty()).then_some(effort))).ok();
             }
+            Orden::Modo(mode) => {
+                self.commands.send(Command::Mode(mode)).ok();
+            }
             Orden::Responder { permiso, respuesta } => {
                 let mut answers = self.answers.values.lock().unwrap_or_else(|broken| broken.into_inner());
                 answers.insert(permiso.id, respuesta);
                 drop(answers);
                 self.answers.wakes.notify_all();
             }
-            Orden::Interrumpir | Orden::Retira(_) => {
-                self.interrupted.store(true, Ordering::SeqCst);
-                self.answers.wakes.notify_all();
-            }
+            Orden::Interrumpir | Orden::Retira(_) => self.interrupt(),
             _ => {}
         }
     }
 
     pub fn interrupt(&self) {
-        self.interrupted.store(true, Ordering::SeqCst);
+        self.cancel.stop();
         self.answers.wakes.notify_all();
     }
 }
@@ -182,7 +184,7 @@ fn worker(
     pending: mpsc::Receiver<Command>,
     events: Sender<Suceso>,
     answers: Arc<Answers>,
-    interrupted: Arc<AtomicBool>,
+    cancel: Arc<Cancel>,
     session: String,
 ) {
     let emit = |event| events.send_blocking(event).is_ok();
@@ -195,11 +197,12 @@ fn worker(
         }
     };
     let mut client = client;
+    let mut mode = PermissionMode::AskFirst;
     emit(Suceso::Lista(capabilities()));
     emit(Suceso::Sesion(session));
     emit(Suceso::Modelo(client.model.clone()));
     emit(Suceso::Esfuerzo(client.checked_effort().map(str::to_string)));
-    let tools_schema = prompt::native_tool_definitions().into_iter().chain(broker::tool_definitions().as_array().cloned().unwrap_or_default()).collect::<Vec<_>>();
+    let tools_schema = tools_schema();
     let mut history = vec![json!({"role":"system","content":prompt::system_prompt()})];
     while let Ok(command) = pending.recv() {
         match command {
@@ -213,10 +216,24 @@ fn worker(
                 client.effort = effort.filter(|value| client::supported_efforts(&client.model).contains(&value.as_str()));
                 emit(Suceso::Esfuerzo(client.effort.clone()));
             }
+            Command::Mode(requested) => {
+                mode = PermissionMode::from_order(&requested);
+                emit(Suceso::Modo(mode.as_str().into()));
+            }
             Command::Prompt(text) => {
-                interrupted.store(false, Ordering::SeqCst);
+                cancel.reset();
                 history.push(json!({"role":"user","content":text}));
-                let result = run_turn(&mut client, &tools, &mut history, &tools_schema, &events, &answers, &interrupted, &specialists);
+                let result = run_turn(
+                    &mut client,
+                    &tools,
+                    &mut history,
+                    &tools_schema,
+                    &events,
+                    &answers,
+                    &cancel,
+                    mode,
+                    &specialists,
+                );
                 if let Err(error) = result {
                     if error == client::STOPPED {
                         emit(Suceso::FinTurno { error: None });
@@ -229,6 +246,78 @@ fn worker(
     }
 }
 
+/// The native five-tool schema plus the broker's specialist tools, all in OpenAI function form.
+fn tools_schema() -> Vec<Value> {
+    let broker_tools = broker::tool_definitions()
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|tool| {
+            if tool.get("type").is_some() {
+                tool
+            } else {
+                json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool["name"],
+                        "description": tool["description"],
+                        "parameters": tool["inputSchema"]
+                    }
+                })
+            }
+        });
+    prompt::native_tool_definitions().into_iter().chain(broker_tools).collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PermissionMode {
+    AskFirst,
+    AskIfRisky,
+    NeverAsk,
+}
+
+impl PermissionMode {
+    fn from_order(mode: &str) -> Self {
+        match mode {
+            crate::motor::SIN_PREGUNTAR => Self::NeverAsk,
+            crate::motor::ONLY_IF_RISKY => Self::AskIfRisky,
+            _ => Self::AskFirst,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::AskFirst => "default",
+            Self::AskIfRisky => crate::motor::ONLY_IF_RISKY,
+            Self::NeverAsk => crate::motor::SIN_PREGUNTAR,
+        }
+    }
+
+    fn allows_without_asking(self, command: &str) -> bool {
+        match self {
+            Self::NeverAsk => true,
+            Self::AskIfRisky => is_safe_read_only_command(command),
+            Self::AskFirst => false,
+        }
+    }
+}
+
+/// Read-only development commands safe enough to run without a prompt in "Ask only if risky".
+fn is_safe_read_only_command(command: &str) -> bool {
+    let command = command.trim();
+    if command.is_empty() || command.contains(['|', '&', ';', '<', '>', '\n', '\r', '`']) || command.contains("$(") {
+        return false;
+    }
+    let words = tools::split_words(command);
+    match words.first().map(String::as_str) {
+        Some("git") => matches!(words.get(1).map(String::as_str), Some("diff" | "status" | "log")),
+        Some("cargo") => matches!(words.get(1).map(String::as_str), Some("check")),
+        Some("rg" | "ls") => true,
+        _ => false,
+    }
+}
+
 fn run_turn(
     client: &mut ClientConfig,
     tools: &NativeTools,
@@ -236,11 +325,12 @@ fn run_turn(
     schema: &[Value],
     events: &Sender<Suceso>,
     answers: &Arc<Answers>,
-    interrupted: &Arc<AtomicBool>,
+    cancel: &Arc<Cancel>,
+    mode: PermissionMode,
     specialists: &broker::BrokerConfig,
 ) -> Result<(), String> {
     for _ in 0..MAX_REQUESTS_PER_TURN {
-        if interrupted.load(Ordering::SeqCst) {
+        if cancel.is_stopped() {
             return Err(client::STOPPED.into());
         }
         let body = client::request_body(client, history, schema);
@@ -252,7 +342,7 @@ fn run_turn(
                 events.send_blocking(Suceso::Pensando(text)).ok();
             }
         };
-        let result = client::stream(client, &body, on_delta, interrupted.clone())?;
+        let result = client::stream(client, &body, on_delta, cancel)?;
         if let Some(usage) = &result.usage {
             if let Some(read) = crate::motor::cache::from_claude(usage) {
                 events.send_blocking(Suceso::Cache(read)).ok();
@@ -280,7 +370,7 @@ fn run_turn(
             events.send_blocking(Suceso::FinTurno { error: None }).ok();
             return Ok(());
         }
-        if interrupted.load(Ordering::SeqCst) {
+        if cancel.is_stopped() {
             return Err(client::STOPPED.into());
         }
         for call in &result.tool_calls {
@@ -292,7 +382,7 @@ fn run_turn(
                 })
                 .ok();
             let output = match call.input() {
-                Ok(input) => execute_tool(tools, specialists, answers, interrupted, events, call, &input),
+                Ok(input) => execute_tool(tools, specialists, answers, cancel, mode, events, call, &input),
                 Err(error) => ToolOutput { text: error, error: true },
             };
             events
@@ -308,7 +398,8 @@ fn execute_tool(
     tools: &NativeTools,
     specialists: &broker::BrokerConfig,
     answers: &Arc<Answers>,
-    interrupted: &Arc<AtomicBool>,
+    cancel: &Arc<Cancel>,
+    mode: PermissionMode,
     events: &Sender<Suceso>,
     call: &client::ToolCall,
     input: &Value,
@@ -320,18 +411,26 @@ fn execute_tool(
         };
     }
     let command = input["command"].as_str().unwrap_or_default().to_string();
-    tools.call(&call.name, input, &mut |_| {
-        if call.name != "run_command" {
-            return true;
-        }
-        ask_to_run(events, answers, interrupted, &call.id, &command)
-    })
+    tools.call(
+        &call.name,
+        input,
+        &mut |_| {
+            if call.name != "run_command" {
+                return true;
+            }
+            if mode.allows_without_asking(&command) {
+                return true;
+            }
+            ask_to_run(events, answers, cancel, &call.id, &command)
+        },
+        cancel,
+    )
 }
 
 fn ask_to_run(
     events: &Sender<Suceso>,
     answers: &Arc<Answers>,
-    interrupted: &Arc<AtomicBool>,
+    cancel: &Arc<Cancel>,
     step: &str,
     command: &str,
 ) -> bool {
@@ -357,7 +456,7 @@ fn ask_to_run(
     }
     let until = std::time::Instant::now() + Duration::from_secs(600);
     loop {
-        if interrupted.load(Ordering::SeqCst) {
+        if cancel.is_stopped() {
             return false;
         }
         let mut guard = answers.values.lock().unwrap_or_else(|broken| broken.into_inner());
@@ -485,7 +584,8 @@ mod tests {
         let tools = NativeTools::new(&root).unwrap();
         let (events, _heard) = smol::channel::unbounded();
         let call = client::ToolCall { id: "c1".into(), name: broker::TOOL_SCOUT.into(), arguments: r#"{"query":"main"}"#.into() };
-        let output = execute_tool(&tools, &specialists, &Arc::new(Answers::default()), &Arc::new(AtomicBool::new(false)), &events, &call, &json!({"query":"main"}));
+        let cancel = Arc::new(Cancel::new());
+        let output = execute_tool(&tools, &specialists, &Arc::new(Answers::default()), &cancel, PermissionMode::AskFirst, &events, &call, &json!({"query":"main"}));
         assert!(!output.error, "{}", output.text);
         assert!(output.text.contains("src/main.rs") && output.text.lines().count() <= 25, "{}", output.text);
         std::fs::remove_dir_all(root).ok();
@@ -512,6 +612,87 @@ data: [DONE]"#;
         until(&heard, |event| matches!(event, Suceso::FinTurno { .. }), &mut seen);
         server.join().unwrap();
         assert!(seen.iter().any(|event| matches!(event, Suceso::Resultado { texto, error: true, .. } if texto == crate::motor::DICHO_QUE_NO)), "{seen:?}");
+        drop(agent);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn tools_schema_is_valid_openai_functions() {
+        let schema = tools_schema();
+        assert!(schema.len() >= 5);
+        for tool in &schema {
+            assert_eq!(tool["type"], "function", "{tool}");
+            let function = &tool["function"];
+            assert!(function["name"].as_str().is_some_and(|name| !name.is_empty()), "{tool}");
+            assert!(function["description"].as_str().is_some(), "{tool}");
+            assert_eq!(function["parameters"]["type"], "object", "{tool}");
+        }
+        assert_eq!(schema[0]["function"]["name"], "read_file");
+        assert_eq!(schema[4]["function"]["name"], "run_command");
+    }
+
+    #[test]
+    fn permission_modes_gate_commands_without_prompting_in_never_ask() {
+        assert!(PermissionMode::NeverAsk.allows_without_asking("rm -rf ."));
+        assert!(PermissionMode::AskIfRisky.allows_without_asking("git status --short"));
+        assert!(PermissionMode::AskIfRisky.allows_without_asking("cargo check"));
+        assert!(PermissionMode::AskIfRisky.allows_without_asking("rg needle"));
+        assert!(PermissionMode::AskIfRisky.allows_without_asking("ls src"));
+        assert!(!PermissionMode::AskIfRisky.allows_without_asking("rm -rf ."));
+        assert!(!PermissionMode::AskIfRisky.allows_without_asking("git status & del x"));
+        assert!(!PermissionMode::AskIfRisky.allows_without_asking("rg $(calc)"));
+        assert!(!PermissionMode::AskFirst.allows_without_asking("git status"));
+        assert_eq!(PermissionMode::from_order(crate::motor::SIN_PREGUNTAR), PermissionMode::NeverAsk);
+        assert_eq!(PermissionMode::from_order(crate::motor::ONLY_IF_RISKY), PermissionMode::AskIfRisky);
+    }
+
+    #[test]
+    fn stop_aborts_an_in_flight_stream_and_unblocks_the_next_prompt() {
+        let root = std::env::temp_dir().join(format!("kiri-native-cancel-stream-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted_tx, accepted_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            let (mut first, _) = listener.accept().unwrap();
+            let mut header = [0u8; 4096];
+            let _ = first.read(&mut header);
+            accepted_tx.send(()).unwrap();
+            thread::spawn(move || {
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+                drop(first);
+            });
+            let (mut second, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                let read = second.read(&mut buffer).unwrap_or(0);
+                request.extend_from_slice(&buffer[..read]);
+                let complete = String::from_utf8_lossy(&request).split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                    let length = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+                    body.len() >= length.unwrap_or(0)
+                });
+                if complete || read == 0 {
+                    break;
+                }
+            }
+            let body = "data: {\"choices\":[{\"delta\":{\"content\":\"after stop\"}}]}\n\ndata: [DONE]\n\n";
+            write!(second, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let (agent, heard) = KiriAgent::start(local_config(root.clone(), port));
+        let mut seen = Vec::new();
+        until(&heard, |event| matches!(event, Suceso::Sesion(_)), &mut seen);
+        agent.dice(Orden::Mensaje { texto: "first".into(), imagenes: vec![] });
+        accepted_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let started = std::time::Instant::now();
+        agent.dice(Orden::Interrumpir);
+        until(&heard, |event| matches!(event, Suceso::FinTurno { error: None }), &mut seen);
+        assert!(started.elapsed() < Duration::from_secs(2), "stop took {:?}", started.elapsed());
+        agent.dice(Orden::Mensaje { texto: "second".into(), imagenes: vec![] });
+        until(&heard, |event| matches!(event, Suceso::Texto(text) if text == "after stop"), &mut seen);
+        release_tx.send(()).ok();
+        server.join().unwrap();
         drop(agent);
         std::fs::remove_dir_all(root).ok();
     }
