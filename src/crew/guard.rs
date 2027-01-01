@@ -314,6 +314,21 @@ fn parse(line: &str) -> Parsed {
     parsed
 }
 
+/// Shared read-only/risky command check reusing the full Bash/PowerShell/cmd parser.
+/// Returns `true` for any empty, unparseable, nested-substitution, mutating, redirected, or network-mutating command.
+pub(crate) fn is_risky_command(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let parsed = parse(trimmed);
+    if parsed.redirects || !parsed.inside.is_empty() {
+        return true;
+    }
+    let strict = Net { port: None, held: false, only_here: true, read_only: true };
+    command(trimmed, &strict, 0).is_some()
+}
+
 fn command(line: &str, net: &Net, deep: u8) -> Option<No> {
     if deep > 4 {
         return None;

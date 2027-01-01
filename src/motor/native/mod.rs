@@ -796,9 +796,15 @@ impl PermissionMode {
 }
 
 /// Read-only development commands safe enough to run without a prompt in "Ask only if risky".
+/// Delegates to the shared shell command parser (`crate::motor::asks_first` -> `crate::crew::guard`)
+/// so chained, wrapped, redirected, and PowerShell mutating commands always ask.
 fn is_safe_read_only_command(command: &str) -> bool {
     let command = command.trim();
-    if command.is_empty() || command.contains(['|', '&', ';', '<', '>', '\n', '\r', '`']) || command.contains("$(") {
+    if command.is_empty()
+        || command.contains(['|', '&', ';', '<', '>', '\n', '\r', '`'])
+        || command.contains("$(")
+        || crate::motor::asks_first::parse_command_is_risky(command)
+    {
         return false;
     }
     let words = tools::split_words(command);

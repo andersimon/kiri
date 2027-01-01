@@ -969,6 +969,76 @@ pub struct ReviewVerdict {
     pub report: String,
 }
 
+/// One parsed finding from a blind review report (`file:line — issue — minimal fix`).
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewFinding {
+    pub file: String,
+    pub line: u32,
+    pub text: String,
+}
+
+/// Extracts `file:line — issue — minimal fix` entries from a `blind_review_turn` report.
+/// Ignores `VERDICT:` headers and prose lines, supports Windows drive paths, and maps ranges
+/// like `file:10-14` to their start line (`10`).
+#[allow(dead_code)]
+pub fn parse_review_findings(report: &str) -> Vec<ReviewFinding> {
+    let mut findings = Vec::new();
+    for raw_line in report.lines() {
+        let mut line = raw_line.trim();
+        if line.is_empty() || line.to_ascii_uppercase().starts_with("VERDICT:") {
+            continue;
+        }
+        // Strip leading list markers (`- `, `* `, `1. `).
+        if let Some(rest) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            line = rest.trim();
+        } else if let Some((num, rest)) = line.split_once(". ")
+            && !num.is_empty()
+            && num.chars().all(|c| c.is_ascii_digit())
+        {
+            line = rest.trim();
+        }
+        // Split location from message on em-dash (`—`), en-dash (`–`), or ` - `.
+        let Some((location, text)) = line
+            .split_once('—')
+            .or_else(|| line.split_once('–'))
+            .or_else(|| line.split_once(" - "))
+        else {
+            continue;
+        };
+        let location = location.trim().trim_matches('`');
+        let text = text.trim();
+        if location.is_empty() || text.is_empty() {
+            continue;
+        }
+        // Split from the right so Windows drive prefixes (`C:\...`) are preserved.
+        let Some((file, line_part)) = location.rsplit_once(':') else {
+            continue;
+        };
+        let file = file.trim();
+        if file.is_empty() {
+            continue;
+        }
+        let start_str = line_part
+            .trim()
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .unwrap_or("");
+        let Ok(line_num) = start_str.parse::<u32>() else {
+            continue;
+        };
+        if line_num == 0 {
+            continue;
+        }
+        findings.push(ReviewFinding {
+            file: file.to_string(),
+            line: line_num,
+            text: text.to_string(),
+        });
+    }
+    findings
+}
+
 fn parse_review_verdict(raw: &str) -> ReviewVerdict {
     let trimmed = raw.trim();
     let first_line = trimmed.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim();
@@ -1966,6 +2036,26 @@ mod tests {
         assert!(pass.passed);
         let fail = parse_review_verdict("VERDICT: FAIL\nsrc/a.rs:10 — bug — fix it");
         assert!(!fail.passed && fail.report.contains("src/a.rs:10"));
+    }
+
+    #[test]
+    fn parse_review_findings_extracts_lines_ranges_and_windows_paths() {
+        let report = "\
+VERDICT: FAIL
+Ignore this header line
+- src/main.rs:42 — off-by-one — use <=
+2. `C:\\repo\\src\\lib.rs:10-14` — missing check — return Err
+src/a.rs:7 - unchecked unwrap - handle None
+";
+        let findings = parse_review_findings(report);
+        assert_eq!(
+            findings,
+            vec![
+                ReviewFinding { file: "src/main.rs".into(), line: 42, text: "off-by-one — use <=".into() },
+                ReviewFinding { file: r"C:\repo\src\lib.rs".into(), line: 10, text: "missing check — return Err".into() },
+                ReviewFinding { file: "src/a.rs".into(), line: 7, text: "unchecked unwrap - handle None".into() },
+            ]
+        );
     }
 
     #[test]

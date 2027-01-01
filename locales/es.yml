@@ -1976,6 +1976,8 @@ changes:
   viewed_of: "%{seen} de %{total} vistos"
   all: "Todo"
   send_tip: "Manda tus comentarios. Antes ves lo que se manda y a qué chat"
+  second_opinion: "Segunda opinión"
+  second_opinion_tip: "Ejecuta una revisión ciega aislada sobre este diff y añade los hallazgos como comentarios seleccionables"
   which_chat: "De qué chat"
   whole_repo: "Se ve todo «%{repo}», no solo «%{folder}»."
   since_now: "Desde tu último mensaje, hace un momento"

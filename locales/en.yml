@@ -1977,6 +1977,8 @@ changes:
   viewed_of: "%{seen} of %{total} viewed"
   all: "All"
   send_tip: "Send your comments. First you see what is sent and to which chat"
+  second_opinion: "Second opinion"
+  second_opinion_tip: "Run an isolated blind review on this diff and add findings as selectable comments"
   which_chat: "Which chat"
   whole_repo: "You're seeing all of \"%{repo}\", not just \"%{folder}\"."
   since_now: "Since your last message, a moment ago"

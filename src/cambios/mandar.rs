@@ -251,9 +251,40 @@ fn as_it_was_left(written: &str, left: Option<&(String, String)>) -> String {
     }
 }
 
+/// Bundles all failed CI checks and selected review comments into ONE message for the active chat.
+#[allow(dead_code)]
+pub fn bundle_checks_and_comments(
+    checks: &[super::comprobaciones::Una],
+    comments: &[Comentario],
+    carpeta: &std::path::Path,
+    cambiadas: &[u64],
+) -> String {
+    let failed: Vec<&super::comprobaciones::Una> =
+        checks.iter().filter(|check| check.como == super::comprobaciones::Como::Falla).collect();
+    let mut parts = Vec::new();
+    if !failed.is_empty() {
+        let mut block = String::from("Failed CI checks:\n");
+        for check in failed {
+            if check.pagina.is_empty() {
+                block.push_str(&format!("- {}\n", check.nombre));
+            } else {
+                block.push_str(&format!("- {} ({})\n", check.nombre, check.pagina));
+            }
+        }
+        parts.push(block.trim_end().to_string());
+    }
+    if !comments.is_empty() {
+        parts.push(para_la_ia(comments, carpeta, cambiadas).trim_end().to_string());
+    }
+    parts.join("\n\n")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::as_it_was_left;
+    use super::{as_it_was_left, bundle_checks_and_comments};
+    use crate::cambios::comentarios::Comentario;
+    use crate::cambios::comprobaciones::{Como, Una};
+    use std::path::Path;
 
     #[test]
     fn what_was_changed_in_the_message_comes_back_while_the_comments_are_the_same() {
@@ -262,5 +293,28 @@ mod tests {
         assert_eq!(as_it_was_left("two", Some(&left)), "two");
         assert_eq!(as_it_was_left("one", Some(&("one".into(), " ".into()))), "one");
         assert_eq!(as_it_was_left("one", None), "one");
+    }
+
+    #[test]
+    fn bundles_failed_checks_and_review_comments_into_one_message() {
+        let checks = vec![
+            Una { nombre: "tests".into(), como: Como::Falla, pagina: "https://github.com/a/b/1".into() },
+            Una { nombre: "lint".into(), como: Como::Bien, pagina: String::new() },
+        ];
+        let comment = Comentario {
+            numero: 1,
+            raiz: Path::new(r"C:\pan").into(),
+            ruta: "src/main.rs".into(),
+            desde: 12,
+            hasta: 12,
+            quitadas: false,
+            trozo: vec!["+let x = 1;".into()],
+            texto: "Rename x".into(),
+            mandado: None,
+        };
+        let bundled = bundle_checks_and_comments(&checks, &[comment], Path::new(r"C:\pan"), &[]);
+        assert!(bundled.contains("Failed CI checks:\n- tests (https://github.com/a/b/1)"));
+        assert!(!bundled.contains("lint"));
+        assert!(bundled.contains("src/main.rs, line 12:") && bundled.contains("Rename x"));
     }
 }
