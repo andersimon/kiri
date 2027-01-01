@@ -26,7 +26,8 @@ use tools::{NativeTools, ToolOutput};
 
 pub const ENGINE_ID: &str = "kiri-agent";
 pub const ENGINE_NAME: &str = "Kiri Agent";
-const MAX_REQUESTS_PER_TURN: usize = 80;
+const MAX_REQUESTS_PER_TURN: usize = 150;
+const MAX_CONSECUTIVE_READS: usize = 10;
 
 /// Decides whether a user turn is a real coding request worth planning before acting.
 fn substantive_coding_turn(text: &str) -> bool {
@@ -235,6 +236,7 @@ fn worker(
             }
             Command::Prompt(text) => {
                 cancel.reset();
+                let original_text = text.clone();
                 let mut text = text;
                 if substantive_coding_turn(&text)
                     && specialists.roles.get("plan").is_some_and(|target| !target.model.trim().is_empty())
@@ -245,12 +247,16 @@ fn worker(
                     }
                     emit(Suceso::Texto("Planning with @plan...\n".into()));
                     emit(Suceso::FinTexto);
-                    match broker::plan_task(&specialists, &text) {
+                    match broker::plan_task_at(&specialists, &original_text, &root) {
                         Ok(spec) if !spec.trim().is_empty() => {
                             text = format!("<kiri_plan>\n{}\n</kiri_plan>\n\n{}", spec.trim(), text);
                         }
-                        _ => {
-                            emit(Suceso::Texto("Plan unavailable; continuing without a spec.\n".into()));
+                        result => {
+                            let reason = match result {
+                                Err(error) => error,
+                                Ok(_) => "planner returned an empty spec".into(),
+                            };
+                            emit(Suceso::Texto(format!("Plan unavailable ({}); continuing without a spec.\n", reason.trim())));
                             emit(Suceso::FinTexto);
                         }
                     }
@@ -362,6 +368,7 @@ fn run_turn(
     mode: PermissionMode,
     specialists: &broker::BrokerConfig,
 ) -> Result<(), String> {
+    let mut consecutive_reads = 0;
     for _ in 0..MAX_REQUESTS_PER_TURN {
         if cancel.is_stopped() {
             return Err(client::STOPPED.into());
@@ -422,6 +429,15 @@ fn run_turn(
                 .send_blocking(Suceso::Resultado { id: call.id.clone(), texto: output.text.clone(), error: output.error })
                 .ok();
             history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":output.text}));
+        }
+        let read_only = result.tool_calls.iter().all(|call| matches!(call.name.as_str(), "read_file" | "search_files"));
+        if read_only {
+            consecutive_reads += 1;
+            if consecutive_reads >= MAX_CONSECUTIVE_READS {
+                history.push(json!({"role":"user","content":"Stop reading files. You have enough context—apply the edits now."}));
+            }
+        } else {
+            consecutive_reads = 0;
         }
     }
     Err(format!("native agent stopped after {MAX_REQUESTS_PER_TURN} requests without finishing"))
@@ -615,9 +631,8 @@ mod tests {
     fn substantive_turn_plans_once_and_prepends_spec() {
         let root = std::env::temp_dir().join(format!("kiri-native-plan-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let spec = "Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test";
-        let plan_reply = json!({"choices":[{"message":{"content": spec}}]}).to_string();
-        let plan_reply: &'static str = Box::leak(plan_reply.into_boxed_str());
+        let plan_reply = "data: {\"choices\":[{\"delta\":{\"content\":\"Read ONLY: src/main.rs:1-10\\nEdit ONLY: src/main.rs\\nExact change: rename x\\nVerification & Build: cargo test\"}}]}\n\ndata: [DONE]\n\n";
+        let plan_reply: &'static str = Box::leak(plan_reply.to_string().into_boxed_str());
         let (plan_address, _plan_requests) = crate::claves::red::de_mentira::servidor(vec![(200, plan_reply)]);
         let response = "data: {\"choices\":[{\"delta\":{\"content\":\"native answer\"}}]}\n\ndata: [DONE]".to_string();
         let (port, server) = sse_server(vec![response]);

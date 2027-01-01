@@ -3,8 +3,8 @@
 //! loop. Each call runs in isolation against the model configured in kiri's crew settings and
 //! returns only a compact evidence summary so raw web/log noise never pollutes the primary context.
 //!
-//! This module is self-contained so the same source compiles both inside the kiri crate and as the
-//! small `kiri-crew-broker` helper executable. It only depends on `crate::motor::trim`.
+//! The same source compiles inside kiri and as the small `kiri-crew-broker` helper executable.
+//! Kiri's native client is available to repo planning; the standalone helper supplies planning-only stubs.
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{self, BufRead, Write};
@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::motor::native::{cancel::Cancel, client};
 use crate::motor::trim;
 
 pub const TOOL_WEB: &str = "kiri_web_research";
@@ -426,21 +427,175 @@ pub fn call_specialist(config: &BrokerConfig, role: &str, prompt: &str) -> Resul
 }
 
 /// Asks the configured `plan` specialist for a concise surgical spec for one coding turn.
+#[allow(dead_code)]
 pub fn plan_task(config: &BrokerConfig, user_message: &str) -> Result<String, String> {
-    let configured = config
+    plan_task_at(config, user_message, &std::env::current_dir().map_err(|error| error.to_string())?)
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std::path::Path) -> Result<String, String> {
+    let target = config
         .roles
         .get("plan")
-        .is_some_and(|target| !target.model.trim().is_empty());
-    if !configured {
-        return Err("no specialist model is assigned to `plan` in kiri's crew settings".into());
+        .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
+    let mut plan_client = client::ClientConfig::for_model(&target.model);
+        // Normalize crew endpoints to native client's /v1 base before reusing its auth and transport.
+    if let Some(provider) = target.provider.as_deref().map(str::to_lowercase) {
+        if matches!(provider.as_str(), "ollama" | "local") {
+            plan_client.base_url = config.ollama_url.clone();
+        } else if matches!(provider.as_str(), "llama" | "llama.cpp" | "llamacpp") {
+            plan_client.base_url = config.llama_url.clone();
+        }
     }
+    if let Some(base) = target.base_url.as_ref().filter(|base| !base.trim().is_empty()) {
+        plan_client.base_url = if base.contains("/chat/completions") {
+            base.split("/chat/completions").next().unwrap_or(base).to_string()
+        } else {
+            base.trim_end_matches('/').to_string()
+        };
+        if !plan_client.base_url.ends_with("/v1") {
+            plan_client.base_url.push_str("/v1");
+        }
+    }
+    plan_client.effort = target.effort.clone().filter(|effort| {
+        client::supported_efforts(&plan_client.model).contains(&effort.as_str())
+    });
     let clipped: String = user_message.chars().take(6_000).collect();
     let prompt = format!(
-        "Return only a concise surgical spec for the coding request below. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
+        "Return only a concise surgical spec for the coding request below. Inspect the actual repository with read-only tools before specifying coordinates: at most 8 model requests total, no writes or shell. Tools are scoped to the project root. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
     );
-    let raw = call_specialist(config, "plan", &prompt)?;
-    Ok(raw.trim().to_string())
+    let mut history = vec![
+        json!({"role": "system", "content": "You are a read-only repository planning specialist. Use only search_files and read_file; never propose unverified line coordinates."}),
+        json!({"role": "user", "content": prompt}),
+    ];
+    let schema = vec![
+        json!({"type":"function","function":{"name":"read_file","description":"Read numbered file lines; path is relative to the project root.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["path"]}}}),
+        json!({"type":"function","function":{"name":"search_files","description":"Search file names or UTF-8 file lines in the project read-only. Returns relative path[:line:content] lines.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"regex":{"type":"boolean"}},"required":["pattern"]}}}),
+    ];
+    let cancel = Cancel::default();
+    for _ in 0..8 {
+        let body = client::request_body(&plan_client, &history, &schema);
+        let result = client::stream(&plan_client, &body, |_| {}, &cancel)?;
+        if result.tool_calls.is_empty() {
+            return if result.text.trim().is_empty() {
+                Err("plan specialist returned no spec".into())
+            } else {
+                Ok(result.text.trim().to_string())
+            };
+        }
+        let calls: Vec<Value> = result.tool_calls.iter().map(|call| {
+            json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}})
+        }).collect();
+        history.push(json!({"role":"assistant","content":result.text,"tool_calls":calls}));
+        for call in result.tool_calls {
+            let output = match call.name.as_str() {
+                "search_files" => search_plan_files(root, &call.input()?).map_err(|error| format!("plan search_files: {error}")),
+                "read_file" => read_plan_file(root, &call.input()?).map_err(|error| format!("plan read_file: {error}")),
+                other => Err(format!("only search_files and read_file are available; rejected {other}")),
+            };
+            let (content, is_error) = match output {
+                Ok(content) => (content, false),
+                Err(error) => (error, true),
+            };
+            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content,"is_error":is_error}));
+        }
+    }
+    Err("planner reached its 8-request cap without producing a spec".into())
 }
+
+fn plan_path(root: &std::path::Path, value: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::Path::new(value.trim());
+    if path.is_absolute() {
+        return Err("absolute paths are outside the project root".into());
+    }
+    let mut safe = root.to_path_buf();
+    for part in path.components() {
+        match part {
+            std::path::Component::Normal(name) => safe.push(name),
+            std::path::Component::CurDir => {}
+            _ => return Err("path escapes the project root".into()),
+        }
+    }
+    Ok(safe)
+}
+
+fn read_plan_file(root: &std::path::Path, input: &Value) -> Result<String, String> {
+    let value = input["path"].as_str().ok_or("missing path")?;
+    let path = plan_path(root, value)?;
+    let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
+    let canonical = path.canonicalize().map_err(|error| error.to_string())?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err("path escapes the project root".into());
+    }
+    let bytes = std::fs::read(&canonical).map_err(|error| error.to_string())?;
+    if bytes.len() > 2_000_000 {
+        return Err("file too large (2 MB cap)".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "file is not UTF-8 text")?;
+    let lines: Vec<&str> = text.lines().collect();
+    let start = input["start_line"].as_u64().unwrap_or(1) as usize;
+    let end = input["end_line"].as_u64().map(|n| n as usize).unwrap_or(lines.len());
+    if start > lines.len() || end < start {
+        return Err(format!("invalid range {start}-{end}; file has {} lines", lines.len()));
+    }
+    let end = end.min(lines.len()).min(start + 199);
+    let mut out = lines[start - 1..end].iter().enumerate().map(|(i, line)| format!("{}: {}", start + i, line)).collect::<Vec<_>>().join("\n");
+    if out.len() > 16_000 {
+        out.truncate(16_000);
+        out.push_str("\n...[truncated]");
+    }
+    Ok(out)
+}
+
+fn search_plan_files(root: &std::path::Path, input: &Value) -> Result<String, String> {
+    let pattern = input["pattern"].as_str().ok_or("missing pattern")?;
+    let base = match input["path"].as_str().filter(|path| !path.is_empty()) {
+        Some(path) => plan_path(root, path)?,
+        None => root.to_path_buf(),
+    };
+    if !base.is_dir() {
+        return Ok(base.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+    }
+    let needle = pattern.to_lowercase();
+    let mut output = Vec::new();
+    collect_plan_searches(root, &base, &needle, &mut output)?;
+    if output.is_empty() {
+        return Ok("No matches".into());
+    }
+    Ok(output.into_iter().take(50).collect::<Vec<_>>().join("\n"))
+}
+
+fn collect_plan_searches(root: &std::path::Path, dir: &std::path::Path, needle: &str, output: &mut Vec<String>) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if matches!(name.as_str(), ".git" | "target" | "node_modules") {
+            continue;
+        }
+        let path = entry.path();
+        let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        if relative.to_lowercase().contains(needle) {
+            output.push(relative.clone());
+        }
+        if path.is_dir() && output.len() < 100 {
+            if path.canonicalize().is_ok_and(|path| path.starts_with(root.canonicalize().unwrap_or_default())) {
+                collect_plan_searches(root, &path, needle, output)?;
+            }
+        } else if output.len() < 100 && path.metadata().is_ok_and(|meta| meta.len() <= 512_000) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                for (line, content) in text.lines().enumerate() {
+                    if content.to_lowercase().contains(needle) {
+                        output.push(format!("{relative}:{}: {content}", line + 1));
+                        if output.len() >= 100 { break; }
+                    }
+                }
+            }
+        }
+        if output.len() >= 100 { break; }
+    }
+    Ok(())
+}
+
 
 /// Executes one MCP tool call and returns the compact evidence block.
 pub fn handle_tool_call(config: &BrokerConfig, name: &str, arguments: &Value) -> Result<String, String> {
@@ -791,33 +946,36 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut bytes = Vec::new();
-            let mut buffer = [0u8; 4096];
-            loop {
-                let read = std::io::Read::read(&mut stream, &mut buffer).unwrap_or(0);
-                bytes.extend_from_slice(&buffer[..read]);
-                let complete = String::from_utf8_lossy(&bytes).split_once("\r\n\r\n").is_some_and(|(head, body)| {
-                    let length = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok());
-                    body.len() >= length.unwrap_or(0)
-                });
-                if complete || read == 0 {
-                    break;
+            let mut requests = Vec::new();
+            let content = json!({"choices":[{"delta":{"content":"  Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test  \n"}}]});
+            let content = format!("data: {content}\r\n\r\ndata: [DONE]\r\n\r\n");
+            {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut bytes = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let read = std::io::Read::read(&mut stream, &mut buffer).unwrap_or(0);
+                    bytes.extend_from_slice(&buffer[..read]);
+                    let complete = String::from_utf8_lossy(&bytes).split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                        let length = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+                        body.len() >= length.unwrap_or(0)
+                    });
+                    if complete || read == 0 { break; }
                 }
+                requests.push(String::from_utf8_lossy(&bytes).into_owned());
+                let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", content.len(), content);
+                std::io::Write::write_all(&mut stream, reply.as_bytes()).unwrap();
             }
-            let request = String::from_utf8_lossy(&bytes).into_owned();
-            let body = json!({"choices":[{"message":{"content":"  Read ONLY: src/main.rs:1-10\nEdit ONLY: src/main.rs\nExact change: rename x\nVerification & Build: cargo test  \n"}}]}).to_string();
-            let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", body.len(), body);
-            std::io::Write::write_all(&mut stream, reply.as_bytes()).unwrap();
-            request
+            requests.join("\n")
         });
         let mut config = BrokerConfig::default();
         config.roles.insert(
             "plan".into(),
-            RoleTarget { model: "ollama/plan-9b".into(), base_url: Some(format!("http://127.0.0.1:{port}")), ..Default::default() },
+            RoleTarget { model: "ollama/plan-9b".into(), base_url: Some(format!("http://127.0.0.1:{port}")), ..Default::default() }
         );
+        let root = std::env::temp_dir();
         let message = format!("rename the helper x to y {}", "a".repeat(7_000));
-        let spec = plan_task(&config, &message).unwrap();
+        let spec = plan_task_at(&config, &message, &root).unwrap();
         let request = server.join().unwrap();
         assert_eq!(
             spec,
