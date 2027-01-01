@@ -256,18 +256,24 @@ fn run_cli_specialist(
 
 /// Whether a model should default to Kiri Agent rather than the optional external OpenCode adapter.
 pub fn is_native_default_model(model: &str) -> bool {
-    if model.starts_with("ollama/") || model.starts_with("local/") || model.starts_with("llama.cpp/") || model.starts_with("llama/") {
+    let trimmed = model.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let bare = trimmed.strip_prefix("vercel/").unwrap_or(trimmed);
+    if TOKEN_PASS_MODELS.iter().any(|(id, _)| *id == bare) || matches!(bare, "z-ai/glm-5.4" | "zai/glm-5.4") {
         return true;
     }
-    let bare = model.strip_prefix("vercel/").unwrap_or(model);
-    TOKEN_PASS_MODELS.iter().any(|(id, _)| *id == bare) || matches!(bare, "z-ai/glm-5.4" | "zai/glm-5.4")
+    trimmed
+        .split_once('/')
+        .is_some_and(|(prefix, rest)| !prefix.trim().is_empty() && !rest.trim().is_empty() && !rest.starts_with('/'))
 }
 
 /// The models the native engine presents to kiri's model picker. Token Pass slugs speak directly
-/// to the gateway; local Ollama models run on the same machine. No OpenCode adapter is used.
-/// OpenCode/Claude/Codex adapters remain untouched.
+/// to the gateway; curated provider models appear when their key is configured; local Ollama
+/// models run on the same machine. No OpenCode adapter is used.
 pub fn models() -> Vec<Modelo> {
-    TOKEN_PASS_MODELS
+    let mut list: Vec<Modelo> = TOKEN_PASS_MODELS
         .iter()
         .map(|(id, name)| Modelo {
             valor: (*id).into(),
@@ -277,7 +283,58 @@ pub fn models() -> Vec<Modelo> {
             antiguo: false,
             sin_abrir: false,
         })
-        .collect()
+        .collect();
+    for (id, name, provider_label) in client::curated_provider_models() {
+        if list.iter().any(|entry| entry.valor == id) {
+            continue;
+        }
+        list.push(Modelo {
+            valor: id.into(),
+            nombre: name.into(),
+            detalle: format!("Kiri Agent · {provider_label}"),
+            esfuerzos: client::supported_efforts(id).iter().map(|level| (*level).into()).collect(),
+            antiguo: false,
+            sin_abrir: false,
+        });
+    }
+    list
+}
+
+fn ensure_model_in_caps(caps: &mut Capacidades, slug: &str) {
+    let trimmed = slug.trim();
+    if trimmed.is_empty() || caps.modelos.iter().any(|entry| entry.valor == trimmed) {
+        return;
+    }
+    let display = trimmed.split_once('/').map_or(trimmed, |(_, rest)| rest);
+    caps.modelos.push(Modelo {
+        valor: trimmed.into(),
+        nombre: display.into(),
+        detalle: "Kiri Agent · direct HTTP/SSE".into(),
+        esfuerzos: client::supported_efforts(trimmed).iter().map(|level| (*level).into()).collect(),
+        antiguo: false,
+        sin_abrir: false,
+    });
+}
+
+fn checked_effort_for<'a>(picker_model: &str, effort: Option<&'a str>) -> Option<&'a str> {
+    let effort = effort?;
+    client::supported_efforts(picker_model).contains(&effort).then_some(effort)
+}
+
+/// Applies `Command::Model` semantics: rebuilds `client` for the new provider/endpoint, keeps the
+/// prior effort only if supported by the new model, and returns the exact full picker slug.
+fn switch_model(client: &mut ClientConfig, picker_model: &mut String, requested: &str) {
+    let trimmed = requested.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let previous_effort = client.effort.clone();
+    let mut next = ClientConfig::for_model(trimmed);
+    next.effort = previous_effort
+        .filter(|prev| client::supported_efforts(trimmed).contains(&prev.as_str()))
+        .or(next.effort);
+    *picker_model = trimmed.to_string();
+    *client = next;
 }
 
 /// Local Ollama models discovered by kiri, presented as Kiri Agent's own local models.
@@ -946,24 +1003,27 @@ fn worker(
         }
     };
     let mut client = client;
+    let mut picker_model = client::picker_slug(&client);
     let mut mode = PermissionMode::AskFirst;
-    emit(Suceso::Lista(capabilities()));
+    let mut startup_caps = capabilities();
+    ensure_model_in_caps(&mut startup_caps, &picker_model);
+    emit(Suceso::Lista(startup_caps));
     emit(Suceso::Sesion(session));
-    emit(Suceso::Modelo(client.model.clone()));
-    emit(Suceso::Esfuerzo(client.checked_effort().map(str::to_string)));
+    emit(Suceso::Modelo(picker_model.clone()));
+    emit(Suceso::Esfuerzo(checked_effort_for(&picker_model, client.effort.as_deref()).map(str::to_string)));
     let tools_schema = tools_schema();
     let mut history = vec![json!({"role":"system","content":prompt::system_prompt()})];
     let mut grill: Option<GrillState> = None;
     while let Ok(command) = pending.recv() {
         match command {
             Command::Model(model) => {
-                client.model = model.strip_prefix("vercel/").map(String::from).unwrap_or(model);
-                emit(Suceso::Modelo(client.model.clone()));
-                emit(Suceso::Esfuerzo(client.checked_effort().map(str::to_string)));
+                switch_model(&mut client, &mut picker_model, &model);
+                emit(Suceso::Modelo(picker_model.clone()));
+                emit(Suceso::Esfuerzo(checked_effort_for(&picker_model, client.effort.as_deref()).map(str::to_string)));
             }
             Command::Effort(effort) => {
                 // This model does not support this value: it is dropped, never sent as a silent substitute.
-                client.effort = effort.filter(|value| client::supported_efforts(&client.model).contains(&value.as_str()));
+                client.effort = effort.filter(|value| client::supported_efforts(&picker_model).contains(&value.as_str()));
                 emit(Suceso::Esfuerzo(client.effort.clone()));
             }
             Command::Mode(requested) => {
@@ -1641,10 +1701,48 @@ mod tests {
         assert!(deepseek.detalle.contains("Kiri Agent"));
         assert!(is_native_default_model("vercel/moonshotai/kimi-k3.1-pro"));
         assert!(is_native_default_model("ollama/ajax-9b"));
-        assert!(!is_native_default_model("anthropic/claude-opus-5-6"));
+        assert!(is_native_default_model("anthropic/claude-opus-5-6"));
+        assert!(is_native_default_model("openrouter/openai/gpt-4.1"));
+        assert!(is_native_default_model("gemini/gemini-2.5-pro"));
+        assert!(!is_native_default_model("claude-opus-5-6"));
+        assert!(!is_native_default_model(""));
         assert_eq!(capabilities().de_siempre.unwrap().modelo, client::default_model());
         let with_local = capabilities_with_local(&["ajax-9b".into()]);
         assert!(with_local.modelos.iter().any(|model| model.valor == "ollama/ajax-9b" && model.detalle.contains("local Ollama")));
+    }
+
+    #[test]
+    fn switching_models_rebuilds_client_keeps_full_slug_and_filters_effort() {
+        let mut client = ClientConfig::for_model("deepseek/deepseek-v4.1-flash-1214");
+        let mut picker_model = client::picker_slug(&client);
+        assert_eq!(picker_model, "deepseek/deepseek-v4.1-flash-1214");
+        client.effort = Some("high".into());
+
+        // Switch to Gemini: rebuilds base_url and preserves supported "high" effort.
+        switch_model(&mut client, &mut picker_model, "gemini/gemini-2.5-pro");
+        assert_eq!(picker_model, "gemini/gemini-2.5-pro");
+        assert_eq!(client.base_url, client::GEMINI_BASE_URL);
+        assert_eq!(client.model, "gemini-2.5-pro");
+        assert_eq!(client.effort.as_deref(), Some("high"));
+
+        // Switch to Ollama: rebuilds base_url, keeps full picker slug, drops unsupported effort.
+        switch_model(&mut client, &mut picker_model, "ollama/qwen3:8b");
+        assert_eq!(picker_model, "ollama/qwen3:8b");
+        assert_eq!(client.base_url, client::OLLAMA_BASE_URL);
+        assert_eq!(client.model, "qwen3:8b");
+        assert_eq!(client.effort, None);
+
+        // Switch to OpenRouter: rebuilds base_url, keeps full picker slug, no stale base_url.
+        switch_model(&mut client, &mut picker_model, "openrouter/openai/gpt-4.1");
+        assert_eq!(picker_model, "openrouter/openai/gpt-4.1");
+        assert_eq!(client.base_url, client::OPENROUTER_BASE_URL);
+        assert_eq!(client.model, "openai/gpt-4.1");
+        assert_eq!(client.effort, None);
+
+        // ensure_model_in_caps keeps user-selected local/configured slugs on startup Suceso::Lista.
+        let mut caps = capabilities();
+        ensure_model_in_caps(&mut caps, "ollama/qwen3:8b");
+        assert!(caps.modelos.iter().any(|model| model.valor == "ollama/qwen3:8b"));
     }
 
     #[test]

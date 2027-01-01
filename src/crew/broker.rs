@@ -420,87 +420,71 @@ fn resolve(config: &BrokerConfig, target: &RoleTarget) -> Result<Resolved, Strin
     if raw.is_empty() {
         return Err("the specialist has no model configured in kiri".into());
     }
-    let (prefix, stripped) = raw
-        .split_once('/')
-        .filter(|(prefix, rest)| !rest.starts_with('/') && prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
-        .map_or(("", raw), |(prefix, rest)| (prefix, rest));
-    let prefix = prefix.to_lowercase();
-    let provider = target.provider.as_deref().unwrap_or("").to_lowercase();
-    let explicit_base = target.base_url.clone().or_else(|| std::env::var("KIRI_SPECIALIST_BASE_URL").ok());
-    let local_prefix = matches!(prefix.as_str(), "ollama" | "local" | "llama" | "llama.cpp" | "llamacpp");
-    let local_provider = matches!(provider.as_str(), "ollama" | "local" | "llama" | "llama.cpp" | "llamacpp");
-    let local = local_prefix
-        || local_provider
-        || explicit_base.as_deref().is_some_and(is_local_base)
-        || raw.contains("localhost:11434");
     let effort = target.effort.clone().filter(|effort| !effort.trim().is_empty());
-
-    if local {
-        let model = if local_prefix { stripped.to_string() } else { raw.to_string() };
-        let base = if let Some(base) = explicit_base {
-            base
-        } else if matches!(prefix.as_str(), "llama" | "llama.cpp" | "llamacpp") || matches!(provider.as_str(), "llama" | "llama.cpp" | "llamacpp") {
-            config.llama_url.clone()
-        } else if raw.contains(":8080") {
-            "http://localhost:8080".to_string()
+    let plan = plan_client(config, target);
+    let mut base = plan.base_url;
+    let mut model = plan.model;
+    if base.is_empty() {
+        // Standalone broker helper stub does not include native client routing.
+        let prefix = raw
+            .split_once('/')
+            .map(|(prefix, _)| prefix.to_lowercase())
+            .unwrap_or_default();
+        let provider = target.provider.as_deref().unwrap_or("").to_lowercase();
+        let is_ollama = matches!(prefix.as_str(), "ollama" | "local") || matches!(provider.as_str(), "ollama" | "local");
+        let is_llama = matches!(prefix.as_str(), "llama" | "llama.cpp" | "llamacpp")
+            || matches!(provider.as_str(), "llama" | "llama.cpp" | "llamacpp");
+        base = target
+            .base_url
+            .clone()
+            .or_else(|| std::env::var("KIRI_SPECIALIST_BASE_URL").ok())
+            .unwrap_or_else(|| {
+                if is_llama {
+                    config.llama_url.clone()
+                } else if is_ollama {
+                    config.ollama_url.clone()
+                } else if prefix == "lmstudio" || provider == "lmstudio" {
+                    "http://127.0.0.1:1234/v1".into()
+                } else if provider.contains("vercel") || provider.contains("token") || prefix == "vercel" {
+                    "https://ai-gateway.vercel.sh/v1".into()
+                } else if prefix == "openrouter" || provider == "openrouter" {
+                    "https://openrouter.ai/api/v1".into()
+                } else if prefix == "openai" || provider == "openai" {
+                    "https://api.openai.com/v1".into()
+                } else if matches!(prefix.as_str(), "gemini" | "google") || matches!(provider.as_str(), "gemini" | "google") {
+                    "https://generativelanguage.googleapis.com/v1beta/openai".into()
+                } else if prefix == "deepseek" || provider == "deepseek" {
+                    "https://api.deepseek.com/v1".into()
+                } else if matches!(prefix.as_str(), "moonshot" | "kimi") || matches!(provider.as_str(), "moonshot" | "kimi") {
+                    "https://api.moonshot.ai/v1".into()
+                } else if prefix == "xai" || provider == "xai" {
+                    "https://api.x.ai/v1".into()
+                } else if prefix == "groq" || provider == "groq" {
+                    "https://api.groq.com/openai/v1".into()
+                } else {
+                    "https://ai-gateway.vercel.sh/v1".into()
+                }
+            });
+        let vercel = provider.contains("vercel") || provider.contains("token") || prefix == "vercel";
+        model = if vercel {
+            raw.strip_prefix("vercel/").unwrap_or(raw).to_string()
+        } else if is_ollama || is_llama || matches!(prefix.as_str(), "lmstudio" | "openrouter" | "openai" | "gemini" | "google" | "deepseek" | "moonshot" | "kimi" | "xai" | "groq") {
+            raw.split_once('/').map_or(raw, |(_, rest)| rest).to_string()
         } else {
-            config.ollama_url.clone()
+            raw.to_string()
         };
-        return Ok(Resolved { endpoint: endpoint_from_base(&base), model, api_key: None, effort, local: true });
     }
-
-    let base = if let Some(base) = explicit_base {
-        base
-    } else if provider.contains("vercel") || provider.contains("token") {
-        "https://ai-gateway.vercel.sh/v1".into()
-    } else if provider.contains("deepseek") || provider.is_empty() && prefix == "deepseek" {
-        let deepseek_key_present = std::env::var("DEEPSEEK_API_KEY").ok().is_some_and(|v| !v.trim().is_empty());
-        if provider.is_empty() && prefix == "deepseek" && !deepseek_key_present && client::vercel_api_key().is_some() {
-            "https://ai-gateway.vercel.sh/v1".into()
-        } else {
-            "https://api.deepseek.com".into()
-        }
-    } else if provider.contains("moonshot")
-        || provider.contains("kimi")
-        || provider.is_empty() && matches!(prefix.as_str(), "moonshot" | "kimi")
-    {
-        "https://api.moonshot.ai/v1".into()
+    let local = is_local_base(&base) || raw.contains("localhost:11434");
+    let api_key = if local {
+        None
     } else {
-        "https://ai-gateway.vercel.sh/v1".into()
+        env_key(&["KIRI_SPECIALIST_API_KEY"]).or_else(|| client::api_key_for_base(&base).ok().flatten())
     };
-    let mut model = raw.to_string();
-    let mut key_names: Vec<&str> = vec!["KIRI_SPECIALIST_API_KEY"];
-    if base.contains("api.deepseek.com") {
-        key_names.insert(0, "DEEPSEEK_API_KEY");
-        if let Some(rest) = model.strip_prefix("deepseek/") {
-            model = rest.to_string();
-        }
-    } else if base.contains("moonshot") {
-        key_names.insert(0, "MOONSHOT_API_KEY");
-        key_names.insert(1, "KIMI_API_KEY");
-        if let Some((_, rest)) = model.split_once('/') {
-            model = rest.to_string();
-        }
-    } else if base.contains("vercel") {
-        key_names.insert(0, "AI_GATEWAY_API_KEY");
-        key_names.insert(1, "VERCEL_AI_GATEWAY_KEY");
-        key_names.insert(2, "VERCEL_TOKEN_PASS_KEY");
-    } else {
-        key_names.push("OPENAI_API_KEY");
-    }
-    let local_endpoint = is_local_base(&base);
-    let api_key = env_key(&key_names).or_else(|| {
-        if base.contains("vercel") {
-            client::vercel_api_key()
-        } else {
-            None
-        }
-    });
     let endpoint = endpoint_from_base(&base);
     if endpoint.ends_with("/api/chat") {
         return Err("native /api/chat endpoints are not supported as remote specialists; use an OpenAI-compatible endpoint".into());
     }
-    Ok(Resolved { endpoint, model, api_key, effort, local: local_endpoint })
+    Ok(Resolved { endpoint, model, api_key, effort, local })
 }
 
 fn extract_chat_content(value: &Value) -> Option<String> {
@@ -642,26 +626,54 @@ pub fn plan_task(config: &BrokerConfig, user_message: &str) -> Result<String, St
 }
 
 fn plan_client(config: &BrokerConfig, target: &RoleTarget) -> client::ClientConfig {
-    let mut plan_client = client::ClientConfig::for_model(&target.model);
-    // Normalize only explicit crew endpoints; native streaming owns gateway authentication.
-    if let Some(provider) = target.provider.as_deref().map(str::to_lowercase) {
-        if matches!(provider.as_str(), "ollama" | "local") {
-            plan_client.base_url = config.ollama_url.clone();
-        } else if matches!(provider.as_str(), "llama" | "llama.cpp" | "llamacpp") {
-            plan_client.base_url = config.llama_url.clone();
+    let raw = target.model.trim();
+    let provider = target.provider.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(str::to_lowercase);
+    let lookup_model = match provider.as_deref() {
+        Some(p) if !raw.contains('/') && !p.contains("vercel") && !p.contains("token") => format!("{p}/{raw}"),
+        Some(p) if (p.contains("ollama") || p.contains("local")) && !raw.starts_with("ollama/") && !raw.starts_with("local/") => {
+            format!("ollama/{raw}")
         }
+        Some(p) if (p.contains("llama")) && !raw.starts_with("llama") => format!("llama.cpp/{raw}"),
+        Some(p) if p.contains("lmstudio") && !raw.starts_with("lmstudio/") => format!("lmstudio/{raw}"),
+        Some(p) if p.contains("deepseek") && !raw.starts_with("deepseek/") => format!("deepseek/{raw}"),
+        Some(p) if (p.contains("moonshot") || p.contains("kimi")) && !raw.starts_with("moonshot/") && !raw.starts_with("kimi/") => {
+            format!("moonshot/{raw}")
+        }
+        Some(p) if p.contains("openrouter") && !raw.starts_with("openrouter/") => format!("openrouter/{raw}"),
+        Some(p) if p.contains("openai") && !raw.starts_with("openai/") => format!("openai/{raw}"),
+        Some(p) if (p.contains("gemini") || p.contains("google")) && !raw.starts_with("gemini/") && !raw.starts_with("google/") => {
+            format!("gemini/{raw}")
+        }
+        Some(p) if p.contains("xai") && !raw.starts_with("xai/") => format!("xai/{raw}"),
+        Some(p) if p.contains("groq") && !raw.starts_with("groq/") => format!("groq/{raw}"),
+        _ => raw.to_string(),
+    };
+    let mut plan_client = client::ClientConfig::for_model(&lookup_model);
+    if plan_client.base_url == "http://127.0.0.1:11434/v1" || matches!(provider.as_deref(), Some("ollama" | "local")) {
+        plan_client.base_url = config.ollama_url.clone();
+    } else if plan_client.base_url == "http://127.0.0.1:8080/v1"
+        || matches!(provider.as_deref(), Some("llama" | "llama.cpp" | "llamacpp"))
+    {
+        plan_client.base_url = config.llama_url.clone();
+    } else if raw.contains(":8080") {
+        plan_client.base_url = "http://localhost:8080".to_string();
     }
-    if let Some(base) = target.base_url.as_ref().filter(|base| !base.trim().is_empty()) {
+    let explicit_base = target
+        .base_url
+        .clone()
+        .filter(|base| !base.trim().is_empty())
+        .or_else(|| std::env::var("KIRI_SPECIALIST_BASE_URL").ok().filter(|base| !base.trim().is_empty()));
+    if let Some(base) = explicit_base {
         plan_client.base_url = if base.contains("/chat/completions") {
-            base.split("/chat/completions").next().unwrap_or(base).to_string()
+            base.split("/chat/completions").next().unwrap_or(&base).to_string()
         } else {
             base.trim_end_matches('/').to_string()
         };
-        if !plan_client.base_url.ends_with("/v1") {
+        if !plan_client.base_url.ends_with("/v1") && !plan_client.base_url.ends_with("/v1beta/openai") {
             plan_client.base_url.push_str("/v1");
         }
     }
-    plan_client.effort = target.effort.clone();
+    plan_client.effort = target.effort.clone().filter(|effort| !effort.trim().is_empty());
     plan_client
 }
 

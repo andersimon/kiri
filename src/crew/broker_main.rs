@@ -29,6 +29,7 @@ mod motor {
             }
             pub fn supported_efforts(_model: &str) -> &'static [&'static str] { &[] }
             pub fn vercel_api_key() -> Option<String> { None }
+            pub fn api_key_for_base(_base_url: &str) -> Result<Option<String>, String> { Ok(None) }
             pub fn request_body(_config: &ClientConfig, _messages: &[Value], _tools: &[Value]) -> Value { Value::Null }
             pub fn stream(
                 _config: &ClientConfig,
