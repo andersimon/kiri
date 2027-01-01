@@ -1,0 +1,493 @@
+//! Kiri Agent: a pure-Rust, zero-Node.js coding engine. It uses the direct client, the fixed five-tool
+//! schema, the same specialist broker as chat modes (in process), and kiri's ordinary permission/events.
+
+pub mod client;
+pub mod prompt;
+pub mod tools;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use smol::channel::{Receiver, Sender};
+
+use crate::crew::broker;
+use crate::claves::TOKEN_PASS_MODELS;
+use crate::motor::{
+    Capacidades, ClasePermiso, DeSiempre, Modelo, OpcionPermiso, Orden, Permiso, Respuesta, Suceso,
+};
+use client::{ClientConfig, StreamDelta};
+use tools::{NativeTools, ToolOutput};
+
+pub const ENGINE_ID: &str = "kiri-agent";
+pub const ENGINE_NAME: &str = "Kiri Agent";
+const MAX_REQUESTS_PER_TURN: usize = 40;
+
+/// Everything a native engine needs. `broker` is constructed from kiri settings, not from an external process.
+#[derive(Debug, Clone)]
+pub struct AgentConfig {
+    pub root: PathBuf,
+    pub client: ClientConfig,
+    pub specialists: broker::BrokerConfig,
+}
+
+impl AgentConfig {
+    /// Builds a native configuration for a model slug, defaulting to Vercel Token Pass or local loads.
+    pub fn for_model(root: impl Into<PathBuf>, model: &str) -> Self {
+        let specialists_json = crate::motor::harness::HarnessConfig::from_saved().broker_config_json();
+        let specialists = serde_json::from_str(&specialists_json).unwrap_or_default();
+        Self { root: root.into(), client: ClientConfig::for_model(model), specialists }
+    }
+}
+
+/// Whether a model should default to Kiri Agent rather than the optional external OpenCode adapter.
+pub fn is_native_default_model(model: &str) -> bool {
+    if model.starts_with("ollama/") || model.starts_with("local/") || model.starts_with("llama.cpp/") || model.starts_with("llama/") {
+        return true;
+    }
+    let bare = model.strip_prefix("vercel/").unwrap_or(model);
+    TOKEN_PASS_MODELS.iter().any(|(id, _)| *id == bare) || bare == "z-ai/glm-5.4"
+}
+
+/// The models the native engine presents to kiri's model picker. Token Pass slugs speak directly
+/// to the gateway; no OpenCode adapter is used. OpenCode/Claude/Codex adapters remain untouched.
+pub fn models() -> Vec<Modelo> {
+    TOKEN_PASS_MODELS
+        .iter()
+        .map(|(id, name)| Modelo {
+            valor: (*id).into(),
+            nombre: (*name).into(),
+            detalle: "Kiri Agent · direct HTTP/SSE".into(),
+            esfuerzos: client::supported_efforts(id).iter().map(|level| (*level).into()).collect(),
+            antiguo: false,
+            sin_abrir: false,
+        })
+        .collect()
+}
+
+pub fn capabilities() -> Capacidades {
+    Capacidades {
+        modelos: models(),
+        de_siempre: Some(DeSiempre { modelo: client::default_model().into(), esfuerzo: None }),
+        ..Default::default()
+    }
+}
+
+#[derive(Default)]
+struct Answers {
+    values: Mutex<HashMap<String, Respuesta>>,
+    wakes: Condvar,
+}
+
+/// Handle for one in-process native agent. It uses the same `Orden`/`Suceso` boundary as every engine.
+pub struct KiriAgent {
+    commands: mpsc::Sender<Command>,
+    answers: Arc<Answers>,
+    interrupted: Arc<AtomicBool>,
+    session: String,
+}
+
+pub enum Command {
+    Prompt(String),
+    Model(String),
+    Effort(Option<String>),
+}
+
+impl KiriAgent {
+    /// Starts the Rust worker and returns its shared event stream. Nothing is launched on PATH.
+    pub fn start(config: AgentConfig) -> (Self, Receiver<Suceso>) {
+        let (commands, pending) = mpsc::channel();
+        let (events, heard) = smol::channel::unbounded();
+        let interrupted = Arc::new(AtomicBool::new(false));
+        let answers = Arc::new(Answers::default());
+        let session = uuid::Uuid::new_v4().to_string();
+        let handle = Self { commands, answers: answers.clone(), interrupted: interrupted.clone(), session: session.clone() };
+        thread::Builder::new()
+            .name("kiri-native-agent".into())
+            .spawn(move || worker(config, pending, events, answers, interrupted, session))
+            .expect("native agent worker can start");
+        (handle, heard)
+    }
+
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    pub fn dice(&self, order: Orden) {
+        match order {
+            Orden::Mensaje { texto, .. } | Orden::AMitad { texto, .. } => {
+                self.commands.send(Command::Prompt(texto)).ok();
+            }
+            Orden::Modelo(model) => {
+                self.commands.send(Command::Model(model)).ok();
+            }
+            Orden::Esfuerzo(effort) => {
+                self.commands.send(Command::Effort((!effort.is_empty()).then_some(effort))).ok();
+            }
+            Orden::Responder { permiso, respuesta } => {
+                let mut answers = self.answers.values.lock().unwrap_or_else(|broken| broken.into_inner());
+                answers.insert(permiso.id, respuesta);
+                drop(answers);
+                self.answers.wakes.notify_all();
+            }
+            Orden::Interrumpir | Orden::Retira(_) => {
+                self.interrupted.store(true, Ordering::SeqCst);
+                self.answers.wakes.notify_all();
+            }
+            _ => {}
+        }
+    }
+
+    pub fn interrupt(&self) {
+        self.interrupted.store(true, Ordering::SeqCst);
+        self.answers.wakes.notify_all();
+    }
+}
+
+impl Drop for KiriAgent {
+    fn drop(&mut self) {
+        self.interrupt();
+    }
+}
+
+fn worker(
+    config: AgentConfig,
+    pending: mpsc::Receiver<Command>,
+    events: Sender<Suceso>,
+    answers: Arc<Answers>,
+    interrupted: Arc<AtomicBool>,
+    session: String,
+) {
+    let emit = |event| events.send_blocking(event).is_ok();
+    let AgentConfig { root, client, specialists } = config;
+    let tools = match NativeTools::new(&root) {
+        Ok(tools) => tools,
+        Err(error) => {
+            emit(Suceso::Cerrado(Some(error)));
+            return;
+        }
+    };
+    let mut client = client;
+    emit(Suceso::Lista(capabilities()));
+    emit(Suceso::Sesion(session));
+    emit(Suceso::Modelo(client.model.clone()));
+    emit(Suceso::Esfuerzo(client.checked_effort().map(str::to_string)));
+    let tools_schema = prompt::native_tool_definitions().into_iter().chain(broker::tool_definitions().as_array().cloned().unwrap_or_default()).collect::<Vec<_>>();
+    let mut history = vec![json!({"role":"system","content":prompt::system_prompt()})];
+    while let Ok(command) = pending.recv() {
+        match command {
+            Command::Model(model) => {
+                client.model = model.strip_prefix("vercel/").map(String::from).unwrap_or(model);
+                emit(Suceso::Modelo(client.model.clone()));
+                emit(Suceso::Esfuerzo(client.checked_effort().map(str::to_string)));
+            }
+            Command::Effort(effort) => {
+                // This model does not support this value: it is dropped, never sent as a silent substitute.
+                client.effort = effort.filter(|value| client::supported_efforts(&client.model).contains(&value.as_str()));
+                emit(Suceso::Esfuerzo(client.effort.clone()));
+            }
+            Command::Prompt(text) => {
+                interrupted.store(false, Ordering::SeqCst);
+                history.push(json!({"role":"user","content":text}));
+                let result = run_turn(&mut client, &tools, &mut history, &tools_schema, &events, &answers, &interrupted, &specialists);
+                if let Err(error) = result {
+                    if error == client::STOPPED {
+                        emit(Suceso::FinTurno { error: None });
+                    } else {
+                        emit(Suceso::FinTurno { error: Some(error) });
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn run_turn(
+    client: &mut ClientConfig,
+    tools: &NativeTools,
+    history: &mut Vec<Value>,
+    schema: &[Value],
+    events: &Sender<Suceso>,
+    answers: &Arc<Answers>,
+    interrupted: &Arc<AtomicBool>,
+    specialists: &broker::BrokerConfig,
+) -> Result<(), String> {
+    for _ in 0..MAX_REQUESTS_PER_TURN {
+        if interrupted.load(Ordering::SeqCst) {
+            return Err(client::STOPPED.into());
+        }
+        let body = client::request_body(client, history, schema);
+        let on_delta = |delta| match delta {
+            StreamDelta::Text(text) => {
+                events.send_blocking(Suceso::Texto(text)).ok();
+            }
+            StreamDelta::Reasoning(text) => {
+                events.send_blocking(Suceso::Pensando(text)).ok();
+            }
+        };
+        let result = client::stream(client, &body, on_delta, interrupted.clone())?;
+        if let Some(usage) = &result.usage {
+            if let Some(read) = crate::motor::cache::from_claude(usage) {
+                events.send_blocking(Suceso::Cache(read)).ok();
+            }
+            if let Some(output) = usage["completion_tokens"].as_u64() {
+                events.send_blocking(Suceso::Output(output)).ok();
+            }
+        }
+        if !result.text.is_empty() {
+            events.send_blocking(Suceso::FinTexto).ok();
+        }
+        let assistant_tool_calls: Vec<Value> = result
+            .tool_calls
+            .iter()
+            .map(|call| {
+                json!({"id": call.id, "type":"function", "function":{"name": call.name, "arguments": call.arguments}})
+            })
+            .collect();
+        history.push(json!({
+            "role":"assistant",
+            "content": result.text,
+            "tool_calls": assistant_tool_calls
+        }));
+        if result.tool_calls.is_empty() {
+            events.send_blocking(Suceso::FinTurno { error: None }).ok();
+            return Ok(());
+        }
+        if interrupted.load(Ordering::SeqCst) {
+            return Err(client::STOPPED.into());
+        }
+        for call in &result.tool_calls {
+            events
+                .send_blocking(Suceso::Herramienta {
+                    id: call.id.clone(),
+                    nombre: call.name.clone(),
+                    entrada: serde_json::from_str(&call.arguments).unwrap_or_else(|_| json!({"_raw": call.arguments})),
+                })
+                .ok();
+            let output = match call.input() {
+                Ok(input) => execute_tool(tools, specialists, answers, interrupted, events, call, &input),
+                Err(error) => ToolOutput { text: error, error: true },
+            };
+            events
+                .send_blocking(Suceso::Resultado { id: call.id.clone(), texto: output.text.clone(), error: output.error })
+                .ok();
+            history.push(json!({"role":"tool","tool_call_id":call.id,"name":call.name,"content":output.text}));
+        }
+    }
+    Err(format!("native agent stopped after {MAX_REQUESTS_PER_TURN} requests without finishing"))
+}
+
+fn execute_tool(
+    tools: &NativeTools,
+    specialists: &broker::BrokerConfig,
+    answers: &Arc<Answers>,
+    interrupted: &Arc<AtomicBool>,
+    events: &Sender<Suceso>,
+    call: &client::ToolCall,
+    input: &Value,
+) -> ToolOutput {
+    if broker::role_for_tool(&call.name).is_some() {
+        return match broker::handle_tool_call(specialists, &call.name, input) {
+            Ok(summary) => ToolOutput { text: summary, error: false },
+            Err(error) => ToolOutput { text: error, error: true },
+        };
+    }
+    let command = input["command"].as_str().unwrap_or_default().to_string();
+    tools.call(&call.name, input, &mut |_| {
+        if call.name != "run_command" {
+            return true;
+        }
+        ask_to_run(events, answers, interrupted, &call.id, &command)
+    })
+}
+
+fn ask_to_run(
+    events: &Sender<Suceso>,
+    answers: &Arc<Answers>,
+    interrupted: &Arc<AtomicBool>,
+    step: &str,
+    command: &str,
+) -> bool {
+    let id = format!("native-permission-{}", uuid::Uuid::new_v4());
+    let permit = Permiso {
+        id: id.clone(),
+        paso: Some(step.into()),
+        herramienta: "Bash".into(),
+        entrada: json!({"command": command}),
+        opciones: vec![
+            OpcionPermiso::nueva("allow", "Allow once", crate::motor::ClaseOpcion::Permitir),
+            OpcionPermiso::nueva("deny", "Deny", crate::motor::ClaseOpcion::Negar),
+        ],
+        clase: ClasePermiso::Accion,
+        de: Some(ENGINE_NAME.into()),
+        avisos: vec![],
+        delicado: true,
+        held: false,
+        para_contestar: Value::Null,
+    };
+    if events.send_blocking(Suceso::Permiso(permit)).is_err() {
+        return false;
+    }
+    let until = std::time::Instant::now() + Duration::from_secs(600);
+    loop {
+        if interrupted.load(Ordering::SeqCst) {
+            return false;
+        }
+        let mut guard = answers.values.lock().unwrap_or_else(|broken| broken.into_inner());
+        if let Some(answer) = guard.remove(&id) {
+            return match answer {
+                Respuesta::Opcion(id) => matches!(id.as_str(), "allow" | "si" | "once" | "yes" | "siempre"),
+                _ => false,
+            };
+        }
+        let remaining = until.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        let _ = answers.wakes.wait_timeout(guard, remaining.min(Duration::from_millis(50)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+
+    fn local_config(root: PathBuf, port: u16) -> AgentConfig {
+        let mut config = AgentConfig::for_model(root, "ollama/ajax-9b");
+        config.client.base_url = format!("http://127.0.0.1:{port}/v1");
+        config
+    }
+
+    fn sse_server(responses: Vec<String>) -> (u16, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let mut asked = Vec::new();
+            for response in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let read = stream.read(&mut buffer).unwrap_or(0);
+                    request.extend_from_slice(&buffer[..read]);
+                    let complete = String::from_utf8_lossy(&request).split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                        let length = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+                        body.len() >= length.unwrap_or(0)
+                    });
+                    if complete || read == 0 {
+                        break;
+                    }
+                }
+                asked.push(String::from_utf8_lossy(&request).into_owned());
+                let body = format!("{response}\n\n");
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+            }
+            asked
+        });
+        (port, server)
+    }
+
+    fn until(heard: &Receiver<Suceso>, wanted: impl Fn(&Suceso) -> bool, seen: &mut Vec<Suceso>) -> Vec<Suceso> {
+        for _ in 0..300 {
+            while let Ok(event) = heard.try_recv() {
+                seen.push(event);
+            }
+            if seen.iter().any(&wanted) {
+                return seen.clone();
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        panic!("event not heard: {seen:?}");
+    }
+
+    #[test]
+    fn picker_lists_real_models_and_efforts_without_external_adapter() {
+        let list = models();
+        assert_eq!(list.first().unwrap().valor, "deepseek/deepseek-v4.1-flash-1214");
+        let deepseek = &list[0];
+        assert_eq!(deepseek.esfuerzos, ["low", "high", "max"]);
+        assert!(deepseek.detalle.contains("Kiri Agent"));
+        assert!(is_native_default_model("vercel/moonshotai/kimi-k3.1-pro"));
+        assert!(is_native_default_model("ollama/ajax-9b"));
+        assert!(!is_native_default_model("anthropic/claude-opus-5-6"));
+        assert_eq!(capabilities().de_siempre.unwrap().modelo, client::default_model());
+    }
+
+    #[test]
+    fn native_agent_streams_an_answer_and_exact_usage() {
+        let root = std::env::temp_dir().join(format!("kiri-native-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let response = [
+            r#"data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}"#,
+            r#"data: {"choices":[{"delta":{"content":"native answer"}}]}"#,
+            r#"data: {"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":6}}}"#,
+            "data: [DONE]",
+        ]
+        .join("\n\n");
+        let (port, server) = sse_server(vec![response]);
+        let (agent, heard) = KiriAgent::start(local_config(root.clone(), port));
+        let mut seen = Vec::new();
+        until(&heard, |event| matches!(event, Suceso::Sesion(_)), &mut seen);
+        assert!(!agent.session().is_empty());
+        assert_eq!(ENGINE_ID, "kiri-agent");
+        agent.dice(Orden::Mensaje { texto: "hello".into(), imagenes: vec![] });
+        until(&heard, |event| matches!(event, Suceso::FinTurno { .. }), &mut seen);
+        server.join().unwrap();
+        assert!(seen.iter().any(|event| matches!(event, Suceso::Texto(text) if text == "native answer")), "{seen:?}");
+        assert!(seen.iter().any(|event| matches!(event, Suceso::Pensando(text) if text == "thinking")));
+        assert!(seen.iter().any(|event| matches!(event, Suceso::Output(4))));
+        assert!(seen.iter().any(|event| matches!(event, Suceso::Cache(read) if read.cached == 6 && read.fresh == 3)));
+        drop(agent);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn specialists_reuse_the_broker_in_process() {
+        let root = std::env::temp_dir().join(format!("kiri-native-broker-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let (address, _request) = crate::claves::red::de_mentira::servidor(vec![(200, r#"{"choices":[{"message":{"content":"found src/main.rs"}}]}"#)]);
+        let mut specialists = broker::BrokerConfig::default();
+        specialists.roles.insert(
+            "scout".into(),
+            broker::RoleTarget { model: "ollama/ajax-9b".into(), base_url: Some(address), ..Default::default() },
+        );
+        let tools = NativeTools::new(&root).unwrap();
+        let (events, _heard) = smol::channel::unbounded();
+        let call = client::ToolCall { id: "c1".into(), name: broker::TOOL_SCOUT.into(), arguments: r#"{"query":"main"}"#.into() };
+        let output = execute_tool(&tools, &specialists, &Arc::new(Answers::default()), &Arc::new(AtomicBool::new(false)), &events, &call, &json!({"query":"main"}));
+        assert!(!output.error, "{}", output.text);
+        assert!(output.text.contains("src/main.rs") && output.text.lines().count() <= 25, "{}", output.text);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn run_command_is_held_to_allow_and_denial_returns_to_model() {
+        let root = std::env::temp_dir().join(format!("kiri-native-permission-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let first = r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"run_command","arguments":"{\"command\":\"echo no\"}"}}]}}]}
+
+data: [DONE]"#;
+        let second = r#"data: {"choices":[{"delta":{"content":"acknowledged"}}]}
+
+data: [DONE]"#;
+        let (port, server) = sse_server(vec![first.to_string(), second.to_string()]);
+        let (agent, heard) = KiriAgent::start(local_config(root.clone(), port));
+        let mut seen = Vec::new();
+        until(&heard, |event| matches!(event, Suceso::Sesion(_)), &mut seen);
+        agent.dice(Orden::Mensaje { texto: "hello".into(), imagenes: vec![] });
+        let heard_permission = until(&heard, |event| matches!(event, Suceso::Permiso(_)), &mut seen);
+        let permit = heard_permission.iter().find_map(|event| match event { Suceso::Permiso(permit) => Some(permit.clone()), _ => None }).unwrap();
+        agent.dice(Orden::Responder { permiso: permit, respuesta: Respuesta::Opcion("deny".into()) });
+        until(&heard, |event| matches!(event, Suceso::FinTurno { .. }), &mut seen);
+        server.join().unwrap();
+        assert!(seen.iter().any(|event| matches!(event, Suceso::Resultado { texto, error: true, .. } if texto == crate::motor::DICHO_QUE_NO)), "{seen:?}");
+        drop(agent);
+        std::fs::remove_dir_all(root).ok();
+    }
+}

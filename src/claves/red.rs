@@ -143,6 +143,28 @@ pub fn asks(verb: &str, peticion: &Peticion) -> Result<Respuesta, Unanswered> {
     Ok(Respuesta { estado, cuerpo })
 }
 
+/// Streams the response body to a callback as soon as bytes arrive. Used by the native agent for SSE,
+/// so deltas reach the conversation without waiting for the whole answer. A callback error stops the request.
+#[allow(dead_code)]
+pub fn streams(
+    peticion: &Peticion,
+    silence: Duration,
+    on_bytes: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> Result<(u16, Option<String>), Unanswered> {
+    struct Forward<F>(F);
+    impl<F: FnMut(&[u8]) -> std::io::Result<()>> Write for Forward<F> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            (self.0)(bytes)?;
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    llama("POST", peticion, None, silence, &mut Forward(on_bytes), |_| true, |_, _| {})
+}
+
 /// The same with these bytes as they are. What they are has to be said in the headers.
 #[cfg_attr(not(feature = "studio"), allow(dead_code))]
 pub fn sends_bytes(verb: &str, peticion: &Peticion, bytes: &[u8]) -> Result<Respuesta, Unanswered> {

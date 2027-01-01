@@ -20,6 +20,10 @@ pub mod told;
 #[allow(dead_code)]
 pub mod trim;
 
+/// The pure-Rust direct HTTP/SSE engine, with no external CLI process or Node.js.
+#[allow(dead_code)]
+pub mod native;
+
 use crate::kept::Picture;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
