@@ -152,6 +152,10 @@ pub struct Cambios {
     guardando: bool,
     /// Se está quitando o preparando algo: de uno en uno.
     tocando: bool,
+    /// Running an isolated blind diff review ("Second opinion").
+    reviewing: bool,
+    /// Concise header banner from the last blind diff review.
+    review_note: Option<String>,
     /// Lo último que se ha hecho o que no ha salido.
     dicho: Option<Dicho>,
     marcado: Marcado,
@@ -267,6 +271,8 @@ impl Cambios {
             left: None,
             guardando: false,
             tocando: false,
+            reviewing: false,
+            review_note: None,
             dicho: None,
             marcado: Marcado::nuevo(cx, |este: &mut Self, piezas, _, cx| este.dice_sus_textos(piezas, cx)),
             habia_marcado: false,
@@ -287,6 +293,126 @@ impl Cambios {
 
     fn chat(&self, hilo: u64) -> Option<&Chat> {
         self.chats.iter().find(|chat| chat.hilo == hilo)
+    }
+
+    /// Runs an isolated blind review (`@review`) off the UI thread and inserts findings as selectable
+    /// inline comments (never auto-sent). Shows a concise banner when verdict is PASS or unmatched.
+    pub(super) fn run_second_opinion(&mut self, cx: &mut Context<Self>) {
+        if self.reviewing || self.tocados.is_empty() {
+            return;
+        }
+        let config_json = crate::motor::harness::HarnessConfig::from_saved().broker_config_json();
+        let Ok(config) = serde_json::from_str::<crate::crew::broker::BrokerConfig>(&config_json) else {
+            self.review_note = Some("Review unavailable: invalid routing settings.".into());
+            cx.notify();
+            return;
+        };
+        let Some(reviewer) = config.roles.get("review").filter(|t| !t.model.trim().is_empty()) else {
+            self.review_note = Some("Configure a review model under Settings → Routing & second opinion.".into());
+            cx.notify();
+            return;
+        };
+        let reviewer_label = reviewer.model.clone();
+        let root = self.foto.raiz.clone();
+        let cancel = crate::motor::native::cancel::Cancel::new();
+        self.reviewing = true;
+        self.review_note = Some(format!("Reviewing with {reviewer_label}..."));
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            let status = std::process::Command::new("git")
+                .current_dir(&root)
+                .args(["status", "--short"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            let diff = std::process::Command::new("git")
+                .current_dir(&root)
+                .args(["diff", "HEAD"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            let mut combined = String::new();
+            if !status.trim().is_empty() {
+                combined.push_str(&format!("Status:\n{}\n\n", status.trim()));
+            }
+            if !diff.trim().is_empty() {
+                combined.push_str(&format!("Diff:\n{}", diff.trim()));
+            }
+            if combined.trim().is_empty() {
+                return Err("No diff to review.".to_string());
+            }
+            crate::crew::broker::blind_review_turn(
+                &config,
+                "Review the current worktree diff for bugs, security/edge-case breaks, and test reward hacking.",
+                None,
+                &combined,
+                None,
+                &root,
+                &cancel,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            this.update(cx, |this, cx| {
+                this.reviewing = false;
+                match outcome {
+                    Ok(verdict) if verdict.passed => {
+                        this.review_note = Some(format!("Second opinion ({reviewer_label}): PASS."));
+                    }
+                    Ok(verdict) => {
+                        let findings = crate::crew::broker::parse_review_findings(&verdict.report);
+                        let mut added = 0usize;
+                        let mut unmatched = 0usize;
+                        for finding in findings {
+                            let norm = finding.file.replace('\\', "/");
+                            let matched_path = this.tocados.iter().find(|tocado| {
+                                let p = tocado.ruta.replace('\\', "/");
+                                p == norm || p.ends_with(&format!("/{norm}")) || norm.ends_with(&format!("/{p}"))
+                            });
+                            if let Some(tocado) = matched_path {
+                                let line = finding.line.max(1) as usize;
+                                let comment = Comentario {
+                                    numero: 0,
+                                    raiz: this.foto.raiz.clone(),
+                                    ruta: tocado.ruta.clone(),
+                                    desde: line,
+                                    hasta: line,
+                                    quitadas: false,
+                                    trozo: vec![],
+                                    texto: format!("[{reviewer_label}] {}", finding.text),
+                                    mandado: None,
+                                };
+                                if Revision::pon(comment, cx).is_ok() {
+                                    added += 1;
+                                } else {
+                                    unmatched += 1;
+                                }
+                            } else {
+                                unmatched += 1;
+                            }
+                        }
+                        this.review_note = Some(if added == 0 && unmatched == 0 {
+                            format!("Second opinion ({reviewer_label}): {}", verdict.report.lines().next().unwrap_or("FAIL"))
+                        } else if unmatched > 0 {
+                            format!("Second opinion ({reviewer_label}): {added} comment(s) added, {unmatched} unmatched.")
+                        } else {
+                            format!("Second opinion ({reviewer_label}): {added} comment(s) added.")
+                        });
+                        this.rehaz(cx);
+                    }
+                    Err(error) => {
+                        this.review_note = Some(format!("Second opinion failed: {error}"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Lo último de un chat, que es lo que se pide desde él.

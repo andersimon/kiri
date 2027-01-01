@@ -5,7 +5,7 @@
 //! para que la pantalla de la conversación no sepa con cuál está hablando.
 
 pub mod acp;
-mod asks_first;
+pub(crate) mod asks_first;
 pub mod cache;
 pub mod claude;
 pub mod codex;

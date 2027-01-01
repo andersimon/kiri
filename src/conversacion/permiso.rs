@@ -122,12 +122,38 @@ impl Borrador {
     }
 }
 
+/// Routes shell-command permission requests from every AI engine (Claude, Codex, ACP/OpenCode, Kiri Agent)
+/// through the shared `asks_first::evaluate_command` evaluator (`deny > ask > allow` + `guard::is_risky_command`).
+pub fn check_shell_permission(
+    permiso: &Permiso,
+    deny: &[&str],
+    ask: &[&str],
+    allow: &[&str],
+) -> Option<crate::motor::asks_first::Decision> {
+    if !matches!(permiso.herramienta.as_str(), "Bash" | "PowerShell" | "Monitor") {
+        return None;
+    }
+    let command = permiso.entrada["command"]
+        .as_str()
+        .or_else(|| permiso.entrada["cmd"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    Some(crate::motor::asks_first::evaluate_command(command, deny, ask, allow))
+}
+
 /// Lo que se contesta sin molestar a la persona, si ha dicho que no se le pregunte nada. Claude Code sigue pidiendo
 /// permiso para algunas cosas aunque se le diga que no, y las que hablan el protocolo común, para todas.
 fn sin_molestar(modo: &str, permiso: &Permiso) -> Option<Respuesta> {
     let elige_la_persona = matches!(permiso.clase, ClasePermiso::Preguntas(_));
     // Las que ni así da por buenas: borrar el disco, o la carpeta de la persona entera.
     let orden_delicada = permiso.delicado && matches!(permiso.herramienta.as_str(), "Bash" | "PowerShell");
+    if modo == crate::motor::ONLY_IF_RISKY {
+        if let Some(decision) = check_shell_permission(permiso, &[], &crate::motor::asks_first::ASKS_FIRST, &[]) {
+            if decision != crate::motor::asks_first::Decision::Allow {
+                return None;
+            }
+        }
+    }
     if modo != SIN_PREGUNTAR || elige_la_persona || orden_delicada || permiso.held {
         return None;
     }
@@ -853,5 +879,21 @@ mod pruebas {
         assert!(!b.se_ha_visto());
         b.desde = Instant::now().checked_sub(RECIEN);
         assert!(b.se_ha_visto());
+    }
+
+    #[test]
+    fn unified_shell_permission_enforces_same_rules_across_engines() {
+        use crate::motor::asks_first::Decision;
+        for tool in ["Bash", "PowerShell", "Monitor"] {
+            let mut p = permiso(tool, ClasePermiso::Accion, false);
+            p.entrada = json!({"command": "git -C repo push"});
+            assert_eq!(super::check_shell_permission(&p, &[], &[], &["*"]), Some(Decision::Ask), "{tool}");
+            p.entrada = json!({"command": "git status"});
+            assert_eq!(super::check_shell_permission(&p, &["git status"], &["git *"], &["git status"]), Some(Decision::Deny), "{tool}");
+            assert_eq!(super::check_shell_permission(&p, &[], &["git status"], &["git status"]), Some(Decision::Ask), "{tool}");
+            assert_eq!(super::check_shell_permission(&p, &[], &[], &["git status"]), Some(Decision::Allow), "{tool}");
+        }
+        let non_shell = permiso("Read", ClasePermiso::Accion, false);
+        assert_eq!(super::check_shell_permission(&non_shell, &[], &[], &[]), None);
     }
 }
