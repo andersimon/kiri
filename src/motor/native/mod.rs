@@ -456,6 +456,478 @@ fn is_accept_defaults(text: &str) -> bool {
     matches!(text.trim().to_ascii_lowercase().as_str(), "go" | "ok" | "defaults" | "proceed")
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpecStatus {
+    Pending,
+    Done,
+    Blocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SpecTask {
+    title: String,
+    status: SpecStatus,
+    body: String,
+}
+
+/// Splits a `.kiri/spec.md` file on `## ` task headings, preserving any preamble before the first `## `.
+fn parse_spec_tasks(md: &str) -> Vec<SpecTask> {
+    let mut tasks = Vec::new();
+    let mut current_title: Option<String> = None;
+    let mut current_status = SpecStatus::Pending;
+    let mut current_lines: Vec<&str> = Vec::new();
+
+    let flush = |tasks: &mut Vec<SpecTask>,
+                 title: &mut Option<String>,
+                 status: SpecStatus,
+                 lines: &mut Vec<&str>| {
+        if let Some(title) = title.take() {
+            tasks.push(SpecTask {
+                title,
+                status,
+                body: lines.join("\n").trim().to_string(),
+            });
+            lines.clear();
+        }
+    };
+
+    for line in md.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            flush(&mut tasks, &mut current_title, current_status, &mut current_lines);
+            let h = heading.trim();
+            if let Some(rest) = h.strip_prefix("[x]").or_else(|| h.strip_prefix("[X]")) {
+                current_status = SpecStatus::Done;
+                current_title = Some(rest.trim().to_string());
+            } else if let Some(rest) = h.strip_prefix("[!]") {
+                current_status = SpecStatus::Blocked;
+                current_title = Some(rest.trim().to_string());
+            } else {
+                current_status = SpecStatus::Pending;
+                current_title = Some(h.to_string());
+            }
+            current_lines.push(line);
+        } else if current_title.is_some() {
+            current_lines.push(line);
+        }
+    }
+    flush(&mut tasks, &mut current_title, current_status, &mut current_lines);
+    tasks
+}
+
+/// Rewrites the `task_index`-th `## ` heading in `path` with `marker` (e.g. `"[x]"` or `"[!]"`) atomically.
+fn mark_spec_task(path: &Path, task_index: usize, marker: &str) -> std::io::Result<()> {
+    let text = std::fs::read_to_string(path)?;
+    let mut seen = 0usize;
+    let mut out = Vec::new();
+    let mut replaced = false;
+    for line in text.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            if seen == task_index {
+                let mut clean = heading.trim();
+                for prefix in ["[x]", "[X]", "[!]"] {
+                    if let Some(rest) = clean.strip_prefix(prefix) {
+                        clean = rest.trim();
+                        break;
+                    }
+                }
+                out.push(format!("## {marker} {clean}"));
+                replaced = true;
+            } else {
+                out.push(line.to_string());
+            }
+            seen += 1;
+        } else {
+            out.push(line.to_string());
+        }
+    }
+    if !replaced {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "task heading not found"));
+    }
+    let mut rebuilt = out.join("\n");
+    if text.ends_with('\n') {
+        rebuilt.push('\n');
+    }
+    let tmp = path.with_extension("md.tmp");
+    std::fs::write(&tmp, rebuilt.as_bytes())?;
+    std::fs::rename(&tmp, path)
+}
+
+fn parse_run_minutes(arg: &str) -> u64 {
+    arg.trim().parse::<u64>().unwrap_or(60).clamp(5, 180)
+}
+
+fn short_task_title(title: &str) -> String {
+    let cleaned = title.trim();
+    let clipped: String = cleaned.chars().take(60).collect();
+    if clipped.is_empty() { "spec task".into() } else { clipped }
+}
+
+fn commit_task_changes(root: &Path, title: &str) -> Option<String> {
+    let status = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["status", "--porcelain"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    if String::from_utf8_lossy(&status.stdout).trim().is_empty() {
+        return None;
+    }
+    let added = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["add", "-A", "--", ".", ":!.kiri", ":!*.exe", ":!*.old"])
+        .output()
+        .ok()
+        .is_some_and(|o| o.status.success());
+    if !added {
+        return None;
+    }
+    let staged = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["diff", "--cached", "--quiet"])
+        .status()
+        .ok()?;
+    if staged.success() {
+        return None;
+    }
+    let message = format!("kiri: {}", short_task_title(title));
+    let committed = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["commit", "-m", &message])
+        .output()
+        .ok()
+        .is_some_and(|o| o.status.success());
+    if !committed {
+        return None;
+    }
+    std::process::Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn escalation_client(specialists: &broker::BrokerConfig, code_model: &str) -> Option<(&'static str, ClientConfig)> {
+    fn bare(m: &str) -> &str {
+        m.strip_prefix("vercel/").unwrap_or(m).trim()
+    }
+    let code_bare = bare(code_model);
+    for role in ["escalate", "plan"] {
+        if let Some(target) = specialists.roles.get(role).filter(|t| !t.model.trim().is_empty()) {
+            if let Some(cfg) = broker::client_for_target(specialists, target) {
+                if bare(&cfg.model) != code_bare {
+                    return Some((role, cfg));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn format_spec_status(tasks: &[SpecTask]) -> String {
+    let mut out = Vec::new();
+    for (i, task) in tasks.iter().enumerate() {
+        let label = match task.status {
+            SpecStatus::Done => "[x]",
+            SpecStatus::Blocked => "[!]",
+            SpecStatus::Pending => "[ ]",
+        };
+        out.push(format!("{}. {label} {}", i + 1, task.title));
+    }
+    out.join("\n")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_spec_queue(
+    client: &mut ClientConfig,
+    tools: &NativeTools,
+    tools_schema: &[Value],
+    events: &Sender<Suceso>,
+    answers: &Arc<Answers>,
+    cancel: &Arc<Cancel>,
+    mode: PermissionMode,
+    specialists: &broker::BrokerConfig,
+    root: &Path,
+    spec_path: &Path,
+    budget_minutes: u64,
+) {
+    let emit = |event| events.send_blocking(event).is_ok();
+    let raw = match std::fs::read_to_string(spec_path) {
+        Ok(text) => text,
+        Err(error) => {
+            emit(Suceso::FinTurno { error: Some(format!("Cannot read {}: {error}", spec_path.display())) });
+            return;
+        }
+    };
+    let tasks = parse_spec_tasks(&raw);
+    if tasks.is_empty() {
+        emit(Suceso::Texto("No tasks found in .kiri/spec.md.\n".into()));
+        emit(Suceso::FinTexto);
+        emit(Suceso::FinTurno { error: None });
+        return;
+    }
+    let total = tasks.len();
+    let started = Instant::now();
+    let budget = Duration::from_secs(budget_minutes * 60);
+    let rules = std::fs::read_to_string(root.join("AGENTS.md"))
+        .ok()
+        .map(|s| s.trim().chars().take(2_500).collect::<String>())
+        .filter(|s| !s.is_empty());
+    let has_reviewer = specialists.roles.get("review").is_some_and(|t| !t.model.trim().is_empty());
+
+    let mut completed: Vec<String> = Vec::new();
+    let mut done_count = 0usize;
+    let mut blocked_count = 0usize;
+    let mut consecutive_failures = 0usize;
+
+    for (idx, task) in tasks.iter().enumerate() {
+        if task.status == SpecStatus::Done {
+            completed.push(format!("- {}", task.title));
+            continue;
+        }
+        if task.status != SpecStatus::Pending {
+            continue;
+        }
+        if cancel.is_stopped() || started.elapsed() >= budget {
+            break;
+        }
+        emit(Suceso::Texto(format!("Starting task {}/{total}: {}\n", idx + 1, task.title)));
+        emit(Suceso::FinTexto);
+
+        let mut user_msg = String::new();
+        if let Some(rules_text) = &rules {
+            user_msg.push_str(&format!("<project_rules>\n{rules_text}\n</project_rules>\n\n"));
+        }
+        if !completed.is_empty() {
+            user_msg.push_str(&format!("<completed_tasks>\n{}\n</completed_tasks>\n\n", completed.join("\n")));
+        }
+        user_msg.push_str(&format!("<kiri_plan>\n{}\n</kiri_plan>\n\nExecute this task, verify, and stop.", task.body));
+
+        let mut task_history = vec![
+            json!({"role": "system", "content": prompt::system_prompt()}),
+            json!({"role": "user", "content": user_msg}),
+        ];
+
+        let mut task_err: Option<String> = None;
+        let mut outcome = match run_turn(
+            client,
+            tools,
+            &mut task_history,
+            tools_schema,
+            events,
+            answers,
+            cancel,
+            mode,
+            specialists,
+            true,
+            45,
+        ) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                task_err = Some(error);
+                TurnOutcome::default()
+            }
+        };
+
+        if task_err.is_none()
+            && outcome.edited
+            && !outcome.verified_after_last_edit
+            && plan_has_verify_line(Some(&task.body))
+            && !cancel.is_stopped()
+        {
+            task_history.push(json!({
+                "role": "user",
+                "content": "Run the Verification & Build check from <kiri_plan> before finishing."
+            }));
+            match run_turn(
+                client,
+                tools,
+                &mut task_history,
+                tools_schema,
+                events,
+                answers,
+                cancel,
+                mode,
+                specialists,
+                true,
+                10,
+            ) {
+                Ok(v) => {
+                    outcome.edited |= v.edited;
+                    if v.verified_after_last_edit {
+                        outcome.verified_after_last_edit = true;
+                        outcome.last_verify_output = v.last_verify_output;
+                    }
+                }
+                Err(error) => task_err = Some(error),
+            }
+        }
+
+        let mut passed = task_err.is_none();
+        let mut fail_reason = task_err.clone().unwrap_or_default();
+
+        if passed && has_reviewer && !cancel.is_stopped() {
+            let mut review_passed = false;
+            for fix_round in 0..=2 {
+                let diff = capture_worktree_diff(root);
+                if diff.trim().is_empty() {
+                    review_passed = true;
+                    break;
+                }
+                emit(Suceso::Texto("Blind reviewing with @review...\n".into()));
+                emit(Suceso::FinTexto);
+                match broker::blind_review_turn(
+                    specialists,
+                    &task.title,
+                    Some(&task.body),
+                    &diff,
+                    outcome.last_verify_output.as_deref(),
+                    root,
+                    cancel,
+                ) {
+                    Ok(verdict) if verdict.passed => {
+                        review_passed = true;
+                        break;
+                    }
+                    Ok(verdict) => {
+                        fail_reason = verdict.report.clone();
+                        if fix_round < 2 && !cancel.is_stopped() {
+                            task_history.push(json!({
+                                "role": "user",
+                                "content": format!(
+                                    "Fix ONLY these blocking review findings, re-verify, and stop:\n<kiri_review>\n{}\n</kiri_review>",
+                                    verdict.report
+                                )
+                            }));
+                            match run_turn(
+                                client,
+                                tools,
+                                &mut task_history,
+                                tools_schema,
+                                events,
+                                answers,
+                                cancel,
+                                mode,
+                                specialists,
+                                true,
+                                20,
+                            ) {
+                                Ok(fix) => {
+                                    if fix.verified_after_last_edit {
+                                        outcome.verified_after_last_edit = true;
+                                        outcome.last_verify_output = fix.last_verify_output;
+                                    }
+                                }
+                                Err(error) => {
+                                    fail_reason = error;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        fail_reason = error;
+                        break;
+                    }
+                }
+            }
+            passed = review_passed;
+        }
+
+        // One automatic rescue attempt with @escalate or @plan when coder fails.
+        if !passed && !cancel.is_stopped() && fail_reason != client::STOPPED {
+            if let Some((esc_role, mut esc_client)) = escalation_client(specialists, &client.model) {
+                emit(Suceso::Texto(format!("Escalating task to @{esc_role}...\n")));
+                emit(Suceso::FinTexto);
+                task_history.push(json!({
+                    "role": "user",
+                    "content": format!("The previous attempt failed. Resolve these issues cleanly, verify, and stop:\n{fail_reason}")
+                }));
+                match run_turn(
+                    &mut esc_client,
+                    tools,
+                    &mut task_history,
+                    tools_schema,
+                    events,
+                    answers,
+                    cancel,
+                    mode,
+                    specialists,
+                    true,
+                    25,
+                ) {
+                    Ok(esc_outcome) => {
+                        if esc_outcome.verified_after_last_edit {
+                            outcome.verified_after_last_edit = true;
+                            outcome.last_verify_output = esc_outcome.last_verify_output;
+                        }
+                        if has_reviewer {
+                            let diff = capture_worktree_diff(root);
+                            if diff.trim().is_empty() {
+                                passed = true;
+                            } else if let Ok(verdict) = broker::blind_review_turn(
+                                specialists,
+                                &task.title,
+                                Some(&task.body),
+                                &diff,
+                                outcome.last_verify_output.as_deref(),
+                                root,
+                                cancel,
+                            ) {
+                                passed = verdict.passed;
+                                if !passed {
+                                    fail_reason = verdict.report;
+                                }
+                            }
+                        } else {
+                            passed = true;
+                        }
+                    }
+                    Err(error) => {
+                        fail_reason = error;
+                    }
+                }
+            }
+        }
+
+        if cancel.is_stopped() {
+            break;
+        }
+
+        let elapsed_min = started.elapsed().as_secs() / 60;
+        if passed {
+            mark_spec_task(spec_path, idx, "[x]").ok();
+            let hash = commit_task_changes(root, &task.title).unwrap_or_else(|| "no-diff".into());
+            completed.push(format!("- {} ({hash})", task.title));
+            done_count += 1;
+            consecutive_failures = 0;
+            emit(Suceso::Texto(format!("✓ Task {}/{total} done ({hash}) — {elapsed_min}m elapsed\n", idx + 1)));
+            emit(Suceso::FinTexto);
+        } else {
+            mark_spec_task(spec_path, idx, "[!]").ok();
+            blocked_count += 1;
+            consecutive_failures += 1;
+            let short_reason: String = fail_reason.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(240).collect();
+            emit(Suceso::Texto(format!("! Task {}/{total} blocked: {short_reason}\n", idx + 1)));
+            emit(Suceso::FinTexto);
+            if consecutive_failures >= 2 {
+                emit(Suceso::Texto("Stopping queue after 2 consecutive blocked tasks.\n".into()));
+                emit(Suceso::FinTexto);
+                break;
+            }
+        }
+    }
+
+    let elapsed_min = started.elapsed().as_secs() / 60;
+    emit(Suceso::Texto(format!(
+        "Queue finished: {done_count} done, {blocked_count} blocked, {elapsed_min}m elapsed.\n"
+    )));
+    emit(Suceso::FinTexto);
+    emit(Suceso::FinTurno { error: None });
+}
+
 fn worker(
     config: AgentConfig,
     pending: mpsc::Receiver<Command>,
@@ -510,6 +982,39 @@ fn worker(
                     }
                 }
                 let trimmed = text.trim();
+                if trimmed.eq_ignore_ascii_case("/run status") {
+                    let spec_path = root.join(".kiri/spec.md");
+                    let summary = match std::fs::read_to_string(&spec_path) {
+                        Ok(md) => {
+                            let tasks = parse_spec_tasks(&md);
+                            if tasks.is_empty() { "No tasks in .kiri/spec.md.\n".into() } else { format!("{}\n", format_spec_status(&tasks)) }
+                        }
+                        Err(_) => "No .kiri/spec.md found.\n".into(),
+                    };
+                    emit(Suceso::Texto(summary));
+                    emit(Suceso::FinTexto);
+                    emit(Suceso::FinTurno { error: None });
+                    continue;
+                }
+                if trimmed == "/run" || trimmed.strip_prefix("/run").is_some_and(|rest| rest.starts_with(char::is_whitespace)) {
+                    let arg = trimmed.strip_prefix("/run").unwrap_or("").trim();
+                    let minutes = parse_run_minutes(arg);
+                    let spec_path = root.join(".kiri/spec.md");
+                    run_spec_queue(
+                        &mut client,
+                        &tools,
+                        &tools_schema,
+                        &events,
+                        &answers,
+                        &cancel,
+                        mode,
+                        &specialists,
+                        &root,
+                        &spec_path,
+                        minutes,
+                    );
+                    continue;
+                }
                 if trimmed.eq_ignore_ascii_case("/grill cancel") {
                     grill = None;
                     emit(Suceso::Texto("Grill cancelled.\n".into()));
@@ -546,16 +1051,35 @@ fn worker(
                 let mut text = text;
                 let mut plan_spec: Option<String> = None;
                 if let Some(state) = grill.take() {
-                    let answers = if is_accept_defaults(&original_text) {
+                    let grill_answers = if is_accept_defaults(&original_text) {
                         "Accept all recommended defaults."
                     } else {
                         original_text.trim()
                     };
-                    match broker::grill_to_spec(&specialists, &state.topic, &state.questions, answers, &root, &cancel) {
+                    match broker::grill_to_spec(&specialists, &state.topic, &state.questions, grill_answers, &root, &cancel) {
                         Ok(spec) if !spec.trim().is_empty() => {
                             let spec_dir = root.join(".kiri");
+                            let spec_path = spec_dir.join("spec.md");
                             let _ = std::fs::create_dir_all(&spec_dir);
-                            let _ = std::fs::write(spec_dir.join("spec.md"), spec.trim());
+                            let _ = std::fs::write(&spec_path, spec.trim());
+                            if parse_spec_tasks(spec.trim()).len() >= 2 {
+                                emit(Suceso::Texto("Spec saved to .kiri/spec.md; running task queue...\n".into()));
+                                emit(Suceso::FinTexto);
+                                run_spec_queue(
+                                    &mut client,
+                                    &tools,
+                                    &tools_schema,
+                                    &events,
+                                    &answers,
+                                    &cancel,
+                                    mode,
+                                    &specialists,
+                                    &root,
+                                    &spec_path,
+                                    60,
+                                );
+                                continue;
+                            }
                             emit(Suceso::Texto("Spec saved to .kiri/spec.md; executing plan...\n".into()));
                             emit(Suceso::FinTexto);
                             text = format!("<kiri_plan>\n{}\n</kiri_plan>\n\n{}", spec.trim(), state.topic);
@@ -1566,6 +2090,133 @@ data: [DONE]"#;
         let spec = std::fs::read_to_string(&spec_path).unwrap();
         assert!(spec.contains("## Task 1"));
         assert!(seen.iter().any(|e| matches!(e, Suceso::Texto(t) if t.contains("implemented spec"))));
+        drop(agent);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn parse_spec_tasks_and_mark_spec_task_round_trip() {
+        let root = std::env::temp_dir().join(format!("kiri-native-spec-parse-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let spec_path = root.join("spec.md");
+        let md = "# Title\nPreamble line.\n\n## [x] Task 1: Done\nBody 1\n\n## Task 2: Pending\nBody 2\n\n## [!] Task 3: Blocked\nBody 3\n";
+        std::fs::write(&spec_path, md).unwrap();
+        let tasks = parse_spec_tasks(md);
+        assert_eq!(tasks.len(), 3);
+        assert_eq!(tasks[0].status, SpecStatus::Done);
+        assert_eq!(tasks[1].status, SpecStatus::Pending);
+        assert_eq!(tasks[2].status, SpecStatus::Blocked);
+        mark_spec_task(&spec_path, 1, "[x]").unwrap();
+        mark_spec_task(&spec_path, 2, "[x]").unwrap();
+        let reloaded = parse_spec_tasks(&std::fs::read_to_string(&spec_path).unwrap());
+        assert!(reloaded.iter().all(|t| t.status == SpecStatus::Done));
+        assert!(reloaded[1].body.contains("Body 2"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn spec_queue_runs_two_tasks_with_fresh_history_and_one_finturno() {
+        let root = std::env::temp_dir().join(format!("kiri-native-spec-queue-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".kiri")).unwrap();
+        std::fs::write(root.join("a.txt"), "old1\n").unwrap();
+        std::fs::write(root.join("b.txt"), "old2\n").unwrap();
+        let spec_path = root.join(".kiri/spec.md");
+        std::fs::write(
+            &spec_path,
+            "# Plan\n\n## Task 1: Edit a\nEdit a.txt\n\n## Task 2: Edit b\nEdit b.txt\n",
+        )
+        .unwrap();
+        let (coder_url, coder_reqs) = crate::claves::red::de_mentira::servidor(vec![
+            (
+                200,
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"t1\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\"}\"}}]}}]}\n\ndata: [DONE]\n\n",
+            ),
+            (200, "data: {\"choices\":[{\"delta\":{\"content\":\"task1 done\"}}]}\n\ndata: [DONE]\n\n"),
+            (200, "data: {\"choices\":[{\"delta\":{\"content\":\"task2 done\"}}]}\n\ndata: [DONE]\n\n"),
+        ]);
+        let config = AgentConfig {
+            root: root.clone(),
+            client: ClientConfig { base_url: coder_url, model: "coder-m".into(), effort: None },
+            specialists: broker::BrokerConfig::default(),
+        };
+        let (agent, heard) = KiriAgent::start(config);
+        let mut seen = Vec::new();
+        until(&heard, |event| matches!(event, Suceso::Sesion(_)), &mut seen);
+        agent.dice(Orden::Mensaje { texto: "/run".into(), imagenes: vec![] });
+        until(&heard, |event| matches!(event, Suceso::FinTurno { .. }), &mut seen);
+        std::thread::sleep(Duration::from_millis(50));
+        while let Ok(ev) = heard.try_recv() {
+            seen.push(ev);
+        }
+        let fin_count = seen.iter().filter(|e| matches!(e, Suceso::FinTurno { .. })).count();
+        assert_eq!(fin_count, 1, "expected exactly one FinTurno");
+        let reqs: Vec<String> = coder_reqs.try_iter().collect();
+        assert!(reqs.len() >= 3, "expected 3 requests, got {}", reqs.len());
+        assert!(!reqs[2].contains("old1"), "task 2 history leaked task 1 tool output: {}", reqs[2]);
+        let after = parse_spec_tasks(&std::fs::read_to_string(&spec_path).unwrap());
+        assert!(after.iter().all(|t| t.status == SpecStatus::Done));
+        drop(agent);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn spec_queue_escalates_once_and_stops_after_two_consecutive_failures() {
+        let root = std::env::temp_dir().join(format!("kiri-native-spec-esc-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".kiri")).unwrap();
+        std::fs::write(root.join("a.txt"), "v0\n").unwrap();
+        std::process::Command::new("git").current_dir(&root).args(["init"]).output().ok();
+        std::process::Command::new("git").current_dir(&root).args(["add", "a.txt"]).output().ok();
+        std::process::Command::new("git")
+            .current_dir(&root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"])
+            .output()
+            .ok();
+        std::fs::write(root.join("a.txt"), "dirty\n").unwrap();
+        let spec_path = root.join(".kiri/spec.md");
+        std::fs::write(
+            &spec_path,
+            "# Plan\n\n## Task 1: Fail 1\nDo 1\n\n## Task 2: Fail 2\nDo 2\n\n## Task 3: Skipped\nDo 3\n",
+        )
+        .unwrap();
+        let coder_sse = "data: {\"choices\":[{\"delta\":{\"content\":\"tried\"}}]}\n\ndata: [DONE]\n\n";
+        let (coder_url, _coder_reqs) = crate::claves::red::de_mentira::servidor(vec![
+            (200, coder_sse), (200, coder_sse), (200, coder_sse),
+            (200, coder_sse), (200, coder_sse), (200, coder_sse),
+        ]);
+        let (esc_url, esc_reqs) = crate::claves::red::de_mentira::servidor(vec![
+            (200, "data: {\"choices\":[{\"delta\":{\"content\":\"rescue1\"}}]}\n\ndata: [DONE]\n\n"),
+            (200, "data: {\"choices\":[{\"delta\":{\"content\":\"rescue2\"}}]}\n\ndata: [DONE]\n\n"),
+        ]);
+        let fail_sse = "data: {\"choices\":[{\"delta\":{\"content\":\"VERDICT: FAIL\\na.txt:1 — bad — fix\"}}]}\n\ndata: [DONE]\n\n";
+        let (review_url, _review_reqs) = crate::claves::red::de_mentira::servidor(vec![
+            (200, fail_sse), (200, fail_sse), (200, fail_sse), (200, fail_sse),
+            (200, fail_sse), (200, fail_sse), (200, fail_sse), (200, fail_sse),
+        ]);
+        let mut specialists = broker::BrokerConfig::default();
+        specialists.roles.insert(
+            "review".into(),
+            broker::RoleTarget { model: "ollama/review-m".into(), base_url: Some(review_url), ..Default::default() },
+        );
+        specialists.roles.insert(
+            "escalate".into(),
+            broker::RoleTarget { model: "ollama/esc-m".into(), base_url: Some(esc_url), ..Default::default() },
+        );
+        let config = AgentConfig {
+            root: root.clone(),
+            client: ClientConfig { base_url: coder_url, model: "coder-m".into(), effort: None },
+            specialists,
+        };
+        let (agent, heard) = KiriAgent::start(config);
+        let mut seen = Vec::new();
+        until(&heard, |event| matches!(event, Suceso::Sesion(_)), &mut seen);
+        agent.dice(Orden::Mensaje { texto: "/run".into(), imagenes: vec![] });
+        until(&heard, |event| matches!(event, Suceso::FinTurno { .. }), &mut seen);
+        let esc_count = esc_reqs.try_iter().count();
+        assert_eq!(esc_count, 2, "expected one escalation per failed task");
+        let after = parse_spec_tasks(&std::fs::read_to_string(&spec_path).unwrap());
+        assert_eq!(after[0].status, SpecStatus::Blocked);
+        assert_eq!(after[1].status, SpecStatus::Blocked);
+        assert_eq!(after[2].status, SpecStatus::Pending, "task 3 must remain Pending after 2 consecutive failures");
         drop(agent);
         std::fs::remove_dir_all(root).ok();
     }

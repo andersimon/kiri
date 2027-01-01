@@ -665,6 +665,15 @@ fn plan_client(config: &BrokerConfig, target: &RoleTarget) -> client::ClientConf
     plan_client
 }
 
+/// Builds a `ClientConfig` for an HTTP-capable specialist role target, or `None` for CLI targets.
+#[allow(dead_code)]
+pub(crate) fn client_for_target(config: &BrokerConfig, target: &RoleTarget) -> Option<client::ClientConfig> {
+    match dispatch_for(target).ok()? {
+        Dispatch::Direct => Some(plan_client(config, target)),
+        Dispatch::Cli(_) => None,
+    }
+}
+
 fn project_file_list(root: &Path, max_files: usize) -> Vec<String> {
     let mut files = Vec::new();
     let mut stack = vec![root.to_path_buf()];
