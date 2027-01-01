@@ -8,6 +8,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -34,6 +36,12 @@ pub struct RoleTarget {
 #[serde(default)]
 pub struct BrokerConfig {
     pub roles: BTreeMap<String, RoleTarget>,
+    /// Optional fallback target per role, tried once when the primary target fails.
+    #[serde(default)]
+    pub fallbacks: BTreeMap<String, RoleTarget>,
+    /// Project folder CLI specialists run in. Set in process by kiri's native engine host.
+    #[serde(default)]
+    pub project_root: Option<PathBuf>,
     pub ollama_url: String,
     pub llama_url: String,
 }
@@ -42,6 +50,8 @@ impl Default for BrokerConfig {
     fn default() -> Self {
         Self {
             roles: BTreeMap::new(),
+            fallbacks: BTreeMap::new(),
+            project_root: None,
             ollama_url: std::env::var("KIRI_OLLAMA_URL").unwrap_or_else(|_| "http://localhost:11434".into()),
             llama_url: std::env::var("KIRI_LLAMA_URL").unwrap_or_else(|_| "http://localhost:8080".into()),
         }
@@ -295,6 +305,117 @@ fn env_key(names: &[&str]) -> Option<String> {
     names.iter().find_map(|name| std::env::var(name).ok().filter(|key| !key.trim().is_empty()))
 }
 
+/// Which engine handles a specialist target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dispatch {
+    /// Direct HTTP request to an OpenAI-compatible endpoint (Vercel Gateway, Ollama, llama.cpp, ...).
+    Direct,
+    /// Single-turn non-interactive run through kiri's adapter for a CLI/ACP program.
+    Cli(CliEngine),
+}
+
+/// CLI/ACP engines that can serve one specialist call through kiri's engine adapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliEngine {
+    Claude,
+    Codex,
+    Antigravity,
+    OpenCode,
+    Copilot,
+    Grok,
+    Gemini,
+}
+
+/// A single-turn CLI/ACP specialist runner supplied by kiri's native engine host.
+/// The standalone MCP helper has no engine adapters, so it leaves this unset.
+pub type CliAdapter = fn(role: &str, engine: CliEngine, target: &RoleTarget, prompt: &str, root: &Path) -> Result<String, String>;
+
+static CLI_ADAPTER: RwLock<Option<CliAdapter>> = RwLock::new(None);
+
+/// Registers the in-process CLI single-turn adapter used for CLI-backed specialists.
+#[allow(dead_code)]
+pub fn set_cli_adapter(adapter: CliAdapter) {
+    *CLI_ADAPTER.write().unwrap_or_else(|broken| broken.into_inner()) = Some(adapter);
+}
+
+fn provider_cli(name: &str) -> Option<CliEngine> {
+    match name {
+        "claude" | "claude-code" | "claudecode" | "claude code" => Some(CliEngine::Claude),
+        "codex" | "codex-cli" => Some(CliEngine::Codex),
+        "antigravity" | "agy" | "google-antigravity" => Some(CliEngine::Antigravity),
+        "opencode" => Some(CliEngine::OpenCode),
+        "copilot" | "github-copilot" => Some(CliEngine::Copilot),
+        "grok" | "grok-cli" => Some(CliEngine::Grok),
+        "gemini" | "gemini-cli" => Some(CliEngine::Gemini),
+        _ => None,
+    }
+}
+
+fn is_direct_name(name: &str) -> bool {
+    matches!(
+        name,
+        "vercel"
+            | "ai-gateway"
+            | "gateway"
+            | "token-pass"
+            | "openai"
+            | "openai-compatible"
+            | "openai_compatible"
+            | "ollama"
+            | "local"
+            | "llama"
+            | "llama.cpp"
+            | "llamacpp"
+            | "kiri-agent"
+            | "kiri_agent"
+            | "kiriagent"
+            | "kiri"
+            | "native"
+            | "deepseek"
+            | "moonshot"
+            | "moonshotai"
+            | "zai"
+            | "amazon"
+            | "kimi"
+    )
+}
+
+/// Decides whether a role target is spoken to directly or through a CLI engine adapter.
+/// Direct HTTP is chosen for Kiri Agent, Vercel/OpenAI-compatible, Ollama and llama.cpp targets;
+/// CLI/ACP engine names route through their adapter. An unknown name is never sent to Vercel by
+/// default: it is reported unless its provider, prefix or base URL clearly names a direct endpoint.
+pub fn dispatch_for(target: &RoleTarget) -> Result<Dispatch, String> {
+    let raw = target.model.trim();
+    if raw.is_empty() {
+        return Err("the specialist has no model configured in kiri".into());
+    }
+    let provider = target.provider.as_deref().unwrap_or("").trim().to_lowercase();
+    if let Some(engine) = provider_cli(&provider) {
+        return Ok(Dispatch::Cli(engine));
+    }
+    if is_direct_name(&provider) {
+        return Ok(Dispatch::Direct);
+    }
+    let prefix = raw
+        .split_once('/')
+        .filter(|(prefix, rest)| !rest.starts_with('/') && prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+        .map_or("", |(prefix, _)| prefix)
+        .to_lowercase();
+    if let Some(engine) = provider_cli(&prefix) {
+        return Ok(Dispatch::Cli(engine));
+    }
+    if is_direct_name(&prefix)
+        || raw.contains("localhost:")
+        || raw.contains("127.0.0.1:")
+        || target.base_url.as_deref().is_some_and(|base| !base.trim().is_empty())
+    {
+        return Ok(Dispatch::Direct);
+    }
+    Err(format!(
+        "specialist model `{raw}` is neither a direct HTTP model (Kiri Agent, Vercel/OpenAI-compatible, Ollama, llama.cpp) nor a configured CLI provider (claude, codex, antigravity/agy, opencode)"
+    ))
+}
+
 fn resolve(config: &BrokerConfig, target: &RoleTarget) -> Result<Resolved, String> {
     let raw = target.model.trim();
     if raw.is_empty() {
@@ -392,12 +513,14 @@ fn extract_chat_content(value: &Value) -> Option<String> {
     value["response"].as_str().map(String::from)
 }
 
-/// Calls the specialist model configured for `role` and returns its raw answer.
-pub fn call_specialist(config: &BrokerConfig, role: &str, prompt: &str) -> Result<String, String> {
-    let target = config
-        .roles
-        .get(role)
-        .ok_or_else(|| format!("no specialist model is assigned to `{role}` in kiri's crew settings"))?;
+/// Normalizes a specialist failure reason to one nonempty compact line.
+fn normalize_error(error: &str) -> String {
+    let collapsed: String = error.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clipped: String = collapsed.chars().take(400).collect();
+    if clipped.is_empty() { "specialist failed without a reason".into() } else { clipped }
+}
+
+fn direct_call(config: &BrokerConfig, role: &str, target: &RoleTarget, prompt: &str) -> Result<String, String> {
     let resolved = resolve(config, target)?;
     if !resolved.local && resolved.api_key.is_none() {
         return Err(format!(
@@ -424,6 +547,72 @@ pub fn call_specialist(config: &BrokerConfig, role: &str, prompt: &str) -> Resul
     let response = http_post_json(&resolved.endpoint, &headers, &body.to_string(), Duration::from_secs(90))?;
     let parsed: Value = serde_json::from_str(&response).map_err(|error| format!("specialist response was not JSON: {error}"))?;
     extract_chat_content(&parsed).ok_or_else(|| "specialist response had no message content".to_string())
+}
+
+fn project_root(config: &BrokerConfig) -> Result<PathBuf, String> {
+    if let Some(root) = config.project_root.as_ref().filter(|root| root.is_dir()) {
+        return Ok(root.clone());
+    }
+    std::env::current_dir().map_err(|error| format!("specialist has no project folder: {error}"))
+}
+
+fn cli_call(role: &str, engine: CliEngine, target: &RoleTarget, prompt: &str, root: &Path) -> Result<String, String> {
+    let adapter = *CLI_ADAPTER.read().unwrap_or_else(|broken| broken.into_inner());
+    let Some(adapter) = adapter else {
+        return Err(format!(
+            "CLI specialist `{}` needs kiri's engine adapter, which is unavailable here",
+            target.model
+        ));
+    };
+    let answer = adapter(role, engine, target, prompt, root)?;
+    let trimmed = answer.trim();
+    if trimmed.is_empty() {
+        return Err("CLI specialist returned no answer".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn run_target(config: &BrokerConfig, role: &str, target: &RoleTarget, prompt: &str) -> Result<String, String> {
+    match dispatch_for(target)? {
+        Dispatch::Direct => direct_call(config, role, target, prompt),
+        Dispatch::Cli(engine) => {
+            let root = project_root(config)?;
+            cli_call(role, engine, target, prompt, &root)
+        }
+    }
+}
+
+fn combined_failure(primary_model: &str, primary: &str, fallback: Option<(&str, &str)>) -> String {
+    match fallback {
+        Some((model, error)) => normalize_error(&format!(
+            "primary specialist `{primary_model}` failed: {}; fallback `{model}` failed: {}",
+            normalize_error(primary),
+            normalize_error(error)
+        )),
+        None => normalize_error(primary),
+    }
+}
+
+/// Calls the specialist model configured for `role` and returns its raw answer.
+/// A configured fallback target is retried once, and otherwise the primary failure is returned.
+pub fn call_specialist(config: &BrokerConfig, role: &str, prompt: &str) -> Result<String, String> {
+    let target = config
+        .roles
+        .get(role)
+        .ok_or_else(|| format!("no specialist model is assigned to `{role}` in kiri's crew settings"))?;
+    match run_target(config, role, target, prompt) {
+        Ok(answer) => Ok(answer),
+        Err(primary) => {
+            if let Some(fallback) = config.fallbacks.get(role).filter(|target| !target.model.trim().is_empty()) {
+                match run_target(config, role, fallback, prompt) {
+                    Ok(answer) => Ok(answer),
+                    Err(second) => Err(combined_failure(&target.model, &primary, Some((&fallback.model, &second)))),
+                }
+            } else {
+                Err(combined_failure(&target.model, &primary, None))
+            }
+        }
+    }
 }
 
 /// Asks the configured `plan` specialist for a concise surgical spec for one coding turn.
@@ -456,17 +645,16 @@ fn plan_client(config: &BrokerConfig, target: &RoleTarget) -> client::ClientConf
     plan_client
 }
 
-#[allow(dead_code)]
-pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std::path::Path) -> Result<String, String> {
-    let target = config
-        .roles
-        .get("plan")
-        .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
-    let plan_client = plan_client(config, target);
+fn plan_instructions(user_message: &str) -> String {
     let clipped: String = user_message.chars().take(6_000).collect();
-    let prompt = format!(
+    format!(
         "Return only a concise surgical spec for the coding request below. Inspect the actual repository with read-only tools before specifying coordinates: at most 8 model requests total, no writes or shell. Tools are scoped to the project root. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.\n\nRequest:\n{clipped}"
-    );
+    )
+}
+
+fn plan_direct(config: &BrokerConfig, target: &RoleTarget, user_message: &str, root: &Path) -> Result<String, String> {
+    let plan_client = plan_client(config, target);
+    let prompt = plan_instructions(user_message);
     let mut history = vec![
         json!({"role": "system", "content": "You are a read-only repository planning specialist. Use only search_files and read_file; never propose unverified line coordinates."}),
         json!({"role": "user", "content": prompt}),
@@ -504,6 +692,42 @@ pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std
         }
     }
     Err("planner reached its 8-request cap without producing a spec".into())
+}
+
+fn plan_run(config: &BrokerConfig, target: &RoleTarget, user_message: &str, root: &Path) -> Result<String, String> {
+    match dispatch_for(target)? {
+        Dispatch::Direct => plan_direct(config, target, user_message, root),
+        Dispatch::Cli(engine) => {
+            let instructions = plan_instructions(user_message);
+            let answer = cli_call("plan", engine, target, &instructions, root)?;
+            if answer.trim().is_empty() {
+                Err("plan specialist returned no spec".into())
+            } else {
+                Ok(answer.trim().to_string())
+            }
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_task_at(config: &BrokerConfig, user_message: &str, root: &std::path::Path) -> Result<String, String> {
+    let target = config
+        .roles
+        .get("plan")
+        .ok_or_else(|| "no specialist model is assigned to `plan` in kiri's crew settings".to_string())?;
+    match plan_run(config, target, user_message, root) {
+        Ok(spec) => Ok(spec),
+        Err(primary) => {
+            if let Some(fallback) = config.fallbacks.get("plan").filter(|target| !target.model.trim().is_empty()) {
+                match plan_run(config, fallback, user_message, root) {
+                    Ok(spec) => Ok(spec),
+                    Err(second) => Err(combined_failure(&target.model, &primary, Some((&fallback.model, &second)))),
+                }
+            } else {
+                Err(combined_failure(&target.model, &primary, None))
+            }
+        }
+    }
 }
 
 fn plan_path(root: &std::path::Path, value: &str) -> Result<std::path::PathBuf, String> {
@@ -1014,5 +1238,147 @@ mod tests {
         assert!(request.contains("rename the helper x to y"), "{}", request);
         assert!(!request.contains(&"a".repeat(6_001)), "user message was not clipped");
         assert!(request.contains("Read ONLY: file:start-end"), "{}", request);
+    }
+
+    #[test]
+    fn provider_classification_routes_direct_and_cli_targets() {
+        let direct = |model: &str, provider: Option<&str>| {
+            dispatch_for(&RoleTarget { model: model.into(), provider: provider.map(Into::into), ..Default::default() })
+        };
+        assert_eq!(direct("vercel/deepseek/deepseek-v4.1-flash", None), Ok(Dispatch::Direct));
+        assert_eq!(direct("ollama/qwen3:9b", None), Ok(Dispatch::Direct));
+        assert_eq!(direct("llama.cpp/ajax-9b", None), Ok(Dispatch::Direct));
+        assert_eq!(direct("openai/gpt-4o", Some("openai-compatible")), Ok(Dispatch::Direct));
+        assert_eq!(direct("kiri-agent/deepseek", Some("kiri-agent")), Ok(Dispatch::Direct));
+        assert_eq!(direct("sonnet", Some("claude")), Ok(Dispatch::Cli(CliEngine::Claude)));
+        assert_eq!(direct("claude/sonnet", None), Ok(Dispatch::Cli(CliEngine::Claude)));
+        assert_eq!(direct("codex/gpt-5", None), Ok(Dispatch::Cli(CliEngine::Codex)));
+        assert_eq!(direct("gemini-pro", Some("agy")), Ok(Dispatch::Cli(CliEngine::Antigravity)));
+        assert_eq!(direct("antigravity/gemini", None), Ok(Dispatch::Cli(CliEngine::Antigravity)));
+        assert_eq!(direct("opencode/glm", None), Ok(Dispatch::Cli(CliEngine::OpenCode)));
+        // Unknown providers are never silently treated as Vercel and never need an API key.
+        assert!(direct("mystery-model", None).is_err());
+        assert!(direct("mystery/model", Some("mystery")).is_err());
+        // An unknown provider with an explicit endpoint is still direct.
+        let custom = RoleTarget {
+            model: "mystery/model".into(),
+            provider: Some("mystery".into()),
+            base_url: Some("http://localhost:9000".into()),
+            ..Default::default()
+        };
+        assert_eq!(dispatch_for(&custom), Ok(Dispatch::Direct));
+        // Missing configuration is a clear error.
+        assert!(dispatch_for(&RoleTarget::default()).unwrap_err().contains("no model"));
+        let empty = BrokerConfig::default();
+        assert!(call_specialist(&empty, "plan", "x").unwrap_err().contains("no specialist model"));
+        assert!(plan_task_at(&empty, "rename x", &std::env::temp_dir()).unwrap_err().contains("no specialist model"));
+    }
+
+    static CLI_SEEN: std::sync::Mutex<Option<(String, String, Option<String>, String)>> = std::sync::Mutex::new(None);
+
+    fn fake_cli_adapter(
+        role: &str,
+        engine: CliEngine,
+        target: &RoleTarget,
+        prompt: &str,
+        _root: &Path,
+    ) -> Result<String, String> {
+        *CLI_SEEN.lock().unwrap() =
+            Some((role.into(), format!("{engine:?}"), target.effort.clone(), prompt.into()));
+        let model = target.model.as_str();
+        if model.ends_with("/error") {
+            return Err(format!("cli failed on `{model}`"));
+        }
+        if model.ends_with("/empty") {
+            return Ok("   ".into());
+        }
+        Ok(format!("answer from {engine:?} with {model}"))
+    }
+
+    fn with_fake_cli<T>(run: impl FnOnce() -> T) -> T {
+        // Serialize adapter swaps across tests in this module.
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _serial = LOCK.lock().unwrap_or_else(|broken| broken.into_inner());
+        set_cli_adapter(fake_cli_adapter);
+        run()
+    }
+
+    #[test]
+    fn cli_specialists_forward_text_errors_and_keep_plan_instructions() {
+        with_fake_cli(|| {
+            let mut config = BrokerConfig::default();
+            config.roles.insert(
+                "scout".into(),
+                RoleTarget {
+                    model: "claude/sonnet".into(),
+                    effort: Some("high".into()),
+                    ..Default::default()
+                },
+            );
+            let ok = call_specialist(&config, "scout", "find main").unwrap();
+            assert!(ok.contains("Claude") && ok.contains("claude/sonnet"), "{ok}");
+            assert_eq!(
+                CLI_SEEN.lock().unwrap().clone().map(|seen| (seen.0, seen.1, seen.2)),
+                Some(("scout".into(), "Claude".into(), Some("high".into())))
+            );
+            config.roles.insert("scout".into(), RoleTarget { model: "claude/error".into(), ..Default::default() });
+            let failed = call_specialist(&config, "scout", "find main").unwrap_err();
+            assert!(failed.contains("cli failed on `claude/error`"), "{failed}");
+            config.roles.insert("scout".into(), RoleTarget { model: "claude/empty".into(), ..Default::default() });
+            assert!(call_specialist(&config, "scout", "find main").unwrap_err().contains("no answer"));
+            // CLI planners receive the same read-only planning instructions as the direct planner.
+            config.roles.insert("plan".into(), RoleTarget { model: "opencode/planner".into(), ..Default::default() });
+            let spec = plan_task_at(&config, "rename x in src/main.rs", &std::env::temp_dir()).unwrap();
+            assert!(spec.starts_with("answer from OpenCode"), "{spec}");
+            let seen = CLI_SEEN.lock().unwrap().clone().unwrap();
+            assert_eq!(seen.0, "plan");
+            assert!(seen.3.contains("Read ONLY: file:start-end"), "{}", seen.3);
+            assert!(seen.3.contains("at most 8 model requests total"), "{}", seen.3);
+            assert!(seen.3.contains("rename x in src/main.rs"), "{}", seen.3);
+        });
+    }
+
+    #[test]
+    fn primary_failure_retries_configured_fallback_once_or_returns_normalized_error() {
+        with_fake_cli(|| {
+            // Primary fails directly (missing key for a Vercel target), fallback CLI succeeds.
+            let mut config = BrokerConfig::default();
+            config.roles.insert(
+                "review".into(),
+                RoleTarget {
+                    model: "vercel/unknown-model".into(),
+                    provider: Some("vercel".into()),
+                    ..Default::default()
+                },
+            );
+            config.fallbacks.insert(
+                "review".into(),
+                RoleTarget { model: "codex/gpt-5".into(), ..Default::default() },
+            );
+            let answer = call_specialist(&config, "review", "audit").unwrap();
+            assert!(answer.contains("Codex"), "{answer}");
+            // Both failing returns one normalized nonempty error naming both attempts.
+            config.fallbacks.insert("review".into(), RoleTarget { model: "codex/error".into(), ..Default::default() });
+            let error = call_specialist(&config, "review", "audit").unwrap_err();
+            assert!(error.contains("primary") && error.contains("fallback") && error.contains("codex/error"), "{error}");
+            assert!(!error.contains('\n') && error.len() <= 500);
+            // Primary-only failure returns its own normalized reason.
+            config.fallbacks.clear();
+            let single = call_specialist(&config, "review", "audit").unwrap_err();
+            assert!(single.contains("no API key"), "{single}");
+            assert!(!single.contains('\n'));
+            // @plan uses the same fallback path without network or installed CLIs.
+            config.roles.insert(
+                "plan".into(),
+                RoleTarget { model: "codex/error".into(), ..Default::default() },
+            );
+            config.fallbacks.insert("plan".into(), RoleTarget { model: "agy/gemini-pro".into(), ..Default::default() });
+            let spec = plan_task_at(&config, "rename x", &std::env::temp_dir()).unwrap();
+            assert!(spec.contains("Antigravity"), "{spec}");
+            config.fallbacks.insert("plan".into(), RoleTarget { model: "codex/error".into(), ..Default::default() });
+            let failed = plan_task_at(&config, "rename x", &std::env::temp_dir()).unwrap_err();
+            assert!(failed.contains("primary") && failed.contains("fallback"), "{failed}");
+            assert!(!failed.contains('\n'));
+        });
     }
 }

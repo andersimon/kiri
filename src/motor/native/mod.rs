@@ -7,18 +7,23 @@ pub mod prompt;
 pub mod tools;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use smol::channel::{Receiver, Sender};
 
-use crate::crew::broker;
 use crate::claves::TOKEN_PASS_MODELS;
+use crate::crew::broker;
+use crate::ias::{self, Habla, Ia};
+use crate::motor::acp::Acp;
+use crate::motor::claude::{self, Claude};
+use crate::motor::codex::Codex;
 use crate::motor::{
-    Capacidades, ClasePermiso, DeSiempre, Modelo, OpcionPermiso, Orden, Permiso, Respuesta, Suceso,
+    Arranque, Capacidades, ClaseOpcion, ClasePermiso, DeSiempre, Lengua, Modelo, Motor, OpcionPermiso, Orden, Permiso,
+    Respuesta, Suceso,
 };
 use cancel::Cancel;
 use client::{ClientConfig, StreamDelta};
@@ -53,10 +58,200 @@ pub struct AgentConfig {
 impl AgentConfig {
     /// Builds a native configuration for a model slug, defaulting to Vercel Token Pass or local loads.
     pub fn for_model(root: impl Into<PathBuf>, model: &str) -> Self {
+        let root = root.into();
+        broker::set_cli_adapter(run_cli_specialist);
         let specialists_json = crate::motor::harness::HarnessConfig::from_saved().broker_config_json();
-        let specialists = serde_json::from_str(&specialists_json).unwrap_or_default();
-        Self { root: root.into(), client: ClientConfig::for_model(model), specialists }
+        let mut specialists: broker::BrokerConfig = serde_json::from_str(&specialists_json).unwrap_or_default();
+        specialists.project_root = Some(root.clone());
+        Self { root, client: ClientConfig::for_model(model), specialists }
     }
+}
+
+const CLI_SPECIALIST_PATIENCE: Duration = Duration::from_secs(180);
+
+fn crew_role(role: &str) -> crate::crew::Role {
+    match role {
+        "code" => crate::crew::Role::Code,
+        "web" => crate::crew::Role::Web,
+        "scout" => crate::crew::Role::Scout,
+        "review" => crate::crew::Role::Review,
+        _ => crate::crew::Role::Plan,
+    }
+}
+
+/// Decides how this non-interactive read-only specialist run answers one permission card.
+fn read_only_answer(role: &str, permit: &Permiso) -> Respuesta {
+    let role = crew_role(role);
+    let port = std::env::var("KIRI_PORT").ok().and_then(|port| port.trim().parse().ok());
+    let refused = match permit.clase {
+        ClasePermiso::Accion => crate::crew::guard::judge(
+            role,
+            crate::crew::Profile::General,
+            port,
+            &permit.herramienta,
+            &permit.entrada,
+        )
+        .map(|no| no.sentence(role)),
+        _ => Some("This specialist run is non-interactive and read-only.".into()),
+    };
+    if let Some(why) = refused {
+        return Respuesta::Refused(why);
+    }
+    permit
+        .opciones
+        .iter()
+        .find(|option| matches!(option.clase, ClaseOpcion::Permitir | ClaseOpcion::PermitirSiempre))
+        .map(|option| Respuesta::Opcion(option.id.clone()))
+        .unwrap_or_else(|| Respuesta::Refused("This specialist run cannot grant that permission.".into()))
+}
+
+fn cli_ia(engine: broker::CliEngine) -> Ia {
+    match engine {
+        broker::CliEngine::Claude => Ia::Claude,
+        broker::CliEngine::Codex => Ia::Codex,
+        broker::CliEngine::Antigravity => Ia::Antigravity,
+        broker::CliEngine::OpenCode => Ia::OpenCode,
+        broker::CliEngine::Copilot => Ia::Copilot,
+        broker::CliEngine::Grok => Ia::Grok,
+        broker::CliEngine::Gemini => Ia::Gemini,
+    }
+}
+
+/// The model slug forwarded to a CLI engine, dropping a leading provider prefix that names an engine.
+fn cli_model(target: &broker::RoleTarget) -> Option<String> {
+    let raw = target.model.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some((prefix, rest)) = raw.split_once('/')
+        && !rest.is_empty()
+        && !rest.starts_with('/')
+    {
+        let lower = prefix.to_lowercase();
+        let engine_names = [
+            "claude", "claude-code", "codex", "antigravity", "agy", "opencode", "copilot", "grok", "gemini",
+            "google-antigravity", "github-copilot",
+        ];
+        if engine_names.contains(&lower.as_str()) {
+            return Some(rest.to_string());
+        }
+    }
+    Some(raw.to_string())
+}
+
+fn finish_cli_text(text: String) -> Result<String, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        Err("CLI specialist returned no answer".into())
+    } else {
+        Ok(trimmed.to_string())
+    }
+}
+
+/// Builds the fresh-session arguments and language adapter for one CLI specialist run.
+fn cli_session(ia: Ia, folder: &str, model: Option<&str>, effort: Option<&str>) -> Result<(Vec<String>, Box<dyn Lengua>), String> {
+    match ia.ficha().habla {
+        Habla::Claude => {
+            let chosen = model.is_some() || effort.is_some();
+            let args = claude::argumentos(None, model, effort, "default");
+            Ok((args, Box::new(Claude::nueva(chosen).in_mode("default"))))
+        }
+        Habla::Codex => Ok((
+            vec!["app-server".into()],
+            Box::new(Codex::nueva(folder, None, model.map(Into::into), "default")),
+        )),
+        Habla::Comun(extra) => Ok((
+            extra.iter().map(|arg| (*arg).to_string()).collect(),
+            Box::new(Acp::nueva(folder, None)),
+        )),
+        Habla::Native | Habla::SoloTerminal => {
+            Err(format!("CLI specialist `{}` has no single-turn adapter", ia.nombre()))
+        }
+    }
+}
+
+/// Orders carrying the assigned model and effort for engines that take them over the wire.
+fn cli_orders(ia: Ia, model: Option<&str>, effort: Option<&str>) -> Vec<Orden> {
+    if ia == Ia::Claude {
+        return vec![];
+    }
+    let mut orders = Vec::new();
+    if let Some(model) = model {
+        orders.push(Orden::Modelo(model.to_string()));
+    }
+    if let Some(effort) = effort {
+        orders.push(Orden::Esfuerzo(effort.to_string()));
+    }
+    orders
+}
+
+/// Consumes one CLI specialist turn's events: concatenates streamed text, answers permission cards
+/// with the read-only policy, and propagates turn/close errors. Bounded by `patience`.
+fn collect_cli_turn(
+    events: &Receiver<Suceso>,
+    role: &str,
+    patience: Duration,
+    answer: &mut dyn FnMut(&Permiso, Respuesta),
+) -> Result<String, String> {
+    let deadline = Instant::now() + patience;
+    let mut text = String::new();
+    loop {
+        while let Ok(event) = events.try_recv() {
+            match event {
+                Suceso::Texto(chunk) => text.push_str(&chunk),
+                Suceso::Permiso(permit) => {
+                    let respuesta = read_only_answer(role, &permit);
+                    answer(&permit, respuesta);
+                }
+                Suceso::FinTurno { error: Some(error) } => return Err(error),
+                Suceso::FinTurno { error: None } => return finish_cli_text(std::mem::take(&mut text)),
+                Suceso::Cerrado(Some(error)) => return Err(error),
+                Suceso::Cerrado(None) => return finish_cli_text(std::mem::take(&mut text)),
+                _ => {}
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err("CLI specialist timed out".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Runs one specialist turn through kiri's existing CLI engine adapters: a fresh session, the
+/// assigned model and effort, automatic read-only permission answers, bounded waiting and process
+/// cleanup on drop. Streamed `Suceso::Texto` fragments are concatenated; turn/close errors propagate.
+fn run_cli_specialist(
+    role: &str,
+    engine: broker::CliEngine,
+    target: &broker::RoleTarget,
+    prompt: &str,
+    root: &Path,
+) -> Result<String, String> {
+    let ia = cli_ia(engine);
+    let Some(found) = ias::busca(ia, &ias::sitios()) else {
+        return Err(format!("CLI specialist `{}` is not installed", ia.nombre()));
+    };
+    let folder = root.to_string_lossy().into_owned();
+    let model = cli_model(target);
+    let effort = target.effort.as_deref().map(str::trim).filter(|effort| !effort.is_empty());
+    let (arguments, lengua) = cli_session(ia, &folder, model.as_deref(), effort)?;
+    let arranque = Arranque {
+        programa: found.programa,
+        argumentos: arguments,
+        entorno: vec![],
+        paga: Default::default(),
+        carpeta: root.to_path_buf(),
+    };
+    let (motor, events) =
+        Motor::arranca(&arranque, lengua).map_err(|error| format!("could not start {}: {error}", ia.nombre()))?;
+    // ACP queues model/effort/message until the session opens; Codex holds them until its thread opens.
+    for order in cli_orders(ia, model.as_deref(), effort) {
+        motor.dice(order);
+    }
+    motor.dice(Orden::Mensaje { texto: prompt.to_string(), imagenes: vec![] });
+    collect_cli_turn(&events, role, CLI_SPECIALIST_PATIENCE, &mut |permit, respuesta| {
+        motor.dice(Orden::Responder { permiso: permit.clone(), respuesta });
+    })
 }
 
 /// Whether a model should default to Kiri Agent rather than the optional external OpenCode adapter.
@@ -813,5 +1008,87 @@ data: [DONE]"#;
         server.join().unwrap();
         drop(agent);
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn cli_turn_concatenates_text_answers_read_only_permissions_and_propagates_errors() {
+        let (events, heard) = smol::channel::unbounded();
+        let sent = std::cell::RefCell::new(Vec::new());
+        let permit = |tool: &str, input: Value| Permiso {
+            id: "p1".into(),
+            paso: None,
+            herramienta: tool.into(),
+            entrada: input,
+            opciones: vec![
+                OpcionPermiso::nueva("si", "Allow", ClaseOpcion::Permitir),
+                OpcionPermiso::nueva("no", "Deny", ClaseOpcion::Negar),
+            ],
+            clase: ClasePermiso::Accion,
+            de: None,
+            avisos: vec![],
+            delicado: false,
+            held: false,
+            para_contestar: Value::Null,
+        };
+        events.send_blocking(Suceso::Texto(" Read ONLY: ".into())).unwrap();
+        events.send_blocking(Suceso::Permiso(permit("Read", json!({"file_path": "src/main.rs"})))).unwrap();
+        events.send_blocking(Suceso::Permiso(permit("Edit", json!({"file_path": "src/main.rs"})))).unwrap();
+        events.send_blocking(Suceso::Permiso(permit("Bash", json!({"command": "rm -rf ."})))).unwrap();
+        events.send_blocking(Suceso::Texto("src/main.rs:1-10".into())).unwrap();
+        events.send_blocking(Suceso::FinTurno { error: None }).unwrap();
+        let text = collect_cli_turn(&heard, "plan", Duration::from_secs(2), &mut |permit, respuesta| {
+            sent.borrow_mut().push((permit.herramienta.clone(), respuesta));
+        })
+        .unwrap();
+        assert_eq!(text, "Read ONLY: src/main.rs:1-10");
+        let sent = sent.into_inner();
+        assert!(matches!(&sent[0], (tool, Respuesta::Opcion(id)) if tool == "Read" && id == "si"), "{sent:?}");
+        assert!(matches!(&sent[1], (tool, Respuesta::Refused(why)) if tool == "Edit" && why.contains("does not change files")), "{sent:?}");
+        assert!(matches!(&sent[2], (tool, Respuesta::Refused(why)) if tool == "Bash" && why.contains("does not run what writes")), "{sent:?}");
+
+        let (events, heard) = smol::channel::unbounded();
+        events.send_blocking(Suceso::Texto("partial".into())).unwrap();
+        events.send_blocking(Suceso::FinTurno { error: Some("engine refused".into()) }).unwrap();
+        assert_eq!(
+            collect_cli_turn(&heard, "scout", Duration::from_secs(2), &mut |_, _| {}).unwrap_err(),
+            "engine refused"
+        );
+        let (events, heard) = smol::channel::unbounded();
+        events.send_blocking(Suceso::Cerrado(Some("program crashed".into()))).unwrap();
+        assert_eq!(
+            collect_cli_turn(&heard, "scout", Duration::from_secs(2), &mut |_, _| {}).unwrap_err(),
+            "program crashed"
+        );
+        let (events, heard) = smol::channel::unbounded();
+        events.send_blocking(Suceso::FinTurno { error: None }).unwrap();
+        assert!(collect_cli_turn(&heard, "scout", Duration::from_secs(2), &mut |_, _| {}).is_err());
+    }
+
+    #[test]
+    fn cli_session_forwards_model_and_effort_for_each_adapter() {
+        let args = cli_session(Ia::Claude, "C:\\x", Some("sonnet"), Some("high")).unwrap().0;
+        assert!(args.windows(2).any(|pair| pair[0] == "--model" && pair[1] == "sonnet"), "{args:?}");
+        assert!(args.windows(2).any(|pair| pair[0] == "--effort" && pair[1] == "high"), "{args:?}");
+        assert!(args.iter().any(|arg| arg == "-p"), "{args:?}");
+        let acp = cli_session(Ia::Antigravity, "C:\\x", Some("model"), Some("low")).unwrap().0;
+        assert_eq!(acp, ["acp"]);
+        let opencode = cli_session(Ia::OpenCode, "C:\\x", None, None).unwrap().0;
+        assert_eq!(opencode, ["acp"]);
+        let codex = cli_session(Ia::Codex, "C:\\x", Some("gpt-5"), Some("high")).unwrap().0;
+        assert_eq!(codex, ["app-server"]);
+        let mut orders = cli_orders(Ia::Codex, Some("gpt-5"), Some("high"));
+        assert!(matches!(orders.remove(0), Orden::Modelo(model) if model == "gpt-5"));
+        assert!(matches!(orders.remove(0), Orden::Esfuerzo(effort) if effort == "high"));
+        assert!(cli_orders(Ia::Claude, Some("sonnet"), Some("high")).is_empty());
+        assert!(cli_session(Ia::KiriAgent, "C:\\x", None, None).is_err());
+        assert_eq!(
+            cli_model(&broker::RoleTarget { model: "claude/sonnet".into(), ..Default::default() }).as_deref(),
+            Some("sonnet")
+        );
+        assert_eq!(
+            cli_model(&broker::RoleTarget { model: "sonnet".into(), ..Default::default() }).as_deref(),
+            Some("sonnet")
+        );
+        assert_eq!(cli_model(&broker::RoleTarget::default()), None);
     }
 }
