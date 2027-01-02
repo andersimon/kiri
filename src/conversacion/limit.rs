@@ -14,7 +14,7 @@ use rust_i18n::t;
 use super::piezas::ANCHO;
 use super::refresh::Chosen;
 use super::volver::juntas;
-use super::{Conversacion, Recado};
+use super::{AvisoHilo, Conversacion, Recado};
 use crate::charla::Pieza;
 use crate::gasto::momento;
 use crate::guardado::HiloGuardado;
@@ -54,6 +54,11 @@ fn until(refused: Option<i64>, windows: &[Limite], now: u64, away: bool) -> Opti
 /// one, and there is nothing left there to carry on with.
 #[derive(PartialEq)]
 struct Same(usize, Option<String>, PathBuf, Option<Corte>);
+
+/// Whether kiri may send the carry-on for this chat by itself: never with a paid key, and never twice.
+pub(super) fn may_carry_on(paid: bool, chat: &HiloGuardado) -> bool {
+    !paid && chat.clave_de.is_none() && !chat.limit_resume_sent
+}
 
 impl Same {
     fn of(chat: &HiloGuardado) -> Self {
@@ -110,6 +115,13 @@ impl Limit {
         (self.wait, self.refused) = (None, None);
     }
 
+    /// Clears the persisted wait once the person has taken over or the turn went on without it.
+    pub fn forget_pending(&mut self, chat: &mut HiloGuardado) {
+        if chat.limit_resume.is_some() {
+            chat.limit_resume = None;
+        }
+    }
+
     pub fn is_refused(&self) -> bool {
         self.refused.is_some()
     }
@@ -130,6 +142,17 @@ impl Limit {
     pub fn person_writes(&mut self) {
         self.no_longer();
         (self.tries, self.alone, self.holds) = (0, false, false);
+    }
+
+    /// The person wrote: the persisted wait is no longer pending either.
+    pub fn person_writes_chat(&mut self, chat: &mut HiloGuardado) {
+        self.person_writes();
+        self.forget_pending(chat);
+    }
+
+    /// Whether a carry-on after the limit was already sent for this chat: never send it twice.
+    pub fn already_sent(&self, chat: &HiloGuardado) -> bool {
+        chat.limit_resume_sent && chat.limit_resume.is_none()
     }
 
     pub fn takes_hold(&mut self) -> bool {
@@ -154,8 +177,9 @@ impl Conversacion {
     pub(super) fn waits_for_the_limit(&mut self, well: bool, cx: &mut Context<Self>) {
         let away = self.away.goes_on();
         let Some(until) = self.limit.turn_ends(well, ahora(), away) else { return };
-        // With a key each try would be paid. With `/away` on, one followed elsewhere is waited for all the same.
-        if self.hilo.clave_de.is_some() || !away && self.is_followed_elsewhere() {
+        // With a key each try would be paid, and a paid key is never used to carry on alone.
+        // With `/away` on, one followed elsewhere is waited for all the same.
+        if self.hilo.clave_de.is_some() || self.is_paid_per_use(cx) || !away && self.is_followed_elsewhere() {
             return;
         }
         self.waits_until(until, cx);
@@ -177,6 +201,10 @@ impl Conversacion {
             }
         });
         self.limit.wait = Some(Wait { until, at: Same::of(&self.hilo), with: self.chosen(cx), _awake: Despierto::nuevo(), _looks: looks });
+        // Persisted so a restart before the reset still carries on exactly once.
+        self.hilo.limit_resume = Some(until);
+        self.hilo.limit_resume_sent = false;
+        cx.emit(AvisoHilo::Cambia);
         cx.notify();
     }
 
@@ -208,9 +236,17 @@ impl Conversacion {
             self.waits_to_be_told(t!("handoff.limit_waits_for_you").into_owned(), cx);
             return false;
         }
+        // Never fall back to a paid API key, and never send the carry-on twice, also across restarts.
+        if self.limit.already_sent(&self.hilo) || !may_carry_on(self.is_paid_per_use(cx), &self.hilo) {
+            self.limit.no_longer();
+            return false;
+        }
         if self.is_kept_from_writing(cx) || !self.de_camino.vacio() {
             return true;
         }
+        self.hilo.limit_resume_sent = true;
+        self.hilo.limit_resume = None;
+        cx.emit(AvisoHilo::Cambia);
         (self.limit.tries, self.limit.alone) = (self.limit.tries + 1, true);
         // What the person had written goes before, and it says what to do with the rest.
         // A command goes alone, and in its turn.
@@ -270,7 +306,29 @@ impl Conversacion {
 
 #[cfg(test)]
 mod tests {
-    use super::{APART, Limit, Limite, MARGIN, TRIES, until};
+    use super::{APART, Limit, Limite, MARGIN, TRIES, may_carry_on, until};
+
+    #[test]
+    fn carry_on_never_uses_a_paid_key_and_is_sent_only_once() {
+        let chat: crate::guardado::HiloGuardado = serde_json::from_value(serde_json::json!({
+            "id": 1, "ia": "Claude", "proyecto": "C:\\\\pan", "sesion": null, "titulo": "",
+            "modelo": null, "modo": "", "cuando": 1
+        }))
+        .unwrap();
+        assert!(may_carry_on(false, &chat));
+        // A paid key chosen for the thread, or any pay-per-use AI, never carries on by itself.
+        assert!(!may_carry_on(true, &chat));
+        let with_key = crate::guardado::HiloGuardado { clave_de: Some("anthropic".into()), ..chat.clone() };
+        assert!(!may_carry_on(false, &with_key));
+        // The one-shot guard survives restarts: once sent, never again.
+        let sent = crate::guardado::HiloGuardado { limit_resume_sent: true, ..chat.clone() };
+        assert!(!may_carry_on(false, &sent));
+        // The pending wait is saved with the chat, so a restart before the reset still resumes.
+        let waiting = crate::guardado::HiloGuardado { limit_resume: Some(9_000), ..chat };
+        let again: crate::guardado::HiloGuardado = serde_json::from_str(&serde_json::to_string(&waiting).unwrap()).unwrap();
+        assert_eq!(again.limit_resume, Some(9_000));
+        assert!(!again.limit_resume_sent);
+    }
 
     const NOW: u64 = 1_798_405_200;
     const H: u64 = 3_600;

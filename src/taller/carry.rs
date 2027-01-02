@@ -6,7 +6,16 @@ use rust_i18n::t;
 
 use super::{Puesto, Taller};
 use crate::chassis;
+use crate::guardado::HiloGuardado;
 use crate::tema::ConTintes as _;
+
+/// Whether a chat's limit wait still has to be taken up after a restart: a reset is pending and no carry-on
+/// has gone yet. A paid key, or a carry-on already sent, never resumes by itself.
+pub fn pending_limit_resume(chat: &HiloGuardado) -> Option<u64> {
+    chat.limit_resume.filter(|until| {
+        !chat.limit_resume_sent && chat.clave_de.is_none() && *until > 0 && chat.ia.conversa()
+    })
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Carried {

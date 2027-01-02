@@ -20,7 +20,9 @@ impl Taller {
         let site = guardado::sitio();
         let chat = |thread| {
             let hilo = self.guardado(thread).filter(|hilo| hilo.ia.conversa())?;
-            Some((hilo.cuando, hilo.clave_de.is_some()))
+            // A chat with a persisted limit wait left before a restart is also taken up, so the one-shot
+            // carry-on still happens after the reset.
+            Some((hilo.cuando, hilo.clave_de.is_some() || crate::taller::carry::pending_limit_resume(hilo).is_some()))
         };
         let goal_there = |thread| goal_of(&site, thread).is_some();
         let go_on = cx.update_global::<Book, _>(|book, _| book.opens(chat, named, goal_there, ahora()));
