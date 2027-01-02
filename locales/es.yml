@@ -369,6 +369,8 @@ sidebar:
   updates_look: "Mirar ahora"
   show_in_discord: "Que se vea en Discord"
   discord_shows: "Otros ven tu IA, tus hilos y desde cuándo"
+  decepticon_docker_host: "Puente Docker de Decepticon (solo localhost)"
+  decepticon_docker_host_help: "Permite que decepticon mcp serve llegue solo a host.docker.internal:KIRI_PORT"
 phone:
   on_empty: "kiri en el móvil: encendido, y no hay ninguno dentro"
   one_inside: "kiri en el móvil: hay uno dentro"

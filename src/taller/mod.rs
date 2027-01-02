@@ -56,7 +56,7 @@ use crate::cambios::{AvisoCambios, Cambios, Revision};
 use crate::chassis;
 use crate::claves::Claves;
 use crate::capas;
-use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
+use crate::conversacion::{Aparte, AvisoHilo, Conversacion, DecepticonDockerHost, FocusView, Hoja, Recado, modo_para, modos};
 use crate::copias::{Copia, Copias};
 use crate::cuentas::Panel;
 use crate::dicho::Leido;
@@ -313,6 +313,7 @@ impl Taller {
         cx.set_global(memoria.avisa_al);
         cx.set_global(memoria.refresh);
         cx.set_global(FocusView(memoria.focus_view));
+        cx.set_global(DecepticonDockerHost(memoria.decepticon_docker_host));
         cx.set_global(memoria.ayuda.clone());
         Claves::abre(&memoria.proveedores, cx);
         let mesa = std::mem::take(&mut memoria.mesa);
@@ -499,6 +500,13 @@ impl Taller {
 
     fn guardado_mut(&mut self, id: u64) -> Option<&mut HiloGuardado> {
         self.memoria.hilos.iter_mut().find(|hilo| hilo.id == id)
+    }
+
+    /// Toggles the opt-in defensive localhost-only Docker bridge for `decepticon mcp serve`.
+    pub(super) fn toggle_decepticon_docker_host(&mut self, cx: &mut Context<Self>) {
+        self.memoria.decepticon_docker_host = !self.memoria.decepticon_docker_host;
+        cx.set_global(DecepticonDockerHost(self.memoria.decepticon_docker_host));
+        self.guarda(cx);
     }
 
     /// Whether the studio may buy from the unofficial provider.

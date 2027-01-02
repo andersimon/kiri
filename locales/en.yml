@@ -370,6 +370,8 @@ sidebar:
   updates_look: "Look now"
   show_in_discord: "Show in Discord"
   discord_shows: "Others see your AI, threads and time"
+  decepticon_docker_host: "Decepticon Docker bridge (localhost only)"
+  decepticon_docker_host_help: "Allows decepticon mcp serve to reach host.docker.internal:KIRI_PORT only"
 phone:
   on_empty: "kiri on your phone: on, and nobody is connected"
   one_inside: "kiri on your phone: one is connected"

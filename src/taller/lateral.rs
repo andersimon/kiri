@@ -449,6 +449,7 @@ impl Taller {
         let t = cx.t();
         let este = cx.entity().downgrade();
         let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.show_in_discord);
+        let docker_host = self.memoria.decepticon_docker_host;
         let focus = self.memoria.focus_view;
         let on_close = self.memoria.on_close;
         let updates = self.memoria.updates.mode;
@@ -557,6 +558,17 @@ impl Taller {
                         .item(PopupMenuItem::new(t!("sidebar.text_size", size = letra)).on_click(move |_, window, cx| {
                             size.update(cx, |este, cx| este.open_text_size(window, cx)).ok();
                         }));
+                    let docker_toggle = este.clone();
+                    let docker_item = PopupMenuItem::element(|_, cx| {
+                        let shown = div().text_xs().text_color(cx.t().ink_muted()).child(t!("sidebar.decepticon_docker_host_help"));
+                        div().v_flex().py(px(3.)).child(t!("sidebar.decepticon_docker_host")).child(shown)
+                    });
+                    let docker_label = format!("{}. {}", t!("sidebar.decepticon_docker_host"), t!("sidebar.decepticon_docker_host_help"));
+                    let menu = menu.separator().item(docker_item.accessibility_label(docker_label).checked(docker_host).on_click(
+                        move |_, _, cx| {
+                            docker_toggle.update(cx, |este, cx| este.toggle_decepticon_docker_host(cx)).ok();
+                        },
+                    ));
                     let este = este.clone();
                     menu.when(Discord::se_puede(), |menu| {
                         // Under its name, what others would see.

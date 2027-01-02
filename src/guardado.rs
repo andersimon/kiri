@@ -81,6 +81,9 @@ pub struct Memoria {
     pub show_in_discord: bool,
     /// Whether the studio may buy from kie.ai, which resells without saying that it may. Off until chosen.
     pub studio_gateway: bool,
+    /// Opt-in defensive Docker localhost bridge allowing `decepticon mcp serve` to reach `host.docker.internal:KIRI_PORT` only.
+    #[serde(default)]
+    pub decepticon_docker_host: bool,
     /// La última vez que se empezó con varias se quitó lo de darle a cada una su copia del proyecto.
     pub sin_copias: bool,
     /// Los proyectos en los que cada copia lleva sus archivos de claves.
@@ -162,6 +165,7 @@ impl Default for Memoria {
             focus_view: false,
             show_in_discord: false,
             studio_gateway: false,
+            decepticon_docker_host: false,
             sin_copias: false,
             con_claves: vec![],
             on_close: OnClose::default(),
@@ -653,12 +657,17 @@ mod pruebas {
     fn discord_starts_off_and_a_yes_of_before_does_not_count() {
         assert!(!Memoria::default().show_in_discord);
         assert!(!Memoria::default().studio_gateway);
+        assert!(!Memoria::default().decepticon_docker_host);
         // 0.4.0 saved `true` for everyone, without asking.
         let before: Memoria = serde_json::from_str(r#"{"discord": true}"#).unwrap();
         assert!(!before.show_in_discord);
-        let chosen: Memoria = serde_json::from_str(r#"{"show_in_discord": true}"#).unwrap();
+        assert!(!before.decepticon_docker_host);
+        let chosen: Memoria = serde_json::from_str(r#"{"show_in_discord": true, "decepticon_docker_host": true}"#).unwrap();
         assert!(chosen.show_in_discord);
-        assert!(serde_json::to_string(&chosen).unwrap().contains(r#""show_in_discord":true"#));
+        assert!(chosen.decepticon_docker_host);
+        let json = serde_json::to_string(&chosen).unwrap();
+        assert!(json.contains(r#""show_in_discord":true"#));
+        assert!(json.contains(r#""decepticon_docker_host":true"#));
     }
 
     #[test]
