@@ -129,7 +129,14 @@ impl Listas {
     fn trae(quien: Quien, preguntando: bool, cx: &mut App) {
         if quien.0 == Ia::KiriAgent {
             let sabe = Self::kiri_agent(cx);
-            cx.default_global::<Self>().sabidas.insert(quien, sabe);
+            // Avoid mutating the global when unchanged: `Selector` observes `Listas` and re-calls `pide` on every notify.
+            let unchanged = cx
+                .try_global::<Self>()
+                .and_then(|listas| listas.sabidas.get(&quien))
+                .is_some_and(|existing| **existing == *sabe);
+            if !unchanged {
+                cx.default_global::<Self>().sabidas.insert(quien, sabe);
+            }
             return;
         }
         let antes = cx.try_global::<Self>().and_then(|listas| listas.pedidas.get(&quien).copied());
