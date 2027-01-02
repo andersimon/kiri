@@ -241,6 +241,7 @@ fn run_cli_specialist(
         entorno: vec![],
         paga: Default::default(),
         carpeta: root.to_path_buf(),
+        account_dir: None,
     };
     let (motor, events) =
         Motor::arranca(&arranque, lengua).map_err(|error| format!("could not start {}: {error}", ia.nombre()))?;

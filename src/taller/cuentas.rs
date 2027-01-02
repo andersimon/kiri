@@ -26,6 +26,10 @@ impl Taller {
                 este.hilo_nuevo(window, cx);
                 este.el_lanzador(window, cx).update(cx, |lanzador, cx| lanzador.solo_con(*ia, cx));
             }
+            AvisoPanel::UseClaudeAccount(account) => {
+                // Kept in kiri's own settings, keyed by project, never inside the repository.
+                este.set_project_account(account, cx);
+            }
             AvisoPanel::Cierra => {
                 este.tus_ias = None;
                 cx.notify();
@@ -44,6 +48,15 @@ impl Taller {
         {
             self.da_el_paso(ia, paso, cx);
         }
+        cx.notify();
+    }
+
+    /// Saves a named Claude account as the current project's default, without touching the repository.
+    pub(super) fn set_project_account(&mut self, account: &str, cx: &mut Context<Self>) {
+        let Some(project) = self.memoria.proyecto.clone() else { return };
+        self.memoria.set_project_account(&project, Some(account));
+        // Threads not started yet pick it up; a new chat in this project opens with it.
+        self.guarda(cx);
         cx.notify();
     }
 

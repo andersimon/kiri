@@ -255,7 +255,8 @@ pub struct Taller {
     leido: Arc<Leido>,
     /// La lista de las carpetas, la que cuelga de la barra.
     carpetas: Option<(Entity<Selector>, Subscription)>,
-    limites: HashMap<Ia, Vec<Limite>>,
+    /// Usage windows per AI and named account: two accounts of Claude never share a bar.
+    limites: HashMap<(Ia, Option<String>), Vec<Limite>>,
     /// El detalle de lo gastado, mientras está abierto.
     gasto: Option<(Entity<gasto::Detalle>, Subscription)>,
     /// Sin número de aplicación, nadie.
@@ -635,9 +636,10 @@ impl Taller {
                 self.crew_hears(id, *estado, window, cx);
             }
             AvisoHilo::Limites(limites) => {
-                let ia = charla.read(cx).hilo.ia;
+                let hilo = &charla.read(cx).hilo;
+                let key = (hilo.ia, hilo.account.clone());
                 // Cada mensaje trae solo las ventanas que ha tocado.
-                let sabidos = self.limites.entry(ia).or_default();
+                let sabidos = self.limites.entry(key).or_default();
                 for nuevo in limites {
                     match sabidos.iter_mut().find(|limite| limite.nombre == nuevo.nombre) {
                         Some(limite) => *limite = nuevo.clone(),
@@ -830,6 +832,8 @@ impl Taller {
     fn apunta(&mut self, gusto: Gusto, proyecto: PathBuf, modo: String) -> u64 {
         let id = self.numero_nuevo();
         let modo = modo_para(gusto.ia, &modo).into();
+        // The project's own default Claude account, if one was chosen: kept in kiri's settings, not in the repo.
+        let account = (gusto.ia == Ia::Claude).then(|| self.memoria.project_account(&proyecto)).flatten();
         self.memoria.hilos.push(HiloGuardado {
             id,
             ia: gusto.ia,
@@ -857,6 +861,9 @@ impl Taller {
             crew_results: vec![],
             route: None,
             unread: false,
+            account,
+            limit_resume: None,
+            limit_resume_sent: false,
         });
         id
     }

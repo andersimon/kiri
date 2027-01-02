@@ -597,8 +597,15 @@ impl Taller {
     }
 
     fn gastos(&self) -> Vec<gasto::Gasto> {
-        let suyos = |ia: &Ia| Some((*ia, self.limites.get(ia).filter(|limites| !limites.is_empty())?.clone()));
-        Ia::TODAS.iter().filter_map(suyos).collect()
+        let mut suyos: Vec<gasto::Gasto> = self
+            .limites
+            .iter()
+            .filter(|(_, limits)| !limits.is_empty())
+            .map(|((ia, account), limits)| gasto::Gasto { ia: *ia, account: account.clone(), limits: limits.clone() })
+            .collect();
+        let rank = |ia: &Ia| Ia::TODAS.iter().position(|one| one == ia).unwrap_or(usize::MAX);
+        suyos.sort_by(|a, b| (rank(&a.ia), a.account.as_deref()).cmp(&(rank(&b.ia), b.account.as_deref())));
+        suyos
     }
 
     fn abre_el_gasto(&mut self, window: &mut Window, cx: &mut Context<Self>) {

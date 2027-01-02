@@ -98,6 +98,9 @@ pub struct Memoria {
     /// The agent crew: who does each role.
     #[serde(deserialize_with = "si_se_conoce")]
     pub crew: crew::Crew,
+    /// Default named Claude account per project path. Kept in kiri's own settings, never in `<project>/.kiri/`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub project_accounts: std::collections::BTreeMap<String, String>,
 }
 
 impl Memoria {
@@ -114,6 +117,24 @@ impl Memoria {
     pub fn forget_thread(&mut self, id: u64) {
         self.last_thread = self.last_thread.max(id);
         self.hilos.retain(|hilo| hilo.id != id);
+    }
+
+    /// The default named Claude account of a project, kept in kiri's settings and never in the repo.
+    pub fn project_account(&self, project: &Path) -> Option<String> {
+        self.project_accounts.get(&project.to_string_lossy().into_owned()).filter(|a| !a.trim().is_empty()).cloned()
+    }
+
+    /// Sets or clears the default named Claude account of a project.
+    pub fn set_project_account(&mut self, project: &Path, account: Option<&str>) {
+        let key = project.to_string_lossy().into_owned();
+        match account.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(account) => {
+                self.project_accounts.insert(key, account.to_string());
+            }
+            None => {
+                self.project_accounts.remove(&key);
+            }
+        }
     }
 }
 
@@ -148,6 +169,7 @@ impl Default for Memoria {
             updates: updates::Saved::default(),
             ventana: None,
             crew: Default::default(),
+            project_accounts: Default::default(),
         }
     }
 }
@@ -280,6 +302,15 @@ pub struct HiloGuardado {
     /// Whether an AI turn finished while this thread was not actively viewed at the bottom.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    /// Named Claude account (a profile with its own `CLAUDE_CONFIG_DIR`). None or "default" is the standard one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Until when the chat still has to carry on by itself after a plan limit reset, across restarts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_resume: Option<u64>,
+    /// The one-shot carry-on after that reset has already been sent: never send it twice.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limit_resume_sent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -655,6 +686,9 @@ mod pruebas {
             mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None, crew: None, crew_results: vec![], route: None,
             lock: Some("src/studio".into()),
             unread: true,
+            account: Some("work".into()),
+            limit_resume: Some(9_000),
+            limit_resume_sent: false,
         });
         memoria.finish = Some(Finish::Grain);
         memoria.avisa_al = Tope(None);

@@ -209,7 +209,7 @@ async fn pregunta(
         Habla::Comun(suyos) => (suyos.iter().map(ToString::to_string).collect(), Box::new(Acp::nueva(&donde, None))),
         Habla::SoloTerminal => return None,
     };
-    let arranque = Arranque { programa, argumentos, entorno: vec![], paga, carpeta: carpeta.clone() };
+    let arranque = Arranque { programa, argumentos, entorno: vec![], paga, carpeta: carpeta.clone(), account_dir: None };
     let (_motor, sucesos) = Motor::arranca(&arranque, lengua).ok()?;
     let dice = async {
         let mut sabe = Capacidades::default();
