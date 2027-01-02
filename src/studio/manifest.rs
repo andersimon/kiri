@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use rust_i18n::t;
@@ -242,6 +243,40 @@ pub enum Unusable {
 /// What was read, and the file that had to be put aside because it could not be understood.
 pub type Read = Result<(Manifest, Option<PathBuf>), Unusable>;
 
+/// Exclusive cross-process single-writer lock over `<studio_folder>/manifest.lock`.
+/// Dropping releases the handle immediately so another studio window (kiri or Kadro) can take over.
+pub struct ProjectLock {
+    _file: fs::File,
+}
+
+impl ProjectLock {
+    /// Non-blocking exclusive lock acquisition using Windows `share_mode(0)`.
+    /// Returns `Unusable::Locked` when another process already holds the project.
+    pub fn acquire(project: &Path) -> Result<Self, Unusable> {
+        let path = lock_file(project);
+        without_links(project, &path).map_err(|error| Unusable::Locked(error.to_string()))?;
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|error| Unusable::Locked(error.to_string()))?;
+        }
+        let opened = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(&path);
+        match opened {
+            Ok(file) => Ok(Self { _file: file }),
+            Err(error)
+                if matches!(error.raw_os_error(), Some(32 | 33)) || error.kind() == io::ErrorKind::WouldBlock =>
+            {
+                Err(Unusable::Locked(t!("studio.project_locked").into_owned()))
+            }
+            Err(error) => Err(Unusable::Locked(error.to_string())),
+        }
+    }
+}
+
 impl Manifest {
     pub fn read(project: &Path) -> Read {
         // Looked at first on its own: a newer one could not be understood whole, and it must not be put aside.
@@ -298,8 +333,17 @@ impl Manifest {
         self
     }
 
-    /// It is whole on the disk when this returns.
+    /// It is whole on the disk when this returns. Acquires `ProjectLock` to protect concurrent writers.
     pub fn write(&self, project: &Path) -> anyhow::Result<()> {
+        let lock = ProjectLock::acquire(project).map_err(|why| match why {
+            Unusable::Newer => anyhow::Error::msg(t!("studio.newer").into_owned()),
+            Unusable::Locked(msg) => anyhow::Error::msg(msg),
+        })?;
+        self.write_holding(project, &lock)
+    }
+
+    /// Writes `manifest.json` while the caller already holds `ProjectLock` for the read-modify-write cycle.
+    pub fn write_holding(&self, project: &Path, _lock: &ProjectLock) -> anyhow::Result<()> {
         let file = file(project);
         without_links(project, &file)?;
         // It is written here first, and then takes the other's name.
@@ -503,6 +547,10 @@ pub fn file(project: &Path) -> PathBuf {
     project.join(folder(project)).join("manifest.json")
 }
 
+pub fn lock_file(project: &Path) -> PathBuf {
+    project.join(folder(project)).join("manifest.lock")
+}
+
 pub fn cast_folder(project: &Path) -> PathBuf {
     project.join(folder(project)).join("cast")
 }
@@ -596,7 +644,7 @@ fn keep_clips_out_of_git(project: &Path) -> io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(project.join(folder(project)))?;
-    fs::write(file, "/shots/\n/frames/\n/films/\n/pictures/\n/audio/\n*.part\n*.nuevo\n*.roto-*\n")
+    fs::write(file, "/shots/\n/frames/\n/films/\n/pictures/\n/audio/\n*.part\n*.nuevo\n*.roto-*\nmanifest.lock\n")
 }
 
 #[cfg(test)]
@@ -676,7 +724,7 @@ pub mod tests {
         manifest.write(&project.0).unwrap();
         assert_eq!(Manifest::read(&project.0), Ok((manifest, None)));
         let ignored = fs::read_to_string(project.0.join(".kiri/studio/.gitignore")).unwrap();
-        assert!(ignored.contains("/shots/") && !ignored.contains("manifest") && !ignored.contains("cast"));
+        assert!(ignored.contains("/shots/") && ignored.contains("manifest.lock") && !ignored.contains("manifest.json") && !ignored.contains("cast"));
     }
 
     #[test]
@@ -1019,5 +1067,22 @@ pub mod tests {
         assert!(!serde_json::to_string(&old).unwrap().contains("rig"));
         let chosen = Manifest { rig: Some(Rig { profile: "apache".into(), ..Rig::default() }), ..Manifest::default() };
         assert_eq!(serde_json::from_str::<Manifest>(&serde_json::to_string(&chosen).unwrap()).unwrap(), chosen);
+    }
+
+    #[test]
+    fn project_lock_blocks_second_writer_until_dropped() {
+        let project = Project::new("lock");
+        Manifest::default().write(&project.0).unwrap();
+
+        let first = ProjectLock::acquire(&project.0).expect("first lock acquires");
+        let second = ProjectLock::acquire(&project.0);
+        assert!(matches!(second, Err(Unusable::Locked(_))), "expected Locked while first guard is held");
+        assert!(Manifest::default().write(&project.0).is_err(), "write must fail while another writer holds lock");
+        // Reads stay unblocked so a second window can inspect read-only.
+        assert!(Manifest::read(&project.0).is_ok());
+
+        drop(first);
+        let after = ProjectLock::acquire(&project.0);
+        assert!(after.is_ok(), "second lock must succeed immediately after first guard drops");
     }
 }

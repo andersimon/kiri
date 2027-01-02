@@ -2834,6 +2834,7 @@ studio:
   broken: "No se ha podido leer la lista de planos. Está apartada en %{path}, y esta empieza vacía. Los clips siguen en su carpeta."
   newer: "Los planos de este proyecto son de un kiri más nuevo. Pon este al día para seguir."
   locked: "No se puede abrir la lista de planos, así que no se puede hacer ninguno: %{why}"
+  project_locked: "Bloqueado por otra ventana de estudio (solo lectura)."
   not_written: "La lista de planos no se está guardando: %{why}"
   unknown_why: "Se ha perdido la respuesta de %{who}. Puede que se haya hecho y cobrado (%{price}), así que no se manda otra vez solo. Mira tu panel allí."
   unknown_end: "%{who} no dice cómo acabó este plano. Puede que se haya hecho y cobrado (%{price}), así que no se manda otra vez solo. Buscarlo otra vez no cuesta nada."

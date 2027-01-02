@@ -2835,6 +2835,7 @@ studio:
   broken: "The list of shots could not be read. It is set aside at %{path}, and this one starts empty. The clips are still in their folder."
   newer: "The shots of this project are from a newer kiri. Update this one to go on."
   locked: "The list of shots cannot be opened, so none can be made: %{why}"
+  project_locked: "Locked by another studio window (read-only)."
   not_written: "The list of shots is not being saved: %{why}"
   unknown_why: "The answer from %{who} was lost. It may have been made and charged (%{price}), so it is not sent again by itself. Look at your panel there."
   unknown_end: "%{who} does not say how this shot ended. It may have been made and charged (%{price}), so it is not sent again by itself. Looking for it again costs nothing."
