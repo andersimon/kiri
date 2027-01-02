@@ -322,4 +322,16 @@ mod tests {
         assert!(!bundled.contains("lint"));
         assert!(bundled.contains("src/main.rs, line 12:") && bundled.contains("Rename x"));
     }
+
+    #[test]
+    fn header_button_bundle_keeps_only_failed_checks_without_comments() {
+        let checks = vec![
+            Una { nombre: "tests".into(), como: Como::Falla, pagina: String::new() },
+            Una { nombre: "docs".into(), como: Como::EnMarcha, pagina: String::new() },
+        ];
+        let bundled = bundle_checks_and_comments(&checks, &[], Path::new(r"C:\pan"), &[]);
+        assert_eq!(bundled, "Failed CI checks:\n- tests");
+        let empty = bundle_checks_and_comments(&[Una { nombre: "docs".into(), como: Como::Bien, pagina: String::new() }], &[], Path::new(r"C:\pan"), &[]);
+        assert!(empty.is_empty());
+    }
 }
