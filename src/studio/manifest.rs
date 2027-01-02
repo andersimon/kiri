@@ -334,6 +334,7 @@ impl Manifest {
     }
 
     /// It is whole on the disk when this returns. Acquires `ProjectLock` to protect concurrent writers.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn write(&self, project: &Path) -> anyhow::Result<()> {
         let lock = ProjectLock::acquire(project).map_err(|why| match why {
             Unusable::Newer => anyhow::Error::msg(t!("studio.newer").into_owned()),
