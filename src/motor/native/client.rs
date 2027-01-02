@@ -1,4 +1,4 @@
-//! Direct OpenAI-compatible HTTP/SSE streaming for Vercel AI Gateway and local Ollama/llama.cpp.
+//! Direct OpenAI-compatible HTTP/SSE streaming for remote providers and local runtimes.
 //! No Node.js or adapter process is involved; streamed deltas become kiri's native `Suceso` events
 //! via the caller, and usage retains the provider's exact prompt/output/cached token figures.
 
@@ -14,9 +14,264 @@ use crate::motor::native::cancel::Cancel;
 use crate::motor::trim;
 
 pub const GATEWAY_BASE_URL: &str = "https://ai-gateway.vercel.sh/v1";
+pub const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+pub const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+pub const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+pub const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com/v1";
+pub const MOONSHOT_BASE_URL: &str = "https://api.moonshot.ai/v1";
+pub const XAI_BASE_URL: &str = "https://api.x.ai/v1";
+pub const GROQ_BASE_URL: &str = "https://api.groq.com/openai/v1";
 pub const OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434/v1";
 pub const LLAMA_BASE_URL: &str = "http://127.0.0.1:8080/v1";
+pub const LMSTUDIO_BASE_URL: &str = "http://127.0.0.1:1234/v1";
 pub const STOPPED: &str = "[kiri native stopped]";
+
+/// Declarative routing and credential spec for an OpenAI-compatible provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderSpec {
+    pub id: &'static str,
+    pub prefixes: &'static [&'static str],
+    pub base_url: &'static str,
+    pub store_key: Option<&'static str>,
+    pub env_keys: &'static [&'static str],
+    pub strip_prefix: bool,
+    pub requires_key: bool,
+}
+
+pub const PROVIDERS: &[ProviderSpec] = &[
+    ProviderSpec {
+        id: "vercel",
+        prefixes: &["vercel/"],
+        base_url: GATEWAY_BASE_URL,
+        store_key: Some("vercel"),
+        env_keys: &["AI_GATEWAY_API_KEY", "VERCEL_AI_GATEWAY_KEY", "VERCEL_TOKEN_PASS_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "openrouter",
+        prefixes: &["openrouter/"],
+        base_url: OPENROUTER_BASE_URL,
+        store_key: Some("openrouter"),
+        env_keys: &["OPENROUTER_API_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "openai",
+        prefixes: &["openai/"],
+        base_url: OPENAI_BASE_URL,
+        store_key: Some("openai"),
+        env_keys: &["OPENAI_API_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "gemini",
+        prefixes: &["gemini/", "google/"],
+        base_url: GEMINI_BASE_URL,
+        store_key: Some("gemini"),
+        env_keys: &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "deepseek",
+        prefixes: &["deepseek/"],
+        base_url: DEEPSEEK_BASE_URL,
+        store_key: Some("deepseek"),
+        env_keys: &["DEEPSEEK_API_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "moonshot",
+        prefixes: &["moonshot/", "kimi/"],
+        base_url: MOONSHOT_BASE_URL,
+        store_key: Some("moonshot"),
+        env_keys: &["MOONSHOT_API_KEY", "KIMI_API_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "xai",
+        prefixes: &["xai/"],
+        base_url: XAI_BASE_URL,
+        store_key: Some("xai"),
+        env_keys: &["XAI_API_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "groq",
+        prefixes: &["groq/"],
+        base_url: GROQ_BASE_URL,
+        store_key: Some("groq"),
+        env_keys: &["GROQ_API_KEY"],
+        strip_prefix: true,
+        requires_key: true,
+    },
+    ProviderSpec {
+        id: "ollama",
+        prefixes: &["ollama/", "local/"],
+        base_url: OLLAMA_BASE_URL,
+        store_key: None,
+        env_keys: &[],
+        strip_prefix: true,
+        requires_key: false,
+    },
+    ProviderSpec {
+        id: "llama.cpp",
+        prefixes: &["llama.cpp/", "llama/", "llamacpp/"],
+        base_url: LLAMA_BASE_URL,
+        store_key: None,
+        env_keys: &[],
+        strip_prefix: true,
+        requires_key: false,
+    },
+    ProviderSpec {
+        id: "lmstudio",
+        prefixes: &["lmstudio/"],
+        base_url: LMSTUDIO_BASE_URL,
+        store_key: None,
+        env_keys: &[],
+        strip_prefix: true,
+        requires_key: false,
+    },
+];
+
+const CUSTOM_ENV_KEYS: &[&str] = &["KIRI_NATIVE_API_KEY", "OPENAI_API_KEY"];
+
+const CURATED_PROVIDER_MODELS: &[(&str, &str, &str, &str)] = &[
+    ("openrouter", "openrouter/anthropic/claude-sonnet-4", "Claude Sonnet 4 (OpenRouter)", "OpenRouter"),
+    ("openrouter", "openrouter/openai/gpt-4.1", "GPT-4.1 (OpenRouter)", "OpenRouter"),
+    ("openrouter", "openrouter/google/gemini-2.5-pro", "Gemini 2.5 Pro (OpenRouter)", "OpenRouter"),
+    ("openrouter", "openrouter/deepseek/deepseek-chat-v3-0324", "DeepSeek V3 (OpenRouter)", "OpenRouter"),
+    ("openai", "openai/gpt-4.1", "GPT-4.1", "OpenAI"),
+    ("openai", "openai/gpt-4.1-mini", "GPT-4.1 mini", "OpenAI"),
+    ("openai", "openai/o3", "o3", "OpenAI"),
+    ("gemini", "gemini/gemini-2.5-pro", "Gemini 2.5 Pro", "Gemini"),
+    ("gemini", "gemini/gemini-2.5-flash", "Gemini 2.5 Flash", "Gemini"),
+    ("deepseek", "deepseek/deepseek-chat", "DeepSeek Chat", "DeepSeek"),
+    ("deepseek", "deepseek/deepseek-reasoner", "DeepSeek Reasoner", "DeepSeek"),
+    ("moonshot", "moonshot/kimi-k2-0711-preview", "Kimi K2", "Moonshot"),
+    ("xai", "xai/grok-3", "Grok 3", "xAI"),
+    ("xai", "xai/grok-3-mini", "Grok 3 Mini", "xAI"),
+    ("groq", "groq/llama-3.3-70b-versatile", "Llama 3.3 70B (Groq)", "Groq"),
+];
+
+fn lookup_key(store_key: Option<&str>, env_keys: &[&str]) -> Option<Clave> {
+    store_key.and_then(almacen::lee).or_else(|| {
+        env_keys
+            .iter()
+            .find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()).and_then(|key| Clave::nueva(&key)))
+    })
+}
+
+fn is_token_pass_slug(model: &str) -> bool {
+    let bare = model.strip_prefix("vercel/").unwrap_or(model);
+    TOKEN_PASS_MODELS.iter().any(|(id, _)| *id == bare)
+}
+
+fn match_provider_prefix(model: &str) -> Option<(&'static ProviderSpec, &'static str)> {
+    for spec in PROVIDERS {
+        for prefix in spec.prefixes {
+            if model.starts_with(prefix) {
+                return Some((spec, prefix));
+            }
+        }
+    }
+    None
+}
+
+fn provider_for_base(base_url: &str) -> Option<&'static ProviderSpec> {
+    let address = Direccion::de(base_url).ok()?;
+    PROVIDERS.iter().find(|spec| {
+        Direccion::de(spec.base_url)
+            .ok()
+            .is_some_and(|spec_addr| spec_addr.servidor.eq_ignore_ascii_case(&address.servidor) && spec_addr.puerto == address.puerto)
+    })
+}
+
+pub fn provider_has_key(id: &str) -> bool {
+    PROVIDERS
+        .iter()
+        .find(|spec| spec.id == id)
+        .is_some_and(|spec| !spec.requires_key || lookup_key(spec.store_key, spec.env_keys).is_some())
+}
+
+pub fn provider_for_model(model: &str) -> Option<&'static ProviderSpec> {
+    let trimmed = model.trim();
+    if let Some((spec, _)) = match_provider_prefix(trimmed) {
+        if spec.id == "deepseek" && lookup_key(spec.store_key, spec.env_keys).is_none() {
+            if is_token_pass_slug(trimmed) || vercel_api_key().is_some() {
+                return PROVIDERS.iter().find(|entry| entry.id == "vercel");
+            }
+        }
+        return Some(spec);
+    }
+    PROVIDERS.iter().find(|entry| entry.id == "vercel")
+}
+
+/// Curated default models for every remote provider with a configured key.
+pub fn curated_provider_models() -> Vec<(&'static str, &'static str, &'static str)> {
+    CURATED_PROVIDER_MODELS
+        .iter()
+        .filter(|(provider, _, _, _)| provider_has_key(provider))
+        .map(|(_, id, name, label)| (*id, *name, *label))
+        .collect()
+}
+
+/// Resolves the API key for a target `base_url`, or returns a clear error naming the provider/env var.
+pub fn api_key_for_base(base_url: &str) -> Result<Option<String>, String> {
+    let address = Direccion::de(base_url).map_err(|error| format!("invalid endpoint: {}", error.dicho()))?;
+    if let Some(spec) = provider_for_base(base_url) {
+        if !spec.requires_key {
+            return Ok(None);
+        }
+        return lookup_key(spec.store_key, spec.env_keys)
+            .map(|key| Some(key.entera().to_string()))
+            .ok_or_else(|| {
+                format!(
+                    "missing {} API key ({}) in kiri's credential store or environment",
+                    spec.id,
+                    spec.env_keys.join(" / ")
+                )
+            });
+    }
+    if address.es_de_casa() {
+        return Ok(None);
+    }
+    lookup_key(None, CUSTOM_ENV_KEYS)
+        .map(|key| Some(key.entera().to_string()))
+        .ok_or_else(|| {
+            format!(
+                "missing API key ({}) for custom endpoint {} in environment",
+                CUSTOM_ENV_KEYS.join(" / "),
+                address.servidor
+            )
+        })
+}
+
+/// Reconstructs the canonical picker slug for a resolved `ClientConfig`.
+pub fn picker_slug(config: &ClientConfig) -> String {
+    if let Some(spec) = provider_for_base(&config.base_url) {
+        if spec.id == "vercel" {
+            return config.model.clone();
+        }
+        if spec.prefixes.iter().any(|prefix| config.model.starts_with(prefix)) {
+            return config.model.clone();
+        }
+        if let Some(prefix) = spec.prefixes.first() {
+            return format!("{prefix}{}", config.model);
+        }
+    }
+    config.model.clone()
+}
+
+/// Whether this module is the real repository-planning HTTP client (false only in the standalone MCP helper stub).
+#[cfg(test)]
+pub const STANDALONE_STUB: bool = false;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClientConfig {
@@ -27,17 +282,26 @@ pub struct ClientConfig {
 
 impl ClientConfig {
     pub fn for_model(model: impl Into<String>) -> Self {
-        let model = model.into();
-        if model.starts_with("ollama/") || model.starts_with("local/") {
-            let name = model.split_once('/').map(|(_, name)| name).unwrap_or(&model).to_string();
-            return Self { base_url: OLLAMA_BASE_URL.into(), model: name, effort: None };
+        let raw = model.into();
+        let trimmed = raw.trim();
+        if let Some((spec, prefix)) = match_provider_prefix(trimmed) {
+            if spec.id == "deepseek" && lookup_key(spec.store_key, spec.env_keys).is_none() {
+                if is_token_pass_slug(trimmed) || vercel_api_key().is_some() {
+                    let effort = trimmed.starts_with("deepseek/deepseek-v4.1-flash").then(|| "low".into());
+                    return Self { base_url: GATEWAY_BASE_URL.into(), model: trimmed.to_string(), effort };
+                }
+            }
+            let wire_model = if spec.strip_prefix {
+                trimmed.strip_prefix(prefix).unwrap_or(trimmed).to_string()
+            } else {
+                trimmed.to_string()
+            };
+            let effort = (spec.id == "vercel" && wire_model.starts_with("deepseek/deepseek-v4.1-flash"))
+                .then(|| "low".into());
+            return Self { base_url: spec.base_url.into(), model: wire_model, effort };
         }
-        if model.starts_with("llama.cpp/") || model.starts_with("llama/") {
-            let name = model.split_once('/').map(|(_, name)| name).unwrap_or(&model).to_string();
-            return Self { base_url: LLAMA_BASE_URL.into(), model: name, effort: None };
-        }
-        let model = model.strip_prefix("vercel/").map(String::from).unwrap_or(model);
-        Self { base_url: GATEWAY_BASE_URL.into(), model, effort: None }
+        let effort = trimmed.starts_with("deepseek/deepseek-v4.1-flash").then(|| "low".into());
+        Self { base_url: GATEWAY_BASE_URL.into(), model: trimmed.to_string(), effort }
     }
 
     pub fn is_local(&self) -> bool {
@@ -53,11 +317,20 @@ impl ClientConfig {
 /// Only models whose provider-reported levels kiri knows are listed here; no generic Medium fallback.
 pub fn supported_efforts(model: &str) -> &'static [&'static str] {
     let model = model.strip_prefix("vercel/").unwrap_or(model);
-    if model.starts_with("deepseek/deepseek-v4.1-flash") || model == "moonshotai/kimi-k3.1-pro" {
+    if model.starts_with("deepseek/deepseek-v4.1-flash") {
+        &["none", "low", "high", "max"]
+    } else if model == "moonshotai/kimi-k3.1-pro" {
         &["low", "high", "max"]
+    } else if model.starts_with("gemini/") || model.starts_with("google/") || model.starts_with("gemini-") {
+        &["none", "low", "medium", "high"]
     } else {
         &[]
     }
+}
+
+pub fn vercel_api_key() -> Option<String> {
+    lookup_key(Some("vercel"), &["AI_GATEWAY_API_KEY", "VERCEL_AI_GATEWAY_KEY", "VERCEL_TOKEN_PASS_KEY"])
+        .map(|key| key.entera().to_string())
 }
 
 pub fn default_model() -> &'static str {
@@ -124,11 +397,8 @@ pub fn stream(
     let base = Direccion::de(&config.base_url).map_err(|error| format!("invalid endpoint: {}", error.dicho()))?;
     let address = base.con("/chat/completions");
     let mut headers = vec![("Accept", "text/event-stream".to_string())];
-    if address.servidor.eq_ignore_ascii_case("ai-gateway.vercel.sh") {
-        let key = almacen::lee("vercel")
-            .or_else(|| std::env::var("AI_GATEWAY_API_KEY").ok().and_then(|key| Clave::nueva(&key)))
-            .ok_or_else(|| "missing AI_GATEWAY_API_KEY in kiri's credential store or Windows".to_string())?;
-        headers.push(("Authorization", format!("Bearer {}", key.entera())));
+    if let Some(key) = api_key_for_base(&config.base_url)? {
+        headers.push(("Authorization", format!("Bearer {key}")));
     }
     let payload = body.to_string();
     let mut parser = SseParser::default();
@@ -485,6 +755,62 @@ mod tests {
         assert_eq!(ClientConfig { effort: Some("medium".into()), ..glm }.checked_effort(), None);
         let local = ClientConfig::for_model("ollama/ajax-9b");
         assert_eq!((local.model.as_str(), local.base_url.as_str(), local.is_local()), ("ajax-9b", OLLAMA_BASE_URL, true));
+    }
+
+    #[test]
+    fn provider_registry_routes_models_and_auth_requirements() {
+        let cases = [
+            ("vercel/moonshotai/kimi-k3.1-pro", GATEWAY_BASE_URL, "moonshotai/kimi-k3.1-pro", false),
+            ("openrouter/openai/gpt-4.1", OPENROUTER_BASE_URL, "openai/gpt-4.1", false),
+            ("openai/gpt-4.1", OPENAI_BASE_URL, "gpt-4.1", false),
+            ("gemini/gemini-2.5-pro", GEMINI_BASE_URL, "gemini-2.5-pro", false),
+            ("google/gemini-2.5-flash", GEMINI_BASE_URL, "gemini-2.5-flash", false),
+            ("moonshot/kimi-k2", MOONSHOT_BASE_URL, "kimi-k2", false),
+            ("kimi/kimi-k2", MOONSHOT_BASE_URL, "kimi-k2", false),
+            ("xai/grok-3", XAI_BASE_URL, "grok-3", false),
+            ("groq/llama-3.3-70b-versatile", GROQ_BASE_URL, "llama-3.3-70b-versatile", false),
+            ("ollama/qwen3:8b", OLLAMA_BASE_URL, "qwen3:8b", true),
+            ("local/ajax-9b", OLLAMA_BASE_URL, "ajax-9b", true),
+            ("llama.cpp/mistral", LLAMA_BASE_URL, "mistral", true),
+            ("lmstudio/llama-3", LMSTUDIO_BASE_URL, "llama-3", true),
+        ];
+        for (input, base, model, local) in cases {
+            let cfg = ClientConfig::for_model(input);
+            assert_eq!(cfg.base_url, base, "base_url for {input}");
+            assert_eq!(cfg.model, model, "model for {input}");
+            assert_eq!(cfg.is_local(), local, "is_local for {input}");
+            if local {
+                assert_eq!(api_key_for_base(&cfg.base_url).unwrap(), None, "no key for {input}");
+            }
+        }
+        // DeepSeek Token Pass slug defaults to Vercel Gateway when no DeepSeek key is set.
+        let ds_tp = ClientConfig::for_model("deepseek/deepseek-v4.1-flash-1214");
+        assert_eq!(ds_tp.base_url, GATEWAY_BASE_URL);
+        assert_eq!(ds_tp.model, "deepseek/deepseek-v4.1-flash-1214");
+        // Non-Token-Pass DeepSeek slug routes to DeepSeek API unless Vercel key forces fallback.
+        if !provider_has_key("deepseek") && vercel_api_key().is_none() {
+            let ds = ClientConfig::for_model("deepseek/deepseek-chat");
+            assert_eq!(ds.base_url, DEEPSEEK_BASE_URL);
+            assert_eq!(ds.model, "deepseek-chat");
+            let err = api_key_for_base(DEEPSEEK_BASE_URL).unwrap_err();
+            assert!(err.contains("deepseek") && err.contains("DEEPSEEK_API_KEY"), "{err}");
+        }
+        assert_eq!(supported_efforts("gemini/gemini-2.5-pro"), &["none", "low", "medium", "high"]);
+        assert_eq!(supported_efforts("gemini-2.5-pro"), &["none", "low", "medium", "high"]);
+        let gem = ClientConfig { effort: Some("medium".into()), ..ClientConfig::for_model("gemini/gemini-2.5-pro") };
+        assert_eq!(gem.checked_effort(), Some("medium"));
+        assert_eq!(picker_slug(&ClientConfig::for_model("ollama/qwen3:8b")), "ollama/qwen3:8b");
+        assert_eq!(picker_slug(&ClientConfig::for_model("gemini/gemini-2.5-pro")), "gemini/gemini-2.5-pro");
+        assert_eq!(picker_slug(&ClientConfig::for_model("openrouter/openai/gpt-4.1")), "openrouter/openai/gpt-4.1");
+        if !provider_has_key("openrouter") {
+            let err = api_key_for_base(OPENROUTER_BASE_URL).unwrap_err();
+            assert!(err.contains("openrouter") && err.contains("OPENROUTER_API_KEY"), "{err}");
+        }
+        assert_eq!(api_key_for_base("http://127.0.0.1:19999/v1").unwrap(), None);
+        if std::env::var("KIRI_NATIVE_API_KEY").is_err() && std::env::var("OPENAI_API_KEY").is_err() {
+            let err = api_key_for_base("https://custom.example.com/v1").unwrap_err();
+            assert!(err.contains("KIRI_NATIVE_API_KEY") && err.contains("OPENAI_API_KEY"), "{err}");
+        }
     }
 
     #[test]

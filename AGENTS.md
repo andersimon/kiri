@@ -80,3 +80,12 @@ A must whenever an AI works in this folder, asked for by the owner on December 3
 
 ## Contributing
 A branch and a small pull request for each thing. Say what changes, how you checked it and what you could not check. Do not include a zip or an exe with a code change.
+
+## Autonomous Delivery Workflow
+Every model and agent working in this repository must follow this workflow by default without asking the user to run git or build commands manually:
+1. **Sync before starting (when safe):** Run `git status --short` and check if the branch is behind upstream; if behind and clean (or via `git pull --rebase --autostash`), sync before editing.
+2. **Test + Release Build:** After any Rust code change in `src/` and passing targeted tests (`cargo +1.101.0 test ...`), ALWAYS run `cargo +1.101.0 build --release --bins`.
+3. **Lock-safe binary swap (Windows):** Replace `./kiri.exe` and `./kiri-crew-broker.exe` from `target/release/`. If Windows locks a running `.exe`, remove any stale `.exe.old` if possible, rename the running `.exe` to `.exe.old`, copy the new release `.exe` into place, and confirm timestamps match `target/release/`.
+4. **Commit, Push & PR:** Stage only relevant tracked/new source & doc files (never binaries, `.old`, `.env`, or secrets), create a concise commit, and `git push` the current branch (setting upstream with `-u` if needed). If working on a non-default branch and `gh` is authenticated, create or update the PR automatically when convenient (or report in 1 line if `gh` is unauthenticated instead of failing).
+5. **Hard safety limits:** NEVER run `git push --force`, `git reset --hard`, delete branches, or revert unrelated dirty files without explicit user instruction.
+6. **Final status line:** Always end with commit hash, push/PR status, and whether `./kiri.exe` is ready to close & reopen.

@@ -81,6 +81,9 @@ pub struct Memoria {
     pub show_in_discord: bool,
     /// Whether the studio may buy from kie.ai, which resells without saying that it may. Off until chosen.
     pub studio_gateway: bool,
+    /// Opt-in defensive Docker localhost bridge allowing `decepticon mcp serve` to reach `host.docker.internal:KIRI_PORT` only.
+    #[serde(default)]
+    pub decepticon_docker_host: bool,
     /// La última vez que se empezó con varias se quitó lo de darle a cada una su copia del proyecto.
     pub sin_copias: bool,
     /// Los proyectos en los que cada copia lleva sus archivos de claves.
@@ -98,6 +101,9 @@ pub struct Memoria {
     /// The agent crew: who does each role.
     #[serde(deserialize_with = "si_se_conoce")]
     pub crew: crew::Crew,
+    /// Default named Claude account per project path. Kept in kiri's own settings, never in `<project>/.kiri/`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub project_accounts: std::collections::BTreeMap<String, String>,
 }
 
 impl Memoria {
@@ -114,6 +120,24 @@ impl Memoria {
     pub fn forget_thread(&mut self, id: u64) {
         self.last_thread = self.last_thread.max(id);
         self.hilos.retain(|hilo| hilo.id != id);
+    }
+
+    /// The default named Claude account of a project, kept in kiri's settings and never in the repo.
+    pub fn project_account(&self, project: &Path) -> Option<String> {
+        self.project_accounts.get(&project.to_string_lossy().into_owned()).filter(|a| !a.trim().is_empty()).cloned()
+    }
+
+    /// Sets or clears the default named Claude account of a project.
+    pub fn set_project_account(&mut self, project: &Path, account: Option<&str>) {
+        let key = project.to_string_lossy().into_owned();
+        match account.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(account) => {
+                self.project_accounts.insert(key, account.to_string());
+            }
+            None => {
+                self.project_accounts.remove(&key);
+            }
+        }
     }
 }
 
@@ -141,6 +165,7 @@ impl Default for Memoria {
             focus_view: false,
             show_in_discord: false,
             studio_gateway: false,
+            decepticon_docker_host: false,
             sin_copias: false,
             con_claves: vec![],
             on_close: OnClose::default(),
@@ -148,6 +173,7 @@ impl Default for Memoria {
             updates: updates::Saved::default(),
             ventana: None,
             crew: Default::default(),
+            project_accounts: Default::default(),
         }
     }
 }
@@ -277,6 +303,18 @@ pub struct HiloGuardado {
     /// The role picked in the composer, or Auto when absent.
     #[serde(default, deserialize_with = "si_se_conoce", skip_serializing_if = "Option::is_none")]
     pub route: Option<crew::Role>,
+    /// Whether an AI turn finished while this thread was not actively viewed at the bottom.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+    /// Named Claude account (a profile with its own `CLAUDE_CONFIG_DIR`). None or "default" is the standard one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Until when the chat still has to carry on by itself after a plan limit reset, across restarts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_resume: Option<u64>,
+    /// The one-shot carry-on after that reset has already been sent: never send it twice.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limit_resume_sent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -596,15 +634,40 @@ mod pruebas {
     }
 
     #[test]
+    fn default_config_keeps_discord_off_and_refresh_ask_me() {
+        let memory = Memoria::default();
+        assert!(!memory.show_in_discord);
+        assert_eq!(memory.refresh.mode, crate::handoff::when::Mode::AskMe);
+    }
+
+    #[test]
+    fn unread_defaults_false_for_old_threads_and_persists_when_true() {
+        let before = json!({"id": 9, "ia": "Claude", "proyecto": "C:\\proj", "titulo": "Old", "modo": "", "cuando": 0});
+        let old: HiloGuardado = serde_json::from_value(before).unwrap();
+        assert!(!old.unread);
+        assert!(serde_json::to_value(&old).unwrap().get("unread").is_none());
+        let mut marked = old;
+        marked.unread = true;
+        let saved = serde_json::to_string(&marked).unwrap();
+        let reloaded: HiloGuardado = serde_json::from_str(&saved).unwrap();
+        assert!(reloaded.unread);
+    }
+
+    #[test]
     fn discord_starts_off_and_a_yes_of_before_does_not_count() {
         assert!(!Memoria::default().show_in_discord);
         assert!(!Memoria::default().studio_gateway);
+        assert!(!Memoria::default().decepticon_docker_host);
         // 0.4.0 saved `true` for everyone, without asking.
         let before: Memoria = serde_json::from_str(r#"{"discord": true}"#).unwrap();
         assert!(!before.show_in_discord);
-        let chosen: Memoria = serde_json::from_str(r#"{"show_in_discord": true}"#).unwrap();
+        assert!(!before.decepticon_docker_host);
+        let chosen: Memoria = serde_json::from_str(r#"{"show_in_discord": true, "decepticon_docker_host": true}"#).unwrap();
         assert!(chosen.show_in_discord);
-        assert!(serde_json::to_string(&chosen).unwrap().contains(r#""show_in_discord":true"#));
+        assert!(chosen.decepticon_docker_host);
+        let json = serde_json::to_string(&chosen).unwrap();
+        assert!(json.contains(r#""show_in_discord":true"#));
+        assert!(json.contains(r#""decepticon_docker_host":true"#));
     }
 
     #[test]
@@ -631,6 +694,10 @@ mod pruebas {
             corte: Some(Corte { hasta: Some("m1".into()), ..Corte::default() }), vueltas: vec![],
             mudado: Some("Ahora estás en otra carpeta.".into()), handoff: History::default(), shown_from: None, crew: None, crew_results: vec![], route: None,
             lock: Some("src/studio".into()),
+            unread: true,
+            account: Some("work".into()),
+            limit_resume: Some(9_000),
+            limit_resume_sent: false,
         });
         memoria.finish = Some(Finish::Grain);
         memoria.avisa_al = Tope(None);

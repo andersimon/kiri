@@ -148,7 +148,9 @@ impl Conversacion {
     /// Lo que está abierto lleva una clave que ya no es la que toca, o le falta una.
     pub(super) fn paga_de_otra_manera(&self, cx: &App) -> bool {
         let clave_de = self.hilo.clave_de.as_deref();
-        let otra = self.abierta_con.as_deref() != clave_de || self.claves_dadas != Claves::huella(self.hilo.ia, clave_de, cx);
+        let otra = self.abierta_con.as_deref() != clave_de
+            || self.claves_dadas != Claves::huella(self.hilo.ia, clave_de, cx)
+            || self.abierta_account != self.hilo.account;
         self.motor.is_some() && otra
     }
 

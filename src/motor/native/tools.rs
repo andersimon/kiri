@@ -134,21 +134,43 @@ fn read_file(tools: &NativeTools, arguments: &Value) -> Result<ToolOutput, Strin
     let bytes = std::fs::read(&path).map_err(|error| format!("cannot read file: {error}"))?;
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
-    let start = arguments["start_line"].as_u64().unwrap_or(1).max(1) as usize;
-    let end = arguments["end_line"].as_u64().unwrap_or(lines.len() as u64).min(lines.len() as u64) as usize;
-    if start > end {
+    let total = lines.len();
+    if total == 0 {
+        return Ok(ToolOutput::okay("(empty file)"));
+    }
+    let start_arg = arguments["start_line"].as_u64();
+    let end_arg = arguments["end_line"].as_u64();
+    let start = start_arg.unwrap_or(1).max(1) as usize;
+    let raw_end = match (start_arg, end_arg) {
+        (None, None) => 250.min(total),
+        (_, Some(end)) => end.min(total as u64) as usize,
+        (Some(_), None) => total,
+    };
+    if start > raw_end {
         return Err("start_line is after end_line".into());
     }
-    if start > lines.len() {
+    if start > total {
         return Ok(ToolOutput::okay("no lines in that range"));
     }
+    let end = raw_end.min(total).min(start.saturating_add(399));
+    let max_bytes = 24_000usize;
     let mut shown = Vec::with_capacity(end.saturating_sub(start) + 1);
+    let mut used_bytes = 0usize;
+    let mut actual_end = start;
     for (index, line) in lines[start - 1..end].iter().enumerate() {
-        shown.push(format!("{}: {line}", start + index));
+        let formatted = format!("{}: {line}", start + index);
+        let added = formatted.len() + usize::from(!shown.is_empty());
+        if !shown.is_empty() && used_bytes + added > max_bytes {
+            break;
+        }
+        used_bytes += added;
+        actual_end = start + index;
+        shown.push(formatted);
     }
-    let output = shown.join("\n");
-    let trimmed = trim::trim_output(&output, trim::Budget::DEFAULT, "native-read-file");
-    Ok(ToolOutput { text: trimmed.text, error: false })
+    if start > 1 || actual_end < total {
+        shown.push(format!("[showing lines {start}-{actual_end} of {total}]"));
+    }
+    Ok(ToolOutput { text: shown.join("\n"), error: false })
 }
 
 fn write_file(tools: &NativeTools, arguments: &Value) -> ToolOutput {
@@ -193,6 +215,17 @@ fn edit_file(tools: &NativeTools, arguments: &Value) -> ToolOutput {
     };
     let matches = text.matches(old).count();
     if matches != 1 {
+        if matches > 1 {
+            let lines: Vec<String> = text
+                .match_indices(old)
+                .take(5)
+                .map(|(byte_index, _)| (text[..byte_index].bytes().filter(|&b| b == b'\n').count() + 1).to_string())
+                .collect();
+            return ToolOutput::failed(format!(
+                "old_string occurs {matches} times (lines {}); include more surrounding context",
+                lines.join(", ")
+            ));
+        }
         return ToolOutput::failed(format!("old_string occurs {matches} times; exactly one occurrence is required"));
     }
     let changed = text.replacen(old, new, 1);
@@ -582,7 +615,7 @@ mod tests {
         assert!(!writes.error);
         assert_eq!(std::fs::read_to_string(root.join("src/a.txt")).unwrap(), "alpha\nbeta\nalpha\n");
         let read = tools.call("read_file", &json!({"path":"src/a.txt","start_line":2,"end_line":2}), &mut |_| false, &cancel);
-        assert_eq!(read.text, "2: beta");
+        assert_eq!(read.text, "2: beta\n[showing lines 2-2 of 3]");
         let ambiguous = tools.call("edit_file", &json!({"path":"src/a.txt","old_string":"alpha","new_string":"x"}), &mut |_| false, &cancel);
         assert!(ambiguous.error && ambiguous.text.contains("2 times"));
         let edit = tools.call("edit_file", &json!({"path":"src/a.txt","old_string":"beta","new_string":"replaced"}), &mut |_| false, &cancel);
@@ -652,6 +685,17 @@ mod tests {
         });
         assert!(output.error && output.text == crate::motor::native::client::STOPPED, "{}", output.text);
         assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn edit_file_reports_line_numbers_for_ambiguous_matches() {
+        let (root, tools) = project("ambiguous");
+        let cancel = Cancel::new();
+        std::fs::write(root.join("dup.txt"), "one\nrepeat\nthree\nrepeat\nfive\nrepeat\n").unwrap();
+        let res = tools.call("edit_file", &json!({"path":"dup.txt","old_string":"repeat","new_string":"x"}), &mut |_| false, &cancel);
+        assert!(res.error);
+        assert!(res.text.contains("3 times") && res.text.contains("lines 2, 4, 6"), "{}", res.text);
         std::fs::remove_dir_all(root).ok();
     }
 }

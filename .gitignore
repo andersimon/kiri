@@ -18,3 +18,7 @@ redteam/
 docs/work/demo/
 *.zip
 *.exe
+*.old
+kiri-code.txt
+
+*.old*

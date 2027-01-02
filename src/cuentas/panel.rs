@@ -5,7 +5,8 @@ use std::borrow::Cow;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Enter, Escape, MoveDown, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -34,6 +35,8 @@ pub enum AvisoPanel {
     Pide(Ia, Paso),
     /// Empezar un hilo con ella.
     Usa(Ia),
+    /// The person chose a named Claude account as this project's default.
+    UseClaudeAccount(String),
     Cierra,
 }
 
@@ -43,9 +46,11 @@ pub struct Panel {
     en: usize,
     abierta: Option<Ia>,
     tab: Tab,
+    /// New named Claude account being typed.
+    new_account: Entity<InputState>,
     /// Made the first time its tab is shown, and kept while the window is open.
     keys: Option<Entity<ContenidoDeClaves>>,
-    _miran: [Subscription; 3],
+    _miran: Vec<Subscription>,
 }
 
 impl EventEmitter<AvisoPanel> for Panel {}
@@ -57,7 +62,7 @@ impl Focusable for Panel {
 }
 
 fn todas() -> impl Iterator<Item = Ia> {
-    Ia::TODAS.into_iter().filter(|ia| ia.conversa())
+    Ia::TODAS.into_iter().filter(|ia| *ia != Ia::Gemini && ia.conversa())
 }
 
 /// Lo que se dice de ella a la derecha, si no hay un botón.
@@ -80,7 +85,13 @@ impl Panel {
         Cuentas::pregunta_quien_esta(cx);
         Cuentas::mira_si_hay_nuevas(cx);
         let en = todas().position(|ia| Some(ia) == abierta).unwrap_or(0);
-        let _miran = [
+        let new_account = cx.new(|cx| InputState::new(window, cx).placeholder(t!("accounts.new_name")));
+        let oye_nuevo = cx.subscribe_in(&new_account, window, |este, _, suceso: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = suceso {
+                este.add_account(window, cx);
+            }
+        });
+        let _miran = vec![
             cx.observe_global::<Cuentas>(|_, cx| cx.notify()),
             cx.observe_global::<Instaladas>(|_, cx| {
                 Cuentas::pregunta_quien_esta(cx);
@@ -88,8 +99,9 @@ impl Panel {
             }),
             // The line about having no account goes once there is a key.
             cx.observe_global::<Claves>(|_, cx| cx.notify()),
+            oye_nuevo,
         ];
-        Self { foco, en, abierta, tab: Tab::Agents, keys: None, _miran }
+        Self { foco, en, abierta, tab: Tab::Agents, new_account, keys: None, _miran }
     }
 
     /// Goes to that tab, and the keyboard with it.
@@ -106,6 +118,18 @@ impl Panel {
     pub fn ensena(&mut self, ia: Ia, cx: &mut Context<Self>) {
         self.en = todas().position(|otra| otra == ia).unwrap_or(0);
         self.abierta = Some(ia);
+        cx.notify();
+    }
+
+    fn add_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.new_account.read(cx).value().trim().to_string();
+        if name.is_empty() || !super::add_claude_account(&name, cx) {
+            return;
+        }
+        self.new_account.update(cx, |input, cx| input.set_value("", window, cx));
+        // Starting a sign-in in the new account's own folder, and making it this project's default.
+        Cuentas::claude_sign_in(&name, cx);
+        cx.emit(AvisoPanel::UseClaudeAccount(name));
         cx.notify();
     }
 
@@ -213,12 +237,57 @@ impl Panel {
                 });
                 // Under the name.
                 let dentro = div().v_flex().gap(px(10.)).pl(px(42.)).pr(px(14.)).pt(px(2.)).pb(px(14.));
-                caja.child(dentro.child(camino).children(usa))
+                let named = (ia == Ia::Claude).then(|| self.claude_accounts(cx));
+                caja.child(dentro.child(camino).children(usa).children(named))
             })
     }
 }
 
 impl Panel {
+    /// Named Claude accounts: each with its own `CLAUDE_CONFIG_DIR`, plus a box to add another.
+    fn claude_accounts(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.t();
+        let accounts = super::claude_accounts(cx);
+        let rows: Vec<_> = accounts.into_iter().map(|account| {
+            let busy = Cuentas::claude_account_gestion(&account, cx).is_some();
+            let name = account.clone();
+            div()
+                .id(SharedString::from(format!("cuenta-claude-{account}")))
+                .h_flex()
+                .gap_2()
+                .child(div().flex_1().min_w_0().truncate().child(account.clone()))
+                .child(
+                    Button::new(SharedString::from(format!("usa-cuenta-{account}")))
+                        .small()
+                        .outline()
+                        .label(t!("accounts.use_in_project"))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(AvisoPanel::UseClaudeAccount(name.clone())))),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("entra-cuenta-{account}")))
+                        .small()
+                        .ghost()
+                        .disabled(busy)
+                        .label(t!("accounts.sign_in_short"))
+                        .on_click(cx.listener(move |_, _, _, cx| Cuentas::claude_sign_in(&account, cx))),
+                )
+        }).collect();
+        div()
+            .v_flex()
+            .gap_2()
+            .pt_1()
+            .child(div().text_xs().text_color(t.ink_muted()).child(t!("accounts.claude_accounts")))
+            .children(rows)
+            .child(Input::new(&self.new_account).small())
+            .child(
+                Button::new("anade-cuenta")
+                    .small()
+                    .ghost()
+                    .label(t!("accounts.add"))
+                    .on_click(cx.listener(|este, _, window, cx| este.add_account(window, cx))),
+            )
+    }
+
     /// The two tabs, the close button and one line on what the tab is for.
     fn header(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.t();

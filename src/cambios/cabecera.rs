@@ -3,7 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Icon, Selectable as _, Sizable as _, StyledExt as _};
+use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::*;
 use rust_i18n::t;
 
@@ -118,6 +118,11 @@ impl Cambios {
                 .child(div().min_w_0().truncate().child(nombre))
         };
         let sin_mandar = self.sin_mandar().len();
+        let fallan = self
+            .subida
+            .comprobaciones
+            .as_ref()
+            .map_or(0, |checks| checks.iter().filter(|check| check.como == super::comprobaciones::Como::Falla).count());
         let (lo_ultimo, manda) = match self.estrecha {
             true => (t!("changes.latest").into_owned(), t!("changes.send_count", count = sin_mandar).into_owned()),
             false => {
@@ -125,6 +130,7 @@ impl Cambios {
                 (t!("changes.latest_from", ai = ia).into_owned(), t!("changes.send_to", ai = ia, count = sin_mandar).into_owned())
             }
         };
+        let _ = &fallan;
         let vistos = self.tocados.iter().filter(|tocado| self.vistos.contains(&tocado.ruta)).count();
         let vistos = (vistos > 0).then(|| t!("changes.viewed_of", seen = vistos, total = self.tocados.len()).into_owned());
         div()
@@ -157,7 +163,18 @@ impl Cambios {
             )
             .children(self.otros_chats(cx))
             .child(div().flex_1().min_w_0().truncate().text_right().text_xs().text_color(t.ink_muted()).children(vistos))
-            .children((sin_mandar > 0).then(|| {
+            .children((!self.tocados.is_empty()).then(|| {
+                Button::new("second-opinion")
+                    .ghost()
+                    .small()
+                    .disabled(self.reviewing)
+                    .label(t!("changes.second_opinion"))
+                    .tooltip(t!("changes.second_opinion_tip"))
+                    .on_click(cx.listener(|este, _, _, cx| {
+                        este.run_second_opinion(cx);
+                    }))
+            }))
+            .children((sin_mandar > 0 || fallan > 0).then(|| {
                 Button::new("manda-los-comentarios")
                     .primary()
                     .small()
@@ -166,7 +183,7 @@ impl Cambios {
                     .tooltip(t!("changes.send_tip"))
                     .on_click(cx.listener(|este, _, window, cx| {
                         cx.emit(AvisoCambios::QueChats);
-                        este.prepara_el_envio(window, cx);
+                        este.bundle_checks_and_prepare(window, cx);
                     }))
             }))
     }
@@ -207,6 +224,9 @@ impl Cambios {
 
     fn lo_que_no_se_ve(&self, cx: &App) -> Vec<String> {
         let mut frases = vec![];
+        if let Some(note) = &self.review_note {
+            frases.push(note.clone());
+        }
         if self.mira == Mira::Todo {
             // El proyecto es una parte del repositorio, y aquí sale entero.
             if !self.foto.prefijo.is_empty() {

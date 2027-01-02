@@ -5,7 +5,7 @@
 //! para que la pantalla de la conversación no sepa con cuál está hablando.
 
 pub mod acp;
-mod asks_first;
+pub(crate) mod asks_first;
 pub mod cache;
 pub mod claude;
 pub mod codex;
@@ -507,6 +507,8 @@ pub struct Arranque {
     /// Lo que cambia según con qué se paga. Las claves van aquí, que no se dejan imprimir.
     pub paga: Entorno,
     pub carpeta: PathBuf,
+    /// Named Claude account folder (`CLAUDE_CONFIG_DIR`), when the thread uses one instead of `~/.claude`.
+    pub account_dir: Option<PathBuf>,
 }
 
 /// Un motor en marcha. Al soltarlo se le cierra la entrada y acaba él solo.
@@ -850,6 +852,13 @@ fn order(arranque: &Arranque) -> Command {
     harness.apply_env(&mut orden, &arranque.programa, &arranque.entorno);
     // In a copy of the project, a port of its own for what it starts there.
     orden.envs(crate::copias::port::env(&arranque.carpeta));
+    if let Some(dir) = &arranque.account_dir {
+        // A named account is always its own folder and never a paid key from the environment.
+        for key in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"] {
+            orden.env_remove(key);
+        }
+        orden.env("CLAUDE_CONFIG_DIR", dir);
+    }
     arranque.paga.viste(&mut orden);
     orden
 }
@@ -1019,6 +1028,7 @@ mod pruebas {
             entorno: vec![],
             paga: Default::default(),
             carpeta: folder,
+            account_dir: None,
         };
         let (motor, _sucesos) = Motor::arranca(&arranque, Box::new(Muda)).unwrap();
         let suyo = motor.pid();
@@ -1109,6 +1119,7 @@ mod pruebas {
                 entorno: vec![],
                 paga: Default::default(),
                 carpeta: folder.clone(),
+                account_dir: None,
             };
             let before = sistema::now_as_windows();
             let (motor, events) = Motor::arranca(&arranque, Box::new(Runs)).unwrap();

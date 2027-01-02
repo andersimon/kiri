@@ -109,6 +109,7 @@ pub use hojas::Hoja;
 pub use pasos::{DeDonde, open_picture};
 pub use pasos::sitio_de;
 pub use permiso::Tecla;
+pub use crew::DecepticonDockerHost;
 pub use pasos::turns::FocusView;
 
 pub use permiso::{Dejar, Permitir};
@@ -257,6 +258,8 @@ pub struct Conversacion {
     abierta_con: Option<String>,
     /// The folder what is open was locked to, to know whether it is still the one asked for.
     abierta_lock: Option<String>,
+    /// The named Claude account what is open runs with: if another is picked, it reopens.
+    abierta_account: Option<String>,
     /// Qué claves se le dieron al abrirla, sin decirlas: para saber si ahora son otras.
     claves_dadas: String,
     escucha: Task<()>,
@@ -420,6 +423,7 @@ impl Conversacion {
             motor: None,
             abierta_con: None,
             abierta_lock: None,
+            abierta_account: None,
             claves_dadas: String::new(),
             escucha: Task::ready(()),
             conexion: conectar::Conexion::default(),
@@ -665,6 +669,7 @@ impl Conversacion {
         self.rest.new_engine();
         self.abierta_con = self.hilo.clave_de.clone();
         self.abierta_lock = self.hilo.lock.clone();
+        self.abierta_account = self.hilo.account.clone();
         self.claves_dadas = Claves::huella(self.hilo.ia, self.hilo.clave_de.as_deref(), cx);
         self.pide_el_movil();
         self.escucha = cx.spawn(async move |este, cx| Self::hear(este, sucesos, cx).await);
@@ -697,6 +702,7 @@ impl Conversacion {
                 entorno: vec![],
                 paga: Default::default(),
                 carpeta: self.hilo.proyecto.clone(),
+                account_dir: None,
             };
             return Some(match Motor::arranca_native(&arranque, chosen) {
                 Ok((motor, sucesos)) => {
@@ -757,8 +763,22 @@ impl Conversacion {
         // Beside the chat nothing is written down, the copies of files neither. The rest stays: it changes what tools it
         // lists, and with that whether the conversation is read from the cache.
         entorno.retain(|one| !aside || *one != claude::CON_PUNTOS);
-        let arranque =
-            Arranque { programa: encontrada.programa, argumentos, entorno, paga, carpeta: self.hilo.proyecto.clone() };
+        let account_dir = (self.hilo.ia == Ia::Claude)
+            .then(|| self.hilo.account.as_deref())
+            .flatten()
+            .and_then(claude::account_config_dir);
+        if account_dir.is_some() {
+            // A named account works from its own folder, never with a paid key chosen for the thread.
+            paga = Default::default();
+        }
+        let arranque = Arranque {
+            programa: encontrada.programa,
+            argumentos,
+            entorno,
+            paga,
+            carpeta: self.hilo.proyecto.clone(),
+            account_dir,
+        };
         let (mut motor, sucesos) = match Motor::arranca(&arranque, lengua) {
             Ok(motor) => motor,
             Err(error) => {
@@ -1243,7 +1263,7 @@ impl Conversacion {
         self.crew_wait_over(cx);
         self.the_person_is_here(cx);
         self.refresh.midway.person_writes();
-        self.limit.person_writes();
+        self.limit.person_writes_chat(&mut self.hilo);
         self.away_hears(&recado.texto, !recado.adjuntos.is_empty());
         // What makes it drop what it is doing changes what is next.
         if ya {

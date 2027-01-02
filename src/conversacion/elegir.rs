@@ -209,9 +209,9 @@ impl Conversacion {
 
     /// Con `pide` ya buscado.
     pub(super) fn abre(&mut self, cual: Cual, pide: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // A Claude se le pregunta aparte; las demás no dicen qué modelos tienen hasta que arrancan.
+        // Claude is queried separately and Kiri Agent's catalog is local/in-process; only external adapters must start to list models.
         let ia = self.hilo.ia;
-        let lo_dira = cual == Cual::Modelo(ia) && ia != Ia::Claude && Instaladas::de(ia, cx).is_some();
+        let lo_dira = cual == Cual::Modelo(ia) && !matches!(ia, Ia::Claude | Ia::KiriAgent) && Instaladas::de(ia, cx).is_some();
         if lo_dira && !self.se_resiste && !self.la_estan_cambiando(cx) {
             self.arranca(cx);
         }

@@ -82,6 +82,32 @@ pub struct Cuentas {
     gestiones: HashMap<Ia, Gestion>,
     /// Cuándo se miró por última vez si había versiones nuevas.
     miradas: Option<Instant>,
+    /// Named Claude accounts (profiles with their own `CLAUDE_CONFIG_DIR`), besides the default one.
+    claude_accounts: Vec<String>,
+    /// Sign-ins of named Claude accounts that are under way, by account name.
+    named: HashMap<String, Gestion>,
+}
+
+/// The named Claude accounts saved by the person, in their order. Always without the default one.
+pub fn claude_accounts(cx: &App) -> Vec<String> {
+    cx.try_global::<Cuentas>().map(|cuentas| cuentas.claude_accounts.clone()).unwrap_or_default()
+}
+
+/// Adds a named Claude account, trimmed and unique, and returns whether it was new.
+pub fn add_claude_account(name: &str, cx: &mut App) -> bool {
+    let name = name.trim();
+    if name.is_empty() || crate::motor::claude::is_default_account(Some(name)) {
+        return false;
+    }
+    let cuentas = cx.default_global::<Cuentas>();
+    if cuentas.claude_accounts.iter().any(|one| one == name) {
+        return false;
+    }
+    cuentas.claude_accounts.push(name.to_string());
+    if let Some(dir) = crate::motor::claude::account_config_dir(name) {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    true
 }
 
 impl Global for Cuentas {}
@@ -109,6 +135,79 @@ impl Cuentas {
     pub fn ha_dicho(ia: Ia, dentro: bool, cx: &mut App) {
         if cx.try_global::<Self>().and_then(|cuentas| cuentas.dentro.get(&ia).copied()) != Some(dentro) {
             cx.default_global::<Self>().dentro.insert(ia, dentro);
+        }
+    }
+
+    /// Signs in a named Claude account in its own `CLAUDE_CONFIG_DIR`, without touching the default one.
+    pub fn claude_sign_in(account: &str, cx: &mut App) {
+        let account = account.trim().to_string();
+        let Some(programa) = Instaladas::de(Ia::Claude, cx).map(|esta| esta.programa) else { return };
+        let Some(dir) = crate::motor::claude::account_config_dir(&account) else { return };
+        let _ = std::fs::create_dir_all(&dir);
+        let Some(encargo) = ordenes::entra(Ia::Claude, &programa, false) else { return };
+        let dicho = encargo.dicho();
+        let (avisa, oye) = smol::channel::unbounded();
+        std::thread::spawn(move || {
+            avisa.send_blocking(Dicho::Empieza(dicho)).ok();
+            let acaba = corre_en(&encargo, true, None, Some(dir), &avisa);
+            avisa.send_blocking(Dicho::Acaba(acaba)).ok();
+        });
+        let for_spawn = account.clone();
+        let tarea = cx.spawn(async move |cx| {
+            let account = for_spawn;
+            while let Ok(dicho) = oye.recv().await {
+                match dicho {
+                    Dicho::Acaba(como) => {
+                        return cx.update(|cx| {
+                            let cuentas = cx.default_global::<Self>();
+                            cuentas.named.remove(&account);
+                            if como.is_ok() {
+                                cuentas.dentro.insert(Ia::Claude, true);
+                            }
+                            let _ = &account;
+                        });
+                    }
+                    Dicho::Abierto(abierto) => {
+                        cx.update(|cx| Self::cambia_por_nombre(&account, cx, |gestion| gestion.abierto = Some(abierto)));
+                    }
+                    Dicho::Linea(linea) => {
+                        let (enlace, codigo) = (ordenes::enlace(&linea), ordenes::codigo(&linea));
+                        if enlace.is_some() || codigo.is_some() {
+                            cx.update(|cx| {
+                                Self::cambia_por_nombre(&account, cx, |gestion| {
+                                    gestion.enlace = gestion.enlace.take().or(enlace);
+                                    gestion.codigo = gestion.codigo.take().or(codigo);
+                                });
+                            });
+                        }
+                    }
+                    Dicho::Empieza(orden) => {
+                        cx.update(|cx| Self::cambia_por_nombre(&account, cx, |gestion| gestion.orden = orden));
+                    }
+                }
+            }
+        });
+        let gestion = Gestion {
+            paso: Paso::Entra,
+            orden: String::new(),
+            enlace: None,
+            codigo: None,
+            fallo: None,
+            con_codigo: false,
+            abierto: None,
+            _tarea: tarea,
+        };
+        cx.default_global::<Self>().named.insert(account, gestion);
+    }
+
+    /// A named Claude account that is signing in, if it is.
+    pub fn claude_account_gestion<'a>(account: &str, cx: &'a App) -> Option<&'a Gestion> {
+        cx.try_global::<Self>()?.named.get(account.trim())
+    }
+
+    fn cambia_por_nombre(account: &str, cx: &mut App, como: impl FnOnce(&mut Gestion)) {
+        if let Some(gestion) = cx.default_global::<Self>().named.get_mut(account.trim()) {
+            como(gestion);
         }
     }
 
@@ -372,6 +471,18 @@ fn corre(
     if ordenes::ha_ido_bien(codigo) { Ok(()) } else { Err(t!("accounts.closed_silently").into_owned()) }
 }
 
+/// Runs one command the same way `corre` does, with an optional `CLAUDE_CONFIG_DIR` of its own.
+fn corre_en(
+    encargo: &Encargo,
+    por_libre: bool,
+    tope: Option<Duration>,
+    account_dir: Option<PathBuf>,
+    avisa: &smol::channel::Sender<Dicho>,
+) -> Result<(), String> {
+    let codigo = ejecuta_en(encargo, por_libre, tope, account_dir, |dicho| avisa.send_blocking(dicho).is_ok())?;
+    if ordenes::ha_ido_bien(codigo) { Ok(()) } else { Err(t!("accounts.closed_silently").into_owned()) }
+}
+
 /// Lo mismo, y devuelve con qué ha acabado. Si `avisa` dice que no, es que ya no interesa: se cierra.
 fn ejecuta(
     encargo: &Encargo,
@@ -379,10 +490,27 @@ fn ejecuta(
     tope: Option<Duration>,
     avisa: impl Fn(Dicho) -> bool,
 ) -> Result<Option<i32>, String> {
+    ejecuta_en(encargo, por_libre, tope, None, avisa)
+}
+
+fn ejecuta_en(
+    encargo: &Encargo,
+    por_libre: bool,
+    tope: Option<Duration>,
+    account_dir: Option<PathBuf>,
+    avisa: impl Fn(Dicho) -> bool,
+) -> Result<Option<i32>, String> {
     let es_winget = encargo.programa.as_os_str() == "winget";
     let programa = if es_winget { winget().ok_or_else(|| t!("accounts.no_winget").into_owned())? } else { encargo.programa.clone() };
     let mut orden = orden_sin_ventana(&programa);
     Claves::solo_con_la_cuenta().viste(&mut orden);
+    if let Some(dir) = &account_dir {
+        // A named account signs in inside its own folder, never with a paid key from the environment.
+        for key in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"] {
+            orden.env_remove(key);
+        }
+        orden.env("CLAUDE_CONFIG_DIR", dir);
+    }
     orden
         .args(&encargo.argumentos)
         .current_dir(casa().unwrap_or_else(std::env::temp_dir))

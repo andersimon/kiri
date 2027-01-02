@@ -595,6 +595,32 @@ fn hace(id: &str, suceso: Suceso) -> Suceso {
 /// Para que guarde cómo estaba cada archivo antes de tocarlo, como hace en el terminal: es lo que deja volver atrás.
 pub const CON_PUNTOS: (&str, &str) = ("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1");
 
+/// Named account profiles of Claude Code, each under kiri's own settings folder with its own `CLAUDE_CONFIG_DIR`.
+pub const ACCOUNTS_DIR: &str = "claude-accounts";
+/// The standard account, the one in `~/.claude`.
+pub const DEFAULT_ACCOUNT: &str = "default";
+
+/// Whether an account name means the standard `~/.claude` profile.
+pub fn is_default_account(account: Option<&str>) -> bool {
+    matches!(account.map(str::trim), None | Some("") | Some(DEFAULT_ACCOUNT))
+}
+
+/// Folder-safe slug for a named account.
+fn account_slug(name: &str) -> Option<String> {
+    let slug: String = name.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    (!slug.is_empty()).then_some(slug)
+}
+
+
+
+/// The `CLAUDE_CONFIG_DIR` of a named account, or `None` for the standard one. Never a file outside kiri's folder.
+pub fn account_config_dir(account: &str) -> Option<std::path::PathBuf> {
+    if is_default_account(Some(account)) {
+        return None;
+    }
+    Some(crate::guardado::sitio().join(ACCOUNTS_DIR).join(account_slug(account)?))
+}
+
 /// Lo que se le pone al abrirlo. Los pasos que le quedan, en los modelos nuevos, no se los apunta si no se le pide.
 pub fn entorno(con_pasos: bool) -> Vec<(&'static str, &'static str)> {
     [CON_PUNTOS].into_iter().chain(con_pasos.then_some(("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1"))).collect()

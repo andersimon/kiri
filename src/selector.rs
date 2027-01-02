@@ -512,7 +512,7 @@ fn las_que_faltan(hay: &[Ia]) -> Vec<Fila> {
         let pide = AvisoSelector::Conecta(Some(ia), Some(Paso::Instala));
         Fila::nueva(IconName::Download, ia.nombre(), detalle, Some(pide)).con_valor(t!("selector.connect"))
     };
-    Ia::TODAS.into_iter().filter(|ia| *ia != Ia::Terminal && !hay.contains(ia)).map(una).collect()
+    Ia::TODAS.into_iter().filter(|ia| !matches!(ia, Ia::Terminal | Ia::Gemini) && !hay.contains(ia)).map(una).collect()
 }
 
 fn cuanta_mano(puesto: &str, entre: &'static [Modo]) -> Vec<Fila> {
@@ -797,7 +797,7 @@ impl Selector {
             Para::Modelo { uso, carpeta } if pide.trim().is_empty() => {
                 let ia = uso.gusto.ia;
                 let cuenta = self.cuenta(uso, Some(carpeta), cx);
-                let propias = Listas::de(ia, carpeta, cx).unwrap_or_default();
+                let propias = propias_de(ia, Some(carpeta), cx);
                 con_lo_que_se_paga(con_su_cuenta(grupos, &self.para, cuenta), uso, Claves::formas(ia, &propias, cx))
             }
             Para::Todos { usos, cambia, elegidas, carpeta } => {
@@ -1383,12 +1383,11 @@ mod pruebas {
         let vistos = grupos(&anade(vec![Ia::Copilot]), &Capacidades::default(), &hay, "", false);
         assert_eq!(se_ve(&vistos), [
             "Programs: Claude (Alt 1), Copilot* (Alt 2)",
-            "You can connect: Codex (Connect), Antigravity (Connect), OpenCode (Connect), Grok (Connect), \
-             Gemini (Connect)",
+            "You can connect: Codex (Connect), Kiri Agent (Connect), Antigravity (Connect), OpenCode (Connect), Grok (Connect)",
         ]);
         assert_eq!(vistos[0].filas[1].pide, Some(AvisoSelector::Marca(Ia::Copilot)));
         assert_eq!(vistos[1].filas[0].pide, Some(AvisoSelector::Conecta(Some(Ia::Codex), Some(Paso::Instala))));
-        assert_eq!(vistos[1].filas[2].renglon.detalle, "Open source. No account: comes with free models. Needs Node.js");
+        assert_eq!(vistos[1].filas[3].renglon.detalle, "Open source. No account: comes with free models. Needs Node.js");
         // Quien no sabe cómo se llama la de ChatGPT la encuentra igual.
         let vistos = grupos(&anade(vec![]), &Capacidades::default(), &hay, "chatgpt", false);
         assert_eq!(se_ve(&vistos), ["You can connect: Codex (Connect)"]);
@@ -1503,6 +1502,49 @@ mod pruebas {
         let uso = Uso::sin_empezar(Gusto::de_serie(Ia::Claude));
         let vistos = con_lo_que_se_paga(grupos(&con(None), &sabe(), &[], "", false), &uso, vec![]);
         assert_eq!(se_ve(&vistos), ["Claude models: Opus 5.6*, Haiku 5.5, More models (2), Use your own key"]);
+    }
+
+    #[test]
+    fn kiri_agent_picker_keeps_prefixed_slugs_marked_and_selectable() {
+        let sabe = Capacidades {
+            modelos: vec![
+                Modelo {
+                    valor: "deepseek/deepseek-v4.1-flash-1214".into(),
+                    nombre: "DeepSeek V4.1 Flash".into(),
+                    esfuerzos: vec!["none".into(), "low".into(), "high".into(), "max".into()],
+                    ..Default::default()
+                },
+                Modelo {
+                    valor: "ollama/qwen3:8b".into(),
+                    nombre: "qwen3:8b".into(),
+                    ..Default::default()
+                },
+                Modelo {
+                    valor: "gemini/gemini-2.5-pro".into(),
+                    nombre: "Gemini 2.5 Pro".into(),
+                    esfuerzos: vec!["none".into(), "low".into(), "medium".into(), "high".into()],
+                    ..Default::default()
+                },
+            ],
+            de_siempre: Some(DeSiempre { modelo: "deepseek/deepseek-v4.1-flash-1214".into(), esfuerzo: Some("low".into()) }),
+            ..Default::default()
+        };
+        let gusto = Gusto {
+            ia: Ia::KiriAgent,
+            modelo: Some("gemini/gemini-2.5-pro".into()),
+            esfuerzo: Some("high".into()),
+            clave_de: None,
+        };
+        // Full prefixed slug returned by Suceso::Modelo keeps the row marked and preserves effort.
+        let uso = Uso { gusto, modelo: Some("gemini/gemini-2.5-pro".into()), esfuerzo: Some("high".into()) };
+        let para = Para::Modelo { uso: uso.clone(), carpeta: PathBuf::new() };
+        let vistos = grupos(&para, &sabe, &[Ia::KiriAgent], "", false);
+        assert_eq!(se_ve(&vistos), ["Kiri Agent models: DeepSeek V4.1 Flash, qwen3:8b, Gemini 2.5 Pro*"]);
+        assert_eq!(uso.nivel(&sabe), Some("High"));
+        // Choosing the Ollama row emits the exact `ollama/` slug and drops unsupported effort.
+        let Some(AvisoSelector::Modelo(picked)) = &vistos[0].filas[1].pide else { panic!("expected model choice") };
+        assert_eq!(picked.modelo.as_deref(), Some("ollama/qwen3:8b"));
+        assert_eq!(picked.esfuerzo, None);
     }
 
     #[test]

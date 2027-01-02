@@ -201,8 +201,10 @@ mod tests {
     ];
 
     /// Files whose long texts are for an AI, in English for every language: there, only Spanish fails.
-    const FOR_AN_AI: [&str; 17] = [
+    const FOR_AN_AI: [&str; 25] = [
         "crew/tell.rs",
+        "crew/broker.rs",
+        "crew/broker_main.rs",
         "ayuda/al_dia.rs",
         "ayuda/peticion.rs",
         "ayuda/titulos.rs",
@@ -219,6 +221,12 @@ mod tests {
         "memory/store.rs",
         "volver/learned.rs",
         "motor/told.rs",
+        "motor/harness.rs",
+        "motor/trim.rs",
+        "motor/native/client.rs",
+        "motor/native/mod.rs",
+        "motor/native/prompt.rs",
+        "motor/native/tools.rs",
         // What it answers OpenCode about a conversation no chat is in.
         "motor/shared/route.rs",
     ];
@@ -993,6 +1001,28 @@ mod tests {
         " Audio: ",
         " Video: ",
         "Duration: ",
+        // Internal AI review prompts and Kiri Agent product name.
+        "Kiri Agent",
+        "Failed CI checks:n",
+        "Status:n{}nn",
+        "Diff:n{}",
+        "Review the current worktree diff for bugs, security/edge-case breaks, and test reward hacking.",
+        // Strings in FOR_AN_AI files that happen to contain words also found in es.yml ("llama", "total", "memoria", "si", "siempre").
+        "KIRI_LLAMA_URL",
+        "KIRI_SPECIALIST_BASE_URL",
+        "llama",
+        "llama.cpp",
+        "llama.cpp/",
+        "llama.cpp/{raw}",
+        "llama/",
+        "llama_url",
+        "groq/llama-3.3-70b-versatile",
+        "Llama 3.3 70B (Groq)",
+        "memoria.json",
+        "si",
+        "siempre",
+        "specialist model `{raw}` is neither a direct HTTP model (Kiri Agent, Vercel/OpenAI-compatible, Ollama, llama.cpp) nor a configured CLI provider (claude, codex, antigravity/agy, opencode)",
+        "Return only a concise surgical spec for the coding request below. Inspect the actual repository with read-only tools before specifying coordinates: at most 8 model requests total, no writes or shell. Tools are scoped to the project root. Use these headings: Read ONLY: file:start-end, Edit ONLY: file, Exact change:, and Verification & Build:. No narration.nnRequest:n{clipped}",
     ];
 
     fn outside_braces(text: &str) -> String {

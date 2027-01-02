@@ -917,11 +917,13 @@ mod pruebas {
     fn ask_only_if_risky_is_claudes_alone_and_elsewhere_it_asks_first() {
         let values = |ia| modos(ia).iter().map(|mode| mode.0).collect::<Vec<_>>();
         assert_eq!(values(Ia::Claude), ["default", "acceptEdits", "auto", "plan", "bypassPermissions"]);
-        for ia in Ia::TODAS.into_iter().filter(|ia| *ia != Ia::Claude) {
+        assert_eq!(values(Ia::KiriAgent), ["default", "auto", "bypassPermissions"]);
+        for ia in Ia::TODAS.into_iter().filter(|ia| !matches!(ia, Ia::Claude | Ia::KiriAgent)) {
             assert!(!values(ia).contains(&"auto"), "{ia:?}");
             assert_eq!(modo_para(ia, "auto"), "default", "{ia:?}");
         }
         assert_eq!(modo_para(Ia::Claude, "auto"), "auto");
+        assert_eq!(modo_para(Ia::KiriAgent, "auto"), "auto");
         assert_eq!(modo_con("auto").1, "mode.risky.name");
     }
 }

@@ -129,7 +129,14 @@ impl Listas {
     fn trae(quien: Quien, preguntando: bool, cx: &mut App) {
         if quien.0 == Ia::KiriAgent {
             let sabe = Self::kiri_agent(cx);
-            cx.default_global::<Self>().sabidas.insert(quien, sabe);
+            // Avoid mutating the global when unchanged: `Selector` observes `Listas` and re-calls `pide` on every notify.
+            let unchanged = cx
+                .try_global::<Self>()
+                .and_then(|listas| listas.sabidas.get(&quien))
+                .is_some_and(|existing| **existing == *sabe);
+            if !unchanged {
+                cx.default_global::<Self>().sabidas.insert(quien, sabe);
+            }
             return;
         }
         let antes = cx.try_global::<Self>().and_then(|listas| listas.pedidas.get(&quien).copied());
@@ -209,7 +216,7 @@ async fn pregunta(
         Habla::Comun(suyos) => (suyos.iter().map(ToString::to_string).collect(), Box::new(Acp::nueva(&donde, None))),
         Habla::SoloTerminal => return None,
     };
-    let arranque = Arranque { programa, argumentos, entorno: vec![], paga, carpeta: carpeta.clone() };
+    let arranque = Arranque { programa, argumentos, entorno: vec![], paga, carpeta: carpeta.clone(), account_dir: None };
     let (_motor, sucesos) = Motor::arranca(&arranque, lengua).ok()?;
     let dice = async {
         let mut sabe = Capacidades::default();

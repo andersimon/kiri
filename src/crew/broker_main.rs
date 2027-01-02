@@ -18,6 +18,10 @@ mod motor {
         pub mod client {
             use serde_json::Value;
 
+            /// The standalone MCP helper uses stubs here instead of the full repository-planning client.
+            #[cfg(test)]
+            pub const STANDALONE_STUB: bool = true;
+
             #[derive(Default)]
             pub struct ClientConfig {
                 pub base_url: String,
@@ -28,6 +32,8 @@ mod motor {
                 pub fn for_model(_model: &str) -> Self { Self::default() }
             }
             pub fn supported_efforts(_model: &str) -> &'static [&'static str] { &[] }
+            pub fn vercel_api_key() -> Option<String> { None }
+            pub fn api_key_for_base(_base_url: &str) -> Result<Option<String>, String> { Ok(None) }
             pub fn request_body(_config: &ClientConfig, _messages: &[Value], _tools: &[Value]) -> Value { Value::Null }
             pub fn stream(
                 _config: &ClientConfig,

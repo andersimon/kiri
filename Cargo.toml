@@ -1,6 +1,6 @@
 [package]
 name = "kiri"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 authors = ["Ander Simón"]
 description = "kiri: one place to work with many AIs at once"
@@ -13,6 +13,8 @@ name = "kiri-crew-broker"
 path = "src/crew/broker_main.rs"
 
 [features]
+# Public builds omit the video studio; opt in with `--features studio` for personal builds.
+default = []
 # The studio: `/video`, its pane and its film. Off in what is given out: `--features studio` builds it in.
 studio = []
 # Solo para las pruebas: deja manejar la ventana desde un programa y sacarle fotos.

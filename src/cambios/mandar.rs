@@ -50,7 +50,8 @@ impl Cambios {
         self.comentarios.iter().filter(|uno| uno.mandado.is_none()).collect()
     }
 
-    pub(super) fn prepara_el_envio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the send sheet. With `with_checks`, the failed CI checks of the branch come in the same message.
+    pub(super) fn prepara_el_envio_con(&mut self, with_checks: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.deja_de_escribir(cx);
         // Los números de las líneas, como están ahora en el disco: es lo que va a abrir la IA.
         let al_dia: Vec<(Comentario, bool)> = self
@@ -60,10 +61,15 @@ impl Cambios {
             .collect();
         let cambiadas: Vec<u64> = al_dia.iter().filter(|(_, igual)| !igual).map(|(uno, _)| uno.numero).collect();
         let comentarios: Vec<Comentario> = al_dia.into_iter().map(|(uno, _)| uno).collect();
-        if comentarios.is_empty() {
+        let checks = match with_checks {
+            true => self.subida.comprobaciones.clone().unwrap_or_default(),
+            false => Vec::new(),
+        };
+        let failed = checks.iter().any(|check| check.como == super::comprobaciones::Como::Falla);
+        if comentarios.is_empty() && !failed {
             return;
         }
-        let recado = para_la_ia(&comentarios, &self.proyecto, &cambiadas);
+        let recado = bundle_checks_and_comments(&checks, &comentarios, &self.proyecto, &cambiadas);
         let dentro = as_it_was_left(&recado, self.left.as_ref());
         let cuadro = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 14).default_value(dentro));
         let _oye = cx.subscribe_in(&cuadro, window, |este, _, suceso: &InputEvent, window, cx| match suceso {
@@ -251,9 +257,39 @@ fn as_it_was_left(written: &str, left: Option<&(String, String)>) -> String {
     }
 }
 
+/// Bundles all failed CI checks and selected review comments into ONE message for the active chat.
+pub fn bundle_checks_and_comments(
+    checks: &[super::comprobaciones::Una],
+    comments: &[Comentario],
+    carpeta: &std::path::Path,
+    cambiadas: &[u64],
+) -> String {
+    let failed: Vec<&super::comprobaciones::Una> =
+        checks.iter().filter(|check| check.como == super::comprobaciones::Como::Falla).collect();
+    let mut parts = Vec::new();
+    if !failed.is_empty() {
+        let mut block = String::from("Failed CI checks:\n");
+        for check in failed {
+            if check.pagina.is_empty() {
+                block.push_str(&format!("- {}\n", check.nombre));
+            } else {
+                block.push_str(&format!("- {} ({})\n", check.nombre, check.pagina));
+            }
+        }
+        parts.push(block.trim_end().to_string());
+    }
+    if !comments.is_empty() {
+        parts.push(para_la_ia(comments, carpeta, cambiadas).trim_end().to_string());
+    }
+    parts.join("\n\n")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::as_it_was_left;
+    use super::{as_it_was_left, bundle_checks_and_comments};
+    use crate::cambios::comentarios::Comentario;
+    use crate::cambios::comprobaciones::{Como, Una};
+    use std::path::Path;
 
     #[test]
     fn what_was_changed_in_the_message_comes_back_while_the_comments_are_the_same() {
@@ -262,5 +298,40 @@ mod tests {
         assert_eq!(as_it_was_left("two", Some(&left)), "two");
         assert_eq!(as_it_was_left("one", Some(&("one".into(), " ".into()))), "one");
         assert_eq!(as_it_was_left("one", None), "one");
+    }
+
+    #[test]
+    fn bundles_failed_checks_and_review_comments_into_one_message() {
+        let checks = vec![
+            Una { nombre: "tests".into(), como: Como::Falla, pagina: "https://github.com/a/b/1".into() },
+            Una { nombre: "lint".into(), como: Como::Bien, pagina: String::new() },
+        ];
+        let comment = Comentario {
+            numero: 1,
+            raiz: Path::new(r"C:\pan").into(),
+            ruta: "src/main.rs".into(),
+            desde: 12,
+            hasta: 12,
+            quitadas: false,
+            trozo: vec!["+let x = 1;".into()],
+            texto: "Rename x".into(),
+            mandado: None,
+        };
+        let bundled = bundle_checks_and_comments(&checks, &[comment], Path::new(r"C:\pan"), &[]);
+        assert!(bundled.contains("Failed CI checks:\n- tests (https://github.com/a/b/1)"));
+        assert!(!bundled.contains("lint"));
+        assert!(bundled.contains("src/main.rs, line 12:") && bundled.contains("Rename x"));
+    }
+
+    #[test]
+    fn header_button_bundle_keeps_only_failed_checks_without_comments() {
+        let checks = vec![
+            Una { nombre: "tests".into(), como: Como::Falla, pagina: String::new() },
+            Una { nombre: "docs".into(), como: Como::EnMarcha, pagina: String::new() },
+        ];
+        let bundled = bundle_checks_and_comments(&checks, &[], Path::new(r"C:\pan"), &[]);
+        assert_eq!(bundled, "Failed CI checks:\n- tests");
+        let empty = bundle_checks_and_comments(&[Una { nombre: "docs".into(), como: Como::Bien, pagina: String::new() }], &[], Path::new(r"C:\pan"), &[]);
+        assert!(empty.is_empty());
     }
 }

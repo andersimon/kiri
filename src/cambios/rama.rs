@@ -28,7 +28,7 @@ pub struct Subida {
     /// Aún no ha contestado git la primera vez.
     mirando: bool,
     rama: Rama,
-    comprobaciones: Option<Vec<Una>>,
+    pub(super) comprobaciones: Option<Vec<Una>>,
     nueva: Entity<InputState>,
     haciendo: Option<(Hace, EnCurso)>,
     /// Cómo ha ido lo último, en su hoja.

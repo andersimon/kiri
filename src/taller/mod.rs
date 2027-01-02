@@ -56,7 +56,7 @@ use crate::cambios::{AvisoCambios, Cambios, Revision};
 use crate::chassis;
 use crate::claves::Claves;
 use crate::capas;
-use crate::conversacion::{Aparte, AvisoHilo, Conversacion, FocusView, Hoja, Recado, modo_para, modos};
+use crate::conversacion::{Aparte, AvisoHilo, Conversacion, DecepticonDockerHost, FocusView, Hoja, Recado, modo_para, modos};
 use crate::copias::{Copia, Copias};
 use crate::cuentas::Panel;
 use crate::dicho::Leido;
@@ -255,7 +255,8 @@ pub struct Taller {
     leido: Arc<Leido>,
     /// La lista de las carpetas, la que cuelga de la barra.
     carpetas: Option<(Entity<Selector>, Subscription)>,
-    limites: HashMap<Ia, Vec<Limite>>,
+    /// Usage windows per AI and named account: two accounts of Claude never share a bar.
+    limites: HashMap<(Ia, Option<String>), Vec<Limite>>,
     /// El detalle de lo gastado, mientras está abierto.
     gasto: Option<(Entity<gasto::Detalle>, Subscription)>,
     /// Sin número de aplicación, nadie.
@@ -312,6 +313,7 @@ impl Taller {
         cx.set_global(memoria.avisa_al);
         cx.set_global(memoria.refresh);
         cx.set_global(FocusView(memoria.focus_view));
+        cx.set_global(DecepticonDockerHost(memoria.decepticon_docker_host));
         cx.set_global(memoria.ayuda.clone());
         Claves::abre(&memoria.proveedores, cx);
         let mesa = std::mem::take(&mut memoria.mesa);
@@ -500,6 +502,13 @@ impl Taller {
         self.memoria.hilos.iter_mut().find(|hilo| hilo.id == id)
     }
 
+    /// Toggles the opt-in defensive localhost-only Docker bridge for `decepticon mcp serve`.
+    pub(super) fn toggle_decepticon_docker_host(&mut self, cx: &mut Context<Self>) {
+        self.memoria.decepticon_docker_host = !self.memoria.decepticon_docker_host;
+        cx.set_global(DecepticonDockerHost(self.memoria.decepticon_docker_host));
+        self.guarda(cx);
+    }
+
     /// Whether the studio may buy from the unofficial provider.
     fn switches_gateway(&mut self, _: &SwitchGateway, window: &mut Window, cx: &mut Context<Self>) {
         self.memoria.studio_gateway = !self.memoria.studio_gateway;
@@ -635,9 +644,10 @@ impl Taller {
                 self.crew_hears(id, *estado, window, cx);
             }
             AvisoHilo::Limites(limites) => {
-                let ia = charla.read(cx).hilo.ia;
+                let hilo = &charla.read(cx).hilo;
+                let key = (hilo.ia, hilo.account.clone());
                 // Cada mensaje trae solo las ventanas que ha tocado.
-                let sabidos = self.limites.entry(ia).or_default();
+                let sabidos = self.limites.entry(key).or_default();
                 for nuevo in limites {
                     match sabidos.iter_mut().find(|limite| limite.nombre == nuevo.nombre) {
                         Some(limite) => *limite = nuevo.clone(),
@@ -830,6 +840,8 @@ impl Taller {
     fn apunta(&mut self, gusto: Gusto, proyecto: PathBuf, modo: String) -> u64 {
         let id = self.numero_nuevo();
         let modo = modo_para(gusto.ia, &modo).into();
+        // The project's own default Claude account, if one was chosen: kept in kiri's settings, not in the repo.
+        let account = (gusto.ia == Ia::Claude).then(|| self.memoria.project_account(&proyecto)).flatten();
         self.memoria.hilos.push(HiloGuardado {
             id,
             ia: gusto.ia,
@@ -856,6 +868,10 @@ impl Taller {
             crew: None,
             crew_results: vec![],
             route: None,
+            unread: false,
+            account,
+            limit_resume: None,
+            limit_resume_sent: false,
         });
         id
     }

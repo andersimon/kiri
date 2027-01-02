@@ -219,8 +219,9 @@ mod pruebas {
             "npm install -g @google/gemini-cli".into(),
         ]);
         assert_eq!(instala(Ia::Terminal, None), []);
-        // Todas las demás se pueden instalar desde aquí.
-        for ia in Ia::TODAS.into_iter().filter(|ia| ia.conversa()) {
+        assert_eq!(instala(Ia::KiriAgent, Some(npm)), []);
+        // All other conversational AIs can be installed from here.
+        for ia in Ia::TODAS.into_iter().filter(|ia| ia.conversa() && *ia != Ia::KiriAgent) {
             assert!(!instala(ia, Some(npm)).is_empty(), "{}", ia.nombre());
         }
     }

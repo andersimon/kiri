@@ -61,7 +61,10 @@ fn clock_ahead_the_machine_still_ends_in_a_trial() {
     let body: serde_json::Value = serde_json::from_str(asked[0].split_once("\r\n\r\n").unwrap().1).unwrap();
     let script = body["cmd"][0].as_str().unwrap();
     let there = format!("date() {{ echo {START}; }}; sleep() {{ echo $1; }}; {script}");
-    let out = std::process::Command::new("sh").args(["-c", &there]).output().expect("sh, from Git Bash");
+    let sh = ["sh", r"C:\Program Files\Git\bin\sh.exe", r"C:\Program Files\Git\usr\bin\sh.exe"]
+        .into_iter()
+        .find_map(|bin| std::process::Command::new(bin).args(["-c", &there]).output().ok());
+    let out = sh.expect("sh, from Git Bash");
     let sleeps: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0);
     assert!(sleeps <= TRIAL, "the machine stays on {sleeps} s with kiri closed; stopAt is {}", body["stopAt"]);
 }

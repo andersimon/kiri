@@ -137,12 +137,7 @@ impl Taller {
         let t = cx.t();
         let ruta: PathBuf = proyecto.to_path_buf();
         let plegado = self.plegados.contains(proyecto);
-        let suyo = |hilo: &&HiloGuardado| Copias::proyecto_de(&hilo.proyecto, cx) == proyecto;
-        let mut hilos: Vec<&HiloGuardado> = self.memoria.hilos.iter().filter(suyo).collect();
-        hilos.sort_by_key(|hilo| std::cmp::Reverse((hilo.cuando, hilo.id)));
-        let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.as_ref().map(|hang| hang.of))).collect();
-        let order = crate::crew::under_their_callers(&hung);
-        hilos.sort_by_key(|hilo| order.iter().position(|id| *id == hilo.id));
+        let mut hilos = group_threads_for_project(&self.memoria.hilos, |path| Copias::proyecto_de(path, cx) == proyecto);
         let total = hilos.len();
         if !self.enteros.contains(proyecto) {
             hilos.truncate(DE_ENTRADA);
@@ -269,6 +264,7 @@ impl Taller {
         let t = cx.t();
         let id = hilo.id;
         let estado = self.estado(id, cx);
+        let unread = hilo.unread || estado == Estado::Lista;
         let color = estado.color(&t);
         let activo = self.mesa.delante().is_some_and(|hueco| Some(hueco.id) == self.hueco_de(id));
         let en_la_mesa = self.hueco_de(id).is_some();
@@ -337,11 +333,23 @@ impl Taller {
                     .min_w_0()
                     .child(
                         div()
-                            .truncate()
-                            .line_height(px(20.))
-                            .text_size(rems(0.94))
-                            .text_color(if en_la_mesa || estado.te_llama() { t.ink() } else { t.ink_soft() })
-                            .child(titulo.clone()),
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .line_height(px(20.))
+                                    .text_size(rems(0.94))
+                                    .text_color(if en_la_mesa || estado.te_llama() || unread { t.ink() } else { t.ink_soft() })
+                                    .child(titulo.clone()),
+                            )
+                            .when(unread && !activo, |row| {
+                                row.child(div().flex_none().size(px(6.)).rounded_full().bg(t.ink()))
+                            }),
                     )
                     .child(
                         div()
@@ -441,6 +449,7 @@ impl Taller {
         let t = cx.t();
         let este = cx.entity().downgrade();
         let (tema, letra, en_discord) = (self.memoria.tema, self.memoria.letra, self.memoria.show_in_discord);
+        let docker_host = self.memoria.decepticon_docker_host;
         let focus = self.memoria.focus_view;
         let on_close = self.memoria.on_close;
         let updates = self.memoria.updates.mode;
@@ -549,6 +558,17 @@ impl Taller {
                         .item(PopupMenuItem::new(t!("sidebar.text_size", size = letra)).on_click(move |_, window, cx| {
                             size.update(cx, |este, cx| este.open_text_size(window, cx)).ok();
                         }));
+                    let docker_toggle = este.clone();
+                    let docker_item = PopupMenuItem::element(|_, cx| {
+                        let shown = div().text_xs().text_color(cx.t().ink_muted()).child(t!("sidebar.decepticon_docker_host_help"));
+                        div().v_flex().py(px(3.)).child(t!("sidebar.decepticon_docker_host")).child(shown)
+                    });
+                    let docker_label = format!("{}. {}", t!("sidebar.decepticon_docker_host"), t!("sidebar.decepticon_docker_host_help"));
+                    let menu = menu.separator().item(docker_item.accessibility_label(docker_label).checked(docker_host).on_click(
+                        move |_, _, cx| {
+                            docker_toggle.update(cx, |este, cx| este.toggle_decepticon_docker_host(cx)).ok();
+                        },
+                    ));
                     let este = este.clone();
                     menu.when(Discord::se_puede(), |menu| {
                         // Under its name, what others would see.
@@ -589,8 +609,15 @@ impl Taller {
     }
 
     fn gastos(&self) -> Vec<gasto::Gasto> {
-        let suyos = |ia: &Ia| Some((*ia, self.limites.get(ia).filter(|limites| !limites.is_empty())?.clone()));
-        Ia::TODAS.iter().filter_map(suyos).collect()
+        let mut suyos: Vec<gasto::Gasto> = self
+            .limites
+            .iter()
+            .filter(|(_, limits)| !limits.is_empty())
+            .map(|((ia, account), limits)| gasto::Gasto { ia: *ia, account: account.clone(), limits: limits.clone() })
+            .collect();
+        let rank = |ia: &Ia| Ia::TODAS.iter().position(|one| one == ia).unwrap_or(usize::MAX);
+        suyos.sort_by(|a, b| (rank(&a.ia), a.account.as_deref()).cmp(&(rank(&b.ia), b.account.as_deref())));
+        suyos
     }
 
     fn abre_el_gasto(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -774,9 +801,22 @@ fn mandos(en_el_principio: bool) -> Vec<Cosa> {
     mandos
 }
 
+/// Groups and orders threads matching `belongs`, newest first, with delegated crew chats tucked under their caller.
+pub(super) fn group_threads_for_project<'a>(
+    threads: &'a [HiloGuardado],
+    belongs: impl Fn(&Path) -> bool,
+) -> Vec<&'a HiloGuardado> {
+    let mut hilos: Vec<&HiloGuardado> = threads.iter().filter(|hilo| belongs(&hilo.proyecto)).collect();
+    hilos.sort_by_key(|hilo| std::cmp::Reverse((hilo.cuando, hilo.id)));
+    let hung: Vec<_> = hilos.iter().map(|hilo| (hilo.id, hilo.crew.as_ref().map(|hang| hang.of))).collect();
+    let order = crate::crew::under_their_callers(&hung);
+    hilos.sort_by_key(|hilo| order.iter().position(|id| *id == hilo.id));
+    hilos
+}
+
 #[cfg(test)]
 mod pruebas {
-    use super::{las_copias, mandos};
+    use super::{group_threads_for_project, las_copias, mandos};
     use crate::copias::Copia;
     use crate::copias::pruebas::de_mentira;
     use crate::paleta::{Eleccion, Mando};
@@ -829,5 +869,29 @@ mod pruebas {
         for asked in [Mando::CierraHueco, Mando::Split] {
             assert!(offered(false, asked) && !offered(true, asked));
         }
+    }
+
+    #[test]
+    fn project_grouping_filters_and_orders_newest_first() {
+        let mk = |id: u64, proj: &str, when: u64| -> crate::guardado::HiloGuardado {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "ia": "Claude",
+                "proyecto": proj,
+                "titulo": format!("t{id}"),
+                "modo": "",
+                "cuando": when
+            }))
+            .unwrap()
+        };
+        let threads = vec![
+            mk(1, "C:\\alpha", 10),
+            mk(2, "C:\\beta", 50),
+            mk(3, "C:\\alpha", 30),
+            mk(4, "C:\\alpha", 20),
+        ];
+        let grouped = group_threads_for_project(&threads, |p| p == std::path::Path::new("C:\\alpha"));
+        let ids: Vec<u64> = grouped.iter().map(|h| h.id).collect();
+        assert_eq!(ids, vec![3, 4, 1]);
     }
 }

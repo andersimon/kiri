@@ -39,9 +39,21 @@ impl No {
 
 /// Whether that role is kept from what is asked. `port` is the project's `KIRI_PORT`, if it has one.
 pub fn judge(role: Role, profile: Profile, port: Option<u16>, tool: &str, input: &Value) -> Option<No> {
+    judge_with_docker(role, profile, port, false, tool, input)
+}
+
+/// Same as `judge`, optionally allowing `host.docker.internal:KIRI_PORT` for `decepticon` MCP tools only.
+pub fn judge_with_docker(
+    role: Role,
+    profile: Profile,
+    port: Option<u16>,
+    docker_host: bool,
+    tool: &str,
+    input: &Value,
+) -> Option<No> {
     // An attack tool is held to this computer whoever uses it.
     if tool.to_lowercase().contains("decepticon") {
-        return (!all_here(input, port)).then_some(No::Address);
+        return (!all_here_with_docker(input, port, docker_host)).then_some(No::Address);
     }
     if role == Role::Code {
         return None;
@@ -167,32 +179,70 @@ fn urls_in(input: &Value, named: bool) -> Vec<&str> {
     }
 }
 
+/// Whether an address targets the exact `host.docker.internal` bridge on `KIRI_PORT` with no userinfo or subdomains.
+fn docker_bridge_here(address: &str, port: Option<u16>, port_said: Option<u64>) -> bool {
+    let Some(kiri_port) = port else { return false };
+    if address.contains(char::is_whitespace) {
+        return false;
+    }
+    let (scheme, user, authority) = authority(address);
+    if user || authority.matches(':').count() > 1 {
+        return false;
+    }
+    let (host, port_opt) = match authority.split_once(':') {
+        Some((host, port_str)) => (host, Some(port_str)),
+        None => (authority, None),
+    };
+    if !host.eq_ignore_ascii_case("host.docker.internal") {
+        return false;
+    }
+    match port_opt {
+        Some(port_str) => port_str.parse::<u16>().ok() == Some(kiri_port),
+        None => {
+            let has_scheme = address.contains("://");
+            (!has_scheme || scheme.eq_ignore_ascii_case("http")) && port_said == Some(kiri_port.into())
+        }
+    }
+}
+
 /// Whether every address and host in those arguments is this project on this computer.
+#[allow(dead_code)]
 fn all_here(input: &Value, port: Option<u16>) -> bool {
+    all_here_with_docker(input, port, false)
+}
+
+/// Same as `all_here`, optionally allowing the exact `host.docker.internal:KIRI_PORT` bridge when opted in.
+fn all_here_with_docker(input: &Value, port: Option<u16>, docker_host: bool) -> bool {
     const NAMES: [&str; 10] =
         ["host", "hosts", "hostname", "target", "targets", "url", "uri", "address", "ip", "domain"];
-    fn walk(value: &Value, named: bool, port: Option<u16>, port_said: Option<u64>) -> bool {
+    fn walk(value: &Value, named: bool, port: Option<u16>, port_said: Option<u64>, docker_host: bool) -> bool {
         match value {
             Value::String(said) => {
-                let looks = said.contains("://") || !said.contains(char::is_whitespace) && said.matches('.').count() == 3;
+                let lower = said.to_ascii_lowercase();
+                let looks = said.contains("://")
+                    || !said.contains(char::is_whitespace)
+                        && (said.matches('.').count() == 3 || lower.contains("host.docker.internal"));
                 if !named && !looks {
                     return true;
                 }
                 match place(said) {
                     // With no port in the address, the one said beside it counts.
                     Place::Here(at) => port.is_some_and(|port| at == port || port_said == Some(port.into()) && at == 80),
+                    Place::Elsewhere if docker_host => docker_bridge_here(said, port, port_said),
                     _ => false,
                 }
             }
-            Value::Array(many) => many.iter().all(|one| walk(one, named, port, port_said)),
+            Value::Array(many) => many.iter().all(|one| walk(one, named, port, port_said, docker_host)),
             Value::Object(fields) => {
                 let said = fields.get("port").and_then(|said| said.as_u64().or_else(|| said.as_str()?.parse().ok()));
-                fields.iter().all(|(name, one)| walk(one, NAMES.contains(&name.to_lowercase().as_str()), port, said))
+                fields
+                    .iter()
+                    .all(|(name, one)| walk(one, NAMES.contains(&name.to_lowercase().as_str()), port, said, docker_host))
             }
             _ => true,
         }
     }
-    walk(input, false, port, None)
+    walk(input, false, port, None, docker_host)
 }
 
 /// A command line cut into the commands in it, as far as a shell's marks say where each one starts.
@@ -312,6 +362,21 @@ fn parse(line: &str) -> Parsed {
         parsed.commands.push(words);
     }
     parsed
+}
+
+/// Shared read-only/risky command check reusing the full Bash/PowerShell/cmd parser.
+/// Returns `true` for any empty, unparseable, nested-substitution, mutating, redirected, or network-mutating command.
+pub(crate) fn is_risky_command(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let parsed = parse(trimmed);
+    if parsed.redirects || !parsed.inside.is_empty() {
+        return true;
+    }
+    let strict = Net { port: None, held: false, only_here: true, read_only: true };
+    command(trimmed, &strict, 0).is_some()
 }
 
 fn command(line: &str, net: &Net, deep: u8) -> Option<No> {
@@ -547,7 +612,7 @@ fn online(name: &str, rest: &[String], net: &Net) -> Option<No> {
 mod tests {
     use serde_json::json;
 
-    use super::{No, Place, judge, place};
+    use super::{No, Place, all_here, judge, judge_with_docker, place};
     use crate::crew::{Profile, Role};
 
     const READ_ONLY: [(Role, Profile); 4] = [
@@ -747,6 +812,63 @@ mod tests {
             assert_eq!(judged(role, scan, json!({"args": {"hosts": ["localhost:27395", "10.0.0.1"]}})), Some(No::Address));
             assert_eq!(judged(role, scan, json!({"host": "127.0.0.1", "port": 27395})), None);
             assert_eq!(judged(role, scan, json!({"url": "http://localhost:27395/x", "depth": "2"})), None);
+        }
+    }
+
+    #[test]
+    fn decepticon_docker_bridge_is_opt_in_and_strictly_scoped_to_kiri_port() {
+        let scan = "mcp__decepticon__scan";
+        let ok_url = json!({"url": "http://host.docker.internal:27395/api"});
+        let ok_pair = json!({"host": "host.docker.internal", "port": 27395});
+        let ok_bare = json!({"target": "HOST.DOCKER.INTERNAL:27395"});
+
+        // Denied strictly when opt-in toggle is off.
+        assert!(!all_here(&ok_url, PORT));
+        assert!(!all_here(&ok_pair, PORT));
+        assert_eq!(judge(Role::Review, Profile::Security, PORT, scan, &ok_url), Some(No::Address));
+        assert_eq!(judge_with_docker(Role::Review, Profile::Security, PORT, false, scan, &ok_url), Some(No::Address));
+        assert_eq!(judge_with_docker(Role::Code, Profile::General, PORT, false, scan, &ok_pair), Some(No::Address));
+
+        // Allowed only when opt-in is on, tool contains "decepticon", and port matches KIRI_PORT.
+        for input in [&ok_url, &ok_pair, &ok_bare] {
+            assert_eq!(judge_with_docker(Role::Review, Profile::Security, PORT, true, scan, input), None, "{input}");
+            assert_eq!(judge_with_docker(Role::Code, Profile::General, PORT, true, scan, input), None, "{input}");
+        }
+
+        // Non-decepticon tools never gain host.docker.internal access even when the toggle is on.
+        assert_eq!(
+            judge_with_docker(Role::Review, Profile::Security, PORT, true, "mcp__browser__open", &ok_url),
+            Some(No::Address)
+        );
+
+        // Missing KIRI_PORT always refuses.
+        assert_eq!(judge_with_docker(Role::Review, Profile::Security, None, true, scan, &ok_url), Some(No::Address));
+        assert_eq!(judge_with_docker(Role::Review, Profile::Security, None, true, scan, &ok_pair), Some(No::Address));
+
+        // Wrong ports, userinfo, subdomains, trailing suffix, LAN IPs, public domains, and disguised loopback stay denied.
+        let denied = [
+            json!({"url": "http://host.docker.internal:3000"}),
+            json!({"url": "http://host.docker.internal"}),
+            json!({"host": "host.docker.internal", "port": 3000}),
+            json!({"url": "http://user@host.docker.internal:27395"}),
+            json!({"url": "http://sub.host.docker.internal:27395"}),
+            json!({"url": "http://host.docker.internal.evil.com:27395"}),
+            json!({"url": "http://10.0.0.5:27395"}),
+            json!({"url": "http://192.168.1.20:27395"}),
+            json!({"target": "example.com:27395"}),
+            json!({"url": "http://0x7f000001:27395"}),
+            json!({"url": "http://127.1:27395"}),
+            json!({"url": "http://0.0.0.0:27395"}),
+            json!({"note": "host.docker.internal:9999"}),
+            json!({"redirect": "https://evil.example/cb"}),
+            json!({"args": {"hosts": ["host.docker.internal:27395", "10.0.0.1"]}}),
+        ];
+        for bad in denied {
+            assert_eq!(
+                judge_with_docker(Role::Review, Profile::Security, PORT, true, scan, &bad),
+                Some(No::Address),
+                "{bad}"
+            );
         }
     }
 }

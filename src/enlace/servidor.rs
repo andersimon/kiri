@@ -948,16 +948,37 @@ mod pruebas {
     #[test]
     fn lo_que_no_es_la_pagina_no_se_sirve() {
         let (kiri, _avisos) = enciende();
-        let con = |ruta: &str, host: &str| pide(kiri.sitio(), &format!("GET {ruta} HTTP/1.1\r\nHost: {host}\r\n\r\n"));
-        assert!(con("/kiri.css", kiri.sitio()).starts_with("HTTP/1.1 200"));
-        assert!(con("/../Cargo.toml", kiri.sitio()).starts_with("HTTP/1.1 404"));
+        let sitio = kiri.sitio();
+        let con = |ruta: &str, host: &str| pide(sitio, &format!("GET {ruta} HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+        assert!(con("/kiri.css", sitio).starts_with("HTTP/1.1 200"));
+        assert!(con("/../Cargo.toml", sitio).starts_with("HTTP/1.1 404"));
         assert!(con("/", "malo.com").starts_with("HTTP/1.1 403"));
-        let de_fuera = format!(
-            "GET /canal HTTP/1.1\r\nHost: {}\r\nOrigin: https://malo.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-            kiri.sitio()
-        );
-        assert!(pide(kiri.sitio(), &de_fuera).starts_with("HTTP/1.1 403"));
+        let port = sitio.rsplit_once(':').unwrap().1;
+        for bad_host in [format!("localhost:{port}"), format!("127.0.0.1:{}", port.parse::<u16>().unwrap().wrapping_add(1))] {
+            assert!(con("/kiri.css", &bad_host).starts_with("HTTP/1.1 403"), "{bad_host}");
+        }
+        assert!(pide(sitio, "GET /kiri.css HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 403"));
+        let with_origin = |origin: &str| {
+            pide(sitio, &format!("GET /kiri.css HTTP/1.1\r\nHost: {sitio}\r\nOrigin: {origin}\r\n\r\n"))
+        };
+        assert!(with_origin(&format!("http://{sitio}")).starts_with("HTTP/1.1 200"));
+        for bad_origin in [
+            "https://malo.com".to_string(),
+            format!("https://{sitio}"),
+            "null".to_string(),
+            format!("http://{sitio}.evil.com"),
+        ] {
+            assert!(with_origin(&bad_origin).starts_with("HTTP/1.1 403"), "{bad_origin}");
+        }
+        let ws = |host: &str, origin_header: &str| {
+            format!(
+                "GET /canal HTTP/1.1\r\nHost: {host}\r\n{origin_header}Upgrade: websocket\r\nConnection: Upgrade\r\n\
+                 Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            )
+        };
+        assert!(pide(sitio, &ws(sitio, "Origin: https://malo.com\r\n")).starts_with("HTTP/1.1 403"));
+        assert!(pide(sitio, &ws(sitio, "")).starts_with("HTTP/1.1 403"));
+        assert!(pide(sitio, &ws("malo.com", &format!("Origin: http://{sitio}\r\n"))).starts_with("HTTP/1.1 403"));
     }
 
     #[test]

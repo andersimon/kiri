@@ -489,3 +489,28 @@ fn commit(git: &Git, tree: &str, shelf: Shelf) -> anyhow::Result<String> {
 
 #[cfg(test)]
 pub mod tests;
+
+#[cfg(test)]
+mod shelf_isolation_tests {
+    use super::*;
+    use crate::repo::pruebas::{guarda_todo, pon, repo_de_usar_y_tirar};
+
+    #[test]
+    fn turn_checkpoints_do_not_evict_refresh_checkpoints() {
+        let base = repo_de_usar_y_tirar("shelf-isolation");
+        pon(&base, "a.md", "v0\n");
+        guarda_todo(&base, "first");
+        let budget = Duration::from_secs(60);
+        let refresh = take(&base, 7, Shelf::Refresh, 0, budget).unwrap().unwrap();
+        for n in 1..=(KEPT_OF_TURNS + 3) {
+            pon(&base, "a.md", &format!("v{n}\n"));
+            take(&base, 7, Shelf::Turn, 0, budget).unwrap().unwrap();
+        }
+        let git = Git { folder: &base, index: None, until: Instant::now() + budget, stop: None };
+        let refreshes = numbers(&git, Shelf::Refresh, 7).unwrap();
+        let turns = numbers(&git, Shelf::Turn, 7).unwrap();
+        assert_eq!(refreshes.len(), 1);
+        assert_eq!(refreshes[0].0, refresh.n);
+        assert_eq!(turns.len(), KEPT_OF_TURNS);
+    }
+}

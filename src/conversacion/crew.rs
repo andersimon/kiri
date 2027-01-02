@@ -26,6 +26,12 @@ use crate::motor::{ClaseOpcion, Permiso, Respuesta};
 use crate::piezas::ruta_corta;
 use crate::tema::ConTintes as _;
 
+/// Whether `decepticon mcp serve` is opted into `host.docker.internal:KIRI_PORT` only.
+#[derive(Clone, Copy, Default)]
+pub struct DecepticonDockerHost(pub bool);
+
+impl Global for DecepticonDockerHost {}
+
 /// What a chat tells kiri about its crew.
 pub enum CrewNote {
     /// The person has handed work to a role.
@@ -342,7 +348,8 @@ impl Conversacion {
     pub(super) fn crew_guards(&mut self, mut permiso: Permiso, cx: &mut Context<Self>) -> Option<Permiso> {
         let Some(hang) = self.hilo.crew.clone() else { return Some(permiso) };
         let port = port::of(&self.hilo.proyecto);
-        if let Some(no) = guard::judge(hang.role, hang.told, port, &permiso.herramienta, &permiso.entrada) {
+        let docker_host = cx.try_global::<DecepticonDockerHost>().is_some_and(|flag| flag.0);
+        if let Some(no) = guard::judge_with_docker(hang.role, hang.told, port, docker_host, &permiso.herramienta, &permiso.entrada) {
             let what = herramienta::describe(&permiso.herramienta, &permiso.entrada);
             let said = t!("crew.said_no", what = format!("{} {}", what.verbo, what.objeto), why = t!(no.key())).into_owned();
             self.responde(permiso, Respuesta::Refused(no.sentence(hang.role)), cx);

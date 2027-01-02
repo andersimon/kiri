@@ -146,6 +146,17 @@ impl Conversacion {
     /// it is paid is looked at now, not taken from what was written.
     pub fn takes_up_what_was_cut(&mut self, cx: &mut Context<Self>) {
         let chat = self.hilo.id;
+        // A limit wait written to the chat before a restart still carries on once the reset has come.
+        if let Some(until) = self.hilo.limit_resume
+            && !self.hilo.limit_resume_sent
+            && !self.limit.waits()
+            && !self.is_paid_per_use(cx)
+            && self.hilo.ia.conversa()
+        {
+            self.waits_until(until, cx);
+            cx.emit(AvisoHilo::Cambia);
+            cx.notify();
+        }
         let Some(left) = taken(chat, cx) else { return };
         let goal = at_work::goal_of(&guardado::sitio(), chat);
         // Not yet said by its AI is looked at when it is about to be told: by then it has been read.
@@ -198,7 +209,7 @@ impl Conversacion {
         // In one writing, and before it goes: dead before that, it is offered again, and it cannot be pressed twice.
         let used = self.hilo.cuando;
         written(chat, |left| (left.used, left.turn, left.offer) = (used, true, None), cx);
-        self.limit.person_writes();
+        self.limit.person_writes_chat(&mut self.hilo);
         self.tells_it_was_cut();
         self.manda(Recado { texto: t!("handoff.carry_on").into_owned(), adjuntos: vec![] }, cx);
         cx.emit(AvisoHilo::Cambia);

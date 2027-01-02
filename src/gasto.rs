@@ -19,8 +19,26 @@ use crate::tema::{ConTintes as _, Tintes};
 pub use ritmo::{fecha, momento};
 use ritmo::{Llega, llega, rato};
 
-/// De una IA, lo gastado de cada una de las ventanas de su plan.
-pub type Gasto = (Ia, Vec<Limite>);
+/// What one account of an AI has spent in each window of its plan. Two accounts never share a bar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gasto {
+    pub ia: Ia,
+    /// Named Claude account; None or "default" is the standard one.
+    pub account: Option<String>,
+    pub limits: Vec<Limite>,
+}
+
+impl Gasto {
+    /// What is shown as its name: the AI, and the account when it is not the default one.
+    pub fn label(&self) -> String {
+        match &self.account {
+            Some(account) if !crate::motor::claude::is_default_account(Some(account.as_str())) => {
+                format!("{} · {account}", self.ia.nombre())
+            }
+            _ => self.ia.nombre().to_string(),
+        }
+    }
+}
 
 /// Desde cuánto se avisa.
 const CASI: f32 = 0.8;
@@ -100,7 +118,8 @@ fn nombre_de(limite: &Limite) -> SharedString {
 }
 
 /// «Claude ───●──── 24 %» y, debajo, cuándo se reinicia y si llega. Para el lateral: solo el límite que más aprieta.
-pub fn linea((ia, limites): &Gasto, cx: &App) -> Option<impl IntoElement + use<>> {
+pub fn linea(gasto: &Gasto, cx: &App) -> Option<impl IntoElement + use<>> {
+    let limites = &gasto.limits;
     let t = cx.t();
     let ahora = ahora();
     let (limite, lleva) = el_que_aprieta(limites, ahora)?;
@@ -111,7 +130,7 @@ pub fn linea((ia, limites): &Gasto, cx: &App) -> Option<impl IntoElement + use<>
         .gap(px(8.))
         .h(px(22.))
         .text_xs()
-        .child(div().w(px(62.)).flex_none().truncate().text_color(t.ink_muted()).child(ia.nombre()))
+        .child(div().w(px(62.)).flex_none().truncate().text_color(t.ink_muted()).child(gasto.label()))
         .child(bar)
         .child(div().w(px(34.)).flex_none().text_right().text_color(letra).child(tanto(lleva)));
     let debajo = cuando_vuelve(limite, ahora).map(|vuelve| {
@@ -125,7 +144,7 @@ pub fn linea((ia, limites): &Gasto, cx: &App) -> Option<impl IntoElement + use<>
             .child(div().min_w_0().truncate().text_color(t.ink_muted()).child(vuelve))
             .children(llega.map(|llega| div().flex_none().text_color(color_de(llega, &t)).child(llega.corto())))
     });
-    Some(div().id(("gasto-de", *ia as usize)).v_flex().child(cifras).children(debajo))
+    Some(div().id(gasto.label()).v_flex().child(cifras).children(debajo))
 }
 
 pub struct CierraGasto;
@@ -166,7 +185,8 @@ impl Detalle {
         Some(deferred(Junto::a(linea).por_encima().con(este.clone())))
     }
 
-    fn de_una(&self, (ia, limites): &Gasto, cx: &App) -> impl IntoElement + use<> {
+    fn de_una(&self, gasto: &Gasto, cx: &App) -> impl IntoElement + use<> {
+        let limites = &gasto.limits;
         let (t, ahora) = (cx.t(), ahora());
         let ventana = |(n, limite): (usize, &Limite)| {
             let lleva = lleva(limite, ahora);
@@ -198,10 +218,10 @@ impl Detalle {
                 .children(dicho)
         };
         div()
-            .id(("de", *ia as usize))
+            .id(gasto.label())
             .v_flex()
             .gap(px(12.))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(ia.nombre()))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(gasto.label()))
             .children(limites.iter().enumerate().map(ventana))
     }
 }
@@ -244,7 +264,7 @@ impl Render for Detalle {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{cuando_vuelve, el_que_aprieta, lleva, tanto};
+    use super::{Gasto, cuando_vuelve, el_que_aprieta, lleva, tanto};
     use crate::motor::Limite;
 
     fn limite(nombre: &'static str, usado: f32, renueva: i64) -> Limite {
@@ -277,6 +297,19 @@ mod pruebas {
     #[test]
     fn solo_dice_que_se_ha_acabado_cuando_se_ha_acabado() {
         assert_eq!([0., 0.244, 0.996, 1.].map(tanto), ["0%", "24%", "99%", "100%"]);
+    }
+
+    #[test]
+    fn two_claude_accounts_never_merge_their_bars() {
+        let one = Gasto { ia: crate::ias::Ia::Claude, account: None, limits: vec![limite("5 horas", 0.5, 9_000)] };
+        let other = Gasto {
+            ia: crate::ias::Ia::Claude,
+            account: Some("work".into()),
+            limits: vec![limite("5 horas", 0.1, 9_000)],
+        };
+        assert_eq!(one.label(), "Claude");
+        assert_eq!(other.label(), "Claude · work");
+        assert_ne!(one.label(), other.label());
     }
 
     #[test]

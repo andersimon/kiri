@@ -29,7 +29,7 @@ use super::budget::{Purse, Video};
 use super::clip::{self, NotSaved};
 use super::fal;
 use super::ffmpeg::{FRAMES, Ffmpeg};
-use super::manifest::{Manifest, Shot, State, Trim, Unusable, clip_at, clip_of, existing, frame_of, to_write};
+use super::manifest::{Manifest, ProjectLock, Shot, State, Trim, Unusable, clip_at, clip_of, existing, frame_of, to_write};
 use super::choose::{self, Wants};
 use super::models::{Aspect, MOST_CAST, MOST_REFERENCES, Model, Provider, Quality, Resolution, Route, Shape, StillModel, StillRoute};
 use super::pika;
@@ -458,11 +458,15 @@ impl Queue {
     /// A change that has to be on the disk before going on. If it cannot be written it is as if it had not happened.
     fn writes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> Result<T, String> {
         let _turn = hold(&TURN);
+        let lock = ProjectLock::acquire(&self.project).map_err(|why| match why {
+            Unusable::Newer => t!("studio.newer").into_owned(),
+            Unusable::Locked(why) => why,
+        })?;
         // On a copy: the window is drawn from the other, and does not wait for the disk.
         let mut next = self.manifest().clone();
         self.takes_in_the_file(&mut next)?;
         let result = change(&mut next);
-        next.write(&self.project).map_err(|error| error.to_string())?;
+        next.write_holding(&self.project, &lock).map_err(|error| error.to_string())?;
         *self.manifest() = next;
         hold(&self.live).unwritten = None;
         self.says();
@@ -472,11 +476,18 @@ impl Queue {
     /// A change that has already happened out there: it is kept even if it cannot be written, and goes in with the next.
     pub fn notes<T>(&self, change: impl FnOnce(&mut Manifest) -> T) -> T {
         let _turn = hold(&TURN);
+        let lock = ProjectLock::acquire(&self.project).map_err(|why| match why {
+            Unusable::Newer => t!("studio.newer").into_owned(),
+            Unusable::Locked(why) => why,
+        });
         let mut next = self.manifest().clone();
         let read = self.takes_in_the_file(&mut next);
         let result = change(&mut next);
-        // One that cannot be read is not written over.
-        let written = read.and_then(|()| next.write(&self.project).map_err(|error| error.to_string()));
+        // One that cannot be read or locked is not written over.
+        let written = match (lock, read) {
+            (Ok(lock), Ok(())) => next.write_holding(&self.project, &lock).map_err(|error| error.to_string()),
+            (Err(why), _) | (_, Err(why)) => Err(why),
+        };
         *self.manifest() = next;
         hold(&self.live).unwritten = written.err();
         self.says();
