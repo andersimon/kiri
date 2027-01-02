@@ -50,7 +50,8 @@ impl Cambios {
         self.comentarios.iter().filter(|uno| uno.mandado.is_none()).collect()
     }
 
-    pub(super) fn prepara_el_envio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the send sheet. With `with_checks`, the failed CI checks of the branch come in the same message.
+    pub(super) fn prepara_el_envio_con(&mut self, with_checks: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.deja_de_escribir(cx);
         // Los números de las líneas, como están ahora en el disco: es lo que va a abrir la IA.
         let al_dia: Vec<(Comentario, bool)> = self
@@ -60,10 +61,15 @@ impl Cambios {
             .collect();
         let cambiadas: Vec<u64> = al_dia.iter().filter(|(_, igual)| !igual).map(|(uno, _)| uno.numero).collect();
         let comentarios: Vec<Comentario> = al_dia.into_iter().map(|(uno, _)| uno).collect();
-        if comentarios.is_empty() {
+        let checks = match with_checks {
+            true => self.subida.comprobaciones.clone().unwrap_or_default(),
+            false => Vec::new(),
+        };
+        let failed = checks.iter().any(|check| check.como == super::comprobaciones::Como::Falla);
+        if comentarios.is_empty() && !failed {
             return;
         }
-        let recado = para_la_ia(&comentarios, &self.proyecto, &cambiadas);
+        let recado = bundle_checks_and_comments(&checks, &comentarios, &self.proyecto, &cambiadas);
         let dentro = as_it_was_left(&recado, self.left.as_ref());
         let cuadro = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 14).default_value(dentro));
         let _oye = cx.subscribe_in(&cuadro, window, |este, _, suceso: &InputEvent, window, cx| match suceso {
@@ -252,7 +258,6 @@ fn as_it_was_left(written: &str, left: Option<&(String, String)>) -> String {
 }
 
 /// Bundles all failed CI checks and selected review comments into ONE message for the active chat.
-#[allow(dead_code)]
 pub fn bundle_checks_and_comments(
     checks: &[super::comprobaciones::Una],
     comments: &[Comentario],

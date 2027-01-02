@@ -20,3 +20,5 @@ docs/work/demo/
 *.exe
 *.old
 kiri-code.txt
+
+*.old*

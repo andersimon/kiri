@@ -415,6 +415,11 @@ impl Cambios {
         .detach();
     }
 
+    /// The one button of the header: failed CI checks and unsent review comments, in one message.
+    pub(super) fn bundle_checks_and_prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prepara_el_envio_con(true, window, cx);
+    }
+
     /// Lo último de un chat, que es lo que se pide desde él.
     pub fn mira_lo_ultimo(&mut self, hilo: u64, cx: &mut Context<Self>) {
         self.pasa_a_mirar(Mira::LoUltimo(Some(hilo)), cx);
