@@ -1208,11 +1208,11 @@ mod pruebas {
     fn a_leading_at_offers_the_crew_before_anything() {
         let mut todo = Todo::en_un_hilo();
         todo.contexto.crew = true;
-        assert_eq!(todo.nombres("@")[..7], ["Agent crew:", "plan", "code", "web", "scout", "review", "Agents:"]);
+        assert_eq!(todo.nombres("@")[..7], ["Routing & second opinion:", "plan", "code", "web", "scout", "review", "Agents:"]);
         assert_eq!(todo.primera("@rev").ve.nombre, "review");
-        assert!(!todo.nombres("mira @").contains(&"Agent crew:".to_string()));
+        assert!(!todo.nombres("mira @").contains(&"Routing & second opinion:".to_string()));
         todo.contexto.crew = false;
-        assert!(!todo.nombres("@").contains(&"Agent crew:".to_string()));
+        assert!(!todo.nombres("@").contains(&"Routing & second opinion:".to_string()));
     }
 
     #[test]

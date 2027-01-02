@@ -632,7 +632,7 @@ fn commit_task_changes(root: &Path, title: &str) -> Option<String> {
     }
     let added = std::process::Command::new("git")
         .current_dir(root)
-        .args(["add", "-A", "--", ".", ":!.kiri", ":!*.exe", ":!*.old"])
+        .args(["add", "-A", "--", ".", ":!.kiri", ":!*.exe", ":!*.old*"])
         .output()
         .ok()
         .is_some_and(|o| o.status.success());

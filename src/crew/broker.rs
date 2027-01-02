@@ -1824,6 +1824,9 @@ mod tests {
 
     #[test]
     fn plan_client_uses_gateway_defaults_and_checked_effort() {
+        if client::STANDALONE_STUB {
+            return;
+        }
         let config = BrokerConfig::default();
         let gateway = plan_client(
             &config,
@@ -1851,6 +1854,9 @@ mod tests {
 
     #[test]
     fn plan_task_requests_and_returns_a_raw_spec() {
+        if client::STANDALONE_STUB {
+            return;
+        }
         use std::net::TcpListener;
         assert!(plan_task(&BrokerConfig::default(), "rename x").is_err());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

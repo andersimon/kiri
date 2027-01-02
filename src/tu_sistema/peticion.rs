@@ -136,10 +136,13 @@ mod pruebas {
 
     #[test]
     fn todas_tienen_su_guia() {
-        for ia in Ia::TODAS.into_iter().filter(|ia| ia.conversa()) {
+        for ia in Ia::TODAS.into_iter().filter(|ia| ia.conversa() && *ia != Ia::KiriAgent) {
             for clase in Clase::TODAS {
                 assert!(su_guia(clase, ia).starts_with("https://"));
             }
+        }
+        for clase in Clase::TODAS {
+            assert!(su_guia(clase, Ia::KiriAgent).is_empty());
         }
     }
 }

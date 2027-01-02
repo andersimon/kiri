@@ -303,12 +303,12 @@ impl Cambios {
         }
         let config_json = crate::motor::harness::HarnessConfig::from_saved().broker_config_json();
         let Ok(config) = serde_json::from_str::<crate::crew::broker::BrokerConfig>(&config_json) else {
-            self.review_note = Some("Review unavailable: invalid routing settings.".into());
+            self.review_note = Some(t!("changes.review_invalid_settings").into_owned());
             cx.notify();
             return;
         };
         let Some(reviewer) = config.roles.get("review").filter(|t| !t.model.trim().is_empty()) else {
-            self.review_note = Some("Configure a review model under Settings → Routing & second opinion.".into());
+            self.review_note = Some(t!("changes.review_no_model").into_owned());
             cx.notify();
             return;
         };
@@ -316,7 +316,7 @@ impl Cambios {
         let root = self.foto.raiz.clone();
         let cancel = crate::motor::native::cancel::Cancel::new();
         self.reviewing = true;
-        self.review_note = Some(format!("Reviewing with {reviewer_label}..."));
+        self.review_note = Some(t!("changes.reviewing_with", model = reviewer_label).into_owned());
         cx.notify();
         let task = cx.background_spawn(async move {
             let status = std::process::Command::new("git")
@@ -343,7 +343,7 @@ impl Cambios {
                 combined.push_str(&format!("Diff:\n{}", diff.trim()));
             }
             if combined.trim().is_empty() {
-                return Err("No diff to review.".to_string());
+                return Err(t!("changes.review_no_diff").into_owned());
             }
             crate::crew::broker::blind_review_turn(
                 &config,
@@ -361,7 +361,7 @@ impl Cambios {
                 this.reviewing = false;
                 match outcome {
                     Ok(verdict) if verdict.passed => {
-                        this.review_note = Some(format!("Second opinion ({reviewer_label}): PASS."));
+                        this.review_note = Some(t!("changes.second_opinion_pass", model = reviewer_label).into_owned());
                     }
                     Ok(verdict) => {
                         let findings = crate::crew::broker::parse_review_findings(&verdict.report);
@@ -396,16 +396,17 @@ impl Cambios {
                             }
                         }
                         this.review_note = Some(if added == 0 && unmatched == 0 {
-                            format!("Second opinion ({reviewer_label}): {}", verdict.report.lines().next().unwrap_or("FAIL"))
+                            let summary = verdict.report.lines().next().map(str::to_string).unwrap_or_else(|| t!("changes.review_fail").into_owned());
+                            t!("changes.second_opinion_summary", model = reviewer_label, summary = summary).into_owned()
                         } else if unmatched > 0 {
-                            format!("Second opinion ({reviewer_label}): {added} comment(s) added, {unmatched} unmatched.")
+                            t!("changes.second_opinion_added_unmatched", model = reviewer_label, added = added, unmatched = unmatched).into_owned()
                         } else {
-                            format!("Second opinion ({reviewer_label}): {added} comment(s) added.")
+                            t!("changes.second_opinion_added", model = reviewer_label, added = added).into_owned()
                         });
                         this.rehaz(cx);
                     }
                     Err(error) => {
-                        this.review_note = Some(format!("Second opinion failed: {error}"));
+                        this.review_note = Some(t!("changes.second_opinion_failed", error = error).into_owned());
                     }
                 }
                 cx.notify();

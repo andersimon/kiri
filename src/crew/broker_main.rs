@@ -18,6 +18,10 @@ mod motor {
         pub mod client {
             use serde_json::Value;
 
+            /// The standalone MCP helper uses stubs here instead of the full repository-planning client.
+            #[cfg(test)]
+            pub const STANDALONE_STUB: bool = true;
+
             #[derive(Default)]
             pub struct ClientConfig {
                 pub base_url: String,

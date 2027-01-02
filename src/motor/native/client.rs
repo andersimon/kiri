@@ -269,6 +269,10 @@ pub fn picker_slug(config: &ClientConfig) -> String {
     config.model.clone()
 }
 
+/// Whether this module is the real repository-planning HTTP client (false only in the standalone MCP helper stub).
+#[cfg(test)]
+pub const STANDALONE_STUB: bool = false;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClientConfig {
     pub base_url: String,
