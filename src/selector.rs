@@ -1383,11 +1383,11 @@ mod pruebas {
         let vistos = grupos(&anade(vec![Ia::Copilot]), &Capacidades::default(), &hay, "", false);
         assert_eq!(se_ve(&vistos), [
             "Programs: Claude (Alt 1), Copilot* (Alt 2)",
-            "You can connect: Codex (Connect), Antigravity (Connect), OpenCode (Connect), Grok (Connect)",
+            "You can connect: Codex (Connect), Kiri Agent (Connect), Antigravity (Connect), OpenCode (Connect), Grok (Connect)",
         ]);
         assert_eq!(vistos[0].filas[1].pide, Some(AvisoSelector::Marca(Ia::Copilot)));
         assert_eq!(vistos[1].filas[0].pide, Some(AvisoSelector::Conecta(Some(Ia::Codex), Some(Paso::Instala))));
-        assert_eq!(vistos[1].filas[2].renglon.detalle, "Open source. No account: comes with free models. Needs Node.js");
+        assert_eq!(vistos[1].filas[3].renglon.detalle, "Open source. No account: comes with free models. Needs Node.js");
         // Quien no sabe cómo se llama la de ChatGPT la encuentra igual.
         let vistos = grupos(&anade(vec![]), &Capacidades::default(), &hay, "chatgpt", false);
         assert_eq!(se_ve(&vistos), ["You can connect: Codex (Connect)"]);

@@ -1930,6 +1930,9 @@ mod tests {
         assert!(plan_task_at(&empty, "rename x", &std::env::temp_dir(), &Cancel::default(), None).unwrap_err().contains("no specialist model"));
     }
 
+    /// One guard for every test that swaps the process-wide CLI adapter.
+    static CLI_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     static CLI_SEEN: std::sync::Mutex<Option<(String, String, Option<String>, String)>> = std::sync::Mutex::new(None);
 
     fn fake_cli_adapter(
@@ -1952,9 +1955,8 @@ mod tests {
     }
 
     fn with_fake_cli<T>(run: impl FnOnce() -> T) -> T {
-        // Serialize adapter swaps across tests in this module.
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _serial = LOCK.lock().unwrap_or_else(|broken| broken.into_inner());
+        // Serialize the global CLI adapter swap across every test in this module.
+        let _serial = CLI_TEST_LOCK.lock().unwrap_or_else(|broken| broken.into_inner());
         set_cli_adapter(fake_cli_adapter);
         run()
     }
