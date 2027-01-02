@@ -9,6 +9,7 @@
 /.env
 /.env.*
 /repartir/salida/
+/dist/
 
 # Private: never in a commit. Cast photos, chat notes, security tests, demo material.
 .lup/

@@ -1,0 +1,153 @@
+name: Release (Windows, no studio)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create as a draft release
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    env:
+      RUSTUP_TOOLCHAIN: '1.101.0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.101.0
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --target x86_64-pc-windows-msvc
+          rustup default 1.101.0
+
+      - name: Build public release binaries (no studio, no manejo)
+        shell: pwsh
+        run: |
+          cargo build --release --locked --bins
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify clean public binary and package release
+        shell: pwsh
+        env:
+          KIRI_UPDATE_KEY: ${{ secrets.KIRI_UPDATE_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+            Where-Object { $_.name -eq 'kiri' } |
+            Select-Object -ExpandProperty version
+          if (-not $version) { throw 'Could not read version from Cargo.toml' }
+
+          $exePath = 'target/release/kiri.exe'
+          $brokerPath = 'target/release/kiri-crew-broker.exe'
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $exePath))
+          $ascii = [System.Text.Encoding]::Latin1.GetString($bytes)
+          $utf16 = [System.Text.Encoding]::Unicode.GetString($bytes)
+
+          $forbidden = @(
+            'https://queue.fal.run',
+            'https://api.runware.ai/v1',
+            'https://api.runpod.io/v2',
+            'https://api.dev.pika.art',
+            'https://api.replicate.com/v1',
+            'https://api.kie.ai',
+            'kiri-build-for-driving-the-window'
+          )
+          foreach ($needle in $forbidden) {
+            if ($ascii.Contains($needle) -or $utf16.Contains($needle)) {
+              throw "Refusing to publish: forbidden marker found in kiri.exe: $needle"
+            }
+          }
+
+          $fileVersion = (Get-Item $exePath).VersionInfo.FileVersion
+          if ($fileVersion -ne $version) {
+            throw "Version mismatch: kiri.exe FileVersion=$fileVersion, Cargo.toml=$version"
+          }
+
+          $stage = "dist/kiri-$version"
+          Remove-Item 'dist' -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item $exePath "$stage/kiri.exe"
+          Copy-Item $brokerPath "$stage/kiri-crew-broker.exe"
+          Copy-Item 'LICENSE' "$stage/LICENSE"
+          Copy-Item 'NOTICE' "$stage/NOTICE"
+          Copy-Item 'repartir/README.txt' "$stage/README.txt"
+
+          $zipLatest = 'dist/kiri.zip'
+          $zipVersioned = "dist/kiri-$version-windows-x64.zip"
+          & "$env:SystemRoot\System32\tar.exe" -a -c -f $zipLatest -C dist "kiri-$version"
+          if ($LASTEXITCODE -ne 0) { throw 'tar failed creating kiri.zip' }
+          Copy-Item $zipLatest $zipVersioned
+
+          $hashes = @()
+          foreach ($f in @($zipLatest, $zipVersioned)) {
+            $h = (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant()
+            $hashes += "$h  $([System.IO.Path]::GetFileName($f))"
+          }
+
+          # Optionally sign update.json when the repository secret KIRI_UPDATE_KEY (base64 PKCS8 DER) is set.
+          $env:KIRI_VERSION = $version
+          if ($env:KIRI_UPDATE_KEY) {
+            @'
+          import { createPrivateKey } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { checks, embedded, notesOf, publicHex, signs } from "./repartir/signing.mjs";
+          const version = process.env.KIRI_VERSION;
+          const key = createPrivateKey({ key: Buffer.from(process.env.KIRI_UPDATE_KEY.trim(), "base64"), format: "der", type: "pkcs8" });
+          const pub = embedded();
+          if (!pub || publicHex(key) !== pub) throw new Error("KIRI_UPDATE_KEY does not match src/updates/public.key");
+          const notes = notesOf(readFileSync("CHANGELOG.md", "utf8"), version);
+          if (!notes) throw new Error("CHANGELOG.md is missing ## " + version);
+          const zip = readFileSync("dist/kiri.zip");
+          const update = signs(key, zip, version, notes);
+          if (!checks(pub, update, zip)) throw new Error("Signature verification failed");
+          writeFileSync("dist/update.json", JSON.stringify(update, null, 2) + "\n");
+          '@ | node --input-type=module
+            if ($LASTEXITCODE -ne 0) { throw 'Signing update.json failed' }
+            $uh = (Get-FileHash -Algorithm SHA256 'dist/update.json').Hash.ToLowerInvariant()
+            $hashes += "$uh  update.json"
+          } else {
+            Write-Host '::warning::KIRI_UPDATE_KEY secret not set; publishing without signed update.json.'
+          }
+
+          $hashes | Set-Content -Path 'dist/SHA256SUMS.txt' -Encoding ascii
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+        id: pkg
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pkg.outputs.tag }}
+          VERSION: ${{ steps.pkg.outputs.version }}
+          IS_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notes = @'
+          import { readFileSync } from "node:fs";
+          const v = process.env.VERSION;
+          const cl = readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n").split("\n# ")[0];
+          const m = cl.match(new RegExp("^## " + v.replaceAll(".", "\\.") + "(?![\\w.-]).*$", "m"));
+          console.log(m ? cl.slice(m.index).split(/\n## /)[0].trim() : "kiri " + v);
+          '@ | node --input-type=module
+          $notesFile = 'dist/RELEASE_NOTES.md'
+          $notes | Set-Content -Path $notesFile -Encoding utf8
+
+          $assets = @('dist/kiri.zip', "dist/kiri-$env:VERSION-windows-x64.zip", 'dist/SHA256SUMS.txt')
+          if (Test-Path 'dist/update.json') { $assets += 'dist/update.json' }
+
+          $args = @('release', 'create', $env:TAG, '--title', "kiri $env:VERSION", '--notes-file', $notesFile)
+          if ($env:IS_DRAFT -eq 'true') { $args += '--draft' }
+          if ($env:GITHUB_REF_NAME -and $env:GITHUB_REF_TYPE -eq 'branch') { $args += @('--target', $env:GITHUB_REF_NAME) }
+          $args += $assets
+
+          gh @args
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

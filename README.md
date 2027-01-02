@@ -24,10 +24,10 @@ Each of these, with its limits, is in [GUIDE.md](GUIDE.md).
 
 ## Install
 
-You need Windows 11, 64-bit. There is no installer and no administrator rights are needed.
+You need **Windows 11, 64-bit** only (WSL is not currently supported natively; agents run directly on Windows as your user — kiri is **not a sandbox**). There is no installer and no administrator rights are needed.
 
-1. [Download kiri.zip](https://github.com/andersimon/kiri/releases/latest/download/kiri.zip) and extract it wherever you like. You get one folder, named after its version, such as `kiri-0.5.0`.
-2. Open `kiri.exe` in that folder. It has no paid code signature, so Windows may say it does not know it: click "More info" and then "Run anyway".
+1. Download the latest release from [GitHub Releases](https://github.com/andersimon/kiri/releases/latest) ([`kiri.zip`](https://github.com/andersimon/kiri/releases/latest/download/kiri.zip)) and extract it wherever you like. You get one folder named after its version, such as `kiri-0.6.0`.
+2. Open `kiri.exe` in that folder. Because it is currently unsigned (no paid code-signing certificate), Windows SmartScreen may show a warning: click "More info" and then "Run anyway".
 
 Or from PowerShell. The fourth line prints the version and the last one opens kiri in your project; if kiri is already open, its window comes forward instead, so quit it first.
 
